@@ -478,7 +478,6 @@ describe("source-based CLI", () => {
             ["zip", "--url_preview", "reference"],
             ["zip", "--url_preview", "invalid"],
             ["zip", "--url_preview", "network"],
-            ["github", "--url_preview", "network"],
             ["zip", "--target", "github", "--resources", "reference"],
         ]) {
             const result = cli("build", ...args);
@@ -494,6 +493,7 @@ describe("source-based CLI", () => {
         ["zip", "embed", "embed"],
         ["github", undefined, "embed"],
         ["github", "embed", "embed"],
+        ["github", "network", "network"],
     ] as const)("writes only the selected artifact for build %s --url_preview %s", async (format, preview, expectedPreview) => {
         const root = mkdtempSync(join(tmpdir(), "dooc-cli-build-"));
         roots.push(root);

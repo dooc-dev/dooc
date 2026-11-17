@@ -1,10 +1,17 @@
 import { type DefaultTreeAdapterTypes as Html, parseFragment } from "parse5";
-import type { Block, ListItem } from "../core/blocks.js";
-import type { FigureEntry, TermEntry } from "../core/content-types.js";
+import type { Block, ListItem, TocEntry } from "../core/blocks.js";
+import type { CompiledDoc, FigureEntry, TermEntry } from "../core/content-types.js";
 import { fileExtension, localFile } from "../core/files.js";
 import { blocksHtml, escapeHtml as esc, type RenderCtx } from "../core/html.js";
 import { contentLinks, embeddedImages, parseMdast } from "../core/markdown.js";
-import { sortSubformatRecords } from "../core/subformats.js";
+import { ancestorsOf, childrenOf } from "../core/routing.js";
+import {
+    matchesSubformatRecord,
+    type SubformatCollection,
+    type SubformatEmbedOptions,
+    type SubformatRecord,
+    sortSubformatRecords,
+} from "../core/subformats.js";
 import { docDisplayName } from "../core/taxonomy.js";
 import { termAnchor } from "../core/term-reference.js";
 import { parseFileReference } from "../core/textfile.js";
@@ -20,8 +27,8 @@ const encodePath = (path: string): string => path.split("/").map(encodeURICompon
 const digest = (value: string | Buffer): string =>
     createHash("sha256").update(value).digest("hex").slice(0, 24);
 const anchor = (id: string): string => `<a name="${esc(id)}"></a>`;
-const details = (title: string, body: string): string =>
-    `<details>\n<summary>${esc(title)}</summary>\n\n${body}\n\n</details>`;
+const details = (title: string, body: string, open = false): string =>
+    `<details${open ? " open" : ""}>\n<summary>${esc(title)}</summary>\n\n${body}\n\n</details>`;
 const fence = (source: string, lang = ""): string => {
     const ticks = "`".repeat(
         Math.max(3, ...Array.from(source.matchAll(/`+/g), (m) => m[0].length + 1)),
@@ -365,6 +372,77 @@ export const githubEntries = (
                 ? `<${ordered ? "ol" : "ul"}>${contents}</${ordered ? "ol" : "ul"}>`
                 : contents;
         };
+        let recordView = 0;
+        const renderRecords = (
+            collection: SubformatCollection,
+            options: SubformatEmbedOptions = {},
+        ): string => {
+            const layout = { ...collection.layouts, ...options };
+            const fields = options.fields
+                ? options.fields.flatMap((name) =>
+                      collection.fields.filter((field) => field.name === name),
+                  )
+                : collection.fields;
+            const records = sortSubformatRecords(
+                collection.records.filter((record) =>
+                    matchesSubformatRecord(record, options, collection.fields),
+                ),
+                collection.fields.find((field) => field.name === layout.sort_by),
+                layout.sort_order === "desc",
+            );
+            if (!records.length) return "<p>No records</p>";
+            const viewId = digest(`${page}:${recordView++}`);
+            const recordAnchor = (record: SubformatRecord) =>
+                `dooc-record-${viewId}-${digest(record.file)}`;
+            const recordTitle = (record: SubformatRecord) =>
+                String(record.data[layout.card_title ?? "title"] ?? record.file);
+            const recordGroup = (record: SubformatRecord) =>
+                layout.group_by ? String(record.data[layout.group_by] ?? "Ungrouped") : "";
+            const listAnchor = (group: string) => `dooc-list-${viewId}-${digest(group)}`;
+            const value = (item: unknown): string => {
+                if (item === undefined) return "";
+                if (typeof item === "string" && input.has(item))
+                    return `<a href="${esc(href(encodePath(item)) ?? "#")}">${esc(item)}</a>`;
+                return typeof item === "string"
+                    ? esc(item).replace(/\r?\n/g, "<br>")
+                    : `<code>${esc(JSON.stringify(item))}</code>`;
+            };
+            const recordDetails = (record: SubformatRecord): string => {
+                const entries = options.fields
+                    ? fields
+                          .filter((field) => Object.hasOwn(record.data, field.name))
+                          .map((field) => [field.name, record.data[field.name]] as const)
+                    : Object.entries(record.data);
+                const table = `<table>${entries.map(([key, item]) => `<tr><th>${esc(collection.fields.find((field) => field.name === key)?.title ?? key)}</th><td>${value(item)}</td></tr>`).join("")}</table>`;
+                const references = record.references
+                    ?.map(
+                        (ref) =>
+                            `<li><a href="${esc(href(encodePath(ref.file)) ?? "#")}">${esc(ref.file)}</a></li>`,
+                    )
+                    .join("");
+                return details(
+                    recordTitle(record),
+                    `${anchor(recordAnchor(record))}\n${table}\n\n${sourceLink(record.file)} · <a href="#${listAnchor(recordGroup(record))}">Back to list</a>${references ? `\n\n<ul>${references}</ul>` : ""}`,
+                );
+            };
+            const groups = new Map<string, SubformatRecord[]>();
+            for (const record of records) {
+                const group = recordGroup(record);
+                const rows = groups.get(group) ?? [];
+                rows.push(record);
+                groups.set(group, rows);
+            }
+            const listView = layout.view === "list" || layout.view === "table";
+            return `<p>${records.length} ${records.length === 1 ? "record" : "records"}</p>\n\n${[
+                ...groups,
+            ]
+                .map(([group, rows]) => {
+                    const cards = rows.map(recordDetails).join("\n\n");
+                    const table = `<table><thead><tr><th>Record</th>${fields.map((field) => `<th>${esc(field.title)}</th>`).join("")}</tr></thead><tbody>${rows.map((record) => `<tr><td><a href="#${recordAnchor(record)}">${esc(recordTitle(record))}</a></td>${fields.map((field) => `<td>${value(record.data[field.name])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+                    return `${group ? `<h2>${esc(group)}</h2>\n\n` : ""}${details("Cards", cards, !listView)}\n\n${details("List", `${anchor(listAnchor(group))}\n${table}`, listView)}`;
+                })
+                .join("\n\n")}`;
+        };
         const render = (blocks: Block[]): string =>
             blocks
                 .map((block): string => {
@@ -387,6 +465,8 @@ export const githubEntries = (
                         );
                     }
                     if (block.type === "code") {
+                        if (block.subformat)
+                            return `${block.embed?.title ? `<h2>${esc(block.embed.title)}</h2>\n\n` : ""}${renderRecords(block.subformat, block.embed)}`;
                         if (options.html && block.lang === "mermaid")
                             warn(
                                 "Mermaid is exported as source code in GitHub HTML; Markdown ZIPs keep Mermaid fences.",
@@ -428,16 +508,61 @@ export const githubEntries = (
                     );
                 })
                 .join("\n\n");
-        const navigation = () =>
-            details(
-                "Pages",
-                `<ul>${site.docs.map((doc) => `<li>${link(pages.get(doc.file) as string, docDisplayName(doc, doc.id))}</li>`).join("")}</ul>`,
+        const pageLink = (doc: CompiledDoc, label = docDisplayName(doc, doc.id)) =>
+            link(pages.get(doc.file) as string, label);
+        const navigation = (current: CompiledDoc) => {
+            const open = new Set(
+                [...ancestorsOf(site.docs, current.id), current].map((doc) => doc.id),
             );
+            const tree = (parent?: string): string =>
+                `<ul>${childrenOf(site.docs, parent)
+                    .map((doc) => {
+                        const label =
+                            doc.id === current.id
+                                ? `<strong>${esc(docDisplayName(doc, doc.id))} (current)</strong>`
+                                : pageLink(doc);
+                        return `<li>${
+                            childrenOf(site.docs, doc.id).length
+                                ? `<details${open.has(doc.id) ? " open" : ""}><summary>${label}</summary>${tree(doc.id)}</details>`
+                                : label
+                        }</li>`;
+                    })
+                    .join("")}</ul>`;
+            return details("Pages", tree(), true);
+        };
+        const outline = (headings: TocEntry[]): string => {
+            let body = "";
+            for (let index = 0; index < headings.length; ) {
+                const heading = headings[index] as TocEntry;
+                let end = index + 1;
+                while (end < headings.length && (headings[end]?.depth ?? 0) > heading.depth) end++;
+                body += `<li><a href="#${esc(heading.slug)}">${esc(heading.text)}</a>${end > index + 1 ? outline(headings.slice(index + 1, end)) : ""}</li>`;
+                index = end;
+            }
+            return `<ul>${body}</ul>`;
+        };
         for (const doc of site.docs) {
             page = pages.get(doc.file) as string;
+            const top = `dooc-${digest(doc.file)}-top`;
+            const ancestors = ancestorsOf(site.docs, doc.id);
+            const breadcrumbs = ancestors.length
+                ? `<p>${ancestors.map((parent) => pageLink(parent)).join(" / ")} / <strong>${esc(docDisplayName(doc, doc.id))}</strong></p>\n\n`
+                : "";
+            const index = site.docs.indexOf(doc);
+            const previous = site.docs[index - 1];
+            const next = site.docs[index + 1];
+            const footer = `<p>${[
+                previous
+                    ? pageLink(previous, `Previous: ${docDisplayName(previous, previous.id)}`)
+                    : "",
+                `<a href="#${top}">Back to top</a>`,
+                next ? pageLink(next, `Next: ${docDisplayName(next, next.id)}`) : "",
+            ]
+                .filter(Boolean)
+                .join(" · ")}</p>`;
             const languages =
                 sites.length > 1
-                    ? `<p>${sites.map((other) => link(other.locale ? `locales/${other.locale}/README.md` : "README.md", other.locale ?? other.site.defaultLang)).join(" · ")}</p>\n\n`
+                    ? `<p>${sites.map((other) => link(`${other.locale ? `locales/${other.locale}/` : ""}${page.slice(prefix.length)}`, other.locale ?? other.site.defaultLang)).join(" · ")}</p>\n\n`
                     : "";
             let body = render(doc.blocks);
             if (doc.library === "termth") body = site.terms.map(termHtml).join("\n\n");
@@ -460,56 +585,10 @@ export const githubEntries = (
                     .map(({ name }) => `<li>${sourceLink(name, name)}</li>`)
                     .join("")}</ul>`;
             }
-            if (doc.subformat) {
-                const collection = doc.subformat;
-                const layout = collection.layouts;
-                const records = sortSubformatRecords(
-                    collection.records,
-                    collection.fields.find((field) => field.name === layout?.sort_by),
-                    layout?.sort_order === "desc",
-                );
-                const groups = new Map<string, string[]>();
-                for (const record of records) {
-                    const group = layout?.group_by
-                        ? String(record.data[layout.group_by] ?? "Ungrouped")
-                        : "";
-                    const title = String(record.data[layout?.card_title ?? "title"] ?? record.file);
-                    const value = (item: unknown): string => {
-                        if (typeof item === "string" && input.has(item))
-                            return `<a href="${esc(href(encodePath(item)) ?? "#")}">${esc(item)}</a>`;
-                        return `<code>${esc(typeof item === "string" ? item : JSON.stringify(item))}</code>`;
-                    };
-                    const table = `<table>${Object.entries(record.data)
-                        .map(
-                            ([key, item]) =>
-                                `<tr><th>${esc(collection.fields.find((field) => field.name === key)?.title ?? key)}</th><td>${value(item)}</td></tr>`,
-                        )
-                        .join("")}</table>`;
-                    const references = record.references
-                        ?.map(
-                            (ref) =>
-                                `<li><a href="${esc(href(encodePath(ref.file)) ?? "#")}">${esc(ref.file)}</a></li>`,
-                        )
-                        .join("");
-                    const rows = groups.get(group) ?? [];
-                    rows.push(
-                        details(
-                            title,
-                            `${table}\n\n${sourceLink(record.file)}${references ? `\n\n<ul>${references}</ul>` : ""}`,
-                        ),
-                    );
-                    groups.set(group, rows);
-                }
-                body = [...groups]
-                    .map(
-                        ([group, rows]) =>
-                            `${group ? `<h2>${esc(group)}</h2>\n\n` : ""}${rows.join("\n\n")}`,
-                    )
-                    .join("\n\n");
-            }
+            if (doc.subformat) body = renderRecords(doc.subformat);
             put(
                 page,
-                `${languages}<h1>${esc(docDisplayName(doc, doc.id))}</h1>\n\n${navigation()}\n\n${body}\n`,
+                `${anchor(top)}\n${languages}${breadcrumbs}<h1>${esc(docDisplayName(doc, doc.id))}</h1>\n\n${navigation(doc)}\n\n${doc.toc.length ? `${details("On this page", outline(doc.toc))}\n\n` : ""}${body}\n\n${footer}\n`,
             );
         }
         if (!site.docs.length) put(page, `<h1>${esc(site.title ?? "Documentation")}</h1>\n`);

@@ -108,8 +108,10 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
         throw new Error("build format must be html | zip | github");
     if (urlPreview !== "embed" && urlPreview !== "network")
         throw new Error("--url_preview must be embed | network");
-    if (format === "zip" && urlPreview !== "embed")
-        throw new Error("ZIP builds require embedded URL resources; use HTML for network mode");
+    if (format === "zip" && !githubTarget && urlPreview !== "embed")
+        throw new Error(
+            "ZIP builds require embedded URL resources; use HTML or GitHub output for network mode",
+        );
     const previews =
         options.previews ??
         parsePreviewSettings({

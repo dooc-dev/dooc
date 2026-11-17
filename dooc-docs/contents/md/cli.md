@@ -45,7 +45,7 @@ Explicit application commands require at least one of `--client`, `--server`, or
 | `editor/reader … node` | `--reader-plugins <module>` | Load an explicit workspace plugin module |
 | `editor/reader … node` | `--server-url <ws-url>` | Set the client's workspace connection |
 | `build` | `--reader-plugins <module>` | Load a build plugin module |
-| `build` | `--url_preview embed\|network` | Capture remote embeds; HTML can preserve network references; ZIP requires `embed` |
+| `build` | `--url_preview embed\|network` | Capture remote embeds; HTML and GitHub output can preserve network references; source ZIP requires `embed` |
 | `build html` | `--mode static\|live` | Snapshot plugin cards or keep them fetching |
 | `build html` | `--auth external` | Use host authentication for live HTML |
 | `build html` | `--source-url <url>` | Set the base URL for record copy links |
@@ -126,7 +126,7 @@ The check runs offline: remote content is not fetched or verified, and is report
 
 ## Build output
 
-`build html --target github` creates `bundle.github.html` and a `bundle.github/` companion directory. `build zip --target github` creates `bundle.github.zip`; `build github` is its alias. GitHub HTML supports `--resources reference` to link existing source files instead of copying them, and `--reference-base` to override the relative source directory. The default base is calculated from the output directory. ZIP always includes files and captures supported remote embeds. See [GitHub README output](contents/md/publishing.md#github-readme-output) for deployment paths, supported behavior and restrictions. MCP accepts `format: "html"` or `"zip"`, `target: "github"`, and for GitHub HTML, `resources: "reference"` and optional `reference_base` (default `..`, relative to `dist/`).
+`build html --target github` creates `bundle.github.html` and a `bundle.github/` companion directory. `build zip --target github` creates `bundle.github.zip`; `build github` is its alias. Both GitHub formats support `--url_preview network` to keep remote previews as links. GitHub HTML supports `--resources reference` to link existing source files instead of copying them, and `--reference-base` to override the relative source directory. The default base is calculated from the output directory. ZIP always includes local files. See [GitHub README output](contents/md/publishing.md#github-readme-output) for deployment paths, supported behavior and restrictions. MCP accepts `format: "html"` or `"zip"`, `target: "github"`, and for GitHub HTML, `resources: "reference"` and optional `reference_base` (default `..`, relative to `dist/`).
 
 `check --github-output dist/bundle.github.html` (or `.zip`) checks the build manifest, source freshness, missing or modified generated files and reference location. Use `--only github` to select just that check; it requires `--github-output`. MCP exposes the same setting as `github_output`. Paths are relative to the manifest directory unless absolute. Remote resources are not downloaded during checking.
 
@@ -138,7 +138,7 @@ The check runs offline: remote content is not fetched or verified, and is report
 | `build zip`                        | After unpacking       | Saved in the ZIP; references are rewritten |
 | `export`                           | As a source workspace | Kept as URLs; nothing is downloaded        |
 
-HTML and ZIP builds default to `--url_preview embed`; ZIP rejects `network` and local file references. Live HTML defaults to and requires `network`. An explicit `--mode static` requires `embed`. Modes apply only to HTML, and `--auth external` requires `--mode live`. The host connects live plugin requests through `window.dooc.setPluginTransport(request)`; the bundle provides no login UI or credentials. Build plugin modules must declare their plugins without a reader `setup` callback. See [Plugins](contents/md/plugins.md#plugins-in-a-build).
+HTML and ZIP builds default to `--url_preview embed`; source ZIP rejects `network`, and both ZIP formats reject local file references. Live HTML defaults to and requires `network`. An explicit `--mode static` requires `embed`. Modes apply only to HTML, and `--auth external` requires `--mode live`. The host connects live plugin requests through `window.dooc.setPluginTransport(request)`; the bundle provides no login UI or credentials. Build plugin modules must declare their plugins without a reader `setup` callback. See [Plugins](contents/md/plugins.md#plugins-in-a-build).
 
 Reader HTML also accepts `--download easy|normal|block` (MCP: `download`). The default `normal` hides download buttons and keeps right-click saving; `easy` adds buttons; `block` suppresses in-page downloads, context menus, save/print shortcuts, printed content and media dragging. It replaces `--easy-download`. This setting does not configure browser administrator policies or prevent saving through browser menus, native PDF viewers or developer tools. See [Download behavior](contents/md/publishing.md#choose-download-behavior).
 

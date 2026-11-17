@@ -43,7 +43,7 @@ commands:
      github [dooc.yaml] [out-dir]      build bundle.github.zip (Markdown and SVG/assets)
      --target github                  select GitHub output for html or zip
      --resources copy|reference        copy assets or link existing files (GitHub HTML only)
-     --url_preview embed|network       URL handling (default: embed; ZIP requires embed)
+     --url_preview embed|network       URL handling (default: embed; source ZIP requires embed)
      --reader-plugins <module>         inject an external build plugin module
   export [dooc.yaml] [out-dir]         collect source dependencies into bundle.zip
   check [dooc.yaml] [options]          JSON consistency report (check --help for options)
@@ -450,7 +450,7 @@ options:
   --resources copy|reference   GitHub HTML: copy files (default) or reference existing sources
   --reference-base <path>      path from the HTML output directory to the manifest directory
                               reference mode only; default: relative path from out-dir
-  --url_preview embed|network  URL handling (default: embed; ZIP: embed; live HTML: network)
+  --url_preview embed|network  URL handling (default: embed; source ZIP: embed; live HTML: network)
     embed                     snapshot URL content and assets into the selected artifact
     network                   preserve URL references without downloading them at build time
   --reader-plugins <module>    inject trusted build plugins
@@ -471,14 +471,14 @@ HTML modes:
 
 URL handling:
   HTML embed: no network when opened. HTML network: fetch URLs when opened (text requires CORS).
-  ZIP always includes local files and captured URL content, with rewritten references.
+  Source ZIP always includes local files and captured URL content, with rewritten references.
   GitHub: export static pages and SVG images; network previews become links, without reader JS.
   Only embedded references such as ![](url) are downloaded; ordinary hyperlinks remain links.
   Snapshots use public HTTPS without credentials or redirects. Static HTML captures the server's
   HTML and declarative assets; it does not execute the source site's JavaScript or perform login.
   Remote files are limited to 2 MiB each and 64 MiB / 256 assets total.
   A failed download or invalid source stops the build before replacing the selected artifact.
-  Use HTML --url_preview network or dooc export to preserve remote references without downloads.`);
+  Use HTML or GitHub --url_preview network, or dooc export, to preserve remote references without downloads.`);
                 break;
             }
             const [format, rootArg, outArg] = positionals;

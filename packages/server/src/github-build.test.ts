@@ -217,3 +217,143 @@ it("exports translations and grouped records without runtime controls", async ()
     expect(board).not.toMatch(/<script|<input|<select/);
     assertLinks(files);
 });
+
+it("preserves the page tree, current location, section outline and translated destination", async () => {
+    write(
+        "dooc.yaml",
+        JSON.stringify({
+            system: { default_lang: "eng", languages: ["eng", "jpn"] },
+            center_contents: [
+                {
+                    file: "content/guide.md",
+                    title: "Guide & start",
+                    children: [
+                        {
+                            file: "content/more.md",
+                            title: "More",
+                            children: [{ file: "content/deep.md", title: "Deep page" }],
+                        },
+                    ],
+                },
+                {
+                    file: "content/other.md",
+                    title: "Other",
+                    children: [{ file: "content/last.md", title: "Last" }],
+                },
+            ],
+        }),
+    );
+    write("content/guide.md", "## Welcome\n");
+    write("content/more.md", "## Overview\n\n### Details\n\n#### Deep\n\n## End\n");
+    write("content/deep.md", "Deep content\n");
+    write("content/other.md", "Other content\n");
+    write("content/last.md", "Last content\n");
+    write("locales/jpn/content/more.md", "## Translated overview\n");
+    const files = unpack(
+        (await buildBundle(root, { format: "github", urlPreview: "network" })).data,
+    );
+    const page = files["pages/content/more.md"] ?? "";
+    expect(page).toContain(
+        '<details open><summary><a href="../../README.md">Guide &amp; start</a></summary><ul>',
+    );
+    expect(page).toContain("<details open><summary><strong>More (current)</strong></summary><ul>");
+    expect(page).toContain('<details><summary><a href="other.md">Other</a></summary><ul>');
+    expect(page).toContain(
+        '<a href="../../README.md">Guide &amp; start</a> / <strong>More</strong>',
+    );
+    expect(page).toContain(
+        '<li><a href="#overview">Overview</a><ul><li><a href="#details">Details</a><ul>',
+    );
+    expect(page).toContain('href="../../locales/jpn/pages/content/more.md"');
+    expect(page).toContain('href="../../README.md">Previous: Guide &amp; start</a>');
+    expect(page).toContain('href="deep.md">Next: Deep page</a>');
+    expect(page).toMatch(/href="#dooc-[a-f0-9]+-top">Back to top/);
+    assertLinks(files);
+});
+
+it.each([
+    "github",
+    "html",
+] as const)("exports filtered record embeds with native Cards and List disclosures in %s", async (format) => {
+    write(
+        "dooc.yaml",
+        JSON.stringify({
+            docs: ["guide", "more"],
+            subformats: [
+                {
+                    ext: "issue",
+                    format: "json",
+                    schema: "issue.schema.json",
+                    layouts: { card_title: "title" },
+                },
+            ],
+        }),
+    );
+    write(
+        "issue.schema.json",
+        JSON.stringify({
+            type: "object",
+            properties: {
+                title: { type: "string" },
+                status: { type: "string" },
+                rank: { type: "number" },
+                notes: { type: "string" },
+            },
+        }),
+    );
+    write(
+        "records/a.issue",
+        JSON.stringify({ title: "Second", status: "Open", rank: 2, notes: "HIDDEN_FIELD" }),
+    );
+    write("records/b.issue", JSON.stringify({ title: "First <safe>", status: "Open", rank: 1 }));
+    write(
+        "records/c.issue",
+        JSON.stringify({ title: "EXCLUDED_RECORD", status: "Closed", rank: 0 }),
+    );
+    write(
+        "content/guide.md",
+        "## Intro\n\n" +
+            "![](issue.schema.json?view=list&title=Open%20issues&fields=rank,title&sort_by=rank&filter.status=Open)\n\n".repeat(
+                2,
+            ),
+    );
+    const bundle = await buildBundle(root, { format, target: "github", urlPreview: "network" });
+    const files = format === "github" ? unpack(bundle.data) : undefined;
+    const body = files ? (files["README.md"] ?? "") : String(bundle.data);
+    expect(body).toContain("<h2>Open issues</h2>");
+    expect(body).toContain("2 records");
+    expect(body).toMatch(/<details>\s*<summary>Cards<\/summary>/);
+    expect(body).toMatch(/<details open(?:="")?>\s*<summary>List<\/summary>/);
+    expect(body).toContain("<th>Record</th><th>rank</th><th>title</th>");
+    expect(body).toContain("<summary>First &lt;safe&gt;</summary>");
+    const recordAnchors = [...body.matchAll(/name="([^"]*dooc-record-[^"]+)"/g)].map(
+        (match) => match[1],
+    );
+    expect(recordAnchors).toHaveLength(4);
+    expect(new Set(recordAnchors).size).toBe(4);
+    for (const recordAnchor of recordAnchors) expect(body).toContain(`href="#${recordAnchor}"`);
+    const listAnchor = /name="([^"]*dooc-list-[^"]+)"/.exec(body)?.[1];
+    expect(listAnchor).toBeDefined();
+    expect(body).toContain(`href="#${listAnchor}">Back to list</a>`);
+    expect(body.indexOf("<summary>First")).toBeLessThan(body.indexOf("<summary>Second"));
+    expect(body).not.toMatch(/EXCLUDED_RECORD|HIDDEN_FIELD|<script|<input|<select|<button/);
+    expect(fetchPublicFile).not.toHaveBeenCalled();
+    if (files) assertLinks(files);
+});
+
+it("exports an empty filtered collection without exposing the schema as code", async () => {
+    write(
+        "dooc.yaml",
+        JSON.stringify({
+            docs: ["guide", "more"],
+            subformats: [{ ext: "issue", format: "json", schema: "issue.schema.json" }],
+        }),
+    );
+    write("issue.schema.json", '{"type":"object","properties":{"title":{"type":"string"}}}');
+    write("content/guide.md", "## Intro\n\n![](issue.schema.json)\n");
+    const files = unpack(
+        (await buildBundle(root, { format: "github", urlPreview: "network" })).data,
+    );
+    expect(files["README.md"]).toContain("<p>No records</p>");
+    expect(files["README.md"]).not.toContain("```json");
+});

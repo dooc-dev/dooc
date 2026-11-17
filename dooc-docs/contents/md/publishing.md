@@ -30,16 +30,25 @@ The build commands create files; they do not deploy a site. Use [CI/CD](contents
 
 ```sh
 dooc build zip dooc.yaml dist --target github
+dooc build github dooc.yaml dist --url_preview network
 dooc build html dooc.yaml dist --target github --resources reference --url_preview network
 ```
 
 Choose `zip` or `html` independently of the `github` target. `build github` remains an alias for `build zip --target github`.
 
-ZIP output is `dist/bundle.github.zip`. The first manifest page becomes `README.md`; other documents live under `pages/`, record and library pages under `views/`, generated SVGs under `assets/`, and copied source files under `resources/`. ZIP builds always include local files and capture supported remote embeds. Extract to the destination and commit the reviewed files together, preserving their relative locations. ZIP rejects `--resources reference` and `--url_preview network`.
+ZIP output is `dist/bundle.github.zip`. The first manifest page becomes `README.md`; other documents live under `pages/`, record and library pages under `views/`, generated SVGs under `assets/`, and copied source files under `resources/`. GitHub ZIP builds always include local files. They capture supported remote embeds by default; `--url_preview network` keeps remote previews as links, including demo URLs that cannot be downloaded. Extract to the destination and commit the reviewed files together, preserving their relative locations. ZIP rejects `--resources reference`.
 
 HTML output is `dist/bundle.github.html`, a GitHub-compatible HTML body with all pages linked by local anchors. Its generated and copied assets live beside it under `dist/bundle.github/`. Keep that directory with the HTML. You can open the HTML for a static preview or paste its body into a README at the same directory level. This output has no reader runtime; code uses preformatted HTML, and authored Mermaid remains source code. Use ZIP's Markdown pages for GitHub's native fenced-code highlighting and Mermaid integration.
 
 The build does not replace an existing repository README or publish to GitHub. HTML companions are replaced only when the destination directory belongs to a previous dooc GitHub build.
+
+### Viewer controls in a README
+
+Each page keeps the manifest's hierarchy in a collapsible **Pages** tree. Its current page is marked, ancestor branches start open, and links in branch labels open their pages. Breadcrumbs, an **On this page** heading outline, **Previous**, **Next**, and **Back to top** links provide navigation without the reader runtime. Language links keep the same document selected.
+
+Record pages and embeds offer **Cards** and **List** disclosures. The configured view starts open; readers can open or close either view and expand individual records to inspect their fields and source links. Record titles in List link to their details, and **Back to list** returns to the same group. Embed parameters select fields, filter records, group them and apply sorting at build time. These native disclosures work independently; they are not exclusive tabs or live filtering controls.
+
+GitHub applies its own Markdown styles. The navigation tree is part of the document flow, so it cannot stay fixed beside the page or be resized like the viewer's sidebar. Opening `bundle.github.html` directly shows unstyled HTML, not a preview of GitHub's Markdown presentation.
 
 ### Reference existing source files
 
@@ -65,12 +74,13 @@ This is a reading format for GitHub's Markdown renderer. A single HTML file is o
 | Reader content or behavior | GitHub output |
 | --- | --- |
 | Text, headings, lists, quotes and tables | Static content with section anchors and page navigation |
+| Sidebar and document outline | Collapsible page hierarchy, current-page marker, breadcrumbs, heading links and previous/next navigation |
 | Code and file excerpts | Links to the complete source; ZIP uses fenced code with GitHub highlighting, HTML uses preformatted text |
 | graphth and schemath | Existing deterministic layout exported directly as SVG image files |
 | SVG, draw.io SVG and DXF | Separate SVG images; DXF uses the existing conversion |
 | Raster images and GIF | Separate image files |
 | Collapsible tables and record details | Native `details` / `summary` disclosure controls |
-| Structured records | Static groups in the configured sort order, with fields and source links |
+| Structured records | Cards and List disclosures, expandable record details, configured fields, filters, grouping and sort order, with source links |
 | Terms | Links to a generated definitions page |
 | Library pages | Terms and URL lists, or file listings for the selected format; no filters |
 | Theme variants | Image variants use `picture`; other variants appear in labeled disclosure sections |
@@ -87,20 +97,20 @@ GitHub sanitizes README HTML. Authored `iframe`, scripts, custom page CSS, inlin
 
 An SVG file referenced by `img` can preserve shapes, text, internal styles and supported declarative animation. It does not preserve pointer interaction inside the image: graph hover highlighting, node links, dragging, zoom and pan do not operate in the README. Image rendering also restricts external dependencies. Local SVG dependencies are embedded; unavailable dependencies are reported. See [SVG image processing restrictions](https://www.w3.org/TR/SVG2/conform.html#secure-animated-mode).
 
-The export does not reproduce the reader's search, sidebar state, editable records, dynamic filtering or sorting, plugin authentication, or editor tools. HTML figures are exported semantically rather than taking a browser screenshot, so CSS-dependent layout and decoration are lost. The build reports content-specific fallbacks through CLI warnings or the MCP build result's `warnings` field. Review these warnings and the rendered pages before sharing.
+The export does not reproduce the reader's search, persisted sidebar state, editable records, dynamic filtering or sorting, plugin authentication, or editor tools. HTML figures are exported semantically rather than taking a browser screenshot, so CSS-dependent layout and decoration are lost. The build reports content-specific fallbacks through CLI warnings or the MCP build result's `warnings` field. Review these warnings and the rendered pages before sharing.
 
-The default `--url_preview embed` captures supported remote resources at build time using the existing download limits. GitHub HTML also supports `--url_preview network`, which skips downloads; remote previews become links, and an SVG's remote dependencies cannot be fetched from an image context. Neither option enables a live reader inside GitHub. `--mode`, `--auth`, `--source-url` and `--download` apply to reader HTML, not GitHub output.
+The default `--url_preview embed` captures supported remote resources at build time using the existing download limits. Both GitHub formats also support `--url_preview network`, which skips downloads; remote previews become links, and an SVG's remote dependencies cannot be fetched from an image context. Neither option enables a live reader inside GitHub. `--mode`, `--auth`, `--source-url` and `--download` apply to reader HTML, not GitHub output.
 
 Native controls such as [collapsed sections](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/organizing-information-with-collapsed-sections) are useful substitutes for specific reader actions. They do not provide arbitrary application behavior. GitHub's sanitizer and media renderer can change independently of dooc, so verify the destination after updating a published bundle.
 
 ## Choose network and file behavior
 
-Network resources and local files are independent choices. `--url_preview` controls remote embeds. `--resources` controls local file copies or references in GitHub HTML; ordinary reader HTML embeds its local files. ZIP fixes both choices to inclusion.
+Network resources and local files are independent choices. `--url_preview` controls remote embeds. `--resources` controls local file copies or references in GitHub HTML; ordinary reader HTML embeds its local files. Source ZIP fixes both choices to inclusion; GitHub ZIP always copies local files and supports both URL modes.
 
 | Choice | Behavior | Suitable for |
 | --- | --- | --- |
 | Default `--url_preview embed` | Capture supported remote embeds during the build | A portable snapshot |
-| HTML `--url_preview network` | Keep remote references; reader HTML fetches previews when opened, GitHub HTML links to them | Content that should stay connected |
+| HTML or GitHub `--url_preview network` | Keep remote references; reader HTML fetches previews when opened, GitHub output links to them | Content that should stay connected |
 | HTML `--mode live --auth external` | Keep plugin requests live with a host-provided transport | An integrated application with authentication supplied by its host |
 
 Ordinary links remain links. Remote capture has download limits and does not execute a source site's JavaScript or sign in. Network-mode text embeds need the remote server's CORS permission. See [Build output](contents/md/cli.md#build-output) for exact constraints and failure behavior.
