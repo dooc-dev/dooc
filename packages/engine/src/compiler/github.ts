@@ -518,7 +518,7 @@ export const githubEntries = (
                 `<ul>${childrenOf(site.docs, parent)
                     .map((doc) => {
                         const label =
-                            doc.id === current.id
+                            doc.id === current.id && !options.html
                                 ? `<strong>${esc(docDisplayName(doc, doc.id))} (current)</strong>`
                                 : pageLink(doc);
                         return `<li>${
@@ -528,7 +528,7 @@ export const githubEntries = (
                         }</li>`;
                     })
                     .join("")}</ul>`;
-            return details("Pages", tree(), true);
+            return details(options.html && locale ? `Pages (${locale})` : "Pages", tree(), true);
         };
         const outline = (headings: TocEntry[]): string => {
             let body = "";

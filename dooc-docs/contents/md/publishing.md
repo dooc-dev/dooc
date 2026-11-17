@@ -38,17 +38,19 @@ Choose `zip` or `html` independently of the `github` target. `build github` rema
 
 ZIP output is `dist/bundle.github.zip`. The first manifest page becomes `README.md`; other documents live under `pages/`, record and library pages under `views/`, generated SVGs under `assets/`, and copied source files under `resources/`. GitHub ZIP builds always include local files. They capture supported remote embeds by default; `--url_preview network` keeps remote previews as links, including demo URLs that cannot be downloaded. Extract to the destination and commit the reviewed files together, preserving their relative locations. ZIP rejects `--resources reference`.
 
-HTML output is `dist/bundle.github.html`, a GitHub-compatible HTML body with all pages linked by local anchors. Its generated and copied assets live beside it under `dist/bundle.github/`. Keep that directory with the HTML. You can open the HTML for a static preview or paste its body into a README at the same directory level. This output has no reader runtime; code uses preformatted HTML, and authored Mermaid remains source code. Use ZIP's Markdown pages for GitHub's native fenced-code highlighting and Mermaid integration.
+HTML output is `dist/bundle.github.html`, a GitHub-compatible HTML body with a shared sidebar and all pages linked by local anchors. Its generated and copied assets live beside it under `dist/bundle.github/`. Keep that directory with the HTML. Paste its body into a README at the same directory level. This output has no reader runtime; code uses preformatted HTML, and authored Mermaid remains source code. Use ZIP's Markdown pages for GitHub's native fenced-code highlighting and Mermaid integration.
 
 The build does not replace an existing repository README or publish to GitHub. HTML companions are replaced only when the destination directory belongs to a previous dooc GitHub build.
 
 ### Viewer controls in a README
 
-Each page keeps the manifest's hierarchy in a collapsible **Pages** tree. Its current page is marked, ancestor branches start open, and links in branch labels open their pages. Breadcrumbs, an **On this page** heading outline, **Previous**, **Next**, and **Back to top** links provide navigation without the reader runtime. Language links keep the same document selected.
+The manifest's hierarchy appears in a collapsible **Pages** tree. In HTML output, the shared tree sits to the left when there is enough reading space. Page links reveal the destination and close the previous page using native, grouped `details` elements; the tree's open branches stay in place during these jumps. **Back to pages** returns to the tree. On narrow screens, an SVG divider's intrinsic width moves the reading area below the tree. The tree itself can be collapsed. Keep the divider asset with the output.
+
+ZIP output repeats the tree on each separate Markdown page, marks the current page, and opens its ancestor branches. Both formats keep breadcrumbs, an **On this page** heading outline, **Previous**, **Next**, and **Back to top** links. Language links keep the same document selected.
 
 Record pages and embeds offer **Cards** and **List** disclosures. The configured view starts open; readers can open or close either view and expand individual records to inspect their fields and source links. Record titles in List link to their details, and **Back to list** returns to the same group. Embed parameters select fields, filter records, group them and apply sorting at build time. These native disclosures work independently; they are not exclusive tabs or live filtering controls.
 
-GitHub applies its own Markdown styles. The navigation tree is part of the document flow, so it cannot stay fixed beside the page or be resized like the viewer's sidebar. Opening `bundle.github.html` directly shows unstyled HTML, not a preview of GitHub's Markdown presentation.
+GitHub applies its own Markdown styles. The HTML sidebar uses native table alignment rather than custom CSS. It scrolls with the document, and long text continues below it. It has no fixed position, drag resizing, independent scroll area, or synchronized active-page highlight. Closed page titles remain visible as an accordion. Browsers without grouped-disclosure support can leave several pages open. Opening `bundle.github.html` directly shows unstyled HTML, not a preview of GitHub's Markdown presentation.
 
 ### Reference existing source files
 
@@ -74,7 +76,7 @@ This is a reading format for GitHub's Markdown renderer. A single HTML file is o
 | Reader content or behavior | GitHub output |
 | --- | --- |
 | Text, headings, lists, quotes and tables | Static content with section anchors and page navigation |
-| Sidebar and document outline | Collapsible page hierarchy, current-page marker, breadcrumbs, heading links and previous/next navigation |
+| Sidebar and document outline | HTML: shared collapsible sidebar and exclusive page disclosures; ZIP: page tree with current-page marker; both: breadcrumbs, heading links and previous/next navigation |
 | Code and file excerpts | Links to the complete source; ZIP uses fenced code with GitHub highlighting, HTML uses preformatted text |
 | graphth and schemath | Existing deterministic layout exported directly as SVG image files |
 | SVG, draw.io SVG and DXF | Separate SVG images; DXF uses the existing conversion |

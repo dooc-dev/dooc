@@ -1,5 +1,10 @@
 import { unzipSync } from "fflate";
-import { type DefaultTreeAdapterTypes as Html, parseFragment, serialize } from "parse5";
+import {
+    type DefaultTreeAdapterTypes as Html,
+    parseFragment,
+    serialize,
+    serializeOuter,
+} from "parse5";
 import type { CheckDiagnostic } from "./check-types.js";
 import { exportEntries } from "./export.js";
 import {
@@ -28,7 +33,10 @@ export const githubHtml = (entries: readonly ZipEntry[]): { data: string; files:
     );
     const assets = new Set(entries.filter(({ name }) => !pages.has(name)).map(({ name }) => name));
     const pageId = (file: string) => `dooc-${hash(file).slice(0, 16)}`;
-    const sections = [...pages.values()].map(({ name, data }) => {
+    const group = `dooc-pages-${hash([...pages.keys()].join("\n")).slice(0, 16)}`;
+    const navigationId = `${group}-navigation`;
+    const sidebars: string[] = [];
+    const sections = [...pages.values()].map(({ name, data }, index) => {
         const tree = parseFragment(data.toString("utf8"));
         const walk = (node: Html.ParentNode): void => {
             for (const child of node.childNodes) {
@@ -54,13 +62,38 @@ export const githubHtml = (entries: readonly ZipEntry[]): { data: string; files:
             }
         };
         walk(tree);
-        return `<a name="${pageId(name)}"></a>\n${serialize(tree)}`;
+        const heading = tree.childNodes.find(
+            (node): node is Html.Element => "tagName" in node && node.tagName === "h1",
+        );
+        const navigation =
+            heading &&
+            tree.childNodes.find(
+                (node): node is Html.Element => "tagName" in node && node.tagName === "details",
+            );
+        if (navigation) {
+            tree.childNodes.splice(tree.childNodes.indexOf(navigation), 1);
+            if (name === "README.md" || /^locales\/[^/]+\/README\.md$/.test(name))
+                sidebars.push(serializeOuter(navigation));
+        }
+        const back = `<p><a href="#${navigationId}">Back to pages</a></p>`;
+        return `<details name="${group}"${index === 0 ? " open" : ""}><summary><strong>${heading ? serialize(heading) : "Terms"}</strong></summary>\n<a name="${pageId(name)}"></a>\n${back}\n${serialize(tree)}\n${back}\n</details>`;
     });
+    const rule = `${prefix}/assets/reading-width.svg`;
+    // A native float plus a 560px image moves reading content below the tree on narrow screens.
+    const navigation = `<a name="${navigationId}"></a>\n<table align="left"><tr><td valign="top">${sidebars.join("\n")}</td></tr></table>\n<p><img src="${rule}" width="560" height="2" alt=""></p>\n`;
     return {
-        data: `${sections.join("\n\n<hr>\n\n")}\n`,
-        files: entries
-            .filter(({ name }) => !pages.has(name))
-            .map(({ name, data }) => ({ name: `${prefix}/${name}`, data })),
+        data: `${navigation}${sections.join("\n\n")}\n<br clear="all">\n`,
+        files: [
+            ...entries
+                .filter(({ name }) => !pages.has(name))
+                .map(({ name, data }) => ({ name: `${prefix}/${name}`, data })),
+            {
+                name: rule,
+                data: Buffer.from(
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="560" height="2" viewBox="0 0 560 2"><path d="M0 1H560" stroke="#8b949e" stroke-opacity=".3"/></svg>',
+                ),
+            },
+        ],
     };
 };
 

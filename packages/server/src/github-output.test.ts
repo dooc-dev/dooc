@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { unzipSync } from "fflate";
+import { type DefaultTreeAdapterTypes as Html, parseFragment } from "parse5";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { checkSite } from "../../engine/src/compiler/check.js";
 import { fetchPublicFile } from "../../engine/src/compiler/public-file.js";
@@ -84,6 +85,53 @@ it.each([
         expect.objectContaining({ code: "GITHUB_SOURCE_CHANGED", sourceFile: "files/example.ts" }),
     );
     expect(fetchPublicFile).not.toHaveBeenCalled();
+});
+
+it("keeps shared HTML navigation outside exclusive pages and jump targets inside them", async () => {
+    put("dooc.yaml", "defaultLang: eng\nlanguages: [eng, jpn]\ndocs: [guide, other]\n");
+    put("content/other.md", "## Next\n\n## Intro\n\n[Back](content/guide.md#intro)\n");
+    put("locales/jpn/content/guide.md", "## Intro\n\nTranslated guide\n");
+    const bundle = await buildBundle(root, {
+        format: "html",
+        target: "github",
+        urlPreview: "network",
+    });
+    const elements: Html.Element[] = [];
+    const visit = (node: Html.ParentNode) => {
+        for (const child of node.childNodes) {
+            if (!("tagName" in child)) continue;
+            elements.push(child);
+            visit(child);
+        }
+    };
+    visit(parseFragment(String(bundle.data)));
+    const attr = (node: Html.Element, name: string) =>
+        node.attrs.find((entry) => entry.name === name)?.value;
+    const pages = elements.filter((node) => node.tagName === "details" && attr(node, "name"));
+    expect(pages).toHaveLength(4);
+    expect(new Set(pages.map((node) => attr(node, "name"))).size).toBe(1);
+    expect(pages.filter((node) => attr(node, "open") !== undefined)).toEqual([pages[0]]);
+    const anchors = elements.filter((node) => node.tagName === "a" && attr(node, "name"));
+    expect(new Set(anchors.map((node) => attr(node, "name"))).size).toBe(anchors.length);
+    for (const link of elements.filter((node) => attr(node, "href")?.startsWith("#"))) {
+        const name = attr(link, "href")?.slice(1);
+        const target = anchors.find((node) => attr(node, "name") === name);
+        expect(target, name).toBeDefined();
+        if (name?.endsWith("-navigation")) continue;
+        let parent = target?.parentNode;
+        while (parent && !pages.includes(parent as Html.Element))
+            parent = "parentNode" in parent ? parent.parentNode : null;
+        expect(parent, `Jump must reveal its page: ${name}`).toBeDefined();
+    }
+    const sidebar = elements.find(
+        (node) => node.tagName === "table" && attr(node, "align") === "left",
+    );
+    expect(sidebar?.parentNode?.nodeName).toBe("#document-fragment");
+    expect(String(bundle.data).match(/<summary>Pages(?: \(jpn\))?<\/summary>/g)).toHaveLength(2);
+    expect(String(bundle.data)).not.toContain("(current)");
+    expect(String(bundle.data)).toContain('width="560" height="2"');
+    expect(bundle.files?.find((entry) => entry.name.endsWith("/reading-width.svg"))).toBeDefined();
+    expect(String(bundle.data)).not.toMatch(/<script|<style|style=|<iframe/);
 });
 
 it.each([
