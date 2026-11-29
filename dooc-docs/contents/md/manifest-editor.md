@@ -110,3 +110,21 @@ reflects all matches. URL parameters establish the initial view and record
 selection, independently for each embed. These views also work in reader and
 published HTML output. Use `document.format: media/images` to add a semantic
 collection directly to the page tree.
+
+The view icons switch between Grid, List, and Table. The square grid-size button
+shows spaced square boxes with dimensions across its top border. It opens a fixed
+square editor: drag its diagonal grip or use arrow keys to change columns and rows.
+Boxes stay square as they shrink to fit. Beyond six columns or rows, two diagonal
+boxes and a wave replace the dense grid; the dimensions remain exact. **Display** contains the
+title and sorting settings. Page arrows fill the left and right edges of the
+gallery, and the page count sits beside search. Cards separate their header
+actions from the preview with a rule and have no folder footer. Video cards
+keep playback and seeking controls below the video, including on narrow screens.
+List rows keep small previews beside their names, with expansion and download
+actions outside the thumbnail. On phones, one view button cycles Grid, List, and
+Table; Display, Filters, Fields, and Folder use compact icon controls with menus.
+
+Hover or keyboard-focus a document, file, media, term, or external link to preview
+its content without navigating. Previews stay within the viewport and reuse local
+content in offline publications. External previews require network access and
+the destination must permit embedding.

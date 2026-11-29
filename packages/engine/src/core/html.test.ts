@@ -502,13 +502,13 @@ describe("inline references (figures / dictionary)", () => {
             expect(html(`[Model](${url})`, CTX)).toBe(`<p><a href="${href}">Model</a></p>`);
     });
 
-    it("matches encoded file paths and reserves hover previews for SVG", () => {
+    it("matches encoded file paths and keeps previews for every figure type", () => {
         for (const kind of ["svg", "html", "image"] as const) {
             const file = `files/My (model).${kind === "image" ? "png" : kind}`;
             const fig = { ...MODEL_FIG, file, kind };
             const out = html(`[Model](<${file}>)`, { ...CTX, figures: new Map([[fig.name, fig]]) });
             expect(out).toContain(`href="/_files/file/${encodeURIComponent(file)}"`);
-            expect(out.includes('class="figpop"')).toBe(kind === "svg");
+            expect(out).toContain('class="figpop"');
         }
     });
 

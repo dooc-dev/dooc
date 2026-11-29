@@ -2,7 +2,7 @@ import { escapeHtml } from "../../engine/src/core/escape-html.js";
 import { defaultFilePath, localFile } from "../../engine/src/core/files.js";
 import { inFormatFolder } from "../../engine/src/core/format-collections.js";
 import { resourceDownloadHtml, subformatTableHtml } from "../../engine/src/core/html.js";
-import { CHECK_ICON, SUBFORMATS_ICON } from "../../engine/src/core/icons.js";
+import { CHECK_ICON, FOLDER_ICON_PATH, SUBFORMATS_ICON } from "../../engine/src/core/icons.js";
 import { subformatSchemaPath } from "../../engine/src/core/routing.js";
 import {
     matchesSubformatRecord,
@@ -59,7 +59,35 @@ interface State {
     busy: boolean;
     selected?: string;
     openSetting?: string;
+    displayOpen?: boolean;
 }
+const formatIcon = (paths: string): string =>
+    `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const formatGridHtml = (columns: number, rows: number): string => {
+    const condensed = Math.max(columns, rows) > 6;
+    const side = condensed ? 96 : Math.max(columns, rows) * 16;
+    const boxes = condensed
+        ? '<rect x="8" y="8" width="24" height="24"/><path class="format-grid-ellipsis" d="M40 50c8-12 12 12 20 0"/><rect x="64" y="64" width="24" height="24"/>'
+        : Array.from(
+              { length: columns * rows },
+              (_, index) =>
+                  `<rect x="${(side - columns * 16) / 2 + (index % columns) * 16 + 2}" y="${(side - rows * 16) / 2 + Math.floor(index / columns) * 16 + 2}" width="12" height="12"/>`,
+          ).join("");
+    return `<svg class="format-grid-boxes" viewBox="0 0 ${side} ${side}" aria-hidden="true">${boxes}</svg>`;
+};
+const FORMAT_VIEWS = [
+    [
+        "grid",
+        "Grid",
+        '<rect x="3" y="3" width="5" height="5" rx=".5"/><rect x="12" y="3" width="5" height="5" rx=".5"/><rect x="3" y="12" width="5" height="5" rx=".5"/><rect x="12" y="12" width="5" height="5" rx=".5"/>',
+    ],
+    ["list", "List", '<path d="M7 4h10M7 10h10M7 16h10M3 4h.1M3 10h.1M3 16h.1"/>'],
+    [
+        "table",
+        "Table",
+        '<rect x="3" y="3" width="14" height="14" rx="1"/><path d="M3 8h14M3 12h14M8 3v14"/>',
+    ],
+] as const;
 const states = new WeakMap<HTMLElement, State>();
 let nextId = 0;
 const cardPositions = (board: HTMLElement): Map<HTMLElement, DOMRect> =>
@@ -480,6 +508,17 @@ const deleteSubformat = async (
     }
 };
 
+const positionSubformatMenu = (trigger: HTMLElement, popup: HTMLElement): void => {
+    const rect = trigger.getBoundingClientRect();
+    const below = innerHeight - rect.bottom;
+    const above = below < 240 && rect.top > below;
+    Object.assign(popup.style, {
+        left: `${Math.max(8, Math.min(rect.left, innerWidth - popup.offsetWidth - 8))}px`,
+        maxHeight: `${Math.max(80, Math.min(360, (above ? rect.top : below) - 12))}px`,
+        top: above ? "auto" : `${rect.bottom + 4}px`,
+        bottom: above ? `${innerHeight - rect.top + 4}px` : "auto",
+    });
+};
 const mountSubformatMenu = (
     trigger: HTMLButtonElement,
     popup: HTMLElement,
@@ -493,18 +532,10 @@ const mountSubformatMenu = (
             return;
         }
         popup.showPopover();
-        const rect = trigger.getBoundingClientRect();
-        const below = innerHeight - rect.bottom;
-        const above = below < 240 && rect.top > below;
-        Object.assign(popup.style, {
-            left: `${Math.max(8, Math.min(rect.left, innerWidth - popup.offsetWidth - 8))}px`,
-            maxHeight: `${Math.max(80, Math.min(360, (above ? rect.top : below) - 12))}px`,
-            top: above ? "auto" : `${rect.bottom + 4}px`,
-            bottom: above ? `${innerHeight - rect.top + 4}px` : "auto",
-        });
+        positionSubformatMenu(trigger, popup);
         trigger.setAttribute("aria-expanded", "true");
         (
-            popup.querySelector<HTMLElement>('[aria-checked="true"]') ??
+            popup.querySelector<HTMLElement>('[aria-checked="true"], [aria-pressed="true"]') ??
             popup.querySelector("button:not(:disabled)")
         )?.focus();
     });
@@ -514,6 +545,9 @@ const mountSubformatMenu = (
         if (popup.isConnected) onToggle?.(open);
     });
     popup.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") trigger.focus();
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)
+            return;
         const options = [...popup.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
         const index = options.indexOf(document.activeElement as HTMLButtonElement);
         if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
@@ -527,7 +561,6 @@ const mountSubformatMenu = (
                         options.length;
             options[next]?.focus();
         }
-        if (event.key === "Escape") trigger.focus();
     });
 };
 
@@ -761,7 +794,17 @@ const render = (
     const empty = root.querySelector<HTMLElement>("[data-resource-empty]");
     if (empty) empty.hidden = records.length > 0;
     const count = root.querySelector("[data-resource-count]");
-    if (count) count.textContent = String(filteredRecords.length);
+    const paged = collection.resource && view.view === "grid";
+    if (count) {
+        count.classList.toggle("format-page-count", !!paged);
+        count.textContent = paged
+            ? `${records.length ? view.page + 1 : 0} / ${records.length ? pageCount : 0}`
+            : String(filteredRecords.length);
+        if (count instanceof HTMLElement)
+            count.title = paged
+                ? `${t("Pagination")}: ${count.textContent} · ${view.page * pageSize + (records.length ? 1 : 0)}–${Math.min((view.page + 1) * pageSize, filteredRecords.length)} / ${filteredRecords.length}`
+                : "";
+    }
     const controls =
         root.querySelector<HTMLElement>(".subformat-controls") ?? document.createElement("div");
     controls.className = "subformat-controls";
@@ -769,6 +812,61 @@ const render = (
     else root.querySelector(".resource-toolbar")?.append(controls);
     const openSetting = state.openSetting;
     controls.replaceChildren();
+    if (board.parentElement?.classList.contains("format-gallery"))
+        board.parentElement.replaceWith(board);
+    let settingsHost = controls;
+    if (collection.resource) {
+        const switcher = document.createElement("div");
+        switcher.className = "format-view-switch";
+        switcher.setAttribute("role", "group");
+        switcher.setAttribute("aria-label", t("View"));
+        for (const [key, label, paths] of FORMAT_VIEWS) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.dataset.formatView = key;
+            button.title = t(label);
+            button.setAttribute("aria-label", t(label));
+            button.setAttribute(
+                "aria-pressed",
+                String(view.view === key || (key === "grid" && view.view === "card")),
+            );
+            button.innerHTML = formatIcon(paths);
+            button.onclick = () => {
+                view.view = key;
+                render(root, board, state, collection, words);
+                controls.querySelector<HTMLElement>(`[data-format-view="${key}"]`)?.focus();
+            };
+            switcher.append(button);
+        }
+        const currentView = Math.max(
+            0,
+            FORMAT_VIEWS.findIndex(([key]) => key === view.view),
+        );
+        const cycle = document.createElement("button");
+        const currentViewOption = FORMAT_VIEWS[currentView] ?? FORMAT_VIEWS[0];
+        cycle.type = "button";
+        cycle.className = "format-view-cycle";
+        cycle.dataset.formatViewCycle = "";
+        cycle.title = `${t("View")}: ${t(currentViewOption[1])}`;
+        cycle.setAttribute("aria-label", cycle.title);
+        cycle.innerHTML = formatIcon(currentViewOption[2]);
+        cycle.onclick = () => {
+            view.view = FORMAT_VIEWS[currentView + 1]?.[0] ?? "grid";
+            render(root, board, state, collection, words);
+            controls.querySelector<HTMLElement>("[data-format-view-cycle]")?.focus();
+        };
+        switcher.append(cycle);
+        controls.append(switcher);
+        const display = document.createElement("div");
+        display.className = "format-display-settings";
+        display.innerHTML = `<button type="button" data-format-display aria-label="${t("Display")}" title="${t("Display")}" aria-haspopup="dialog" aria-expanded="false" aria-controls="format-display-${state.id}">${formatIcon('<path d="M3 6h4m6 0h4M3 14h8m4 0h2"/><circle cx="10" cy="6" r="3"/><circle cx="13" cy="14" r="2"/>')}<span>${t("Display")}</span></button><div class="subformat-picker-menu format-display-fields" id="format-display-${state.id}" popover="auto" role="dialog" aria-label="${t("Display")}"></div>`;
+        controls.append(display);
+        settingsHost = display.lastElementChild as HTMLElement;
+        mountSubformatMenu(display.firstElementChild as HTMLButtonElement, settingsHost, (open) => {
+            state.displayOpen = open;
+        });
+        if (state.displayOpen) settingsHost.showPopover();
+    }
     if (!collection.resource && !root.querySelector("[data-subformat-trigger]:not([hidden])")) {
         const schemaLink = document.createElement("a");
         schemaLink.className = "subformat-schema-link";
@@ -819,13 +917,14 @@ const render = (
         },
     ];
     for (const { key, fields } of settings) {
+        if (collection.resource && key === "view") continue;
         const control = document.createElement("div");
         control.className = "subformat-control";
         const label = key === "view" ? t("View") : key.replaceAll("_", " ");
         const id = `subformat-${state.id}-${collection.ext}-${key}`;
         const current = fields.find((field) => field.name === view[key])?.title ?? t("File name");
         control.innerHTML = `<span class="subformat-control-label" id="${id}-label">${label}</span><button type="button" data-subformat-setting="${key}" aria-labelledby="${id}-label ${id}-value" aria-haspopup="menu" aria-expanded="false" aria-controls="${id}-menu"${state.busy ? " disabled" : ""}><span id="${id}-value">${escapeHtml(current)}</span><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button><div class="subformat-picker-menu subformat-setting-menu" id="${id}-menu" popover="auto" role="menu" aria-label="${label}"></div>`;
-        controls.append(control);
+        settingsHost.append(control);
         const trigger = control.querySelector("button") as HTMLButtonElement;
         const popup = control.querySelector("[popover]") as HTMLElement;
         const defaultValue =
@@ -928,7 +1027,7 @@ const render = (
     if (collection.resource) {
         const folderControl = document.createElement("label");
         folderControl.className = "subformat-control format-folder";
-        folderControl.innerHTML = `<span class="subformat-control-label">${t("Folder")}</span>`;
+        folderControl.innerHTML = `<span class="subformat-control-label">${t("Folder")}</span><span class="format-folder-icon" aria-hidden="true">${formatIcon(`<path d="${FOLDER_ICON_PATH}"/><path d="m7 10 3 3 3-3"/>`)}</span>`;
         const folders = new Set<string>();
         for (const record of collection.records) {
             const parts = record.file.split("/").slice(0, -1);
@@ -937,9 +1036,12 @@ const render = (
         }
         const folder = document.createElement("select");
         folder.dataset.formatFolder = "";
+        folder.setAttribute("aria-label", t("Folder"));
         folder.add(new Option(t("All folders"), "."));
         for (const name of [...folders].sort()) folder.add(new Option(name, name));
         folder.value = view.folder ?? ".";
+        folder.title = `${t("Folder")}: ${folder.selectedOptions[0]?.textContent}`;
+        folderControl.dataset.active = String(folder.value !== ".");
         folder.onchange = () => {
             view.folder = folder.value;
             view.page = 0;
@@ -951,57 +1053,128 @@ const render = (
         folderControl.append(folder);
         controls.append(folderControl);
         if (view.view === "grid") {
-            for (const [key, label] of [
-                ["columns", "Columns"],
-                ["rows", "Rows"],
-            ] as const) {
-                const control = document.createElement("label");
-                control.className = "subformat-control format-dimension";
-                control.innerHTML = `<span class="subformat-control-label">${t(label)}</span>`;
-                const input = document.createElement("input");
-                input.type = "number";
-                input.required = true;
-                input.min = "1";
-                input.max = "12";
-                input.value = String(view[key]);
-                input.dataset.formatDimension = key;
-                input.onchange = () => {
-                    if (!input.checkValidity()) {
-                        input.reportValidity();
-                        return;
-                    }
-                    view[key] = Number(input.value);
-                    view.page = 0;
-                    render(root, board, state, collection, words);
-                    controls
-                        .querySelector<HTMLElement>(`[data-format-dimension="${key}"]`)
-                        ?.focus({ preventScroll: true });
-                };
-                control.append(input);
-                controls.append(control);
-            }
+            const layout = document.createElement("div");
+            layout.className = "format-layout";
+            layout.innerHTML = `<button type="button" data-format-layout aria-label="${t("Grid layout")}: ${view.columns} × ${view.rows}" title="${t("Grid layout")}: ${view.columns} × ${view.rows}" aria-haspopup="dialog" aria-expanded="false" aria-controls="format-layout-${state.id}"><span class="format-layout-count">${view.columns}×${view.rows}</span>${formatGridHtml(view.columns ?? 3, view.rows ?? 2)}</button><div class="subformat-picker-menu format-layout-popover" id="format-layout-${state.id}" popover="auto" role="dialog" aria-label="${t("Grid layout")}"><fieldset class="format-grid-size"><legend><output aria-live="polite"></output></legend><button type="button" data-format-grid-resize aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" title="${t("Drag or use arrow keys to resize the grid")}"></button></fieldset></div>`;
+            controls.append(layout);
+            const trigger = layout.querySelector("button") as HTMLButtonElement;
+            const popup = layout.querySelector("[popover]") as HTMLElement;
+            const resize = layout.querySelector("[data-format-grid-resize]") as HTMLButtonElement;
+            const size = layout.querySelector("output") as HTMLOutputElement;
+            let columns = view.columns ?? 3;
+            let rows = view.rows ?? 2;
+            const draw = () => {
+                size.textContent = `${columns} × ${rows}`;
+                resize.setAttribute(
+                    "aria-label",
+                    `${t("Columns")}: ${columns}, ${t("Rows")}: ${rows}`,
+                );
+                resize.innerHTML = `${formatGridHtml(columns, rows)}<span class="format-grid-grip">${formatIcon('<path d="m8 16 8-8m-2 8 2-2"/>')}</span>`;
+            };
+            const apply = () => {
+                if (columns === view.columns && rows === view.rows) return;
+                view.columns = columns;
+                view.rows = rows;
+                view.page = 0;
+                popup.hidePopover();
+                render(root, board, state, collection, words);
+                controls.querySelector<HTMLButtonElement>("[data-format-layout]")?.click();
+                controls.querySelector<HTMLElement>("[data-format-grid-resize]")?.focus();
+            };
+            let drag:
+                | { id: number; x: number; y: number; columns: number; rows: number }
+                | undefined;
+            const finish = (commit: boolean) => {
+                if (!drag) return;
+                const { id } = drag;
+                drag = undefined;
+                if (resize.hasPointerCapture(id)) resize.releasePointerCapture(id);
+                if (commit) apply();
+                else {
+                    columns = view.columns ?? 3;
+                    rows = view.rows ?? 2;
+                    draw();
+                }
+            };
+            resize.onpointerdown = (event) => {
+                if (drag || event.button !== 0) return;
+                event.preventDefault();
+                resize.focus();
+                drag = { id: event.pointerId, x: event.clientX, y: event.clientY, columns, rows };
+                resize.setPointerCapture(event.pointerId);
+            };
+            resize.onpointermove = (event) => {
+                if (!drag || event.pointerId !== drag.id) return;
+                if (!event.buttons) return finish(false);
+                columns = Math.min(
+                    12,
+                    Math.max(1, drag.columns + Math.round((event.clientX - drag.x) / 16)),
+                );
+                rows = Math.min(
+                    12,
+                    Math.max(1, drag.rows + Math.round((event.clientY - drag.y) / 16)),
+                );
+                draw();
+            };
+            resize.onpointerup = (event) => {
+                if (event.pointerId === drag?.id) finish(true);
+            };
+            resize.onpointercancel = resize.onlostpointercapture = () => finish(false);
+            resize.onkeydown = (event) => {
+                if (event.key === "Escape") return finish(false);
+                if (!event.key.startsWith("Arrow")) return;
+                event.preventDefault();
+                event.stopPropagation();
+                columns = Math.min(
+                    12,
+                    Math.max(
+                        1,
+                        columns +
+                            (event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0),
+                    ),
+                );
+                rows = Math.min(
+                    12,
+                    Math.max(
+                        1,
+                        rows + (event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0),
+                    ),
+                );
+                draw();
+                apply();
+            };
+            draw();
+            mountSubformatMenu(trigger, popup);
             const paging = document.createElement("div");
-            paging.className = "format-pagination";
+            paging.className = "format-gallery";
+            board.before(paging);
+            paging.append(board);
             for (const direction of [-1, 1]) {
                 const button = document.createElement("button");
                 button.type = "button";
-                button.textContent = t(direction < 0 ? "Previous" : "Next");
+                button.dataset.formatPage = String(direction);
+                button.title = t(direction < 0 ? "Previous" : "Next");
+                button.setAttribute("aria-label", button.title);
+                button.innerHTML = formatIcon(
+                    direction < 0 ? '<path d="m12 5-5 5 5 5"/>' : '<path d="m8 5 5 5-5 5"/>',
+                );
                 button.disabled = direction < 0 ? view.page === 0 : view.page === pageCount - 1;
                 button.onclick = () => {
                     view.page = (view.page ?? 0) + direction;
                     render(root, board, state, collection, words);
+                    board.scrollTo({ top: 0, left: 0 });
+                    const next =
+                        root.querySelector<HTMLButtonElement>(
+                            `[data-format-page="${direction}"]:enabled`,
+                        ) ?? root.querySelector<HTMLButtonElement>("[data-format-page]:enabled");
+                    (next ?? board).focus({ preventScroll: true });
                 };
-                paging.append(button);
-                if (direction < 0) {
-                    const status = document.createElement("span");
-                    status.setAttribute("role", "status");
-                    status.textContent = `${view.page + 1} / ${pageCount}`;
-                    paging.append(status);
-                }
+                if (direction < 0) paging.prepend(button);
+                else paging.append(button);
             }
-            controls.append(paging);
         }
     }
+
     if (view.view === "list" || view.view === "table") {
         const parameters = orderedFields.filter(
             (field) => view.view === "table" || field.name !== titleField,
@@ -1009,6 +1182,11 @@ const render = (
         const trigger = document.createElement("button");
         trigger.type = "button";
         trigger.textContent = t("Fields");
+        if (collection.resource) {
+            trigger.innerHTML = `${formatIcon(FORMAT_VIEWS[2][2])}<span class="format-control-text">${t("Fields")}</span>`;
+            trigger.title = t("Fields");
+            trigger.setAttribute("aria-label", t("Fields"));
+        }
         trigger.dataset.subformatParameters = "";
         trigger.disabled = state.busy || !parameters.length;
         trigger.setAttribute("aria-haspopup", "menu");
@@ -1098,6 +1276,15 @@ const render = (
     filterButton.type = "button";
     filterButton.dataset.subformatFilters = "";
     filterButton.textContent = `${t("Filters")}${filters.length ? ` (${filters.length})` : ""}`;
+    if (collection.resource) {
+        filterButton.innerHTML = `${formatIcon('<path d="M3 5h14l-5 6v5l-4 2v-7Z"/>')}<span class="format-control-text">${t("Filters")}</span>${filters.length ? `<span class="format-filter-count">${filters.length}</span>` : ""}`;
+        filterButton.title = t("Filters");
+        filterButton.setAttribute(
+            "aria-label",
+            `${t("Filters")}${filters.length ? ` (${filters.length})` : ""}`,
+        );
+        filterButton.setAttribute("aria-haspopup", "dialog");
+    }
     filterButton.disabled = state.busy || !collection.fields.length;
     filterButton.setAttribute("aria-expanded", String(openSetting === "filters"));
     filterButton.setAttribute("aria-controls", `subformat-${state.id}-filters`);
@@ -1110,6 +1297,12 @@ const render = (
         )?.focus();
     });
     controls.append(filterButton);
+    const displayPopup = controls.querySelector<HTMLElement>(".format-display-fields:popover-open");
+    if (displayPopup)
+        positionSubformatMenu(
+            controls.querySelector<HTMLElement>("[data-format-display]") as HTMLElement,
+            displayPopup,
+        );
     root.querySelector(":scope > .subformat-filters")?.remove();
     if (openSetting === "filters") {
         const form = document.createElement("form");
@@ -1117,7 +1310,10 @@ const render = (
         form.className = "subformat-filters";
         form.setAttribute("aria-label", t("Filters"));
         form.innerHTML = `<p>${t("Match all conditions")}</p><div data-filter-rows></div><div class="subformat-filter-actions"><button type="button" data-filter-add>${t("Add filter")}</button><button type="submit">${t("Apply filters")}</button><button type="button" data-filter-clear>${t("Clear")}</button></div><p class="err" role="alert"></p>`;
-        root.insertBefore(form, board);
+        root.insertBefore(
+            form,
+            board.parentElement?.classList.contains("format-gallery") ? board.parentElement : board,
+        );
         const rows = form.querySelector("[data-filter-rows]") as HTMLElement;
         const add = form.querySelector("[data-filter-add]") as HTMLButtonElement;
         const addRow = ([name, value, operator = "eq"]: SubformatFilter): void => {
@@ -1191,6 +1387,22 @@ const render = (
             render(root, board, state, collection, words);
             controls.querySelector<HTMLElement>("[data-subformat-filters]")?.focus();
         });
+        if (collection.resource) {
+            form.classList.add("subformat-picker-menu", "format-filter-popover");
+            form.popover = "auto";
+            form.setAttribute("role", "dialog");
+            form.addEventListener("beforetoggle", (event) => {
+                if ((event as ToggleEvent).newState === "closed" && form.isConnected) {
+                    state.openSetting = undefined;
+                    filterButton.setAttribute("aria-expanded", "false");
+                }
+            });
+            form.addEventListener("keydown", (event) => {
+                if (event.key === "Escape") filterButton.focus();
+            });
+            form.showPopover();
+            positionSubformatMenu(filterButton, form);
+        }
     }
     if (
         !embedded &&
@@ -1413,6 +1625,7 @@ const render = (
         return;
     }
     board.innerHTML = '<div class="subformat-columns"></div>';
+    let previewId = 0;
     const columns = board.querySelector(".subformat-columns") as HTMLElement;
     const writable =
         !embedded &&
@@ -1587,6 +1800,8 @@ const render = (
             const recordKey = collection.resource ? JSON.stringify(record.data) : record.file;
             const card = document.createElement("article");
             card.className = "subformat-card";
+            const gallery = collection.resource && view.view !== "list";
+            if (gallery) card.classList.add("format-card");
             if (view.view === "list") {
                 card.classList.add("subformat-list-record");
                 card.setAttribute("role", "listitem");
@@ -1607,6 +1822,7 @@ const render = (
                 (field) =>
                     field !== grouping &&
                     field.name !== titleField &&
+                    (!gallery || !["format", "folder"].includes(field.name)) &&
                     Object.hasOwn(record.data, field.name),
             );
             const pulldowns = editable
@@ -1625,8 +1841,10 @@ const render = (
                           .filter((field) => typeof record.data[field.name] !== "object")
                           .sort((a, b) => Number(!!b.format) - Number(!!a.format))
                           .slice(0, 3);
-            const summaryHtml = `<dl class="subformat-card-meta">${summary.map((field) => fieldHtml(field.title, record.data[field.name])).join("")}</dl>`;
-            const expanded = state.expanded.has(recordKey);
+            const summaryHtml = gallery
+                ? ""
+                : `<dl class="subformat-card-meta">${summary.map((field) => fieldHtml(field.title, record.data[field.name])).join("")}</dl>`;
+            const expanded = state.expanded.has(recordKey) && (!gallery || fields.length > 0);
             const detailsId = `subformat-${state.id}-details-${encodeURIComponent(recordKey)}`;
             const references = record.references ?? [];
             const referencesId = `subformat-${state.id}-references-${encodeURIComponent(recordKey)}`;
@@ -1642,11 +1860,55 @@ const render = (
                 .map((field) => fieldHtml(field.title, record.data[field.name]))
                 .join("")}</dl></div>`;
             const copy = card.querySelector(".subformat-card-copy") as HTMLButtonElement;
+            const tools = card.querySelector(".subformat-card-tools") as HTMLElement;
+            let heading = card.querySelector("h3") as HTMLElement;
+            if (gallery) {
+                const header = document.createElement("header");
+                header.className = "format-card-header";
+                const format = document.createElement("span");
+                format.className = "format-card-format";
+                format.textContent = String(record.data.format);
+                tools.querySelector(".subformat-card-file")?.remove();
+                header.append(heading, format, tools);
+                card.prepend(header);
+                heading
+                    .querySelector<HTMLElement>(".subformat-card-open")
+                    ?.setAttribute("title", record.file);
+                heading = header;
+            }
             const preview = state.previews.get(JSON.stringify(record.data));
-            if (preview && view.view !== "list") {
+            if (preview) {
                 const element = preview.cloneNode(true) as HTMLElement;
                 element.className = "format-preview";
-                card.querySelector("h3")?.after(element);
+                if (view.view === "list") {
+                    card.classList.add("format-list-record");
+                    element.classList.add("format-list-preview");
+                    element.inert = true;
+                    for (const video of element.querySelectorAll("video")) {
+                        video.controls = false;
+                    }
+                }
+                if (collection.resource) {
+                    for (const source of element.querySelectorAll<HTMLElement>(
+                        ".downloadable-resource",
+                    )) {
+                        const actions = source.querySelector(":scope > .resource-download-tools");
+                        if (!actions) continue;
+                        source.id = `format-${state.id}-preview-${++previewId}`;
+                        const expand = actions.querySelector<HTMLElement>("[data-resource-expand]");
+                        if (expand) {
+                            expand.dataset.resourceExpand = source.id;
+                            expand.setAttribute("aria-controls", source.id);
+                        }
+                        tools.append(...actions.children);
+                        actions.remove();
+                    }
+                    for (const download of element.querySelectorAll(
+                        ".codeblk-head > [data-resource-download]",
+                    ))
+                        tools.append(download);
+                }
+                heading.after(element);
             }
             if (
                 !collection.resource &&
@@ -1696,8 +1958,8 @@ const render = (
             const details = card.querySelector<HTMLElement>(
                 ".subformat-card-details",
             ) as HTMLElement;
-            const meta = card.querySelector<HTMLElement>(".subformat-card-meta") as HTMLElement;
-            if (view.view === "list") {
+            const meta = card.querySelector<HTMLElement>(".subformat-card-meta");
+            if (view.view === "list" && meta) {
                 const file = card.querySelector(".subformat-card-file") as HTMLElement;
                 file.textContent = record.file;
                 details.prepend(file);
@@ -1705,14 +1967,15 @@ const render = (
                 meta.setAttribute("role", "region");
                 meta.setAttribute("aria-label", `${t("Parameters")}: ${title}`);
             }
-            meta.hidden = expanded;
+            if (meta) meta.hidden = expanded;
             const toggle = card.querySelector<HTMLButtonElement>(
                 ".subformat-card-toggle",
             ) as HTMLButtonElement;
+            if (gallery && !fields.length) toggle.hidden = true;
             toggle.addEventListener("click", () => {
                 const expanded = details.hidden;
                 details.hidden = !expanded;
-                meta.hidden = expanded;
+                if (meta) meta.hidden = expanded;
                 if (expanded) state.expanded.add(recordKey);
                 else state.expanded.delete(recordKey);
                 toggle.setAttribute("aria-expanded", String(expanded));

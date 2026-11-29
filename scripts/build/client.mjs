@@ -45,7 +45,6 @@ export const buildBrowserWorkspace = (options = {}) =>
         ...browserBuild,
         entryPoints: [fileURLToPath(new URL("packages/frontend/src/workspace-worker.ts", root))],
         outfile: fileURLToPath(new URL("dist/workspace-worker.global.js", root)),
-        define: { DOOC_READ_ONLY: "false", DOOC_MCP: "false" },
         ...options,
     });
 
@@ -74,20 +73,4 @@ export const buildMcpClient = (options = {}) =>
     });
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1])
-    await Promise.all([
-        buildBrowserWorkspace(),
-        buildBrowserWorkspace({
-            define: { DOOC_READ_ONLY: "true", DOOC_MCP: "false" },
-            outfile: fileURLToPath(new URL("dist/workspace-reader-worker.global.js", root)),
-        }),
-        buildBrowserWorkspace({
-            define: { DOOC_READ_ONLY: "false", DOOC_MCP: "true" },
-            outfile: fileURLToPath(new URL("dist/workspace-mcp-worker.global.js", root)),
-        }),
-        buildBrowserWorkspace({
-            define: { DOOC_READ_ONLY: "true", DOOC_MCP: "true" },
-            outfile: fileURLToPath(new URL("dist/workspace-reader-mcp-worker.global.js", root)),
-        }),
-        buildClientEntry(),
-        buildMcpClient(),
-    ]);
+    await Promise.all([buildBrowserWorkspace(), buildClientEntry(), buildMcpClient()]);

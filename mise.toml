@@ -7,10 +7,12 @@ bun = "1.4.4"
 description = "Run editor and reader on separate ports with hot reload and a shared playground"
 dir = "{{config_root}}"
 usage = '''
-flag "--editor-port <port>" default="2000"
-flag "--reader-port <port>" default="2001"
+flag "--editor-port <port>" default="2000" help="Editor port (also --port)" {
+  alias "--port"
+}
+flag "--reader-port <port>" help="Reader port (defaults to editor port + 1)"
 '''
-run = 'node --import tsx scripts/dev-live.ts all "$usage_editor_port" "$usage_reader_port"'
+run = 'node --import tsx scripts/dev-live.ts all "$usage_editor_port" ${usage_reader_port+"$usage_reader_port"}'
 
 [tasks.editor]
 description = "Run the development editor with its MCP and workspace server"

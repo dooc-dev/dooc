@@ -146,12 +146,13 @@ export const mountResourceDownloads = (
  */
 export const mountResourceExpand = (): void => {
     document.addEventListener("click", (event) => {
-        const source =
+        const trigger =
             event.target instanceof Element
-                ? event.target
-                      .closest("[data-resource-expand]")
-                      ?.closest<HTMLElement>(".downloadable-resource")
+                ? event.target.closest<HTMLElement>("[data-resource-expand]")
                 : null;
+        const source = trigger?.dataset.resourceExpand
+            ? document.getElementById(trigger.dataset.resourceExpand)
+            : trigger?.closest<HTMLElement>(".downloadable-resource");
         if (!source) return;
         const dialog = document.createElement("dialog");
         dialog.className = "resource-modal";
@@ -159,8 +160,9 @@ export const mountResourceExpand = (): void => {
             '<div class="resource-stage"></div><div class="resource-surface" tabindex="0" role="region" aria-label="Image preview"></div><div class="resource-modal-bar"><output>100%</output><button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="reset" aria-label="Reset zoom">100%</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button><button data-close type="button" class="resource-download resource-expand" title="Close" aria-label="Close"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>';
         const [stage, surface, bar] = dialog.children as unknown as HTMLElement[];
         if (!stage || !surface || !bar) return;
+        surface.hidden = !!source.querySelector("video, audio");
         // The copy keeps the inline layout width; 100% is that layout scaled to fit the dialog.
-        stage.style.width = `${source.getBoundingClientRect().width}px`;
+        stage.style.width = `${surface.hidden || source.closest(".format-list-preview") ? Math.min(960, innerWidth - 96) : source.getBoundingClientRect().width}px`;
         for (const node of source.children)
             if (!node.classList.contains("resource-download-tools"))
                 stage.append(node.cloneNode(true));
@@ -181,7 +183,7 @@ export const mountResourceExpand = (): void => {
             const fit = Math.min(
                 (dialog.clientWidth - 48) / stage.offsetWidth,
                 (dialog.clientHeight - 48) / stage.offsetHeight,
-                4,
+                surface.hidden ? 1 : 4,
             );
             stage.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${fit * zoom})`;
             surface.style.cursor = points.size ? "grabbing" : zoom === 1 ? "" : "grab";
@@ -290,6 +292,11 @@ export const mountResourceExpand = (): void => {
         });
         dialog.addEventListener("keydown", (event) => {
             if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+            if (
+                event.target instanceof Element &&
+                event.target.closest("input, select, video, audio")
+            )
+                return;
             if (["+", "=", "-", "0", "Home"].includes(event.key)) {
                 setZoom(
                     event.key === "0" || event.key === "Home"

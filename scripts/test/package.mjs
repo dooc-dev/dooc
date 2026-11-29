@@ -15,6 +15,11 @@ try {
     );
     const paths = packed.files.map((file) => file.path);
     assert.deepEqual(
+        paths.filter((path) => /^dist\/workspace-.*worker\.global\.js$/.test(path)),
+        ["dist/workspace-worker.global.js"],
+        "Worker modes must share one bundled body",
+    );
+    assert.deepEqual(
         paths.filter((path) => !path.startsWith("dist/")),
         ["LICENSE", "README.md", "package.json"],
         "Only runtime files and package metadata may be published",

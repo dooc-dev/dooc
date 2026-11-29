@@ -1,5 +1,7 @@
 # Edit this page
 
+Return to the [playground home](contents/md/start.md) for the page directory.
+
 Change this paragraph and watch the preview. Try **bold**, *emphasis*, `inline code`, and a [link to the forms](contents/md/form-controls.md). Follow [a heading](contents/md/playground.md#format-and-validate), [a figure](contents/svg/workflow.svg), and the [workspace term](contents/termth/workspace.termth).
 
 > Use split view to compare themes or branches while editing the same source.
@@ -60,3 +62,31 @@ Edit the embedded source file and inspect its other uses in Library.
 ![Theme-aware figure](contents/svg/workflow.svg)
 
 ![Reusable Markdown fragment](contents/md/fragment.md)
+
+## Level 2 heading
+
+Compare the heading sizes and spacing. Fold this section to hide levels 3 through 6 together.
+
+### Level 3 heading
+
+This subsection belongs to the level 2 heading above.
+
+#### Level 4 heading
+
+Smaller headings have less space above them.
+
+##### Level 5 heading
+
+The link button copies this section's URL; the arrow folds its content.
+
+###### Level 6 heading
+
+This is the deepest heading level. Try folding the same hierarchy in the source editor.
+
+## Another level 2 heading
+
+This sibling stays visible when the previous level 2 section is folded.
+
+# Another top-level heading
+
+This heading stays visible when the first top-level section is folded.

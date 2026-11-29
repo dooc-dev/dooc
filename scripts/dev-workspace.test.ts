@@ -1,14 +1,24 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+    existsSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { checkSite } from "../packages/engine/src/compiler/check.js";
 import { loadCodeLanguages } from "../packages/engine/src/compiler/code-languages.js";
-import { compileSite } from "../packages/engine/src/compiler/compile.js";
+import { collectDocLinks, compileSite } from "../packages/engine/src/compiler/compile.js";
 import { exportEntries } from "../packages/engine/src/compiler/export.js";
 import { walkBlocks } from "../packages/engine/src/core/blocks.js";
+import { FORMAT_TRAITS } from "../packages/engine/src/core/format-collections.js";
+import { docHref } from "../packages/engine/src/core/routing.js";
 import { createDocumentVersions } from "../packages/server/src/document-versions.js";
 import { createDevWorkspace, syncDevWorkspace } from "./dev-workspace.js";
 
@@ -104,6 +114,47 @@ it("generates a complete feature playground and resets only the selected workspa
         expect(report.languages).toEqual(expect.arrayContaining(["eng", "jpn", "zho"]));
         const site = compileSite(root);
         expect(site.errors).toEqual([]);
+        const home = site.docs.find((doc) => doc.root);
+        expect(home?.file).toBe("contents/md/start.md");
+        expect(home && docHref(site.docs, home.id)).toBe("/");
+        const sections = site.docs.filter((doc) => doc.parent === home?.id);
+        expect(sections.map((doc) => doc.title)).toEqual([
+            "Documents",
+            "Features",
+            "Project delivery",
+            "Formats",
+            "Library",
+        ]);
+        const homeLinks = collectDocLinks(before).map((url) => url.split("#")[0]);
+        expect(
+            site.docs
+                .filter(
+                    (doc) => doc.file.endsWith(".md") && !doc.root && !homeLinks.includes(doc.file),
+                )
+                .map((doc) => doc.file),
+        ).toEqual([]);
+        for (const lang of ["jpn", "zho"]) {
+            const translated = readFileSync(
+                join(root, `locales/${lang}/contents/md/start.md`),
+                "utf8",
+            );
+            for (const section of sections)
+                expect(collectDocLinks(translated), `${lang}: ${section.title}`).toContain(
+                    section.file,
+                );
+        }
+        const formats = sections.find((doc) => doc.title === "Formats");
+        expect(
+            site.docs.filter((doc) => doc.parent === formats?.id).map((doc) => doc.format),
+        ).toEqual(["all", ...Object.keys(FORMAT_TRAITS)]);
+        expect(site.docs.map((doc) => doc.library)).toEqual(
+            expect.arrayContaining(["urls", "url-previews", "skills"]),
+        );
+        const features = site.docs.find((doc) => doc.subformat?.ext === "feature")?.subformat;
+        const featureFiles = readdirSync(new URL("../dooc-docs/contents/feature/", import.meta.url))
+            .filter((file) => file.endsWith(".feature"))
+            .map((file) => `contents/feature/${file}`);
+        expect(features?.records.map((record) => record.file).sort()).toEqual(featureFiles.sort());
         expect(site.docs.find((doc) => doc.url === testPageUrl)?.title).toBe("Iframe test page");
         expect(new Set(site.subformats?.map((format) => format.format))).toEqual(
             new Set(["json", "yaml", "toml"]),
@@ -131,6 +182,10 @@ it("generates a complete feature playground and resets only the selected workspa
                 "contents/task/first.task",
                 "contents/md/atlas.md",
                 "contents/md/atlas-records.md",
+                "contents/md/features.md",
+                "contents/md/collections.md",
+                "contents/md/library.md",
+                "skills/review-playground/SKILL.md",
                 "contents/dxf/mounting-plate.dxf",
                 "contents/svg/hosting.drawio.svg",
                 "locales/jpn/contents/md/start.md",

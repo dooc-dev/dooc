@@ -30,7 +30,7 @@ Reader-provided plugins are listed separately from installed ZIP packages. To tr
 
 ## MCP and export
 
-The development task starts editor MCP at `http://localhost:2000/mcp` and reader MCP at `http://localhost:2001/mcp`. Editor MCP includes editing tools; reader MCP exposes read tools only and rejects writes. Connect your MCP client to the endpoint with the permissions you need. Open **MCP connection** for the browser connection options. Connecting an external assistant is a separate action; the sample contains no assistant credentials.
+The development task prints the editor and reader MCP URLs. Their default ports are 2000 and 2001; `--port 4900` changes them to 4900 and 4901. Editor MCP includes editing tools; reader MCP exposes read tools only and rejects writes. Connect your MCP client to the endpoint with the permissions you need. Open **MCP connection** for the browser connection options. Connecting an external assistant is a separate action; the sample contains no assistant credentials.
 
 From the repository checkout, archive the generated workspace or build a reader:
 

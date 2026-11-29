@@ -1,10 +1,16 @@
 import { createServer } from "node:http";
+import { runInNewContext } from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
 import { clientAssets, staticClientHandler } from "./static-client.js";
 
 vi.mock("./assets.js", () => ({
     prebuilt: true,
-    readReaderAsset: (name: string) => Buffer.from(name),
+    readReaderAsset: (name: string) =>
+        Buffer.from(
+            name === "workspace-worker.global.js"
+                ? "({ readOnly: DOOC_READ_ONLY, mcp: DOOC_MCP })"
+                : name,
+        ),
 }));
 vi.mock("./serve.js", async (original) => ({
     ...(await original<typeof import("./serve.js")>()),
@@ -13,13 +19,14 @@ vi.mock("./serve.js", async (original) => ({
 vi.mock("./terminal.js", () => ({ terminal: { ready: vi.fn() } }));
 afterEach(() => vi.clearAllMocks());
 
-it("emits only selected assets and chooses a separate read-only Worker", async () => {
+it("emits only selected assets and configures the shared Worker", async () => {
     expect([...(await clientAssets(undefined, { client: false, worker: false }))]).toEqual([]);
     const worker = await clientAssets(undefined, { client: false, worker: true, readOnly: true });
     expect([...worker.keys()]).toEqual(["assets/workspace-worker.js"]);
-    expect(worker.get("assets/workspace-worker.js")?.toString()).toBe(
-        "workspace-reader-worker.global.js",
-    );
+    expect(runInNewContext(worker.get("assets/workspace-worker.js")?.toString() ?? "")).toEqual({
+        readOnly: true,
+        mcp: false,
+    });
     const reader = await clientAssets("ws://localhost:4001", {
         runtime: "node",
         readOnly: true,
@@ -38,22 +45,39 @@ it("emits only selected assets and chooses a separate read-only Worker", async (
     const editor = await clientAssets();
     expect(editor.has("assets/edit.js")).toBe(true);
     expect(editor.has("assets/manifest.js")).toBe(true);
-    expect(editor.get("assets/workspace-worker.js")?.toString()).toBe("workspace-worker.global.js");
+    expect(runInNewContext(editor.get("assets/workspace-worker.js")?.toString() ?? "")).toEqual({
+        readOnly: false,
+        mcp: false,
+    });
     expect(editor.has("assets/mcp.js")).toBe(false);
     const mcp = await clientAssets(undefined, {
         runtime: "web",
         readOnly: true,
         relayUrl: "https://relay.example",
     });
-    expect(mcp.get("assets/workspace-worker.js")?.toString()).toBe(
-        "workspace-reader-mcp-worker.global.js",
-    );
+    expect(runInNewContext(mcp.get("assets/workspace-worker.js")?.toString() ?? "")).toEqual({
+        readOnly: true,
+        mcp: true,
+    });
     expect(mcp.has("assets/mcp.js")).toBe(true);
     expect(JSON.parse(mcp.get("dooc-client.json")?.toString() ?? "{}")).toMatchObject({
         relayUrl: "https://relay.example",
         readOnly: true,
     });
     expect(mcp.get("dooc-client.json")?.toString()).not.toMatch(/token|credential|secret/);
+});
+
+it.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+])("fixes Worker capabilities (reader=%s, MCP=%s)", async (readOnly, mcp) => {
+    const files = await clientAssets(undefined, { client: false, readOnly, mcp });
+    const script = files.get("assets/workspace-worker.js")?.toString() ?? "";
+    expect(runInNewContext(script)).toEqual({ readOnly, mcp });
+    for (const name of ["DOOC_READ_ONLY", "DOOC_MCP"])
+        expect(() => runInNewContext(`${script};\n${name}=false;`)).toThrow(/constant/);
 });
 
 it.each([

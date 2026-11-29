@@ -140,7 +140,6 @@ const PREBUILT: Record<string, string> = {
     "edit-client.ts": "edit.global.js",
     "manifest-client.ts": "manifest.global.js",
     "client-entry.ts": "client.global.js",
-    "workspace-worker.ts": "workspace-worker.global.js",
     "ui-client.ts": "ui.global.js",
     "code-highlight.ts": "code.global.js",
     "code-worker.ts": "code-worker.global.js",
@@ -148,17 +147,29 @@ const PREBUILT: Record<string, string> = {
     "published-subformats.ts": "subformats.global.js",
 };
 
+export const bundleWorkspace = async (readOnly = false, mcp = false): Promise<Buffer> => {
+    if (usePrebuiltAssets) {
+        // Fix capabilities in the generated script, never in client initialization messages.
+        return Buffer.concat([
+            Buffer.from(`const DOOC_READ_ONLY=${readOnly === true},DOOC_MCP=${mcp === true};\n`),
+            readReaderAsset("workspace-worker.global.js"),
+        ]);
+    }
+    const script = new URL("../../../scripts/build/client.mjs", import.meta.url).href;
+    const { buildBrowserWorkspace } = await import(script);
+    const result = await buildBrowserWorkspace({
+        write: false,
+        define: { DOOC_READ_ONLY: String(readOnly === true), DOOC_MCP: String(mcp === true) },
+    });
+    return Buffer.from(result.outputFiles[0].contents);
+};
+
 /** Minified client bundle shared by local viewing and published HTML. */
 export const bundleClient = async (entry: string): Promise<string> => {
+    if (entry === "workspace-worker.ts") return (await bundleWorkspace()).toString("utf8");
     const prebuilt = PREBUILT[entry];
     if (usePrebuiltAssets && prebuilt) {
         return readReaderAsset(prebuilt).toString("utf8");
-    }
-    if (entry === "workspace-worker.ts") {
-        const script = new URL("../../../scripts/build/client.mjs", import.meta.url).href;
-        const { buildBrowserWorkspace } = await import(script);
-        const result = await buildBrowserWorkspace({ write: false });
-        return result.outputFiles[0].text;
     }
     const esbuild = await import("esbuild");
     const out = await esbuild.build({

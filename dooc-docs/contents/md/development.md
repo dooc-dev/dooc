@@ -23,7 +23,9 @@ dooc · reader
   MCP:    http://localhost:2001/mcp
 ```
 
-Use `mise run editor` or `mise run reader` to start either one independently. Choose another port with `--port`, or pass `--editor-port 2100 --reader-port 2101` to `mise run dev`.
+Use `mise run dev --port 4900` to start the editor on port 4900 and the reader on port 4901. The reader defaults to the editor port plus one; pass `--reader-port 5000` to override it. `--port` is an alias for `--editor-port`, so `mise run dev --editor-port 2100 --reader-port 2101` also works. Both ports must be available, different, and between 1 and 65535; choosing editor port 65535 requires an explicit reader port.
+
+Use `mise run editor` or `mise run reader` to start either one independently, and choose its port with `--port`.
 
 On each port, `/` redirects to `/client/`. Editor exposes its editable workspace at `/server`. Reader carries its read-only connection through `/client` and has no `/server` endpoint. Reader MCP lists only read tools and rejects mutation tools even when called by name. Its pages and MCP read the current working files, including saved edits that have not been committed. Published reader commands still use their document version selection.
 
@@ -37,7 +39,9 @@ While the task runs, changes in `dooc-docs`, `sample/dooc-sample-project`, and `
 
 The development task loads the local demo plugins into the generated workspace. It copies tracked and unignored new documentation and sample inputs into that playground; local reports, studies and build output stay outside it.
 
-**Start here → Iframe test page** opens a local page that permits embedding. The development task serves it on an available loopback port and stops it with the task. Use it to check that reader and editor retain the sidebar while displaying a website. **dooc.dev** remains available to check framing refusal.
+The root page is a feature directory with descriptions and links to each demonstration and guide. **Documents** contains the full documentation tree. **Features** combines editing, form, history, and iframe demonstrations with the complete feature inventory. **Project delivery** contains the linked sample records. **Formats** exposes every semantic content group and working gallery examples. **Library** provides URL references, URL previews, a sample project skill, and local plugin demos. English, Japanese, and Chinese home pages share these entry points. LLM replies and external MCP clients require a connection chosen by the user.
+
+**Features → Iframe test page** opens a local page that permits embedding. The development task serves it on an available loopback port and stops it with the task. Use it to check that reader and editor retain the sidebar while displaying a website. **dooc.dev** remains available to check framing refusal.
 
 Check the iframe page in both light and dark themes. It intentionally uses a transparent background and browser-default text colors, so it catches a white iframe background hiding white text in dark mode. Confirm that the heading and body are visible, not just that the frame request succeeds.
 

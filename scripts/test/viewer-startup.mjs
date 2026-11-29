@@ -4,6 +4,7 @@ export async function testViewerStartup(page, url, theme, fail = false) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: theme === "dark" ? "light" : "dark" });
     await page.addInitScript((value) => {
+        if (window !== window.top) return;
         localStorage.setItem("docs-preview:theme", value);
         localStorage.setItem("docs-editor:theme", value);
     }, theme);

@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse, stringify } from "yaml";
 import { addProjectFont } from "../packages/engine/src/compiler/fonts.js";
 import { textfilePath } from "../packages/engine/src/compiler/textfile.js";
+import { FORMAT_TRAITS } from "../packages/engine/src/core/format-collections.js";
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
 
@@ -163,21 +164,36 @@ export const createDevWorkspace = (root: string, testPageUrl?: string): void => 
     );
     const reference = parse(readFileSync(join(documentation, "dooc.yaml"), "utf8"));
     const [introduction, ...chapters] = reference.document.children;
+    for (const { document } of chapters)
+        if (document.children)
+            document.children = document.children.filter(
+                (page: { document: { subformat?: string } }) =>
+                    page.document.subformat !== "feature",
+            );
     const [overview, ...projectPages] = atlas.document.children;
     const manifest = {
         ...reference,
+        system: { ...reference.system, skills: ["skills/review-playground/SKILL.md"] },
         version: { major: 1, minor: "git", patch: "git" },
         document: {
             title: "dooc playground",
-            url: "redirect:first",
+            url: "contents/md/start.md",
             icon: reference.document.icon,
             sidebar: { ...reference.document.sidebar, title: { eng: "dooc playground" } },
             children: [
                 {
                     document: {
-                        url: "contents/md/start.md",
-                        title: "Start here",
+                        ...introduction.document,
+                        title: "Documents",
+                        children: [...introduction.document.children, ...chapters],
+                    },
+                },
+                {
+                    document: {
+                        url: "contents/md/features.md",
+                        title: "Features",
                         children: [
+                            { document: { subformat: "feature", title: "Feature records" } },
                             {
                                 document: {
                                     url: "contents/md/playground.md",
@@ -189,12 +205,6 @@ export const createDevWorkspace = (root: string, testPageUrl?: string): void => 
                                     url: "contents/md/form-controls.md",
                                     title: "Form controls",
                                     children: [{ document: { subformat: "task", title: "Tasks" } }],
-                                },
-                            },
-                            {
-                                document: {
-                                    url: "contents/md/integrations.md",
-                                    title: "Local integrations",
                                 },
                             },
                             {
@@ -224,9 +234,34 @@ export const createDevWorkspace = (root: string, testPageUrl?: string): void => 
                 },
                 {
                     document: {
-                        ...introduction.document,
-                        title: "Feature reference",
-                        children: [...introduction.document.children, ...chapters],
+                        url: "contents/md/collections.md",
+                        title: "Formats",
+                        children: [
+                            { document: { format: "all", title: "All formats" } },
+                            ...Object.keys(FORMAT_TRAITS).map((format) => ({
+                                document: {
+                                    format,
+                                    title: format.charAt(0).toUpperCase() + format.slice(1),
+                                },
+                            })),
+                        ],
+                    },
+                },
+                {
+                    document: {
+                        url: "contents/md/library.md",
+                        title: "Library",
+                        children: [
+                            { document: { library: "urls", title: "URLs" } },
+                            { document: { library: "url-previews", title: "URL previews" } },
+                            { document: { library: "skills", title: "Project skills" } },
+                            {
+                                document: {
+                                    url: "contents/md/integrations.md",
+                                    title: "Local integrations",
+                                },
+                            },
+                        ],
                     },
                 },
             ],

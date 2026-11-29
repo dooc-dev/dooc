@@ -1,7 +1,7 @@
 import type { RequestListener } from "node:http";
 import { validateRelayUrl } from "../../workspace/src/mcp-relay.js";
 import { prebuilt, readReaderAsset } from "./assets.js";
-import { bundleClient, clientShell } from "./serve.js";
+import { bundleClient, bundleWorkspace, clientShell } from "./serve.js";
 
 export const validateServerUrl = (value: string): string => {
     const url = new URL(value);
@@ -85,36 +85,22 @@ export const clientAssets = async (
             files.set(`assets/${name}.js`, Buffer.from(await bundleClient(entry)));
         }
     }
+    if (options.worker !== false)
+        files.set(
+            "assets/workspace-worker.js",
+            await bundleWorkspace(options.readOnly, !!(options.mcp || options.relayUrl)),
+        );
     if (prebuilt) {
         if (options.client !== false && (options.mcp || options.relayUrl))
             files.set("assets/mcp.js", readReaderAsset("mcp-client.js"));
         if (options.client !== false)
             files.set("assets/client.js", readReaderAsset("client.global.js"));
-        if (options.worker !== false)
-            files.set(
-                "assets/workspace-worker.js",
-                readReaderAsset(
-                    `workspace-${options.readOnly ? "reader-" : ""}${options.mcp || options.relayUrl ? "mcp-" : ""}worker.global.js`,
-                ),
-            );
     } else {
         const buildScript = new URL("../../../scripts/build/client.mjs", import.meta.url).href;
-        const { buildBrowserWorkspace, buildClientEntry, buildMcpClient } = await import(
-            buildScript
-        );
+        const { buildClientEntry, buildMcpClient } = await import(buildScript);
         if (options.client !== false && (options.mcp || options.relayUrl)) {
             const mcp = await buildMcpClient({ write: false });
             files.set("assets/mcp.js", Buffer.from(mcp.outputFiles[0].contents));
-        }
-        if (options.worker !== false) {
-            const worker = await buildBrowserWorkspace({
-                write: false,
-                define: {
-                    DOOC_READ_ONLY: String(options.readOnly === true),
-                    DOOC_MCP: String(!!(options.mcp || options.relayUrl)),
-                },
-            });
-            files.set("assets/workspace-worker.js", Buffer.from(worker.outputFiles[0].contents));
         }
         if (options.client !== false) {
             const client = await buildClientEntry({ write: false });

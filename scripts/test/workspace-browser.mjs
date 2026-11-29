@@ -1,5 +1,105 @@
 import assert from "node:assert/strict";
 
+export async function testWorkerModes(page, url, readOnly, mcp) {
+    await page.goto(url);
+    const result = await page.evaluate(
+        async ({ readOnly, mcp }) => {
+            const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle(
+                "worker-modes",
+                { create: true },
+            );
+            for (const [file, text] of Object.entries({
+                "dooc.yaml":
+                    "system: { default_lang: eng }\ndocument: { title: Guide, url: guide.md }\n",
+                "guide.md": "# Original\n",
+            })) {
+                const writer = await (
+                    await directory.getFileHandle(file, { create: true })
+                ).createWritable();
+                await writer.write(text);
+                await writer.close();
+            }
+            const worker = new Worker("/assets/workspace-worker.js");
+            const pending = new Map();
+            let id = 0;
+            worker.onmessage = ({ data }) => {
+                pending.get(data.id)?.resolve(data);
+                pending.delete(data.id);
+            };
+            worker.onerror = (event) => {
+                for (const request of pending.values()) request.reject(new Error(event.message));
+                pending.clear();
+            };
+            const request = (op, args = {}) =>
+                new Promise((resolve, reject) => {
+                    pending.set(++id, { resolve, reject });
+                    worker.postMessage({ id, op, args });
+                });
+            const saved = async (file) => {
+                try {
+                    return await (await (await directory.getFileHandle(file)).getFile()).text();
+                } catch (error) {
+                    if (error.name === "NotFoundError") return null;
+                    throw error;
+                }
+            };
+            try {
+                const hello = await request("hello");
+                const initialized = await request("initialize", {
+                    directory,
+                    readOnly: !readOnly,
+                    mcp: !mcp,
+                });
+                const save = await request("http", {
+                    method: "POST",
+                    url: "/api/textfile",
+                    headers: {},
+                    body: JSON.stringify({
+                        action: "save",
+                        file: "saved.txt",
+                        content: "Saved",
+                        base: null,
+                    }),
+                });
+                const read = await request("mcp", {
+                    name: "read_file",
+                    args: { file: "guide.md" },
+                });
+                const write = await request("mcp", {
+                    name: "write_file",
+                    args: { file: "mcp.txt", content: "MCP saved", base: null },
+                });
+                return {
+                    hello,
+                    initialized,
+                    save,
+                    read,
+                    write,
+                    saved: await saved("saved.txt"),
+                    mcpSaved: await saved("mcp.txt"),
+                };
+            } finally {
+                worker.terminate();
+            }
+        },
+        { readOnly, mcp },
+    );
+    assert.equal(result.hello.value.ops.includes("mcp"), mcp);
+    assert.equal(result.initialized.error, undefined);
+    if (readOnly) assert.match(result.save.error, /read-only/);
+    else assert.equal(result.save.value.status, 200);
+    assert.equal(result.saved, readOnly ? null : "Saved");
+    if (mcp) {
+        assert.equal(result.read.value.content, "# Original\n");
+        if (readOnly) assert.equal(result.write.error, "Unknown tool");
+        else assert.equal(result.write.value.ok, true);
+    } else {
+        assert.match(result.read.error, /Unknown workspace operation/);
+        assert.match(result.write.error, /Unknown workspace operation/);
+    }
+    assert.equal(result.mcpSaved, mcp && !readOnly ? "MCP saved" : null);
+}
+
 async function activatePane(page, pane) {
     await page
         .locator('select[data-workspace-pane][data-active="true"]:enabled')

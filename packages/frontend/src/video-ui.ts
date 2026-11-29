@@ -31,7 +31,15 @@ export function mountVideos(doc: Document): void {
     };
     const initialize = () => {
         for (const video of doc.querySelectorAll<HTMLVideoElement>("video[data-dooc-video]")) {
-            if (mounted.has(video) || video.closest("a")) continue;
+            if (
+                mounted.has(video) ||
+                video.closest("a") ||
+                (video.closest(".format-list-preview") && !video.closest(".resource-modal"))
+            )
+                continue;
+            // Expanded previews clone the markup, so rebuild controls with live handlers.
+            if (video.parentElement?.classList.contains("video-player"))
+                video.parentElement.replaceWith(video);
             const player = doc.createElement("div");
             player.className = "video-player";
             video.before(player);
@@ -98,7 +106,7 @@ export function mountVideos(doc: Document): void {
                 "Fullscreen",
                 icon('<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>'),
             );
-            fullscreen.hidden = !doc.fullscreenEnabled;
+            fullscreen.hidden = !doc.fullscreenEnabled || !!video.closest(".format-card");
             const status = doc.createElement("p");
             status.className = "video-status";
             status.setAttribute("role", "status");
@@ -109,7 +117,9 @@ export function mountVideos(doc: Document): void {
                 status.hidden = false;
             };
             const sync = () => {
-                const overlay = mobile.matches || !!doc.fullscreenElement?.contains(video);
+                const overlay =
+                    (mobile.matches && !video.closest(".format-card")) ||
+                    !!doc.fullscreenElement?.contains(video);
                 video.controls = overlay;
                 bar.hidden = overlay;
                 if (overlay && options.matches(":popover-open")) {

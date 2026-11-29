@@ -7,8 +7,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDevWorkspace, watchDevWorkspace } from "./dev-workspace.js";
 
-const [product = "all", port = product === "reader" ? "2001" : "2000", readerPort = "2001"] =
-    process.argv.slice(2);
+const [
+    product = "all",
+    port = product === "reader" ? "2001" : "2000",
+    readerPort = String(Number(port) + 1),
+] = process.argv.slice(2);
 if (
     (product !== "all" && product !== "editor" && product !== "reader") ||
     process.argv.length > (product === "all" ? 5 : 4)

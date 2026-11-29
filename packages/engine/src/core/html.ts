@@ -63,7 +63,7 @@ export const emptyCtx: RenderCtx = { figures: new Map(), terms: [] };
 
 type Segmenter = (text: string) => ReturnType<ReturnType<typeof inlineSegmenter>>;
 
-// File links open their resource page; SVGs and terms also have hover previews.
+// File links open their resource page; figures and terms carry reusable hover previews.
 const segmentsHtml = (text: string, ctx: RenderCtx, seg: Segmenter): string =>
     inlineHtml(seg(text), ctx);
 
@@ -109,10 +109,7 @@ const inlineHtml = (segments: InlineSegment[], ctx: RenderCtx): string =>
                                 (figureRef.fragment
                                     ? `#${encodeURIComponent(figureRef.fragment)}`
                                     : "");
-                            const pop =
-                                fig.kind === "svg"
-                                    ? `<span class="figpop">${(ctx.figurePreview ?? figureFrameHtml)(fig, "fig-frame figpop-frame")}</span>`
-                                    : "";
+                            const pop = `<span class="figpop">${(ctx.figurePreview ?? figureFrameHtml)(fig, "fig-frame figpop-frame")}</span>`;
                             return `<a class="figref" href="${escapeHtml(href)}">${label}${pop}</a>`;
                         }
                     } catch {

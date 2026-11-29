@@ -28,6 +28,7 @@ import {
     testBrowserWorkspace,
     testSocketWorkspace,
     testUnavailableWorkspaceBranch,
+    testWorkerModes,
 } from "./workspace-browser.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "dooc-browser-test-"));
@@ -114,6 +115,20 @@ function browserTest(name, run) {
         assert.deepEqual(errors, [], "Browser scripts must not raise uncaught errors");
     });
 }
+
+for (const mode of ["editor", "reader"])
+    browserTest(`Playground home opens feature and collection pages (${mode})`, async (page) => {
+        await open(page, urls[mode], mode === "editor");
+        const article = page.locator("main article").first();
+        for (const name of ["Documents", "Features", "Project delivery", "Formats", "Library"])
+            assert.ok(await article.getByRole("link", { name, exact: true }).count(), name);
+        for (const name of ["Features", "Formats", "Library"]) {
+            await article.getByRole("link", { name, exact: true }).first().click();
+            await article.locator("h1").filter({ hasText: name }).waitFor();
+            await article.getByRole("link", { name: "playground home", exact: true }).click();
+            await article.locator("h1").filter({ hasText: "dooc playground" }).waitFor();
+        }
+    });
 
 for (const runtime of ["node", "web"])
     browserTest(`LLM chat scopes context and protects API keys (${runtime})`, async (page) => {
@@ -1316,6 +1331,8 @@ for (const [file, names] of [
     ["subformat-form", ["testSubformatForm", "testReferencedEnumForm", "testSubformatDatePicker"]],
     ["subformat-cards", ["testSubformatCards"]],
     ["subformat-embeds", ["testSubformatEmbeds", "testSubformatEmbedEditor"]],
+    ["format-gallery", ["testFormatGallery"]],
+    ["link-preview", ["testLinkPreviews", "testOfflineLinkPreviews"]],
     ["schema-builder", ["testSchemaBuilder", "testSchemaDraftSaving", "testSchemaParameters"]],
     ["nav-update", ["testNavUpdate"]],
     ["ux-state", ["testFilesFocusAndLanguage", "testSearchRefreshAndTheme", "testGitLiveRefresh"]],
@@ -1326,6 +1343,10 @@ for (const [file, names] of [
     for (const name of names) {
         browserTest(name, async (page) => {
             await blank(page, file === "subformat-cards" ? "reader" : "editor");
+            if (file === "link-preview")
+                await page.route("https://preview.example/**", (route) =>
+                    route.fulfill({ contentType: "text/html", body: "<h1>External page</h1>" }),
+                );
             await inject(page, file);
             await page.evaluate((name) => window[name](), name);
         });
@@ -1698,6 +1719,13 @@ browserTest("Browser workspace persistence, themes and branches", async (page) =
     await testBrowserWorkspace(page, urls.web);
 });
 
+for (const product of ["editor", "reader"])
+    for (const mcp of [false, true])
+        browserTest(`Browser Worker capabilities (${product}, MCP=${mcp})`, async (page) => {
+            const url = await start(product, "web", join(root, "workspace"), mcp ? ["--mcp"] : []);
+            await testWorkerModes(page, url, product === "reader", mcp);
+        });
+
 browserTest("Socket workspace branches and unavailable workspaces", async (page) => {
     const project = join(root, "branches");
     createDevWorkspace(project);
@@ -2008,10 +2036,9 @@ document: {title: Formats, url: guide.md}
             const embed = page.locator(".preview-pane.active .format-collection");
             await embed.locator(".subformat-card").first().waitFor();
             assert.equal(
-                await embed.locator('[data-format-dimension="columns"]').inputValue(),
-                "2",
+                await embed.locator("[data-format-layout]").getAttribute("title"),
+                "Grid layout: 2 × 1",
             );
-            assert.equal(await embed.locator('[data-format-dimension="rows"]').inputValue(), "1");
             assert.equal(await embed.locator(".subformat-card").count(), 2);
             await page.locator("#nav-library a").click();
             await page.locator('.resource-tabs a[aria-current="page"]').waitFor();
@@ -2061,12 +2088,40 @@ document: {title: Formats, url: guide.md}
             await picker.selectOption("media/svg");
             const media = page.locator('.pane-resource [data-subformat-embed="format/media/svg"]');
             await media.locator(".format-preview iframe, .format-preview img").first().waitFor();
-            const columns = media.locator('[data-format-dimension="columns"]');
-            await columns.fill("2");
-            await columns.press("Tab");
-            const rows = media.locator('[data-format-dimension="rows"]');
-            await rows.fill("1");
-            await rows.press("Tab");
+            await media.locator("[data-format-layout]").click();
+            const resize = media.locator("[data-format-grid-resize]");
+            const popupBox = await media.locator(".format-layout-popover").boundingBox();
+            const editorBox = await resize.boundingBox();
+            assert.equal(editorBox.width, editorBox.height);
+            const cellBox = await resize.locator(".format-grid-boxes > rect").first().boundingBox();
+            assert(Math.abs(cellBox.width - cellBox.height) < 1);
+            const drag = async (x, y) => {
+                const box = await resize.boundingBox();
+                await page.mouse.move(box.x + box.width - 4, box.y + box.height - 4);
+                await page.mouse.down();
+                await page.mouse.move(box.x + box.width - 4 + x, box.y + box.height - 4 + y, {
+                    steps: 5,
+                });
+            };
+            await drag(48, 48);
+            const growing = await media.locator(".format-layout-popover").boundingBox();
+            assert.equal(growing.width, popupBox.width);
+            assert.equal(growing.height, popupBox.height);
+            assert.equal(await resize.locator(".format-grid-boxes > rect").count(), 30);
+            assert(
+                (await resize.locator(".format-grid-boxes > rect").first().boundingBox()).width <
+                    cellBox.width,
+            );
+            await page.mouse.up();
+            await drag(48, 48);
+            assert.equal(await resize.locator(".format-grid-boxes > rect").count(), 2);
+            assert.equal(await resize.locator(".format-grid-ellipsis").count(), 1);
+            assert.equal(await media.locator(".format-grid-size output").innerText(), "9 × 8");
+            await page.mouse.up();
+            await drag(-112, -112);
+            await page.mouse.up();
+            assert.equal(await media.locator(".format-grid-size output").innerText(), "2 × 1");
+            await page.keyboard.press("Escape");
             await page.waitForFunction(
                 () =>
                     document.querySelectorAll(".pane-resource .format-collection .subformat-card")

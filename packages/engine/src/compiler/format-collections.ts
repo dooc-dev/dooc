@@ -101,5 +101,5 @@ export const formatCollectionBlock = (
     lang: "json",
     lines: JSON.stringify(formatMetadataSchema(collection.ext.slice(7)), null, 2).split("\n"),
     subformat: collection,
-    embed: { view: "grid", columns: 3, rows: 2, fields: ["format", "folder"], ...options },
+    embed: { view: "grid", columns: 3, rows: 2, fields: ["folder"], ...options },
 });
