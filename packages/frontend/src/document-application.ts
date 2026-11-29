@@ -13,6 +13,10 @@ import { figureName, loadFigures } from "../../engine/src/compiler/figures.js";
 import { filesSnapshot, updateFiles } from "../../engine/src/compiler/files.js";
 import { loadProjectFonts, type ProjectFont } from "../../engine/src/compiler/fonts.js";
 import {
+    formatCollectionBlock,
+    readFormatCollection,
+} from "../../engine/src/compiler/format-collections.js";
+import {
     createHash,
     dirname,
     existsSync,
@@ -45,6 +49,7 @@ import {
     type OpResult,
 } from "../../engine/src/compiler/ops.js";
 import { isRemoteSourceFile } from "../../engine/src/compiler/remote-manifests.js";
+import { readProjectSkills } from "../../engine/src/compiler/skills.js";
 import {
     compileSubformatSchema,
     subformatIconSvg,
@@ -65,12 +70,23 @@ import { figureFrameHtml, mountFigureFrames } from "../../engine/src/core/figure
 import {
     defaultFilePath,
     docIconFile,
+    isSkillFile,
     manifestDirectory,
     parseFileLayout,
     docFile as sourceDocFile,
     suggestDocFileName,
 } from "../../engine/src/core/files.js";
-import { REFERENCE_LIBRARIES } from "../../engine/src/core/formats.js";
+import {
+    FORMAT_TRAITS,
+    formatSelector,
+    matchesFormat,
+    parseFormatQuery,
+} from "../../engine/src/core/format-collections.js";
+import {
+    fileFormat,
+    isReferenceLibrary,
+    REFERENCE_LIBRARIES,
+} from "../../engine/src/core/formats.js";
 import {
     blocksHtml,
     docHtml,
@@ -82,6 +98,7 @@ import {
 import {
     FOLDER_ICON_PATH,
     LIBRARY_ICONS,
+    LLM_ICON,
     libraryIcon,
     PLUGINS_ICON,
     SUBFORMATS_ICON,
@@ -879,6 +896,14 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
     /** Renders only the requested doc, not every doc in site.entries. */
     const renderEntryHtml = (site: Site, entry: Entry): { html: string; errors: string[] } => {
         if (entry.library || entry.format) {
+            if (
+                entry.format &&
+                (entry.format.includes("/") || Object.hasOwn(FORMAT_TRAITS, entry.format))
+            )
+                return {
+                    html: `<article class="res-page resource-library">${renderFormatCollection(site, entry.format)}</article>`,
+                    errors: [...site.errors, ...entry.errors],
+                };
             const index = resourceIndex(
                 site.root ?? root,
                 site.filePaths ?? filesSnapshot(site.root ?? root).files.map((item) => item.path),
@@ -896,6 +921,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                         codeblocks: [],
                         urls: [],
                         urlPreviews: [],
+                        skills: [],
                         subformats: [entry.subformat],
                         errors: [...site.errors, ...entry.errors],
                     },
@@ -1052,6 +1078,10 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
         '<path d="M10 5.2c-1.2-1-2.9-1.5-4.7-1.5-.7 0-1.3.6-1.3 1.3v9c0 .7.6 1.3 1.3 1.3 1.8 0 3.5.5 4.7 1.5"/><path d="M10 5.2c1.2-1 2.9-1.5 4.7-1.5.7 0 1.3.6 1.3 1.3v9c0 .7-.6 1.3-1.3 1.3-1.8 0-3.5.5-4.7 1.5Z"/><path d="M10 5.2v11.6"/>',
     );
     const CHEVRON_ICON = icon('<path d="M8 5.5 12.5 10 8 14.5"/>', 14);
+    const DISCLOSURE_ICON = icon(
+        '<path class="nav-chevron-single" d="M8 5.5 12.5 10 8 14.5"/><path class="nav-chevron-double" d="m5.5 4.5 4.5 4.5 4.5-4.5m-9 6 4.5 4.5 4.5-4.5"/>',
+        14,
+    );
     const GLOBE_ICON = icon(
         '<circle cx="10" cy="10" r="7"/><ellipse cx="10" cy="10" rx="3" ry="7"/><path d="M3 10h14"/>',
     );
@@ -1124,12 +1154,12 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
 html[data-theme] iframe[data-doc-figure-frame]:not([data-theme-ready]) { visibility: hidden; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { ${LIGHT_C} } }
 :root[data-theme="light"] { ${LIGHT_C} }
-body.edit :is(#sidebar, #panel, .resources-pane, .subformat-toast, .app-dialog, .workspace-dialog, #doc-search), :is(.preview-pane, .theme-picker, #preview-language-menu)[data-theme] { ${DARK_C} ${DOC_FROM_C} }
+body.edit :is(#sidebar, #panel, .resources-pane, .subformat-toast, .app-dialog, .workspace-dialog, #doc-search, #llm-chat), :is(.preview-pane, .theme-picker, #preview-language-menu)[data-theme] { ${DARK_C} ${DOC_FROM_C} }
 @media (prefers-color-scheme: light) {
-  :root:not([data-editor-theme="dark"]) body.edit :is(#sidebar, #panel, .resources-pane, .subformat-toast, .app-dialog, .workspace-dialog, #doc-search),
+  :root:not([data-editor-theme="dark"]) body.edit :is(#sidebar, #panel, .resources-pane, .subformat-toast, .app-dialog, .workspace-dialog, #doc-search, #llm-chat),
   :is(.preview-pane, .theme-picker, #preview-language-menu)[data-theme="auto"] { ${LIGHT_C} }
 }
-:root[data-editor-theme="light"] body.edit :is(#sidebar, #panel, .resources-pane, .subformat-toast, .app-dialog, .workspace-dialog, #doc-search),
+:root[data-editor-theme="light"] body.edit :is(#sidebar, #panel, .resources-pane, .subformat-toast, .app-dialog, .workspace-dialog, #doc-search, #llm-chat),
 :is(.preview-pane, .theme-picker, #preview-language-menu)[data-theme="light"] { ${LIGHT_C} }
 .preview-pane { background: var(--c-bg0); color: var(--c-fg); }
 .theme-picker { position: fixed; margin: 0; padding: 5px; width: 148px; border: 1px solid var(--c-line);
@@ -1338,10 +1368,9 @@ select:focus-visible, .language-select-input:focus-visible, .subformat-control >
 .version-picker .language-options button { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-variant-numeric: tabular-nums; }
 .version-picker .language-options button > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 body.sidebar-closed #document-versions { padding: 8px 4px 12px; }
-body.sidebar-closed #document-versions .subformat-control-label { position: static; display: block; padding: 0; background: transparent; font-size: 9px; line-height: 14px; text-align: center; white-space: normal; overflow-wrap: anywhere; }
-body.sidebar-closed #document-versions .version-select .language-select-input { display: block; height: 52px; padding: 3px 2px 25px; font-size: 11px; text-align: center; }
-body.sidebar-closed .version-select > .version-status { top: 23px; left: 0; right: 0; font-size: 9px; line-height: 14px; text-align: center; }
-body.sidebar-closed .version-select::after { top: 40px; right: calc(50% - 2px); width: 4px; height: 4px; }
+body.sidebar-closed #document-versions :is(.subformat-control-label, .version-select > .version-status) { display: none; }
+body.sidebar-closed #document-versions .version-select .language-select-input { display: block; height: 36px; padding: 3px 2px 13px; font-size: 11px; text-align: center; }
+body.sidebar-closed .version-select::after { top: 26px; right: calc(50% - 2px); width: 4px; height: 4px; }
 body[data-version-read-only="true"] :is(.nav-doc-actions, .nav-icon-clear, #site-icon-slot input, #save, #validate, .cm-textfile-validate) { display: none; }
 .nav-link { position: relative; display: flex; align-items: center; gap: 14px; padding: 10px 16px;
   color: var(--c-fg-muted); text-decoration: none; background: transparent; border: none;
@@ -1389,7 +1418,10 @@ body[data-version-read-only="true"] :is(.nav-doc-actions, .nav-icon-clear, #site
   border-radius: 4px; color: var(--c-fg-faint); cursor: pointer; }
 .nav-tree-toggle:hover { color: var(--c-fg); }
 .nav-tree-toggle svg { transition: transform var(--nav-motion); }
-.nav-item.open > .nav-row > .nav-tree-toggle svg { transform: rotate(90deg); }
+.nav-tree-toggle[aria-expanded="true"]:not([data-expansion="all"]) svg { transform: rotate(90deg); }
+.nav-tree-toggle .nav-chevron-double, .nav-tree-toggle[data-expansion="all"] .nav-chevron-single, .nav-tree-toggle[hidden], #nav-docs[hidden] { display: none; }
+.nav-tree-toggle[data-expansion="all"] .nav-chevron-double { display: block; }
+body.sidebar-closed [data-nav-root-toggle] { display: none; }
 .nav-tree { --nav-pad: calc(48px + (var(--nav-depth, 2) - 2) * 29px);
   --nav-line: calc(var(--nav-pad) - 23px); margin: 0; }
 .nav-tree > .nav-item { position: relative; }
@@ -2127,6 +2159,21 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .subformat-embed [data-subformat-view="card"] .subformat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr)); gap: 24px 16px; }
 .subformat-embed .subformat-card { margin: 0; }
 .subformat-embed .subformat-card-tools { background: var(--doc-bg); }
+.format-navigation { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; font-size: 12px; }
+.format-navigation label { display: flex; align-items: center; gap: 8px; }
+.format-navigation code { color: var(--doc-fg-3); overflow-wrap: anywhere; }
+.format-navigation select, .format-folder select, .format-dimension input { min-height: 32px; border: 1px solid var(--c-line); border-radius: 4px; padding: 4px 8px; background: var(--doc-bg); color: var(--doc-fg); font: inherit; }
+.format-navigation select, .format-folder select { max-width: min(240px, 65vw); }
+.format-collection .format-folder, .format-collection .format-dimension { display: block; }
+.format-collection .subformat-embed-toolbar .format-dimension { flex: 0 0 60px; min-width: 60px; max-width: 60px; }
+.format-folder select, .format-dimension input { width: 100%; max-width: none; min-height: 34px; box-sizing: border-box; }
+.format-pagination { display: flex; align-items: center; gap: 8px; min-height: 32px; font-variant-numeric: tabular-nums; }
+.format-collection [data-subformat-view="grid"] .subformat-cards { display: grid; grid-template-columns: repeat(var(--format-columns, 3), minmax(200px, 1fr)); gap: 16px; }
+.format-preview { overflow: auto; min-width: 0; max-height: 240px; }
+.format-preview :is(.fig, .codeblk, .data-table, pre) { margin: 0; }
+.format-preview figcaption { display: none; }
+.format-preview :is(img, video, iframe) { max-width: 100%; max-height: 220px; object-fit: contain; }
+.format-collection .subformat-card-meta { margin-top: 12px; }
 .subformat-table { max-width: 100%; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--c-line) transparent; }
 .subformat-table table { width: 100%; margin: 0; border-collapse: collapse; font: 13px/1.6 var(--font-sans); }
 .subformat-table :is(th, td) { min-width: 100px; padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--c-line); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -2170,6 +2217,7 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
   .subformat-filters :is(select, input, button), .subformat-embed .subformat-controls button { min-height: 44px; }
   .subformat-embed-toolbar .subformat-search-toggle { width: 44px; height: 44px; }
   .subformat-embed-toolbar .resource-search { height: 42px; }
+  .format-folder select, .format-dimension input { min-height: 44px; }
 }
 .subformat-icon-form { flex: 1 0 100%; min-width: 0; padding-block: 8px; }
 .subformat-icon-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -2750,7 +2798,7 @@ body.corr main article > [data-ln].corr-hi {
   background: transparent; color: var(--c-fg-muted); cursor: pointer; opacity: 0; }
 .nav-row:hover :is(.new, .nav-delete), .nav-row:focus-within :is(.new, .nav-delete),
 .nav-row.renaming :is(.nav-rename-save, .nav-rename-cancel) { opacity: 1; }
-.nav-row.renaming > :is(.new, .nav-delete, .nav-tree-toggle, .nav-tree-spacer) { display: none; }
+.nav-row.renaming > :is(.new, .nav-delete, .nav-tree-toggle, .nav-tree-spacer, .llm-trigger) { display: none; }
 .nav-row :is(.new, .nav-delete, .nav-create, .nav-rename-save, .nav-rename-cancel):is(:hover, :focus-visible) { background: var(--c-line); }
 .nav-row :is(.nav-rename-save, .nav-rename-cancel):disabled { opacity: .5; cursor: wait; }
 .nav-row :is(.nav-rename-save, .nav-rename-cancel) svg { width: 15px; height: 15px; }
@@ -2866,7 +2914,7 @@ body.edit .nav-row { cursor: grab; }
                     }
                     const branch = childrenOf(site.entries, e.id).length > 0;
                     const toggle = branch
-                        ? `<button class="nav-tree-toggle" type="button" aria-expanded="${open.has(e.id)}" aria-label="Toggle ${label}">${CHEVRON_ICON}</button>`
+                        ? `<button class="nav-tree-toggle" type="button" aria-expanded="${open.has(e.id)}" aria-label="Toggle ${label}">${DISCLOSURE_ICON}</button>`
                         : mode === "edit"
                           ? '<span class="nav-tree-spacer" aria-hidden="true"></span>'
                           : "";
@@ -2878,7 +2926,7 @@ body.edit .nav-row { cursor: grab; }
                     ? `<div class="nav-item nav-placeholder"><div class="nav-row"><button class="nav-create" type="button" data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}" popovertarget="nav-page-menu" aria-haspopup="menu" title="Add doc" data-i18n-title="Add doc" aria-label="Add doc" data-i18n-aria-label="Add doc">${PLUS_ICON}</button></div></div>`
                     : "";
             return depth === 0
-                ? `<div class="nav-list nav-root" data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}"${rootPage && !isContentPage(rootPage) ? " data-root-resource" : ""}${rootPage && isLinkedEntry(rootPage) ? " data-document-link" : ""}${mode === "edit" ? ' id="nav-docs"' : ""}>${items}${placeholder}</div>`
+                ? `<div class="nav-list nav-root" id="nav-docs" data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}"${rootPage && !isContentPage(rootPage) ? " data-root-resource" : ""}${rootPage && isLinkedEntry(rootPage) ? " data-document-link" : ""}>${items}${placeholder}</div>`
                 : `<div class="nav-list nav-tree" data-parent="${escapeHtml(parent ?? "")}" style="--nav-depth:${depth + 1}">${items}${placeholder}</div>`;
         };
         const html =
@@ -2933,12 +2981,10 @@ body.edit .nav-row { cursor: grab; }
     const navFilesHtml = (site: NavigationSite, currentRes?: string): string => {
         const source = site.workspace;
         const format =
-            currentRes === "_format" ||
+            currentRes?.startsWith("_format") ||
             ["codeblocks", "_library/codeblocks", "dictionary", "code"].includes(currentRes ?? "");
         const library =
-            !format &&
-            (currentRes?.startsWith("_library") ||
-                ["urls", "url-previews"].includes(currentRes ?? ""));
+            !format && (currentRes?.startsWith("_library") || isReferenceLibrary(currentRes));
         const hint = `<div class="files-drop-hint" aria-hidden="true">${UPLOAD_ICON}<span data-i18n="Upload files">Upload files</span></div>`;
         const location =
             source?.protocol === "git"
@@ -2949,7 +2995,7 @@ body.edit .nav-row { cursor: grab; }
                 ? `<div class="nav-resources" id="nav-git"><div class="nav-item" data-node-id="_git"><div class="nav-row"><a class="nav-link${currentRes === "_git" ? " cur" : ""}" href="/_git" title="Git controls" data-i18n-title="Git controls">${GIT_ICON}<span class="nav-label">Git</span></a></div></div></div>`
                 : "";
         const extensions = `<div class="nav-resources" id="nav-extensions" data-scope="${createHash("sha256").update(root).digest("hex")}"><div class="nav-item" data-node-id="_extensions"><div class="nav-row"><a class="nav-link${currentRes === "_extensions" ? " cur" : ""}" href="/_extensions" title="Plugins" data-i18n-title="Plugins">${PLUGINS_ICON}<span class="nav-label" data-i18n="Plugins">Plugins</span></a></div></div><div class="extensions-drop-hint" aria-hidden="true">${PLUGINS_ICON}<span data-i18n="Add plugins">Add plugins</span></div></div>`;
-        const subformats = `<div class="nav-resources" id="nav-subformats"><div class="nav-item" data-node-id="_subformats"><div class="nav-row"><a class="nav-link${currentRes === "_subformats" ? " cur" : ""}" href="/_subformats" title="Subformats" data-i18n-title="Subformats">${SUBFORMATS_ICON}<span class="nav-label" data-i18n="Subformats">Subformats</span></a></div></div></div>`;
+        const subformats = `<div class="nav-resources" id="nav-subformats"><div class="nav-item" data-node-id="_subformats"><div class="nav-row"><a class="nav-link${currentRes === "_subformats" ? " cur" : ""}" href="/_subformats" title="Subformats" data-i18n-title="Subformats">${SUBFORMATS_ICON}<span class="nav-label" data-i18n="Subformats">Subformats</span></a></div></div></div><div class="nav-resources" id="nav-llm"><div class="nav-item"><div class="nav-row"><button type="button" class="nav-link" data-llm-open aria-controls="llm-chat">${LLM_ICON}<span class="nav-label">LLM</span></button></div></div></div>`;
         return `<details id="nav-tools" open>${location}<div class="nav-tool-cards"><div class="nav-resources" id="nav-manifest"><div class="nav-item" data-node-id="_manifest"><div class="nav-row"><a class="nav-link${currentRes === "_manifest" ? " cur" : ""}" href="/_manifest" title="dooc.yaml">${GEAR_ICON}<span class="nav-label">dooc.yaml</span></a></div></div></div><div class="nav-resources" id="nav-files"><div class="nav-item" data-node-id="_files"><div class="nav-row"><a class="nav-link${currentRes !== undefined && currentRes !== "_manifest" && currentRes !== "_git" && currentRes !== "_extensions" && currentRes !== "_subformats" && !library && !format ? " cur" : ""}" href="/_files" title="Files" data-i18n-title="Files">${FOLDER_ICON}<span class="nav-label" data-i18n="Files">Files</span></a><span class="files-upload-status" role="status"></span></div></div>${hint}</div><div class="nav-resources" id="nav-library"><div class="nav-item" data-node-id="_library"><div class="nav-row"><a class="nav-link${library ? " cur" : ""}" href="/_library" title="Library" data-i18n-title="Library">${STATICS_ICON}<span class="nav-label" data-i18n="Library">Library</span></a></div></div></div><div class="nav-resources" id="nav-format"><div class="nav-item" data-node-id="_format"><div class="nav-row"><a class="nav-link${format ? " cur" : ""}" href="/_format" title="Format" data-i18n-title="Format">${libraryIcon("codeblocks") ?? STATICS_ICON}<span class="nav-label" data-i18n="Format">Format</span></a></div></div></div>${subformats}${git}${extensions}</div></details>`;
     };
 
@@ -3065,12 +3111,16 @@ body.edit .nav-row { cursor: grab; }
         return errors;
     };
 
-    /** Only files in the project snapshot are readable, which also rejects traversal and dotfiles. */
+    /** Hidden skill entries are readable only through the validated project skill list. */
     const readProjectFile = (file: string, projectRoot = root): Buffer | undefined => {
         try {
             return filesSnapshot(projectRoot).files.some((item) => item.path === file)
                 ? readFileSync(textfilePath(projectRoot, file))
-                : undefined;
+                : isSkillFile(file)
+                  ? readProjectSkills(projectRoot)
+                        .find((skill) => skill.file === file)
+                        ?.files.get("SKILL.md")
+                  : undefined;
         } catch {
             return undefined;
         }
@@ -3141,6 +3191,30 @@ body.edit .nav-row { cursor: grab; }
         };
     };
 
+    const renderFormatCollection = (site: Site, selector: string, query = ""): string => {
+        const collection = readFormatCollection(
+            site.root ?? root,
+            selector,
+            parseFormatQuery(query),
+        );
+        const missing = collection.records
+            .filter((record) =>
+                record.preview?.some(
+                    (block) => block.type === "figureRef" && !site.ctx.figures.has(block.name),
+                ),
+            )
+            .map((record) => record.file);
+        const figures = new Map(site.ctx.figures);
+        if (missing.length)
+            for (const figure of loadFigures(join(site.root ?? root, "figures"), missing).figures)
+                figures.set(figure.name, figure);
+        return blocksHtml([formatCollectionBlock(collection, parseFormatQuery(query))], {
+            ...site.ctx,
+            figures,
+            figurePreview: figureFrameHtml,
+        });
+    };
+
     const resourcesMain = (
         site: Site,
         rest: string,
@@ -3169,12 +3243,41 @@ body.edit .nav-row { cursor: grab; }
                       main: '<article class="res-page resource-library git-page"><div id="git-manager"></div></article>',
                   }
                 : undefined;
-        if (rest === "_format") return resourcesMain(site, "codeblocks");
+        if (/^_format(?:[/?]|$)/.test(rest)) {
+            const [path, query = ""] = rest.split("?");
+            const selector = path?.slice(8) ?? "";
+            if (selector) formatSelector(selector);
+            const files =
+                site.filePaths ?? filesSnapshot(site.root ?? root).files.map((item) => item.path);
+            const formats = [...new Set(files.map(fileFormat))].sort();
+            const choices = new Set(["", ...Object.keys(FORMAT_TRAITS), ...formats]);
+            for (const [trait, members] of Object.entries(FORMAT_TRAITS)) {
+                for (const [child, formats] of Object.entries(FORMAT_TRAITS))
+                    if (child !== trait && formats.every((format) => members.includes(format)))
+                        choices.add(`${trait}/${child}`);
+                for (const format of formats)
+                    if (matchesFormat(format, trait)) choices.add(`${trait}/${format}`);
+            }
+            choices.add(selector);
+            const navigation = `<nav class="format-navigation" aria-label="Format collections" data-i18n-aria-label="Format collections"><label><span data-i18n="Collection">Collection</span><select data-format-path>${[...choices].map((value) => `<option value="${escapeHtml(value)}"${value === selector ? " selected" : ""}${value ? "" : ' data-i18n="All formats"'}>${escapeHtml(value || "All formats")}</option>`).join("")}</select></label><code>format/${escapeHtml(selector || "all")}</code></nav>`;
+            const registered = !query && site.subformats?.some((format) => format.ext === selector);
+            const content = registered
+                ? formatPageHtml(
+                      resourceIndex(site.root ?? root, files, site.previews?.domains),
+                      selector,
+                      selector,
+                  )
+                : renderFormatCollection(site, selector, query);
+            return {
+                title: "Format",
+                main: `<article class="res-page resource-library resource-results">${navigation}${content}</article>`,
+            };
+        }
         if (rest === "_library" || rest.startsWith("_library/")) {
             const view =
                 rest.slice("_library".length).replace(/^\//, "") ||
                 (readManifest(site.root ?? root).libraries?.[0] ?? "urls");
-            return ["codeblocks", "urls", "url-previews", "dictionary", "code"].includes(view)
+            return isReferenceLibrary(view) || ["codeblocks", "dictionary", "code"].includes(view)
                 ? resourcesMain(site, view)
                 : undefined;
         }
@@ -3216,10 +3319,7 @@ body.edit .nav-row { cursor: grab; }
         }
         if (
             !file &&
-            (kind === "codeblocks" ||
-                kind === "urls" ||
-                kind === "url-previews" ||
-                kind === "_subformats")
+            (kind === "codeblocks" || isReferenceLibrary(kind) || kind === "_subformats")
         ) {
             const index = resourceIndex(
                 site.root ?? root,
@@ -3434,7 +3534,7 @@ ${script(`var __name = (f) => f;
 (${initializeThemes.toString()})(${JSON.stringify(site.themes)});
 (${mountFigureFrames.toString()})(document);`)}
 ${stylesheet}</head>
-<body data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : "/")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}" href="/"${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div><div id="nav-status" role="status" aria-live="polite"></div></div></nav>${main}${opts.aside ?? ""}
+<body data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : "/")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}" href="/"${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a><button class="nav-tree-toggle" type="button" data-nav-root-toggle aria-controls="nav-docs" aria-expanded="true" aria-label="Toggle ${siteTitle}">${DISCLOSURE_ICON}</button><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div><div id="nav-status" role="status" aria-live="polite"></div></div></nav>${main}${opts.aside ?? ""}
 `;
         if (opts.loading)
             return `${frame}<script>document.body.dataset.clientLoading = "true";
@@ -3517,6 +3617,8 @@ void (${mountFontPickers.toString()})(${createFontSettings.toString()}, ${JSON.s
     const o = readOpen();
     const tools = document.getElementById("nav-tools");
     if (tools) tools.open = o._tools !== false;
+    const documents = document.getElementById("nav-docs");
+    if (documents) documents.hidden = o._document === false;
     for (const it of document.querySelectorAll("#nav-groups .nav-item")) {
       const key = it.dataset.docId || it.dataset.nodeId;
       if (key in o) it.classList.toggle("open", o[key]);
@@ -3535,7 +3637,17 @@ void (${mountFontPickers.toString()})(${createFontSettings.toString()}, ${JSON.s
     if (!t) return;
     ev.preventDefault();
     const it = t.closest(".nav-item");
-    window.__docsNavOpen(it.dataset.docId || it.dataset.nodeId, !it.classList.contains("open"));
+    const list = it?.querySelector(":scope > .nav-list") ?? document.getElementById("nav-docs");
+    if (!list) return;
+    const descendants = [...list.querySelectorAll(".nav-item")].filter((child) => child.querySelector(":scope > .nav-row > .nav-tree-toggle"));
+    const open = it ? it.classList.contains("open") : !list.hidden;
+    const all = descendants.length > 0 && descendants.every((child) => child.classList.contains("open"));
+    const expandAll = open && descendants.length > 0 && !all;
+    const o = readOpen();
+    o[it?.dataset.docId || it?.dataset.nodeId || "_document"] = !open || expandAll;
+    for (const child of descendants) o[child.dataset.docId || child.dataset.nodeId] = expandAll;
+    try { sessionStorage.setItem(OPEN_KEY, JSON.stringify(o)); } catch {}
+    applyOpen();
   });
   document.addEventListener("toggle", (event) => {
     const tools = event.target;
@@ -4465,7 +4577,7 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
             path === "/_manifest" ||
             path === "/_extensions" ||
             path === "/_subformats" ||
-            path === "/_format" ||
+            /^\/_format(?:[/?]|$)/.test(path) ||
             path === "/_git" ||
             path === "/_library" ||
             path.startsWith("/_library/") ||
@@ -4475,7 +4587,7 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
             try {
                 const resource = resourcesMain(
                     site,
-                    path.startsWith("/_library")
+                    path.startsWith("/_library") || /^\/_format(?:[/?]|$)/.test(path)
                         ? path.slice(1)
                         : [
                                 "/_manifest",
@@ -4936,6 +5048,36 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
         const locale = requestedLanguage;
         const path = decodeURIComponent(requestUrl.pathname);
 
+        if (mode === "edit" && req.method === "GET" && path === "/api/llm-skills") {
+            try {
+                const skills = readProjectSkills(root);
+                const name = requestUrl.searchParams.get("name");
+                if (name === null)
+                    sendJson(res, 200, {
+                        skills: skills.map(({ frontmatter }) => ({
+                            name: frontmatter.name,
+                            description: frontmatter.description,
+                        })),
+                    });
+                else {
+                    const skill = skills.find(({ frontmatter }) => frontmatter.name === name);
+                    if (!skill)
+                        sendJson(res, 404, {
+                            error: "Unknown project skill. Configure it in system.skills first.",
+                        });
+                    else
+                        sendJson(res, 200, {
+                            content: skill.files.get("SKILL.md")?.toString("utf8"),
+                        });
+                }
+            } catch (error) {
+                sendJson(res, 400, {
+                    error: error instanceof Error ? error.message : String(error),
+                });
+            }
+            return;
+        }
+
         if (mode === "edit" && req.method === "GET" && path === "/api/download") {
             try {
                 const file = requestUrl.searchParams.get("file") ?? "";
@@ -5221,7 +5363,7 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
             sendJson(
                 res,
                 200,
-                (index.formats ?? []).filter(
+                [...new Set([...Object.keys(FORMAT_TRAITS), ...(index.formats ?? [])])].filter(
                     (format) =>
                         requestUrl.searchParams.get("all") === "true" || !existing.has(format),
                 ),
@@ -5312,7 +5454,7 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
                 (path === "/_manifest" ||
                     path === "/_extensions" ||
                     path === "/_subformats" ||
-                    path === "/_format" ||
+                    /^\/_format(?:[/?]|$)/.test(path) ||
                     path === "/_git" ||
                     path === "/_library" ||
                     path.startsWith("/_library/") ||
@@ -5321,12 +5463,20 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
             path === "/_files/terms" ||
             path.startsWith("/_files/schema/")
         ) {
-            const rest = path.startsWith("/_library")
-                ? path.slice(1)
-                : ["/_manifest", "/_git", "/_extensions", "/_subformats", "/_format"].includes(path)
-                  ? path.slice(1)
-                  : requestUrl.pathname.slice("/_files".length).replace(/^\/|\/$/g, "");
-            const page = resourcesMain(site, rest);
+            const rest =
+                path.startsWith("/_library") || /^\/_format(?:[/?]|$)/.test(path)
+                    ? path.slice(1)
+                    : ["/_manifest", "/_git", "/_extensions", "/_subformats", "/_format"].includes(
+                            path,
+                        )
+                      ? path.slice(1)
+                      : requestUrl.pathname.slice("/_files".length).replace(/^\/|\/$/g, "");
+            const formatParams = new URLSearchParams(requestUrl.search);
+            for (const key of ["lang", "editor", "version", "manifest"]) formatParams.delete(key);
+            const page = resourcesMain(
+                site,
+                rest + (rest.startsWith("_format") && formatParams.size ? `?${formatParams}` : ""),
+            );
             if (!page) {
                 notFound(res, path);
                 return;

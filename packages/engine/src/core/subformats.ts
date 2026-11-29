@@ -28,7 +28,10 @@ export interface Subformat {
 }
 
 export interface SubformatEmbedOptions {
-    view?: "card" | "list" | "table";
+    view?: "card" | "list" | "table" | "grid";
+    columns?: number;
+    rows?: number;
+    folder?: string;
     title?: string;
     card_title?: string;
     group_by?: string;
@@ -207,11 +210,13 @@ export interface SubformatRecord {
     file: string;
     content: string;
     data: Record<string, unknown>;
+    preview?: import("./blocks.js").Block[];
     change?: "added" | "modified";
     references?: { file: string; line: number; href?: string }[];
 }
 
 export interface SubformatCollection extends Subformat {
+    resource?: boolean;
     change?: "added" | "modified";
     baseLayouts?: NonNullable<Subformat["layouts"]>;
     /** Markup of `icon`, normalized to a square. */

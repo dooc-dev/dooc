@@ -69,7 +69,7 @@ it("starts each resource library view with tabs without repeating the Git branch
         filePaths: [],
     };
     expect(resourcesMain(site, "")?.main).not.toContain("resource-tabs");
-    for (const view of ["urls", "url-previews"]) {
+    for (const view of ["urls", "url-previews", "skills"]) {
         const html = resourcesMain(site, view)?.main ?? "";
         expect(html).toMatch(/^<article[^>]+><nav class="resource-tabs"/);
         expect(html).not.toContain("<h1");
@@ -320,7 +320,7 @@ describe("navGroupsHtml", () => {
         const html = navGroupsHtml("preview", fixtureSite(), "c");
         expect(
             html.startsWith(
-                '<div class="nav-list nav-root" data-parent=""><div class="nav-item open" data-doc-id="a">',
+                '<div class="nav-list nav-root" id="nav-docs" data-parent=""><div class="nav-item open" data-doc-id="a">',
             ),
         ).toBe(true);
         expect(html).toContain('<a class="nav-link" href="/a" title="A">');
@@ -370,7 +370,7 @@ describe("navGroupsHtml", () => {
 
     it("with no docs, shows an empty root placeholder only in edit mode", () => {
         expect(navGroupsHtml("preview", emptySite(), undefined)).toBe(
-            '<div class="nav-list nav-root" data-parent=""></div><div id="document-versions" hidden></div>',
+            '<div class="nav-list nav-root" id="nav-docs" data-parent=""></div><div id="document-versions" hidden></div>',
         );
         const edit = navGroupsHtml("edit", emptySite());
         expect(edit.match(/class="nav-create"/g)).toHaveLength(1);
@@ -508,7 +508,12 @@ describe("navGroupsHtml", () => {
         const site = fixtureSite();
         site.filePaths = [];
         expect(resourcesMain(site, "")?.main).not.toContain("Dictionary");
-        for (const path of ["/_library", "/_library/urls", "/_library/url-previews"]) {
+        for (const path of [
+            "/_library",
+            "/_library/urls",
+            "/_library/url-previews",
+            "/_library/skills",
+        ]) {
             const page = pageDataResponse(site, path);
             expect(page.status).toBe(200);
             expect(page.body).toMatchObject({

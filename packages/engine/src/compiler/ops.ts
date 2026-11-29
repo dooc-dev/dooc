@@ -24,7 +24,8 @@ import {
     isDocumentFileName,
     parseFileLayout,
 } from "../core/files.js";
-import { isFormat, isReferenceLibrary } from "../core/formats.js";
+import { isFormatSelector } from "../core/format-collections.js";
+import { isReferenceLibrary } from "../core/formats.js";
 import {
     documentPathErrors,
     docPath as pagePath,
@@ -229,7 +230,7 @@ export const createDocOps = (root: string) => {
     ): OpResult<{ id: string }> => {
         const loaded = loadTree();
         if (isOpError(loaded)) return loaded;
-        if (!(reference ? isReferenceLibrary(view) : isFormat(view)) || !title.trim())
+        if (!(reference ? isReferenceLibrary(view) : isFormatSelector(view)) || !title.trim())
             return { error: "Choose a library view and enter a title", status: 400 };
         const id = reference ? libraryPageId(view) : formatPageId(view);
         const tree = insertDoc(loaded.tree, id, parent, {

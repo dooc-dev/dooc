@@ -8,6 +8,42 @@ import {
     WidgetType,
 } from "@codemirror/view";
 import { t } from "./i18n.js";
+import { llmButton } from "./llm-ui.js";
+
+const foldTools = (
+    view: EditorView,
+    fold: HTMLButtonElement,
+    range?: { from: number; to: number },
+): HTMLElement => {
+    const tools = document.createElement("span");
+    tools.className = "llm-fold-tools";
+    const ask = llmButton();
+    ask.addEventListener("mousedown", (event) => event.preventDefault());
+    ask.onclick = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        let selected = range;
+        if (!selected) {
+            const pos = view.posAtDOM(tools);
+            foldedRanges(view.state).between(pos, pos, (from, to) => {
+                selected = { from, to };
+            });
+        }
+        if (selected)
+            document.dispatchEvent(
+                new CustomEvent("docs:llm-fold", {
+                    detail: {
+                        view,
+                        from: view.state.doc.lineAt(selected.from).from,
+                        to: selected.to,
+                        anchor: ask,
+                    },
+                }),
+            );
+    };
+    tools.append(fold, ask);
+    return tools;
+};
 
 export const createFoldButton = (folded: boolean): HTMLButtonElement => {
     const button = document.createElement("button");
@@ -25,12 +61,12 @@ export const createFoldButton = (folded: boolean): HTMLButtonElement => {
 };
 
 export const foldPlaceholder = (
-    _view: EditorView,
+    view: EditorView,
     onclick: (event: MouseEvent) => void,
 ): HTMLElement => {
     const button = createFoldButton(true);
     button.addEventListener("click", onclick);
-    return button;
+    return foldTools(view, button);
 };
 
 class FoldButton extends WidgetType {
@@ -54,7 +90,7 @@ class FoldButton extends WidgetType {
             });
             view.focus();
         });
-        return button;
+        return foldTools(view, button, { from: this.from, to: this.to });
     }
     override ignoreEvent(): boolean {
         return true;

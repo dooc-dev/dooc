@@ -98,9 +98,39 @@ export const focusNavTree = (root: HTMLElement | null, href?: string): void => {
     for (const item of items) {
         const list = item.querySelector<HTMLElement>(":scope > .nav-list");
         if (list) list.inert = !item.classList.contains("open");
-        item.querySelector(":scope > .nav-row > .nav-tree-toggle")?.setAttribute(
-            "aria-expanded",
-            String(item.classList.contains("open")),
+    }
+    const documentList = root.querySelector<HTMLElement>("#nav-docs");
+    const rootToggle = documentList
+        ? document.querySelector<HTMLElement>("[data-nav-root-toggle]")
+        : null;
+    if (rootToggle) rootToggle.hidden = !documentList?.querySelector(".nav-item[data-doc-id]");
+    for (const button of [
+        ...root.querySelectorAll<HTMLElement>(".nav-tree-toggle"),
+        ...(rootToggle ? [rootToggle] : []),
+    ]) {
+        const item = button.closest<HTMLElement>(".nav-item");
+        const list = item?.querySelector<HTMLElement>(":scope > .nav-list") ?? documentList;
+        if (!list) continue;
+        const open = item ? item.classList.contains("open") : !list.hidden;
+        const branches = [...list.querySelectorAll<HTMLElement>(".nav-item")].filter((child) =>
+            child.querySelector(":scope > .nav-row > .nav-tree-toggle"),
         );
+        const all =
+            branches.length > 0 && branches.every((child) => child.classList.contains("open"));
+        button.dataset.expansion = open ? (all ? "all" : "children") : "closed";
+        button.setAttribute("aria-expanded", String(open));
+        const action = !open
+            ? "Expand children"
+            : branches.length && !all
+              ? "Expand all descendants"
+              : "Collapse";
+        const translate = (window as typeof window & { __docsTranslate?: (key: string) => string })
+            .__docsTranslate;
+        button.title = translate?.(action) ?? action;
+        const label =
+            item?.querySelector(":scope > .nav-row > a")?.textContent ??
+            document.getElementById("site-title")?.textContent ??
+            "";
+        button.setAttribute("aria-label", `${button.title}: ${label.trim()}`);
     }
 };

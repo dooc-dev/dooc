@@ -121,11 +121,9 @@ export async function testManifestSettings(page, url, project) {
         assert.equal(parse(saved).system.format.ts.codeblock, false);
         assert.deepEqual(parse(saved).system.format.ts.folders, ["contents/ts"]);
         await page.locator("#nav-format a").click();
-        await page.waitForFunction(() =>
-            [...document.querySelectorAll(".resource-item")].some((item) =>
-                item.textContent.includes("manifestLibraryExample"),
-            ),
-        );
+        const preview = page.locator(`[data-record-file="${libraryPath}"] .format-preview`);
+        await preview.waitFor();
+        assert.match(await preview.textContent(), /manifestLibraryExample/);
         await page.locator("#nav-manifest a").click();
         await title.waitFor();
         await replaceSource("document: [");

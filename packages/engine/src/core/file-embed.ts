@@ -1,4 +1,5 @@
 import { localFile } from "./files.js";
+import { formatReference, parseFormatQuery } from "./format-collections.js";
 import { type PreviewSettings, resolvePreviewer } from "./previewers.js";
 import { parseSubformatQuery, type SubformatEmbedOptions } from "./subformats.js";
 import { parseFileReference } from "./textfile.js";
@@ -32,6 +33,10 @@ export const parseFileEmbed = (
         return { file: source, kind: "external" };
     }
     const { query, ...ref } = parseFileReference(source, true);
+    if (formatReference(ref.file) !== undefined) {
+        if (ref.range) throw new Error("Format collections do not support line ranges");
+        return { ...ref, kind: "textfile", embed: parseFormatQuery(query ?? "") };
+    }
     if (query !== undefined) {
         if (ref.range) throw new Error("Subformat parameters cannot be combined with line ranges");
         return { ...ref, kind: "textfile", embed: parseSubformatQuery(query) };

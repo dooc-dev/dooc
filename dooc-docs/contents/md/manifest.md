@@ -102,7 +102,7 @@ Implementation is tracked as **Manifest step-up authorization** in **Development
 | `system.themes`               | Offered themes: `light`, `dark`                            |
 | `system.licence`              | Local licence file, included in source exports             |
 | `system.skills`               | Project-authored `SKILL.md` paths published over [MCP](contents/md/web-mcp.md#project-skills) |
-| `system.library`              | Reference views: `urls`, `url-previews` |
+| `system.library`              | Reference views: `urls`, `url-previews`, `skills` |
 | `system.format`               | Per-extension `codeblock`, `folders`, and `files` sources |
 | `system.files.default_layout` | Layout option of the file card                             |
 | `document`                    | Required root document                                    |
@@ -117,8 +117,8 @@ Implementation is tracked as **Manifest step-up authorization** in **Development
 | ------------ | --------------------------------------------------- |
 | Page         | `url`, `title`, `icon`, `children`                 |
 | Record board | `subformat` (an `ext`), `title`, `icon`, `children` |
-| Library page | `library` (`urls` or `url-previews`), `title`, `icon`, `children` |
-| Format page | `format` (an extension), `title`, `icon`, `children` |
+| Library page | `library` (`urls`, `url-previews`, or `skills`), `title`, `icon`, `children` |
+| Format page | `format` (an extension or semantic trait path), `title`, `icon`, `children` |
 
 Every entry above is the value of a `document` key, including boards and Library pages. `url`, `subformat`, `library`, and `format` are alternative content sources. `title` is the page name in navigation and editor tabs; a Markdown page without one uses its file name. Reader and published HTML tabs keep the root document title across page navigation. It is not added to the page body: write headings in the content itself. `icon` is a local SVG file shown beside the entry in the tree. It is drawn as an image, so give it fixed colours that read on both themes; `currentColor` does not follow the theme. A board without an `icon` uses the icon of its record type. The root's `sidebar` holds its localized title, which defaults to the root document title.
 
@@ -138,7 +138,7 @@ The sidebar icon follows the sidebar's background: the document theme in readers
 
 Older `document.sidebar.icon` values remain readable for migration. Settings, YAML saves, icon uploads, and manifest serialization move that value to `document.icon`, preserving both theme paths. Defining both fields is an error; remove the old field instead of relying on an implicit priority. Legacy `left_sidebar` and flat manifests retain their existing formats.
 
-Library collects references: `urls` and `url-previews`. Format collects content by extension, including local files and inline code blocks. A page uses `library: urls` or `format: svg`; formats discovered in content and registered subformats appear in the Format picker.
+Library collects references: `urls`, `url-previews`, and `skills`. Skills lists the selected manifest's `system.skills` entries, with a dedicated icon, searchable names and descriptions, expandable instructions, and source links. Use `library: skills` for a document page. Format collects content by extension, including local files and inline code blocks. A page uses `library: urls` or `format: svg`; formats discovered in content and registered subformats appear in the Format picker. Semantic traits such as `media`, `images`, and `codes` can also be selected or used in a page, for example `format: media/images`. See [Semantic Format collections](contents/md/manifest-editor.md#semantic-format-collections).
 
 Open **dooc.yaml** at the top of the workspace tools card to edit settings. Under `system.format`, add an extension without a leading dot. `folders` collects matching files recursively and `files` adds exact paths. Both are relative to the owning manifest, respect workspace boundaries and Git ignore rules, and are retained in source exports. `codeblock` defaults to `true`; set it to `false` to collect files without inline fences of that format. It does not change document rendering or reference extraction. Known fence aliases share their extension: `typescript` and `ts` belong to `ts`.
 

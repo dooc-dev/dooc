@@ -1,4 +1,5 @@
 import { flattenTree, type ParsedManifest } from "../core/content-metadata.js";
+import { matchesFormat } from "../core/format-collections.js";
 import { fenceFormat, fileFormat } from "../core/formats.js";
 import { managedFile, projectFiles } from "./files.js";
 import { statSync } from "./host.js";
@@ -24,7 +25,9 @@ export const formatFiles = (
             node.format ? [known.has(node.format) ? node.format : fenceFormat(node.format)] : [],
         ),
     );
-    for (const file of paths) if (listed.has(fileFormat(file))) files.add(file);
+    for (const file of paths)
+        if ([...listed].some((selector) => matchesFormat(fileFormat(file), selector)))
+            files.add(file);
     for (const settings of [manifest.formats, ...Object.values(manifest.includedFormats ?? {})]) {
         for (const [format, sources] of Object.entries(settings ?? {})) {
             for (const file of sources.files ?? []) {

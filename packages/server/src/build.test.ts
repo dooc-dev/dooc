@@ -114,6 +114,23 @@ it("reports unsupported compression and can make those warnings fatal", async ()
     );
 });
 
+it("publishes Skills pages and linked configured entries from hidden skill directories", async () => {
+    write(
+        "dooc.yaml",
+        "system:\n  skills: [.agents/skills/review-docs/SKILL.md]\ndocument: {library: skills, title: Skills}\n",
+    );
+    write(
+        ".agents/skills/review-docs/SKILL.md",
+        "---\nname: review-docs\ndescription: Review clarity.\n---\nCheck the checklist.\n",
+    );
+    const bundle = await buildBundle(root, { format: "html" });
+    expect(bundle.data).toContain('class="resource-items resource-skills"');
+    expect(bundle.data).toContain("Review clarity.");
+    expect(bundle.data).toContain(
+        'data-route="_files/file/.agents%2Fskills%2Freview-docs%2FSKILL.md"',
+    );
+});
+
 it("records hash versions after artifact delivery and leaves failed builds unnumbered", async () => {
     write("dooc.yaml", "version: {major: 1, minor: hash, patch: hash}\ndocs: [guide]\n");
     write("content/guide.md", "Original\n");

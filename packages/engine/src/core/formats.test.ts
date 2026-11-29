@@ -74,6 +74,18 @@ it("rejects conflicting page kinds", () => {
     ).toThrow();
 });
 
+it("retains Skills reference pages through serialization and collection migration", () => {
+    const yaml = parseDocument(
+        "system: {library: [skills]}\ndocument: {library: skills, title: Skills}\n",
+    );
+    const manifest = parseManifest(yaml.toJSON());
+    expect(manifest.errors).toEqual([]);
+    expect(manifest.libraries).toEqual(["skills"]);
+    expect(manifest.tree[0]).toMatchObject({ library: "skills" });
+    expect(parseManifest(parse(serializeManifest(manifest.tree, manifest)))).toEqual(manifest);
+    expect(migrateCollections(yaml)).toBe(false);
+});
+
 it("handles format keys that shadow object properties without mutating prototypes", () => {
     expect(
         parseCollections({ library: { files: ["entry.constructor", "entry.custom_type"] } })

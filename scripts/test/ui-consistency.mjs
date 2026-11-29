@@ -25,19 +25,23 @@ window.testUiConsistency = async () => {
         }
         assert(root.scrollWidth <= innerWidth, "The page has no horizontal overflow");
         for (const toggle of document.querySelectorAll(".nav-tree-toggle")) {
-            const item = toggle.closest(".nav-item");
-            const initial = item.classList.contains("open");
+            const initial = toggle.dataset.expansion;
             assert(
-                toggle.getAttribute("aria-expanded") === String(initial),
+                ["closed", "children", "all"].includes(initial) &&
+                    toggle.getAttribute("aria-expanded") === String(initial !== "closed"),
                 "Disclosure state is initialized",
             );
             if (!visible(toggle)) continue;
             toggle.click();
             assert(
-                toggle.getAttribute("aria-expanded") === String(!initial),
+                toggle.dataset.expansion !== initial &&
+                    toggle.getAttribute("aria-expanded") ===
+                        String(toggle.dataset.expansion !== "closed"),
                 "Disclosure state changes",
             );
-            toggle.click();
+            for (let remaining = 2; remaining && toggle.dataset.expansion !== initial; remaining--)
+                toggle.click();
+            assert(toggle.dataset.expansion === initial, "Disclosure cycles back to its state");
         }
         const tree = document.createElement("div");
         tree.style.cssText = "position:fixed;top:0;left:0;width:120px;height:0;overflow:hidden";
@@ -46,8 +50,14 @@ window.testUiConsistency = async () => {
             '<div class="nav-item" data-doc-id="a"><div class="nav-row"><button class="nav-tree-toggle" aria-expanded="false"></button></div><div class="nav-list"><div class="nav-item" data-doc-id="b"><div class="nav-row"><button class="nav-tree-toggle" aria-expanded="false"></button></div><div class="nav-list"><div class="nav-item" data-doc-id="c"><div class="nav-row"><a class="cur">Current</a></div></div></div></div></div></div>';
         tree.innerHTML = `<div class="nav-list">${tree.innerHTML}<div class="nav-item nav-placeholder"><button>New page</button></div><div class="nav-item nav-new-item"><input aria-label="New page title"></div></div>`;
         document.body.append(tree);
+        const rootToggle = document.querySelector("[data-nav-root-toggle]");
+        const rootHidden = rootToggle.hidden;
         try {
             focusNavTree(tree);
+            assert(
+                rootToggle.hidden === rootHidden,
+                "A separate tree leaves the root control alone",
+            );
             assert(
                 [...tree.querySelectorAll(".nav-tree-toggle")].every(
                     (button) => button.getAttribute("aria-expanded") === "true",

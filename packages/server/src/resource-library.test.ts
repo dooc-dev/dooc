@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { projectFiles } from "../../engine/src/compiler/files.js";
+import { libraryIcon } from "../../engine/src/core/icons.js";
 import {
     libraryPageHtml,
     resourceIndex,
@@ -260,10 +261,65 @@ it("renders searchable resource views with escaped content and links to the sour
 
 it("renders a useful empty state", () => {
     const { root } = fixture({});
-    for (const view of ["codeblocks", "urls", "url-previews"] as const)
+    for (const view of ["codeblocks", "urls", "url-previews", "skills"] as const)
         expect(resourceLibraryHtml(resourceIndex(root, []), view)).toContain(
             'data-resource-empty data-i18n="No matching resources"',
         );
+});
+
+it("indexes only configured skills and renders searchable, escaped entries with their own icon", () => {
+    const file = ".agents/skills/review-docs/SKILL.md";
+    const content =
+        '---\nname: review-docs\ndescription: "Review <img src=x onerror=bad>"\n---\nCheck <script>bad()</script>.\n';
+    const { root, files } = fixture({
+        "dooc.yaml": `system:\n  skills: [${file}]\ndocument: {}\n`,
+        [file]: content,
+        ".agents/skills/unlisted/SKILL.md": "Do not publish this skill.",
+    });
+    const index = resourceIndex(root, files);
+    expect(index.errors).toEqual([]);
+    expect(index.skills).toEqual([
+        { file, name: "review-docs", description: "Review <img src=x onerror=bad>", content },
+    ]);
+    const html = resourceLibraryHtml(index, "skills");
+    expect(html).toContain(libraryIcon("skills"));
+    expect(html).toContain('data-resource-source=".agents/skills/review-docs/SKILL.md"');
+    expect(html).toContain("Review &lt;img src=x onerror=bad&gt;");
+    expect(html).toContain("&lt;script&gt;bad()&lt;/script&gt;");
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("data-resource-filter");
+    expect(resourceTabs("skills")).toContain('href="/_library/skills" aria-current="page"');
+    expect(libraryPageHtml(index, "skills", "Skills")).toContain(
+        'class="resource-item resource-skill" open',
+    );
+    writeFileSync(
+        join(root, "dooc.yaml"),
+        `system:\n  library: [urls]\n  skills: [${file}]\ndocument: {}\n`,
+    );
+    const disabled = resourceIndex(root, files);
+    expect(disabled.skills).toEqual([]);
+    expect(resourceTabs("urls", disabled.libraries)).not.toContain("/_library/skills");
+});
+
+it.each([
+    "invalid",
+    "ignored",
+    "symlink",
+])("reports %s skills without exposing their contents", (kind) => {
+    const file = ".agents/skills/review-docs/SKILL.md";
+    const { root } = fixture({
+        "dooc.yaml": `system:\n  skills: [${file}]\ndocument: {}\n`,
+        [file]: "Not valid skill metadata",
+    });
+    if (kind === "ignored") writeFileSync(join(root, ".gitignore"), `${file}\n`);
+    if (kind === "symlink") {
+        rmSync(join(root, file));
+        symlinkSync(join(root, "dooc.yaml"), join(root, file));
+    }
+    const index = resourceIndex(root, []);
+    expect(index.skills).toEqual([]);
+    expect(index.errors).toHaveLength(1);
+    expect(libraryPageHtml(index, "skills", "Skills")).toContain("Files with errors");
 });
 
 it("renders subformat controls without a resource search box", () => {

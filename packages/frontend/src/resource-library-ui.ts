@@ -29,6 +29,16 @@ export const restoreResourceFilters = (previous: Element | undefined, next: Elem
 /** Delegation keeps controls working when the editor replaces a resource page. */
 export const mountResourceLibrary = (openSource?: (file: string, line: number) => void): void => {
     if (document.body.classList.contains("edit")) mountSubformatPageActions();
+    document.addEventListener("change", (event) => {
+        const select = event.target;
+        if (!(select instanceof HTMLSelectElement) || !select.matches("[data-format-path]")) return;
+        const link = document.createElement("a");
+        link.href = `/_format${select.value ? `/${select.value}` : ""}`;
+        link.hidden = true;
+        select.after(link);
+        link.click();
+        link.remove();
+    });
     const filter = (event: Event): void => {
         const target = event.target;
         if (

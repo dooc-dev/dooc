@@ -8,6 +8,7 @@ import { compileSite } from "../../engine/src/compiler/compile.js";
 import { exportEntries } from "../../engine/src/compiler/export.js";
 import { filesSnapshot } from "../../engine/src/compiler/files.js";
 import { loadProjectFonts } from "../../engine/src/compiler/fonts.js";
+import { readFormatCollection } from "../../engine/src/compiler/format-collections.js";
 import { manifestFile, projectRoot, readManifest } from "../../engine/src/compiler/manifest.js";
 import { prepareStoredVersion } from "../../engine/src/compiler/stored-versions.js";
 import { textfilePath } from "../../engine/src/compiler/textfile.js";
@@ -16,6 +17,8 @@ import { zip } from "../../engine/src/compiler/zip.js";
 import { walkBlocks } from "../../engine/src/core/blocks.js";
 import { selectCodeGrammars } from "../../engine/src/core/code-grammars.js";
 import { parseVersionConfig } from "../../engine/src/core/document-version.js";
+import { isSkillFile } from "../../engine/src/core/files.js";
+import { FORMAT_TRAITS } from "../../engine/src/core/format-collections.js";
 import { fenceFormat } from "../../engine/src/core/formats.js";
 import { type PreviewSettings, parsePreviewSettings } from "../../engine/src/core/previewers.js";
 import type { PublishOutput } from "../../frontend/src/document-application.js";
@@ -188,7 +191,11 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
         fonts: loadProjectFonts(root),
         download: options.download ?? "normal",
         readLinkedFile: (file: string) =>
-            linkable.has(file) ? readFileSync(textfilePath(root, file)) : undefined,
+            linkable.has(file)
+                ? readFileSync(textfilePath(root, file))
+                : isSkillFile(file)
+                  ? entries.find((entry) => entry.name === file)?.data
+                  : undefined,
     };
     if (options.download === "easy")
         site.ctx.downloads = new Map(
@@ -214,7 +221,16 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
                       ],
               )
         : [];
-    const blocks = walkBlocks([...site.entries.flatMap((entry) => entry.blocks), ...collected]);
+    const traitBlocks = [...formats].flatMap((selector) =>
+        selector.includes("/") || Object.hasOwn(FORMAT_TRAITS, selector)
+            ? readFormatCollection(root, selector).records.flatMap((record) => record.preview ?? [])
+            : [],
+    );
+    const blocks = walkBlocks([
+        ...site.entries.flatMap((entry) => entry.blocks),
+        ...collected,
+        ...traitBlocks,
+    ]);
     const code = blocks.flatMap((block) =>
         block.type === "code" && block.lang !== "mermaid" && !block.unavailable && !block.subformat
             ? [block]

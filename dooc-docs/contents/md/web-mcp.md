@@ -95,6 +95,8 @@ document:
   title: Project handbook
 ```
 
+The editor's **Library → Skills** view lists these configured skills with a dedicated icon, search, expandable instructions, and source links. Enable `skills` in `system.library` if the project restricts its Library views. A `document.library: skills` page also includes the view in published HTML.
+
 Each configured path identifies a `SKILL.md` inside its own skill directory. `.agents/skills/<name>/` is the recommended location; a normal project directory such as `skills/<name>/` also works. The file follows the [Agent Skills specification](https://agentskills.io/specification), with `name` and `description` in YAML frontmatter and Markdown instructions after it. The name must match the directory name, and names must be unique within the selected manifest. Other frontmatter fields are preserved.
 
 Document tools retrieve the project's information. Skills tell an agent which information to retrieve and how to apply it: use a document as a review checklist, follow the project's development conventions, or assess a change against a documented policy. The skill tools discover and deliver those instructions; the agent then uses the existing `list_docs`, `search_docs`, `read_doc`, and `read_file` tools to load the current source material. For example, a project's `review-docs/SKILL.md` can contain:

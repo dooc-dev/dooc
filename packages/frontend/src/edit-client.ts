@@ -19,7 +19,13 @@ import {
 } from "@codemirror/autocomplete";
 import { indentWithTab, isolateHistory } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import {
+    ensureSyntaxTree,
+    foldable,
+    HighlightStyle,
+    syntaxHighlighting,
+    syntaxTree,
+} from "@codemirror/language";
 import {
     Compartment,
     EditorState,
@@ -85,6 +91,8 @@ import { mountHmr } from "./hmr-client.js";
 import { applyUiLanguage, mountUiLanguage, t } from "./i18n.js";
 import { mountIdentity } from "./identity.js";
 import { mountSelectPickers } from "./language-picker.js";
+import { llmLines } from "./llm.js";
+import { type LlmSource, mountLlm } from "./llm-ui.js";
 import { hasManifestDraft, mountManifest } from "./manifest-ui.js";
 import { focusNavTree } from "./nav-focus.js";
 import { type NavigationProgress, readNavigationText, startNavLoading } from "./nav-loading.js";
@@ -441,6 +449,7 @@ document.addEventListener("docs:manifest-draft", () => setDirty(dirty));
 let corrOn = false;
 let ranges: Corr[] = [];
 let lastBlockLines: number[] = boot.blockLines ?? [];
+let previewSource = boot.body;
 // Base compared against disk right before saving. Updated to "current disk content" both on a
 // successful save (our write) and when reflecting a conflict (external write), so autosave
 // doesn't miss the next external change.
@@ -1151,14 +1160,16 @@ const updateNavLocation = (): void => {
             (["/_manifest", "/_git", "/_extensions", "/_subformats", "/_format"].includes(
                 workspacePath(link.pathname),
             )
-                ? resourceView.path === workspacePath(link.pathname)
+                ? workspacePath(link.pathname) === "/_format"
+                    ? /^\/_format(?:[/?]|$)/.test(resourceView.path)
+                    : resourceView.path === workspacePath(link.pathname)
                 : workspacePath(link.pathname) === "/_library"
                   ? resourceView.path.startsWith("/_library") ||
-                    /^\/_files\/(codeblocks|urls|url-previews|dictionary|code)$/.test(
+                    /^\/_files\/(codeblocks|urls|url-previews|skills|dictionary|code)$/.test(
                         resourceView.path,
                     )
                   : resourceView.path.startsWith("/_files") &&
-                    !/^\/_files\/(codeblocks|urls|url-previews|dictionary|code)$/.test(
+                    !/^\/_files\/(codeblocks|urls|url-previews|skills|dictionary|code)$/.test(
                         resourceView.path,
                     ));
         link.classList.toggle("cur", current);
@@ -1230,6 +1241,7 @@ const apply = (r: RenderSnapshot, keepLastValid = true): void => {
     applyFilePreviews(r.filePreviews, keepLastValid ? errors : []);
     if (errors.length && keepLastValid) return;
     updatePreview(template.content);
+    previewSource = view.state.doc.toString();
     tagCorrespondence(r.blockLines ?? []);
     highlightPreviewForCursor();
     updateNavLocation();
@@ -1336,7 +1348,7 @@ const refreshNav = async (): Promise<void> => {
         ?.closest<HTMLElement>("[data-doc-id]")?.dataset.docId;
     try {
         const res = await localeFetch(
-            `/api/nav?current=${encodeURIComponent(boot.docId)}${resourceView ? `&res=${encodeURIComponent(resourceView.path.startsWith("/_library") ? resourceView.path.slice(1) : ["/_manifest", "/_git", "/_extensions", "/_subformats", "/_format"].includes(resourceView.path) ? resourceView.path.slice(1) : resourceView.path.slice("/_files".length).replace(/^\/|\/$/g, ""))}` : ""}`,
+            `/api/nav?current=${encodeURIComponent(boot.docId)}${resourceView ? `&res=${encodeURIComponent(resourceView.path.startsWith("/_library") || /^\/_format(?:[/?]|$)/.test(resourceView.path) ? resourceView.path.slice(1) : ["/_manifest", "/_git", "/_extensions", "/_subformats", "/_format"].includes(resourceView.path) ? resourceView.path.slice(1) : resourceView.path.slice("/_files".length).replace(/^\/|\/$/g, ""))}` : ""}`,
         );
         if (!res.ok) {
             return;
@@ -2286,6 +2298,7 @@ interface PaneDraft {
     dirty: boolean;
     conflictPending: boolean;
     blockLines: number[];
+    previewSource: string;
     html: string;
     nav: string;
     resource?: ResourceView;
@@ -2335,6 +2348,7 @@ const capturePane = (): void => {
         dirty,
         conflictPending,
         blockLines: lastBlockLines,
+        previewSource,
         html: mainEl.innerHTML,
         nav: $("nav-groups").innerHTML,
         resource: resourceView,
@@ -2521,6 +2535,7 @@ const restorePane = (pane: PreviewPane): void => {
     setDirty(draft.dirty);
     setStatus("");
     tagCorrespondence(draft.blockLines);
+    previewSource = draft.previewSource;
     syncPane();
     markValidationPending();
     validateSoon();
@@ -3476,7 +3491,7 @@ const isResourcePath = (path: string): boolean =>
           path === "/_extensions" ||
           path === "/_subformats" ||
           path === "/_git" ||
-          path === "/_format" ||
+          /^\/_format(?:[/?]|$)/.test(path) ||
           path === "/_library" ||
           path.startsWith("/_library/") ||
           path === "/_files" ||
@@ -3627,13 +3642,24 @@ document.addEventListener("click", (ev) => {
         return;
     }
     ev.preventDefault();
-    void navigateTo(path, url.hash);
+    void navigateTo(path + (path.startsWith("/_format") ? formatQuery(url) : ""), url.hash);
 });
+
+const formatQuery = (url: URL): string => {
+    const params = new URLSearchParams(url.search);
+    for (const key of ["lang", "editor", "version", "manifest"]) params.delete(key);
+    return params.size ? `?${params}` : "";
+};
 
 // History navigation shares cancellation with clicks so stale responses cannot rewrite the URL.
 window.addEventListener("popstate", () => {
     const target = new URL(location.href);
-    void navigateTo(workspacePath(target.pathname), target.hash, target);
+    const path = workspacePath(target.pathname);
+    void navigateTo(
+        path + (path.startsWith("/_format") ? formatQuery(target) : ""),
+        target.hash,
+        target,
+    );
 });
 
 syncPane();
@@ -3645,3 +3671,118 @@ if (location.hash) requestAnimationFrame(() => scrollToAnchor(location.hash));
 tagCorrespondence(boot.blockLines ?? []);
 markValidationPending();
 validateSoon();
+
+const llmEditor = (): EditorView | undefined => {
+    if (fileEditor) {
+        const element = fileEditor.element.querySelector<HTMLElement>(".cm-editor");
+        return element ? (EditorView.findFromDOM(element) ?? undefined) : undefined;
+    }
+    return resourceView ? undefined : view;
+};
+const llmSource = (source = llmEditor()): LlmSource | undefined =>
+    source
+        ? {
+              workspace: workspaceId(),
+              label:
+                  source === view
+                      ? (boot.sourceFile ?? boot.file)
+                      : (source.dom.closest<HTMLElement>(".cm-textfile[data-file]")?.dataset.file ??
+                        fileEditor?.file ??
+                        boot.sourceFile ??
+                        boot.file),
+              content: source.state.doc.toString(),
+          }
+        : undefined;
+
+mountLlm({
+    current: () => llmSource(),
+    selection: () => {
+        const source = llmEditor(),
+            context = llmSource(source);
+        if (!source || !context) return undefined;
+        const range = source.state.selection.main;
+        return llmLines(
+            context,
+            source.state.doc.lineAt(range.from).number,
+            source.state.doc.lineAt(range.to).number,
+        );
+    },
+    context: (element) => {
+        const source = llmSource(resourceView ? llmEditor() : view);
+        if (!source) return undefined;
+        if (element.matches(".doc-title") || resourceView) return source;
+        const article = mainEl.querySelector("article");
+        if (!article?.contains(element)) return undefined;
+        if (source.content !== previewSource)
+            throw new Error(
+                "Preview is out of date. Use the editor's LLM button or wait for a valid preview.",
+            );
+        if (/^H[1-6]$/.test(element.tagName)) {
+            const headings = [
+                ...article.querySelectorAll(
+                    ":scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6",
+                ),
+            ];
+            const nodes: { from: number; to: number }[] = [];
+            (
+                ensureSyntaxTree(view.state, view.state.doc.length, 100) ?? syntaxTree(view.state)
+            ).iterate({
+                enter(node) {
+                    if (
+                        /^(ATX|Setext)Heading[1-6]$/.test(node.name) &&
+                        node.node.parent?.name === "Document"
+                    )
+                        nodes.push({ from: node.from, to: node.to });
+                },
+            });
+            const node = nodes[headings.indexOf(element)];
+            if (!node || nodes.length !== headings.length) return undefined;
+            const line = view.state.doc.lineAt(node.from);
+            const range = foldable(view.state, line.from, line.to);
+            return llmLines(
+                source,
+                line.number,
+                view.state.doc.lineAt(range?.to ?? node.to).number,
+            );
+        }
+        const blocks = [...article.children].filter(
+            (child) => !child.matches(".errors, .doc-title, .fullname"),
+        );
+        if (blocks.length !== lastBlockLines.length) return undefined;
+        const index = blocks.findIndex((child) => child === element || child.contains(element));
+        const start = lastBlockLines[index];
+        return start === undefined
+            ? undefined
+            : llmLines(
+                  source,
+                  start,
+                  Math.min(
+                      view.state.doc.lines,
+                      (lastBlockLines[index + 1] ?? view.state.doc.lines + 1) - 1,
+                  ),
+              );
+    },
+});
+document.addEventListener("docs:llm-fold", (event) => {
+    const {
+        view: source,
+        from,
+        to,
+        anchor,
+    } = (event as CustomEvent<{ view: EditorView; from: number; to: number; anchor: HTMLElement }>)
+        .detail;
+    const context = llmSource(source);
+    if (!context) return;
+    document.dispatchEvent(
+        new CustomEvent("docs:llm-context", {
+            detail: {
+                anchor,
+                context: llmLines(
+                    context,
+                    source.state.doc.lineAt(from).number,
+                    source.state.doc.lineAt(to).number,
+                ),
+            },
+        }),
+    );
+});

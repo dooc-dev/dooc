@@ -17,8 +17,10 @@ import {
     testDocumentVersionLayout,
     testDocumentVersionReader,
 } from "./document-versions.mjs";
+import { testLlmChat } from "./llm.mjs";
 import { testEmptyManifestSettings, testManifestSettings } from "./manifest-settings.mjs";
 import { testPageJump } from "./page-jump.mjs";
+import { testSidebarDisclosure } from "./sidebar-disclosure.mjs";
 import { testSplitBuild } from "./split-build.mjs";
 import { testSidebarReorder, testUxNavigation } from "./ux-navigation.mjs";
 import { testViewerStartup } from "./viewer-startup.mjs";
@@ -113,6 +115,43 @@ function browserTest(name, run) {
     });
 }
 
+for (const runtime of ["node", "web"])
+    browserTest(`LLM chat scopes context and protects API keys (${runtime})`, async (page) => {
+        const project = join(root, `llm-${runtime}`);
+        mkdirSync(join(project, "assets"), { recursive: true });
+        mkdirSync(join(project, "skills/review-docs"), { recursive: true });
+        writeFileSync(
+            join(project, "dooc.yaml"),
+            "system:\n  skills: [skills/review-docs/SKILL.md]\ndocument:\n  title: Guide\n  url: home.md\n",
+        );
+        writeFileSync(
+            join(project, "home.md"),
+            "# Guide\n\nOriginal paragraph.\n\n## Section\nSection body.\n### Child\nChild body.\n## Next\nExcluded sibling.\n",
+        );
+        writeFileSync(
+            join(project, "assets/info.svg"),
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>',
+        );
+        writeFileSync(
+            join(project, "skills/review-docs/SKILL.md"),
+            "---\nname: review-docs\ndescription: Review clarity.\n---\nCheck clarity.\n",
+        );
+        await testLlmChat(
+            page,
+            await start("editor", runtime, project),
+            runtime === "web"
+                ? Object.fromEntries(
+                      [
+                          "dooc.yaml",
+                          "home.md",
+                          "assets/info.svg",
+                          "skills/review-docs/SKILL.md",
+                      ].map((file) => [file, readFileSync(join(project, file), "utf8")]),
+                  )
+                : undefined,
+        );
+    });
+
 async function inject(page, file) {
     const result = await build({
         entryPoints: [fileURLToPath(new URL(`${file}.mjs`, import.meta.url))],
@@ -162,6 +201,11 @@ browserTest(
             );
         const url = await start("editor", "node", project);
         await testUxNavigation(page, url);
+        const rootToggle = page.locator("[data-nav-root-toggle]");
+        await rootToggle.click();
+        assert.equal(await rootToggle.getAttribute("data-expansion"), "closed");
+        await rootToggle.click();
+        assert.equal(await rootToggle.getAttribute("data-expansion"), "children");
         await testSidebarReorder(page, url);
     },
 );
@@ -202,6 +246,7 @@ for (const mode of ["editor", "reader", "standalone"])
                 writeFileSync(output, (await buildBundle(project, { format: "html" })).data);
                 await testPageJump(page, pathToFileURL(output).href, false, false);
             } else await testPageJump(page, await start(mode, "node", project), mode === "editor");
+            await testSidebarDisclosure(page);
         },
     );
 
@@ -830,7 +875,8 @@ for (const product of ["editor", "reader", "static"]) {
         }
         for (const width of [1440, 820, 390, 320, 740]) {
             await page.setViewportSize({ width, height: width === 740 ? 390 : 844 });
-            await page.evaluate(() => document.body.classList.add("sidebar-closed"));
+            if (!(await page.locator("body.sidebar-closed").count()))
+                await page.locator("#sidebar-toggle").click();
             const sidebar = await page.locator("#sidebar").evaluate((element) => ({
                 top: element.getBoundingClientRect().top,
                 bottom: element.getBoundingClientRect().bottom,
@@ -881,6 +927,8 @@ for (const product of ["editor", "reader", "static"]) {
             await page.keyboard.press("Escape");
         }
         await page.setViewportSize({ width: 1440, height: 1000 });
+        if (await page.locator("body.sidebar-closed").count())
+            await page.locator("#sidebar-toggle").click();
         assert.deepEqual(
             await article.evaluate((element) =>
                 ["next", "sibling", "grandchild"].map((id) => {
@@ -1397,6 +1445,22 @@ browserTest("Sidebar collapse", async (page) => {
     await page.evaluate(() => window.testSidebarMotion());
 });
 
+browserTest("Sidebar progress preserves velocity and measures each title once", async (page) => {
+    await open(page, urls.reader, false);
+    await inject(page, "nav-loading");
+    await page.evaluate(() => window.testNavLoading());
+    await page.evaluate(() => {
+        const root = document.getElementById("site-title");
+        root.classList.remove("cur");
+        const link = document.querySelector("#nav-groups .nav-row > a");
+        link.classList.add("cur");
+        const label = link.querySelector(".nav-label");
+        label.style.maxWidth = "64px";
+        label.textContent = "A long navigation title clipped to the available width";
+    });
+    await page.evaluate(() => window.testNavLoading());
+});
+
 browserTest("Sidebar stays responsive while document content loads", async (page) => {
     const project = join(root, "sidebar-loading");
     mkdirSync(project);
@@ -1596,7 +1660,10 @@ browserTest("Sidebar stays responsive while document content loads", async (page
                 animation.finish();
                 return { previous, recent, duration };
             });
-            assert.equal(estimate.duration, Math.max(240, estimate.previous ?? estimate.recent));
+            assert.equal(
+                estimate.duration,
+                Math.max(240, estimate.previous ?? estimate.recent) * 3,
+            );
             if (unknown) assert(estimate.previous > 0, "Revisits use this destination's duration");
             await page.waitForFunction(() => !!window.releaseSlowHeaders);
             assert.equal(await fast.locator("[data-nav-loading]").count(), 0);
@@ -1871,7 +1938,8 @@ browserTest(
             const project = join(root, `format-${runtime}`);
             const files = {
                 "dooc.yaml": `system:
-  library: [urls, url-previews]
+  library: [urls, url-previews, skills]
+  skills: [.agents/skills/review-docs/SKILL.md]
   format:
     ts: {codeblock: false, folders: [src]}
     svg: {folders: [assets]}
@@ -1881,7 +1949,13 @@ json_subformats:
 document: {title: Formats, url: guide.md}
 `,
                 "guide.md":
-                    '[Reference](https://example.com/)\n\n```typescript\nconst inlineOnly = true;\n```\n\n```issue\n{"title":"Inline issue"}\n```\n',
+                    '[Reference](https://example.com/)\n\n![](format/media/images?view=grid&columns=2&rows=1&folder=assets)\n\n```typescript\nconst inlineOnly = true;\n```\n\n```issue\n{"title":"Inline issue"}\n```\n',
+                ".agents/skills/review-docs/SKILL.md":
+                    "---\nname: review-docs\ndescription: Review clarity.\n---\nCheck the document checklist.\n",
+                "assets/nested/second.svg":
+                    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect x="2" y="2" width="16" height="16"/></svg>',
+                "assets/third.svg":
+                    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M10 2 18 18H2Z"/></svg>',
                 "src/example.ts": "export const fileOnly = 42;\n",
                 "assets/logo.svg":
                     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><title>Fig.logo</title><circle cx="10" cy="10" r="8"/></svg>',
@@ -1931,6 +2005,14 @@ document: {title: Formats, url: guide.md}
                 await page.getByRole("button", { name: "Open workspace", exact: true }).click();
                 await page.locator("#cm .cm-content").waitFor({ timeout: 90_000 });
             }
+            const embed = page.locator(".preview-pane.active .format-collection");
+            await embed.locator(".subformat-card").first().waitFor();
+            assert.equal(
+                await embed.locator('[data-format-dimension="columns"]').inputValue(),
+                "2",
+            );
+            assert.equal(await embed.locator('[data-format-dimension="rows"]').inputValue(), "1");
+            assert.equal(await embed.locator(".subformat-card").count(), 2);
             await page.locator("#nav-library a").click();
             await page.locator('.resource-tabs a[aria-current="page"]').waitFor();
             assert.equal(await page.locator('.resource-tabs a[href$="/codeblocks"]').count(), 0);
@@ -1940,25 +2022,65 @@ document: {title: Formats, url: guide.md}
                     .innerText()
                     .then((text) => text.includes("https://example.com/")),
             );
+            await page.locator('.resource-tabs a[href$="/skills"]').click();
+            const skill = page.locator(".resource-skill");
+            await skill.waitFor();
+            assert.equal(await skill.locator("summary > svg").count(), 1);
+            await skill.locator("summary .resource-name").click();
+            await skill.locator(".resource-body").waitFor();
+            assert((await skill.innerText()).includes("Check the document checklist."));
+            await page.locator(".pane-resource [data-resource-search]").fill("missing-skill");
+            assert.equal(await skill.isVisible(), false);
+            await page.locator(".pane-resource [data-resource-search]").fill("review");
+            await skill.locator("[data-resource-source]").click();
+            await page
+                .locator('.cm-textfile[data-file=".agents/skills/review-docs/SKILL.md"]')
+                .waitFor();
             await page.locator("#nav-format a").click();
-            const picker = page.locator(".resource-results [data-resource-filter]");
-            await picker.selectOption("ts");
-            const tsItems = page.locator('.resource-items [data-resource-group="ts"]:visible');
+            const picker = page.locator("[data-format-path]");
+            await page
+                .locator('.pane-resource [data-subformat-embed="format/all"] .subformat-card')
+                .first()
+                .waitFor();
+            const recordIds = await page
+                .locator(".pane-resource .subformat-card-details[id]")
+                .evaluateAll((items) => items.map((item) => item.id));
+            assert.equal(
+                new Set(recordIds).size,
+                recordIds.length,
+                "Inline records retain unique controls",
+            );
+            await picker.selectOption("codes/ts");
+            const tsItems = page.locator(
+                '.pane-resource [data-subformat-embed="format/codes/ts"] .subformat-card',
+            );
+            await tsItems.waitFor();
             assert.equal(await tsItems.count(), 1);
-            await tsItems.locator("summary").click();
             assert((await tsItems.innerText()).includes("fileOnly"));
             assert(!(await tsItems.innerText()).includes("inlineOnly"));
-            await picker.selectOption("svg");
-            const svg = page.locator('.resource-items [data-resource-group="svg"]:visible');
-            await svg.locator("summary").click();
-            assert(await svg.locator("iframe, img").count());
-            await picker.selectOption("issue");
-            await page.locator("[data-subformat-board]:visible").waitFor();
-            assert(
-                await page
-                    .locator('[data-resource-inline][data-resource-group="issue"]')
-                    .isVisible(),
+            await picker.selectOption("media/svg");
+            const media = page.locator('.pane-resource [data-subformat-embed="format/media/svg"]');
+            await media.locator(".format-preview iframe, .format-preview img").first().waitFor();
+            const columns = media.locator('[data-format-dimension="columns"]');
+            await columns.fill("2");
+            await columns.press("Tab");
+            const rows = media.locator('[data-format-dimension="rows"]');
+            await rows.fill("1");
+            await rows.press("Tab");
+            await page.waitForFunction(
+                () =>
+                    document.querySelectorAll(".pane-resource .format-collection .subformat-card")
+                        .length === 2,
             );
+            await media.getByRole("button", { name: "Next", exact: true }).click();
+            assert.equal(await media.locator(".subformat-card").count(), 1);
+            await media.locator("[data-format-folder]").selectOption("assets/nested");
+            assert.equal(await media.locator(".subformat-card").count(), 1);
+            assert((await media.innerText()).includes("second.svg"));
+            await picker.selectOption("issue");
+            await page
+                .locator('.pane-resource [data-resource-inline][data-resource-group="issue"]')
+                .waitFor();
             await page.locator("#nav-manifest a").click();
             const toggle = page.locator('[name="system.format.ts.codeblock"]');
             await toggle.selectOption("true");
@@ -1967,8 +2089,12 @@ document: {title: Formats, url: guide.md}
                 () => document.querySelector("#manifest-manager")?.dataset.dirty === "false",
             );
             await page.locator("#nav-format a").click();
-            await picker.selectOption("ts");
-            assert.equal(await tsItems.count(), 2);
+            await picker.selectOption("codes/ts");
+            await page.waitForFunction(
+                () =>
+                    document.querySelectorAll(".pane-resource .format-collection .subformat-card")
+                        .length === 2,
+            );
             await page.locator(".nav-create").first().click();
             await page.locator('[data-page-type="format"]').click();
             await page.locator('#nav-subformat-menu [data-page="svg"]').click();

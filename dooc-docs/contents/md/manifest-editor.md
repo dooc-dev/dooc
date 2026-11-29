@@ -20,7 +20,7 @@ Do not add manifest-specific Save, Reload or Saved text. Follow the editor's aut
 
 ## Collection sources
 
-Library contains references selected by `system.library`: `urls` and `url-previews`. Format contains files and fenced blocks, grouped by extension. Add an extension under `system.format` and edit its `codeblock`, `folders`, and `files` controls. Folder selection accepts a directory; file selection continues into directories. Both use the existing completion menu.
+Library contains references selected by `system.library`: `urls`, `url-previews`, and `skills`. The Skills view uses only `system.skills` and opens each entry's description, instructions, and source file. Format contains files and fenced blocks, grouped by extension. Add an extension under `system.format` and edit its `codeblock`, `folders`, and `files` controls. Folder selection accepts a directory; file selection continues into directories. Both use the existing completion menu.
 
 The implementation design below defines collection and migration behavior.
 
@@ -66,3 +66,47 @@ Settings mirrors `system.library` and `system.format`. Each format has a collaps
 Migration must retain current manifests: map `system.library.files` into per-format file sources and content-format `document.library` pages into `document.format` pages. Preserve reference views, comments, page identities and links. Reject conflicting definitions rather than silently choosing one. The existing subformat schema registration remains the authority for structured records.
 
 Implementation must cover manifest parsing and comment-preserving saves, included manifests, shared collection indexing, all preview types, page creation and routing, file moves, source exports, single and split HTML, reader updates and MCP compatibility. Regressions must cover folder boundaries, ignored files, overlapping sources, fence aliases, binary previews, unknown formats, legacy migration, source locations and existing Subformat views.
+
+## Semantic Format collections
+
+Format also groups files by meaning. A file can belong to several traits: SVG
+belongs to `media`, `images`, `diagrams`, and `codes`. These classifications do
+not move or copy the source files. The built-in traits are `media`, `images`,
+`video`, `audio`, `codes`, `diagrams`, `tables`, and `documents`.
+
+The **Collection** picker exposes groups and their extensions. `media/svg`
+selects SVG files within Media; `media/images` selects the overlap of those
+traits. The corresponding editor route is `/_format/media/images`. Existing
+registered Subformats keep their record controls.
+
+Reuse a semantic collection in any document:
+
+```md
+![](format/media/images?view=grid&columns=3&rows=2&folder=assets)
+![](format/codes/ts?view=list&sort_by=file)
+![](format/images?view=table&fields=file,format,folder&filter.traits[contains]=diagrams)
+```
+
+`format/<selector>` is a virtual collection reference. Its final segment is a
+trait or a literal file extension; preceding segments are traits. Files with
+extensions under a physical `format/` folder remain normal source files.
+
+| Parameter | Meaning |
+| --- | --- |
+| `view` | `grid`, `card`, `list`, or `table`; the default is `grid` |
+| `columns`, `rows` | Grid dimensions from 1 to 12; defaults are 3 columns and 2 rows per page |
+| `folder` | Project-relative folder, including descendants; `.` selects all folders |
+| `fields`, `q`, `sort_by`, `sort_order`, `filter.<field>` | The same display, search, sorting, and filter syntax as [Subformat embeds](contents/md/subformats.md) |
+
+Available filter fields are `file`, `folder`, `format`, `traits`, `kind`, and
+`line`. `kind` is `file` or `codeblock`; `traits` is an array and supports the
+`contains` operator. Folder matching respects directory boundaries, so `assets`
+does not include `assets-old`. Source files and inline blocks retain their native
+previews, and `system.format.<extension>.codeblock: false` excludes inline blocks.
+
+Controls above the view change its presentation and narrow its records. Grid
+pagination shows at most columns × rows items at once; the total count still
+reflects all matches. URL parameters establish the initial view and record
+selection, independently for each embed. These views also work in reader and
+published HTML output. Use `document.format: media/images` to add a semantic
+collection directly to the page tree.

@@ -3,6 +3,7 @@ import type { Image, Link, Node, Parent, Root } from "mdast";
 import { visit } from "unist-util-visit";
 import type { TermEntry } from "../core/content-types.js";
 import { parseFigureLink, parseFileEmbed } from "../core/file-embed.js";
+import { formatReference } from "../core/format-collections.js";
 import { contentLinks, embeddedImages, parseMdast } from "../core/markdown.js";
 import type { PreviewSettings } from "../core/previewers.js";
 import { isReferenceUrl, parseDocLink } from "../core/routing.js";
@@ -157,6 +158,7 @@ export const collectRefs = (
     for (const image of embeddedImages(root)) {
         try {
             const { file, kind } = parseFileEmbed(image.url, settings);
+            if (formatReference(file) !== undefined) continue;
             if (kind === "textfile") textfiles.push(file);
             else if (kind !== "external") figures.push(file);
         } catch {

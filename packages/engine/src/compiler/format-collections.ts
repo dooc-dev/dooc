@@ -1,0 +1,105 @@
+import type { Block } from "../core/blocks.js";
+import {
+    FORMAT_META_FIELDS,
+    formatMetadataSchema,
+    formatTraits,
+    inFormatFolder,
+    matchesFormat,
+} from "../core/format-collections.js";
+import { fileFormat } from "../core/formats.js";
+import {
+    matchesSubformatRecord,
+    type SubformatCollection,
+    type SubformatEmbedOptions,
+    type SubformatRecord,
+    sortSubformatRecords,
+    validateSubformatOptions,
+} from "../core/subformats.js";
+import { parseContentSource } from "./code-blocks.js";
+import { figureName } from "./figures.js";
+import { projectFiles } from "./files.js";
+import { resourceIndex } from "./resource-index.js";
+import { readTextfile } from "./textfile.js";
+
+/** Virtual metadata records share the Subformat reader without becoming editable record files. */
+export const readFormatCollection = (
+    root: string,
+    selector: string,
+    options: SubformatEmbedOptions = {},
+    textfiles?: ReadonlyMap<string, string>,
+): SubformatCollection => {
+    validateSubformatOptions(options, FORMAT_META_FIELDS);
+    const paths = projectFiles(root).map((file) => file.path);
+    const index = resourceIndex(root, paths);
+    const records: SubformatRecord[] = [];
+    const add = (
+        file: string,
+        format: string,
+        line: number,
+        inline: boolean,
+        source?: string,
+    ): void => {
+        const traits = formatTraits(format);
+        if (inline && !traits.includes("codes")) traits.push("codes");
+        if (
+            !matchesFormat(format, selector, traits) ||
+            (options.folder && !inFormatFolder(file, options.folder))
+        )
+            return;
+        const folder = file.slice(0, file.lastIndexOf("/")) || ".";
+        const data = {
+            file,
+            folder: file.includes("/") ? folder : ".",
+            format,
+            traits,
+            kind: inline ? "codeblock" : "file",
+            line,
+        };
+        const record: SubformatRecord = { file, data, content: JSON.stringify(data) };
+        if (!matchesSubformatRecord(record, options, FORMAT_META_FIELDS)) return;
+        if (!inline && /\.(svg|html|png|webp|gif|mp4|webm|jpe?g|pdf|dxf)$/i.test(file)) {
+            record.preview = [{ type: "figureRef", name: figureName(file) }];
+        } else {
+            try {
+                const content = source ?? textfiles?.get(file) ?? readTextfile(root, file);
+                const parsed = parseContentSource(format, content, file);
+                record.preview =
+                    parsed && !parsed.errors.length && parsed.blocks.length
+                        ? parsed.blocks
+                        : [{ type: "code", lang: format, lines: content.split("\n") }];
+            } catch {
+                // Binary files keep their metadata and source link when no previewer is available.
+            }
+        }
+        records.push(record);
+    };
+    const files =
+        selector && selector !== "all" ? paths : (index.files ?? []).map((item) => item.file);
+    for (const file of files) add(file, fileFormat(file), 1, false);
+    for (const block of index.codeblocks)
+        if (block.inline !== false)
+            add(block.source.file, block.format, block.source.line, true, block.content);
+    return {
+        ext: `format/${selector || "all"}`,
+        schema: `format/${selector || "all"}.schema.json`,
+        format: "json",
+        resource: true,
+        fields: FORMAT_META_FIELDS,
+        records: sortSubformatRecords(
+            records,
+            FORMAT_META_FIELDS.find((field) => field.name === options.sort_by),
+            options.sort_order === "desc",
+        ),
+    };
+};
+
+export const formatCollectionBlock = (
+    collection: SubformatCollection,
+    options: SubformatEmbedOptions = {},
+): Block => ({
+    type: "code",
+    lang: "json",
+    lines: JSON.stringify(formatMetadataSchema(collection.ext.slice(7)), null, 2).split("\n"),
+    subformat: collection,
+    embed: { view: "grid", columns: 3, rows: 2, fields: ["format", "folder"], ...options },
+});

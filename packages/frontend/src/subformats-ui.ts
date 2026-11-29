@@ -1,5 +1,6 @@
 import { escapeHtml } from "../../engine/src/core/escape-html.js";
 import { defaultFilePath, localFile } from "../../engine/src/core/files.js";
+import { inFormatFolder } from "../../engine/src/core/format-collections.js";
 import { resourceDownloadHtml, subformatTableHtml } from "../../engine/src/core/html.js";
 import { CHECK_ICON, SUBFORMATS_ICON } from "../../engine/src/core/icons.js";
 import { subformatSchemaPath } from "../../engine/src/core/routing.js";
@@ -39,13 +40,18 @@ interface State {
     views: Map<
         string,
         Omit<Required<NonNullable<Subformat["layouts"]>>, "view"> & {
-            view: "card" | "list" | "table";
+            view: "card" | "list" | "table" | "grid";
+            columns?: number;
+            rows?: number;
+            folder?: string;
+            page?: number;
         }
     >;
     parameterOrders: Map<string, string[]>;
     hiddenFields: Map<string, Set<string>>;
     filters: Map<string, SubformatFilter[]>;
     expanded: Set<string>;
+    previews: Map<string, HTMLElement>;
     openSource?: (file: string, line: number) => void;
     dialogOpen: boolean;
     dragging?: string;
@@ -202,6 +208,13 @@ export const filterSubformats = (
             hiddenFields: new Map(),
             filters: new Map(),
             expanded: new Set(),
+            previews: new Map(
+                [
+                    ...(root
+                        .querySelector<HTMLTemplateElement>("[data-format-previews]")
+                        ?.content.querySelectorAll<HTMLElement>("[data-format-preview]") ?? []),
+                ].map((element) => [element.dataset.formatPreview ?? "", element]),
+            ),
             openSource:
                 openSource &&
                 ((file, line) => {
@@ -643,7 +656,11 @@ const openRecord = async (
     record: SubformatRecord,
     title: string,
 ): Promise<void> => {
-    if (state.openSource) return state.openSource(record.file, 1);
+    if (state.openSource)
+        return state.openSource(
+            record.file,
+            collection.resource ? Number(record.data.line) || 1 : 1,
+        );
     if (state.dialogOpen) return;
     state.dialogOpen = true;
     const content = document.createElement("div");
@@ -655,6 +672,8 @@ const openRecord = async (
             fieldHtml(collection.fields.find((field) => field.name === name)?.title ?? name, value),
         )
         .join("")}</dl>`;
+    const preview = state.previews.get(JSON.stringify(record.data));
+    if (preview) content.prepend(preview.cloneNode(true));
     try {
         await showDialog(title, content, [{ value: "", label: t("Close") }]);
     } finally {
@@ -678,7 +697,7 @@ const render = (
     const view = state.views.get(collection.ext) ?? {
         view: embedded
             ? (options.view ??
-              (root.dataset.subformatEmbedView as "card" | "list" | "table") ??
+              (root.dataset.subformatEmbedView as SubformatEmbedOptions["view"]) ??
               "card")
             : (collection.layouts?.view ?? "card"),
         card_title: options.card_title ?? collection.layouts?.card_title ?? "",
@@ -687,6 +706,10 @@ const render = (
             (embedded ? "" : (collection.layouts?.group_by ?? enums[0]?.name ?? "")),
         sort_by: options.sort_by ?? collection.layouts?.sort_by ?? "",
         sort_order: options.sort_order ?? collection.layouts?.sort_order ?? "asc",
+        columns: options.columns ?? 3,
+        rows: options.rows ?? 2,
+        folder: ".",
+        page: 0,
     };
     state.views.set(collection.ext, view);
     if (!enums.some((field) => field.name === view.group_by)) view.group_by = "";
@@ -716,21 +739,29 @@ const render = (
     const displayFields = orderedFields.filter((field) => !hiddenFields.has(field.name));
     const filters = state.filters.get(collection.ext) ?? [];
     const descending = view.sort_order === "desc";
-    const records = sortSubformatRecords(
+    const filteredRecords = sortSubformatRecords(
         collection.records.filter((record) => {
             const text = `${record.file} ${record.content}`.normalize("NFKC").toLowerCase();
             return (
                 words.every((word) => text.includes(word)) &&
+                (!collection.resource || inFormatFolder(record.file, view.folder ?? ".")) &&
                 matchesSubformatRecord(record, { filters }, collection.fields)
             );
         }),
         sorting,
         descending,
     );
+    const pageSize = (view.columns ?? 3) * (view.rows ?? 2);
+    const pageCount = Math.max(1, Math.ceil(filteredRecords.length / pageSize));
+    view.page = Math.min(view.page ?? 0, pageCount - 1);
+    const records =
+        collection.resource && view.view === "grid"
+            ? filteredRecords.slice(view.page * pageSize, (view.page + 1) * pageSize)
+            : filteredRecords;
     const empty = root.querySelector<HTMLElement>("[data-resource-empty]");
     if (empty) empty.hidden = records.length > 0;
     const count = root.querySelector("[data-resource-count]");
-    if (count) count.textContent = String(records.length);
+    if (count) count.textContent = String(filteredRecords.length);
     const controls =
         root.querySelector<HTMLElement>(".subformat-controls") ?? document.createElement("div");
     controls.className = "subformat-controls";
@@ -738,7 +769,7 @@ const render = (
     else root.querySelector(".resource-toolbar")?.append(controls);
     const openSetting = state.openSetting;
     controls.replaceChildren();
-    if (!root.querySelector("[data-subformat-trigger]:not([hidden])")) {
+    if (!collection.resource && !root.querySelector("[data-subformat-trigger]:not([hidden])")) {
         const schemaLink = document.createElement("a");
         schemaLink.className = "subformat-schema-link";
         schemaLink.href = published
@@ -755,7 +786,9 @@ const render = (
         {
             key: "view",
             fields: [
-                { name: "card", title: t("Cards") },
+                collection.resource
+                    ? { name: "grid", title: t("Grid") }
+                    : { name: "card", title: t("Cards") },
                 { name: "list", title: t("List") },
                 ...(embedded ? [{ name: "table", title: t("Table") }] : []),
             ],
@@ -818,7 +851,8 @@ const render = (
             choose.addEventListener("click", () => {
                 if (state.busy) return;
                 if (key === "sort_order") view.sort_order = field.name as "asc" | "desc";
-                else if (key === "view") view.view = field.name as "card" | "list" | "table";
+                else if (key === "view")
+                    view.view = field.name as NonNullable<SubformatEmbedOptions["view"]>;
                 else view[key] = field.name;
                 popup.hidePopover();
                 render(root, board, state, collection, words);
@@ -890,6 +924,83 @@ const render = (
             else if (state.openSetting === key) state.openSetting = undefined;
         });
         if (openSetting === key && trigger.isConnected) trigger.click();
+    }
+    if (collection.resource) {
+        const folderControl = document.createElement("label");
+        folderControl.className = "subformat-control format-folder";
+        folderControl.innerHTML = `<span class="subformat-control-label">${t("Folder")}</span>`;
+        const folders = new Set<string>();
+        for (const record of collection.records) {
+            const parts = record.file.split("/").slice(0, -1);
+            for (let index = 1; index <= parts.length; index++)
+                folders.add(parts.slice(0, index).join("/"));
+        }
+        const folder = document.createElement("select");
+        folder.dataset.formatFolder = "";
+        folder.add(new Option(t("All folders"), "."));
+        for (const name of [...folders].sort()) folder.add(new Option(name, name));
+        folder.value = view.folder ?? ".";
+        folder.onchange = () => {
+            view.folder = folder.value;
+            view.page = 0;
+            render(root, board, state, collection, words);
+            controls
+                .querySelector<HTMLElement>("[data-format-folder]")
+                ?.focus({ preventScroll: true });
+        };
+        folderControl.append(folder);
+        controls.append(folderControl);
+        if (view.view === "grid") {
+            for (const [key, label] of [
+                ["columns", "Columns"],
+                ["rows", "Rows"],
+            ] as const) {
+                const control = document.createElement("label");
+                control.className = "subformat-control format-dimension";
+                control.innerHTML = `<span class="subformat-control-label">${t(label)}</span>`;
+                const input = document.createElement("input");
+                input.type = "number";
+                input.required = true;
+                input.min = "1";
+                input.max = "12";
+                input.value = String(view[key]);
+                input.dataset.formatDimension = key;
+                input.onchange = () => {
+                    if (!input.checkValidity()) {
+                        input.reportValidity();
+                        return;
+                    }
+                    view[key] = Number(input.value);
+                    view.page = 0;
+                    render(root, board, state, collection, words);
+                    controls
+                        .querySelector<HTMLElement>(`[data-format-dimension="${key}"]`)
+                        ?.focus({ preventScroll: true });
+                };
+                control.append(input);
+                controls.append(control);
+            }
+            const paging = document.createElement("div");
+            paging.className = "format-pagination";
+            for (const direction of [-1, 1]) {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.textContent = t(direction < 0 ? "Previous" : "Next");
+                button.disabled = direction < 0 ? view.page === 0 : view.page === pageCount - 1;
+                button.onclick = () => {
+                    view.page = (view.page ?? 0) + direction;
+                    render(root, board, state, collection, words);
+                };
+                paging.append(button);
+                if (direction < 0) {
+                    const status = document.createElement("span");
+                    status.setAttribute("role", "status");
+                    status.textContent = `${view.page + 1} / ${pageCount}`;
+                    paging.append(status);
+                }
+            }
+            controls.append(paging);
+        }
     }
     if (view.view === "list" || view.view === "table") {
         const parameters = orderedFields.filter(
@@ -1452,6 +1563,8 @@ const render = (
             column.innerHTML = `<h2>${escapeHtml(label)} <span class="subformat-count">${countHtml(matches)}</span></h2>`;
         const cards = document.createElement("div");
         cards.className = "subformat-cards";
+        if (view.view === "grid")
+            cards.style.setProperty("--format-columns", String(view.columns ?? 3));
         if (view.view === "list") cards.setAttribute("role", "list");
         column.append(cards);
         dropAreas.set(value, cards);
@@ -1471,6 +1584,7 @@ const render = (
             });
         }
         for (const record of matches) {
+            const recordKey = collection.resource ? JSON.stringify(record.data) : record.file;
             const card = document.createElement("article");
             card.className = "subformat-card";
             if (view.view === "list") {
@@ -1512,10 +1626,10 @@ const render = (
                           .sort((a, b) => Number(!!b.format) - Number(!!a.format))
                           .slice(0, 3);
             const summaryHtml = `<dl class="subformat-card-meta">${summary.map((field) => fieldHtml(field.title, record.data[field.name])).join("")}</dl>`;
-            const expanded = state.expanded.has(record.file);
-            const detailsId = `subformat-${state.id}-details-${encodeURIComponent(record.file)}`;
+            const expanded = state.expanded.has(recordKey);
+            const detailsId = `subformat-${state.id}-details-${encodeURIComponent(recordKey)}`;
             const references = record.references ?? [];
-            const referencesId = `subformat-${state.id}-references-${encodeURIComponent(record.file)}`;
+            const referencesId = `subformat-${state.id}-references-${encodeURIComponent(recordKey)}`;
             const links = references
                 .map(
                     ({ file, line, href }) =>
@@ -1528,9 +1642,16 @@ const render = (
                 .map((field) => fieldHtml(field.title, record.data[field.name]))
                 .join("")}</dl></div>`;
             const copy = card.querySelector(".subformat-card-copy") as HTMLButtonElement;
+            const preview = state.previews.get(JSON.stringify(record.data));
+            if (preview && view.view !== "list") {
+                const element = preview.cloneNode(true) as HTMLElement;
+                element.className = "format-preview";
+                card.querySelector("h3")?.after(element);
+            }
             if (
-                document.body.classList.contains("edit") ||
-                document.body.dataset.download === "easy"
+                !collection.resource &&
+                (document.body.classList.contains("edit") ||
+                    document.body.dataset.download === "easy")
             )
                 copy.insertAdjacentHTML(
                     "afterend",
@@ -1592,8 +1713,8 @@ const render = (
                 const expanded = details.hidden;
                 details.hidden = !expanded;
                 meta.hidden = expanded;
-                if (expanded) state.expanded.add(record.file);
-                else state.expanded.delete(record.file);
+                if (expanded) state.expanded.add(recordKey);
+                else state.expanded.delete(recordKey);
                 toggle.setAttribute("aria-expanded", String(expanded));
                 toggle.setAttribute("aria-label", t(expanded ? "Collapse card" : "Expand card"));
             });

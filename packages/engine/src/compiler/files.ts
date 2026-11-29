@@ -21,6 +21,7 @@ import {
     manifestDirectory,
     parseFileLayout,
 } from "../core/files.js";
+import { formatReference } from "../core/format-collections.js";
 import { fileFormat } from "../core/formats.js";
 import { codeBlockAt, contentLinks, embeddedImages, parseMdast } from "../core/markdown.js";
 import { docPath } from "../core/routing.js";
@@ -300,6 +301,7 @@ export const rebaseFileLinks = (raw: string, origin?: string): string => {
     for (const { url } of [...contentLinks(tree), ...embeddedImages(tree)]) {
         if (/^(?:[a-z][\w+.-]*:|[/#])/i.test(url)) continue;
         const file = parseFileReference(url, true).file.replace(/^(\.\/)+/, "");
+        if (formatReference(file) !== undefined) continue;
         if (localFile(file)) moves.set(file, posix.join(posix.dirname(origin), file));
     }
     return rewriteFileLinks(raw, moves);

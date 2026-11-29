@@ -11,9 +11,9 @@ import {
     localFile,
     parseFileLayout,
 } from "./files.js";
+import { isFormatSelector } from "./format-collections.js";
 import {
     type FormatSettings,
-    isFormat,
     isReferenceLibrary,
     parseCollections,
     type ReferenceLibrary,
@@ -289,7 +289,7 @@ export const parseManifest = (value: unknown): ParsedManifest => {
             ) {
                 const view = item.format ?? item.library;
                 const reference = item.format === undefined && isReferenceLibrary(view);
-                const id = isFormat(view)
+                const id = isFormatSelector(view)
                     ? reference
                         ? libraryPageId(view)
                         : formatPageId(view)
@@ -544,7 +544,7 @@ const parseNestedManifest = (input: object): ParsedManifest => {
                     const view = node.format ?? node.library;
                     const reference = node.format === undefined && isReferenceLibrary(view);
                     if (
-                        !isFormat(view) ||
+                        !isFormatSelector(view) ||
                         (node.library !== undefined && node.format !== undefined) ||
                         node.file !== undefined ||
                         url ||

@@ -1,6 +1,7 @@
 import { visit } from "unist-util-visit";
 import { flattenTree, isContentPage, pageUrlKind } from "../core/content-metadata.js";
 import { docFile, docIconFile, fileExtension, localFile } from "../core/files.js";
+import { formatReference, parseFormatQuery } from "../core/format-collections.js";
 import { contentLinks, parseMdast } from "../core/markdown.js";
 import { visitSchema } from "../core/schema-refs.js";
 import { isRemoteTextfile, parseFileReference } from "../core/textfile.js";
@@ -10,6 +11,7 @@ import { CONFIG_FILE } from "./config.js";
 import { collectRefs } from "./dialect.js";
 import { projectFiles, rebaseFileLinks } from "./files.js";
 import { PROJECT_FONTS_DIR } from "./fonts.js";
+import { readFormatCollection } from "./format-collections.js";
 import { formatFiles } from "./format-files.js";
 import {
     existsSync,
@@ -157,7 +159,17 @@ export const exportEntries = (root: string, file = manifestFile(root)): ZipEntry
                 }
             const reference = (url: string) => {
                 if (/^(?:[a-z][\w+.-]*:|[/#])/i.test(url)) return;
-                add(parseFileReference(url, true).file.replace(/^(\.\/)+/, ""), origin);
+                const ref = parseFileReference(url, true);
+                const file = ref.file.replace(/^(\.\/)+/, "");
+                const selector = formatReference(file);
+                if (selector === undefined) add(file, origin);
+                else
+                    for (const record of readFormatCollection(
+                        root,
+                        selector,
+                        parseFormatQuery(ref.query ?? ""),
+                    ).records)
+                        add(record.file, origin);
             };
             visit(tree, "image", (node) => reference(node.url));
             for (const link of contentLinks(tree)) reference(link.url);

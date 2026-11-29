@@ -38,6 +38,7 @@ window.testSidebarCollapse = async () => {
                 }),
             );
         return {
+            versionHeight: sidebar.querySelector("#document-versions")?.clientHeight ?? 0,
             rows: rows.map((element) => ({
                 element,
                 top: element.getBoundingClientRect().top,
@@ -78,8 +79,18 @@ window.testSidebarCollapse = async () => {
             before[key].forEach((expected, index) => {
                 const actual = after[key][index];
                 for (const property of Object.keys(expected)) {
+                    let value = expected[property];
+                    if (key === "scroll" && expected.element.id === "nav-docs") {
+                        if (property === "viewportHeight")
+                            value += before.versionHeight - after.versionHeight;
+                        else if (
+                            property === "height" &&
+                            expected.height === expected.viewportHeight
+                        )
+                            value = actual.viewportHeight;
+                    }
                     assert(
-                        actual[property] === expected[property],
+                        actual[property] === value,
                         `Collapsing preserves ${key}[${index}].${property}`,
                     );
                 }
@@ -157,10 +168,12 @@ window.testSidebarMotion = async () => {
         Math.abs(sidebar.getBoundingClientRect().width - width) < 1,
         "Reversing restores the sidebar width",
     );
-    const toggle = [...sidebar.querySelectorAll(".nav-tree-toggle")].find((button) =>
-        button.checkVisibility(),
+    const toggle = [...sidebar.querySelectorAll("#nav-groups .nav-tree-toggle")].find(
+        (button) =>
+            button.checkVisibility() &&
+            !button.closest(".nav-item").querySelector(":scope > .nav-list .nav-tree-toggle"),
     );
-    assert(toggle, "Fixture contains an expandable branch");
+    assert(toggle, "Fixture contains an expandable branch with leaf children");
     const item = toggle.closest(".nav-item");
     const list = item.querySelector(":scope > .nav-list");
     if (!item.classList.contains("open")) toggle.click();

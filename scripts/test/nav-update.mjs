@@ -8,7 +8,7 @@ window.testNavUpdate = () => {
     const item = (id, title = id, children = "") =>
         `<div class="nav-item" data-doc-id="${id}"><div class="nav-row"><a href="/${id}"><span class="nav-label">${title}</span></a><input aria-label="${id}"></div><div class="nav-list" data-parent="${id}">${children}</div></div>`;
     const markup = (items) =>
-        `<div class="nav-list" data-parent="">${items}</div><details id="nav-test-tools" open><summary>Tools</summary><span class="files-upload-status"></span></details><template data-page-subformats>[]</template>`;
+        `<div id="nav-docs" class="nav-list" data-parent="">${items}</div><details id="nav-test-tools" open><summary>Tools</summary><span class="files-upload-status"></span></details><template data-page-subformats>[]</template>`;
     const host = document.createElement("div");
     host.style.cssText =
         "position:fixed;left:0;top:0;width:300px;height:100px;overflow:auto;z-index:9999";
@@ -112,6 +112,10 @@ window.testNavUpdate = () => {
             root.querySelector("template").content.textContent === '["issue"]',
             "Inert page choices update too",
         );
+        const documents = root.querySelector("#nav-docs");
+        documents.hidden = true;
+        updateNav(root, markup(item("c") + item("a", "Renamed")));
+        assert(documents.hidden, "Refresh preserves the collapsed document root");
         return "Passed: no-op refresh, page identity, expansion, drafts, focus, selection, scrolling, rename, reorder, reparent, insert, delete, tools and templates";
     } finally {
         host.remove();

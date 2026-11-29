@@ -82,21 +82,18 @@ export async function testDocumentVersionLayout(page) {
                 .querySelector(".subformat-control-label");
             const sidebar = document.getElementById("sidebar").getBoundingClientRect();
             const box = input.getBoundingClientRect();
-            const badge = status.getBoundingClientRect();
             return {
                 visible: input.checkVisibility(),
-                labelAbove: label.getBoundingClientRect().bottom <= box.top,
-                statusBelow: badge.top > box.top + 18 && badge.bottom < box.bottom,
-                centered: Math.abs((badge.left + badge.right) / 2 - (box.left + box.right) / 2) < 1,
+                labelVisible: label.checkVisibility(),
+                statusVisible: status.checkVisibility(),
                 fits: box.left >= sidebar.left && box.right <= sidebar.right,
                 value: input.value,
                 title: input.title,
             };
         });
         assert.equal(compact.visible, true);
-        assert.equal(compact.labelAbove, true);
-        assert.equal(compact.statusBelow, true);
-        assert.equal(compact.centered, true);
+        assert.equal(compact.labelVisible, false);
+        assert.equal(compact.statusVisible, false);
         assert.equal(compact.fits, true);
         assert.equal(compact.value, check.number);
         assert.match(compact.title, /latest/);

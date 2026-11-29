@@ -4,6 +4,7 @@
 import { type Block, type ListItem, type TocEntry, walkBlocks } from "../core/blocks.js";
 import { docIdOfFile, flattenTree, isContentPage, pageUrlKind } from "../core/content-metadata.js";
 import type { CompiledDoc, FigureEntry, TermEntry } from "../core/content-types.js";
+import { formatReference } from "../core/format-collections.js";
 import { termMap } from "../core/inline.js";
 import { DEFAULT_LANG, isLangTag } from "../core/language.js";
 import { contentLinks, parseMdast } from "../core/markdown.js";
@@ -28,6 +29,7 @@ import { collectRefs, type ParsedDoc, parseDoc } from "./dialect.js";
 import { figureName, loadFigures } from "./figures.js";
 import { createFileCache, createSigCache, dirSig, fileSig } from "./file-cache.js";
 import { projectFiles, rebaseFileLinks } from "./files.js";
+import { formatCollectionBlock, readFormatCollection } from "./format-collections.js";
 import { toBlocks } from "./from-mdast.js";
 import { existsSync, join, readdirSync, statSync } from "./host.js";
 import { loadIcons, squareSvg } from "./icons.js";
@@ -253,6 +255,16 @@ const resolveFiles = (
         let source: string | undefined;
         try {
             if (!root) throw new Error("docs root is required to read text files");
+            const selector = formatReference(b.filename);
+            if (selector !== undefined) {
+                const collection = readFormatCollection(root, selector, b.embed, textfiles);
+                for (const record of collection.records) {
+                    referencedFiles.add(record.file);
+                    if (record.preview?.some((block) => block.type === "figureRef"))
+                        figureFiles.add(record.file);
+                }
+                return formatCollectionBlock(collection, { title: b.alt || selector, ...b.embed });
+            }
             source = selectTextfileRange(
                 textfiles?.get(b.filename.replace(/^(\.\/)+/, "")) ??
                     readTextfile(root, b.filename, false, previews?.domains),

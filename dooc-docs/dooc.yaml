@@ -85,6 +85,9 @@ document:
           - document:
               title: Code tools
               url: contents/md/code-tools.md
+          - document:
+              title: LLM chat
+              url: contents/md/llm.md
     - document:
         title: Publish & integrate
         url: contents/md/publishing.md

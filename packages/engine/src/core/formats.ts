@@ -1,7 +1,7 @@
 import { type Document, isMap, isScalar, isSeq } from "yaml";
 import { fileExtension, localFile } from "./files.js";
 
-export const REFERENCE_LIBRARIES = ["urls", "url-previews"] as const;
+export const REFERENCE_LIBRARIES = ["urls", "url-previews", "skills"] as const;
 export type ReferenceLibrary = (typeof REFERENCE_LIBRARIES)[number];
 export interface FormatSources {
     folders?: string[];
@@ -97,7 +97,7 @@ export const parseCollections = (
                 new Set(system.library).size !== system.library.length
             )
                 throw new Error(
-                    "system.library must list unique reference views: urls, url-previews",
+                    `system.library must list unique reference views: ${REFERENCE_LIBRARIES.join(", ")}`,
                 );
             libraries = system.library as ReferenceLibrary[];
         } else {

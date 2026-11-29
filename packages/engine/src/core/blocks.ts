@@ -87,7 +87,9 @@ export const walkBlocks = (blocks: readonly Block[]): Block[] => {
               ? walkBlocks(block.blocks)
               : block.type === "list"
                 ? listBlocks(block.items)
-                : []),
+                : block.type === "code" && block.subformat?.resource
+                  ? block.subformat.records.flatMap((record) => walkBlocks(record.preview ?? []))
+                  : []),
     ]);
 };
 

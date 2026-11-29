@@ -84,6 +84,7 @@ export const updateNav = (root: HTMLElement, html: string): void => {
                     if (
                         !fresh &&
                         (name === "inert" ||
+                            (name === "hidden" && current.id === "nav-docs") ||
                             (name === "open" && current.localName === "details") ||
                             (name === "style" && current.matches(".nav-list")) ||
                             (current.hasAttribute("data-nav-loading") &&

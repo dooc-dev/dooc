@@ -51,7 +51,11 @@ export const startNavLoading = (signal: AbortSignal) => {
     let finished = false;
     let responded = false;
     let progress = 0;
+    let width = 0;
     let animation: Animation | undefined;
+    let distance = 0;
+    let duration = 1;
+    let control = 0;
     const clear = (): void => {
         finished = true;
         signal.removeEventListener("abort", clear);
@@ -62,37 +66,45 @@ export const startNavLoading = (signal: AbortSignal) => {
         delete label.dataset.navLoading;
         label.style.removeProperty("--nav-progress");
     };
-    const measure = (): number => {
-        if (!label) return 0;
-        // The label flexes to fill its row; measure the visible text, not the empty space.
-        const range = document.createRange();
-        range.selectNodeContents(label);
-        return Math.min(label.clientWidth, range.getBoundingClientRect().width);
-    };
-    const animate = (
-        fraction: number,
-        duration = 240,
-        easing = "cubic-bezier(.16, 1, .3, 1)",
-    ): void => {
+    const animate = (fraction: number, settle = 240, velocity = 0): void => {
         if (!label) return;
-        const from = getComputedStyle(label).getPropertyValue("--nav-progress").trim() || "0px";
-        const to = `${Math.max(parseFloat(from), measure() * fraction)}px`;
+        const from = parseFloat(getComputedStyle(label).getPropertyValue("--nav-progress")) || 0;
+        const to = width * fraction;
+        if (to <= from) return;
+        if (animation) {
+            const time = Math.min(1, Number(animation.currentTime ?? 0) / duration);
+            const rest = 1 - time;
+            velocity =
+                (distance / duration) *
+                (3 * control * rest * rest + 6 * (1 - control) * rest * time);
+        }
         animation?.cancel();
         animation = undefined;
-        label.style.setProperty("--nav-progress", to);
-        if (!motion.matches && from !== to)
-            animation = label.animate({ "--nav-progress": [from, to] }, { duration, easing });
+        distance = to - from;
+        duration = velocity > 0 ? Math.min(settle, (3 * distance) / velocity) : settle;
+        // Linear time control points preserve entry velocity and ease to rest without overshoot.
+        control = Math.min(1, (velocity * duration) / (3 * distance));
+        label.style.setProperty("--nav-progress", `${to}px`);
+        if (!motion.matches)
+            animation = label.animate(
+                { "--nav-progress": [`${from}px`, `${to}px`] },
+                { duration, easing: `cubic-bezier(${1 / 3}, ${control}, ${2 / 3}, 1)` },
+            );
     };
     const reduceMotion = (): void => {
         if (!motion.matches || !label) return;
-        if (label.dataset.navLoading === "pending") {
-            const current = getComputedStyle(label).getPropertyValue("--nav-progress");
+        if (label.dataset.navLoading !== "finishing") {
+            const current = parseFloat(getComputedStyle(label).getPropertyValue("--nav-progress"));
             animation?.cancel();
             animation = undefined;
-            label.style.setProperty("--nav-progress", current);
+            label.style.setProperty("--nav-progress", `${Math.max(current, width * progress)}px`);
         } else animation?.finish();
     };
     if (!signal.aborted && label) {
+        // The label flexes to fill its row; measure visible text once, before loading styles change.
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        width = Math.min(label.clientWidth, range.getBoundingClientRect().width);
         link?.setAttribute("aria-busy", "true");
         label.dataset.navLoading = "pending";
         signal.addEventListener("abort", clear, { once: true });
@@ -101,7 +113,8 @@ export const startNavLoading = (signal: AbortSignal) => {
             performance.getEntriesByName(timingName).at(-1)?.duration ??
             performance.getEntriesByName("dooc:navigation").at(-1)?.duration;
         // shortcut: the first visit has no timing sample; later loads use measured durations.
-        if (!motion.matches) animate(0.9, Math.max(240, measured ?? 1500), "linear");
+        const estimate = Math.max(240, measured ?? 1500);
+        if (!motion.matches) animate(0.9, estimate * 3, (width * 0.9) / estimate);
     } else finished = true;
     return {
         update: (received: number, total?: number): void => {
@@ -109,7 +122,9 @@ export const startNavLoading = (signal: AbortSignal) => {
             responded = true;
             if (total === undefined || received === 0) return;
             label.dataset.navLoading = "bytes";
-            progress = Math.max(progress, Math.min(0.95, received / total));
+            const next = Math.min(0.95, received / total);
+            if (next <= progress) return;
+            progress = next;
             animate(progress);
         },
         finish: (success = false): void => {
