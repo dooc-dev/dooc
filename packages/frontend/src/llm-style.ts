@@ -5,7 +5,7 @@ body.sidebar-closed #nav-docs .llm-trigger { display: none; }
 body:has(#llm-chat:not([hidden]):not(.llm-floating)) #panel { flex-shrink: 1; min-width: 280px; }
 body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min-width: 320px; }
 .llm-header, .llm-actions, .llm-page-header, .llm-key, .llm-model { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.llm-header { flex: none; min-height: 36px; padding: 2px 8px; border-bottom: 1px solid var(--c-line); }
+.llm-header { flex: none; min-height: 36px; padding: 2px 8px; }
 .llm-grip { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 28px; font-weight: var(--fw-body); }
 .llm-grip:focus-visible { outline: 1px solid var(--c-fg-muted); outline-offset: -1px; }
 .llm-scope { min-width: 0; font-size: 12px; color: var(--c-fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -28,16 +28,19 @@ body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min
 .llm-context details { flex: 1; min-width: 0; }
 .llm-context summary, .llm-message summary { cursor: pointer; overflow-wrap: anywhere; }
 .llm-context pre, .llm-message pre { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 var(--doc-mono); }
-.llm-compose { display: grid; gap: 8px; padding: 12px; border-top: 1px solid var(--c-line); max-height: 65dvh; overflow: auto; }
+.llm-compose { display: grid; gap: 8px; padding: 12px; max-height: 65dvh; overflow: auto; }
 .llm-input { min-width: 0; border: 1px solid var(--c-line); border-radius: 4px; }
 .llm-input:focus-within { border-color: var(--c-fg-muted); }
 #llm-chat .llm-input textarea { display: block; width: 100%; min-height: 86px; max-height: 25dvh; resize: vertical; padding: 8px; border: 0; background: transparent; outline: none; }
 .llm-actions { gap: 4px; padding: 4px; }
-.llm-model { flex: 1; gap: 0; border: 1px solid var(--c-line); border-radius: 4px; }
+.llm-model { position: relative; flex: 0 1 auto; gap: 0; margin-right: auto; padding-right: 24px; border-radius: 4px; cursor: pointer; }
+.llm-model:is(:hover, :focus-within) { background: var(--c-raised); }
+.llm-model:has(:focus-visible) { outline: 1px solid var(--c-fg-muted); outline-offset: 1px; }
+.llm-model::after { content: ""; position: absolute; right: 10px; top: calc(50% - 4px); width: 6px; height: 6px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); pointer-events: none; }
 .llm-model .language-select { flex: 1; min-width: 0; }
-#llm-chat .llm-model > .pbtn { border: 0; border-left: 1px solid var(--c-line); border-radius: 0 3px 3px 0; }
-.llm-model .language-select::after { top: calc(50% - 4px); }
-#llm-chat .llm-model input { border: 0; background-color: transparent; font-size: 12px; }
+.llm-model .language-select::after { display: none; }
+#llm-chat .llm-model input { field-sizing: content; width: auto; padding-right: 4px; border: 0; background-color: transparent; font-size: 12px; cursor: pointer; }
+#llm-chat .llm-model :is(input, [data-llm-settings]):focus-visible { outline: none; }
 .llm-model .language-options .llm-model-option { display: flex; align-items: center; gap: 8px; padding-block: 0; padding-right: 0; }
 .llm-model-option > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .llm-model-key { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; min-height: 30px; color: var(--c-fg-muted); }
@@ -88,9 +91,8 @@ body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min
 }
 #llm-chat.llm-floating { position: fixed; inset: auto; z-index: 30; margin: 0; padding: 0; width: min(360px, calc(100vw - 16px)); height: auto; max-height: min(480px, calc(100dvh - 16px)); min-width: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
 #llm-chat.llm-floating::backdrop { background: transparent; backdrop-filter: none; pointer-events: none; }
-.llm-floating > :is(.llm-header, .llm-messages, .llm-compose) { background: var(--c-bg0); border-inline: 1px solid var(--c-line); }
-.llm-floating > .llm-header { border-top: 1px solid var(--c-line); border-bottom: 0; border-radius: 5px 5px 0 0; }
-.llm-floating > .llm-compose { border-bottom: 1px solid var(--c-line); border-radius: 0 0 5px 5px; max-height: 60%; flex: none; }
+.llm-floating > :is(.llm-header, .llm-messages, .llm-compose) { background: var(--c-bg0); }
+.llm-floating > .llm-compose { max-height: 60%; flex: none; }
 .llm-floating > .llm-messages:empty { display: none; }
 .llm-floating .llm-grip { cursor: grab; touch-action: none; user-select: none; }
 .llm-floating .llm-grip.drag { cursor: grabbing; }

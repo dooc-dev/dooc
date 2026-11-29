@@ -61,7 +61,11 @@ export async function testLlmCardTouch(page, url) {
             .getAttribute("aria-description")
             ?.includes("Model list unavailable"),
     );
-    await panel.locator(".llm-model input").tap();
+    const modelControl = await panel.locator(".llm-model").boundingBox();
+    await page.touchscreen.tap(
+        modelControl.x + modelControl.width - 10,
+        modelControl.y + modelControl.height / 2,
+    );
     await panel.locator('.llm-model [data-value="openrouter:openrouter/auto"]').tap();
     assert.equal(await panel.locator('[type="submit"]').isEnabled(), false);
     await panel.locator("[data-llm-settings]").tap();
@@ -268,8 +272,8 @@ export async function testLlmChat(page, url, browserFiles) {
     assert.equal(await panel.locator('[type="submit"]').isEnabled(), false);
     const control = await panel.locator(".llm-model").boundingBox();
     const key = await panel.locator(".llm-model > [data-llm-settings]").boundingBox();
-    assert(key.x > control.x && key.x + key.width <= control.x + control.width);
-    await picker.click();
+    assert(key.x > control.x && key.x + key.width <= control.x + control.width - 20);
+    await page.mouse.click(control.x + control.width - 10, control.y + control.height / 2);
     await panel.locator('.llm-model [data-value="openrouter:test/model"]').waitFor();
     assert.equal(
         await panel.locator(".llm-model [role=option]").count(),

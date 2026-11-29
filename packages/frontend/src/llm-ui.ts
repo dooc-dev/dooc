@@ -329,6 +329,12 @@ export const mountLlm = (editor: LlmEditor): void => {
             item.append(state);
         },
     });
+    get(".llm-model").onclick = (event) => {
+        if (event.target !== event.currentTarget) return;
+        const input = get<HTMLInputElement>(".llm-model input");
+        input.focus();
+        input.click();
+    };
 
     const showContext = () => {
         contextList.replaceChildren();
