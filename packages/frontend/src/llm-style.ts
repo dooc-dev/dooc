@@ -1,8 +1,7 @@
 export const LLM_CSS = `
 body.sidebar-closed #nav-docs .llm-trigger { display: none; }
-#llm-chat { box-sizing: border-box; width: 320px; min-width: 280px; flex: 0 0 320px; height: 100dvh; position: sticky; top: 0; display: flex; flex-direction: column; border-right: 1px solid var(--c-line); background: var(--c-bg1); color: var(--c-fg); font: 13px/1.5 var(--font-sans); }
+#llm-chat { box-sizing: border-box; width: 320px; min-width: 280px; flex: 0 0 320px; height: 100dvh; position: sticky; top: 0; display: flex; flex-direction: column; border-left: 1px solid var(--c-line); background: var(--c-bg1); color: var(--c-fg); font: 13px/1.5 var(--font-sans); }
 #llm-chat[hidden] { display: none; }
-body:has(#llm-chat:not([hidden]):not(.llm-floating)) :is(#sidebar, #sidebar-resize) { display: none; }
 body:has(#llm-chat:not([hidden]):not(.llm-floating)) #panel { flex-shrink: 1; min-width: 280px; }
 body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min-width: 320px; }
 .llm-header, .llm-actions, .llm-page-header, .llm-key, .llm-model { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -66,8 +65,8 @@ body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min
   .llm-trigger { opacity: 0; }
   :is(h1, h2, h3, h4, h5, h6, li, summary, .doc-title, .codeblk-head, .resource-download-tools, .nav-row, .cm-line):is(:hover, :focus-within) .llm-trigger, .llm-trigger:focus-visible { opacity: 1; }
 }
-@media (max-width: 1100px) {
-  #llm-chat { position: fixed; left: 0; top: 0; z-index: 30; width: min(360px, calc(100vw - 36px)); min-width: 0; }
+@media (max-width: 1400px) {
+  #llm-chat { position: fixed; right: 0; top: 0; z-index: 30; width: min(360px, calc(100vw - 36px)); min-width: 0; }
   body:has(#llm-chat:not([hidden]):not(.llm-floating)) #panel, body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min-width: 0; }
 }
 @media (pointer: coarse) {

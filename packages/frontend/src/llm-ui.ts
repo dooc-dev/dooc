@@ -63,7 +63,7 @@ export const mountLlm = (editor: LlmEditor): void => {
     panel.setAttribute("aria-label", t("LLM chat"));
     panel.dataset.i18nAriaLabel = "LLM chat";
     panel.innerHTML = `
-      <header class="llm-header"><div class="llm-grip" role="button" tabindex="-1" aria-disabled="true" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight" title="${h("Move conversation")}" aria-label="${h("Move conversation")}" data-i18n-title="Move conversation" data-i18n-aria-label="Move conversation">${LLM_ICON}<span data-i18n="Agent">${h("Agent")}</span></div>${settingsLink}${button("Move to sidebar", icon("M3 4h14v12H3ZM7 4v12m6-9-3 3 3 3"), "data-dock hidden")}${button("New chat", icon("M10 4v12M4 10h12"), "data-new")}${button("Close", CLOSE, "data-close")}</header>
+      <header class="llm-header"><div class="llm-grip" role="button" tabindex="-1" aria-disabled="true" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight" title="${h("Move conversation")}" aria-label="${h("Move conversation")}" data-i18n-title="Move conversation" data-i18n-aria-label="Move conversation">${LLM_ICON}<span data-i18n="Agent">${h("Agent")}</span></div>${settingsLink}${button("Move to sidebar", icon("M3 4h14v12H3ZM13 4v12M7 7l3 3-3 3"), "data-dock hidden")}${button("New chat", icon("M10 4v12M4 10h12"), "data-new")}${button("Close", CLOSE, "data-close")}</header>
       <div class="llm-scope" data-scope></div>
       <div class="llm-messages" role="log" aria-live="polite" aria-label="${h("Conversation")}"></div>
       <form class="llm-compose">
@@ -73,7 +73,7 @@ export const mountLlm = (editor: LlmEditor): void => {
       <div class="llm-model"><select data-connection aria-label="${h("Provider")}" data-i18n-aria-label="Provider"></select><input data-model aria-label="${h("Model ID")}" data-i18n-aria-label="Model ID" title="${h("Model ID")}" data-i18n-title="Model ID" maxlength="200" autocomplete="off" spellcheck="false" required></div>
       <p class="llm-status" data-status role="status"></p>
       <div class="llm-actions"><span class="llm-action-spacer"></span>${button("Current document", icon("M5 2h7l3 3v13H5ZM12 2v4h3M8 10h4m-4 3h4"), "data-document")}${button("Selected lines", icon("M2 4v12m16-12v12M5 6h10M5 10h10M5 14h10"), "data-selection")}${button("Cancel", icon("M5 5h10v10H5Z"), "data-cancel hidden")}<button type="submit" class="pbtn" title="${h("Send")}" aria-label="${h("Send")}" data-i18n-title="Send" data-i18n-aria-label="Send">${SEND}</button></div></form>`;
-    document.body.prepend(panel);
+    document.body.append(panel);
     const get = <T extends HTMLElement>(selector: string) => panel.querySelector<T>(selector) as T;
     const select = get<HTMLSelectElement>("[data-connection]");
     const model = get<HTMLInputElement>("[data-model]");
@@ -698,7 +698,7 @@ export const mountLlm = (editor: LlmEditor): void => {
         const target = event.target instanceof Element ? event.target : null;
         if (target?.closest("[data-llm-settings]")) {
             dock();
-            if (matchMedia("(max-width: 1100px)").matches) panel.hidden = true;
+            if (matchMedia("(max-width: 1400px)").matches) panel.hidden = true;
         }
         if (target?.closest("[data-llm-open]")) {
             event.preventDefault();

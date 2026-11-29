@@ -1,6 +1,6 @@
 # LLM chat
 
-Open **LLM** in the workspace tools to see provider cards in the central page. Use the chat icon to open a conversation at the far left. The chat temporarily replaces navigation; **Close** restores it without losing the conversation. On smaller screens the chat opens as a dismissible overlay.
+Open **LLM** in the workspace tools to see provider cards in the central page. Use the chat icon to open a conversation at the far right, after the editor. Navigation stays on the left; **Close** hides the chat without losing the conversation. On smaller screens the chat opens as a dismissible overlay from the right edge.
 
 ## Providers and API keys
 
@@ -18,7 +18,7 @@ Use **Current document** to attach the open editor buffer, including unsaved cha
 
 Hover or keyboard-focus a heading, table-of-contents entry, source fold control, document row, or resource control to reveal **Open section agent**. It opens a floating conversation for that section. A heading includes its descendants through the next heading of the same or higher level. An SVG or icon resource supplies its source text. Binary files cannot be attached as text.
 
-Drag the conversation's title to move it, including on touch screens. With the title focused, arrow keys move it; Shift moves it further. The card stays inside the visible viewport. There is no dimmed or blurred backdrop, and the rest of the page remains usable. **Move to sidebar** in the upper-right corner moves the same conversation to the left sidebar, preserving messages and the draft. **Send** stays in the lower-right corner. **Close** or Escape hides the conversation without clearing it.
+Drag the conversation's title to move it, including on touch screens. With the title focused, arrow keys move it; Shift moves it further. The card stays inside the visible viewport. There is no dimmed or blurred backdrop, and the rest of the page remains usable. **Move to sidebar** in the upper-right corner moves the same conversation to the right sidebar, preserving messages and the draft. **Send** stays in the lower-right corner. **Close** or Escape hides the conversation without clearing it.
 
 The composer also accepts references:
 

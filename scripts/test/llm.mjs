@@ -77,7 +77,8 @@ export async function testLlmCardTouch(page, url) {
         () => !document.querySelector("#llm-chat").classList.contains("llm-floating"),
     );
     assert.equal(await message.inputValue(), "Keep this draft while moving");
-    assert.equal((await panel.boundingBox()).x, 0);
+    const docked = await panel.boundingBox();
+    assert.equal(docked.x + docked.width, 390);
     await page.keyboard.press("Escape");
     assert.equal(await panel.isVisible(), false);
 }
@@ -255,15 +256,18 @@ export async function testLlmChat(page, url, browserFiles) {
     const layout = await page.evaluate(() => ({
         chat: document.querySelector("#llm-chat").getBoundingClientRect(),
         center: document.querySelector("main").getBoundingClientRect(),
+        editor: document.querySelector("#panel").getBoundingClientRect(),
+        width: innerWidth,
         nav: getComputedStyle(document.querySelector("#sidebar")).display,
     }));
     assert(
-        layout.chat.x === 0 &&
-            layout.center.x >= layout.chat.right - 1 &&
+        layout.chat.right === layout.width &&
+            layout.chat.x >= layout.editor.right - 1 &&
+            layout.chat.x >= layout.center.right - 1 &&
             layout.center.width >= 320,
-        "Chat occupies the far-left panel and preserves the central page",
+        "Chat occupies the far-right panel after the editor and preserves the central page",
     );
-    assert.equal(layout.nav, "none");
+    assert.notEqual(layout.nav, "none", "Navigation remains available on the left");
     await page.goBack();
     await page.locator(".preview-pane.active article:not(.llm-page)").waitFor();
 
@@ -580,8 +584,8 @@ export async function testLlmChat(page, url, browserFiles) {
     await panel.waitFor();
     const bounds = await panel.boundingBox();
     assert(
-        bounds.x === 0 && bounds.x + bounds.width <= 390,
-        "Chat overlays from the left on a narrow viewport",
+        bounds.x > 0 && bounds.x + bounds.width === 390,
+        "Chat overlays from the right on a narrow viewport",
     );
     assert(await panel.locator("[data-close]").isVisible(), "The narrow panel remains dismissible");
     assert.equal(
