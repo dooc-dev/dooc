@@ -541,5 +541,17 @@
     "Conversation is too large. Start a new chat.": "Conversation is too large. Start a new chat.",
     "Attach at most 16 context items per message.": "Attach at most 16 context items per message.",
     "Workspace changed. Start a new chat.": "Workspace changed. Start a new chat.",
-    "No matching files or skills.": "No matching files or skills."
+    "No matching files or skills.": "No matching files or skills.",
+    "LLM chat": "LLM chat",
+    "Chat": "Chat",
+    "Open chat": "Open chat",
+    "Providers": "Providers",
+    "Add an API key": "Add an API key",
+    "Remove API key": "Remove API key",
+    "Saved in this browser": "Saved in this browser",
+    "Saved in this browser. Sent only to the provider.": "Saved in this browser. Sent only to the provider.",
+    "Saved providers could not be loaded. Check browser storage.": "Saved providers could not be loaded. Check browser storage.",
+    "Could not save. Check browser storage and try again.": "Could not save. Check browser storage and try again.",
+    "Enter a valid API key and model.": "Enter a valid API key and model.",
+    "Add an API key in Providers to start.": "Add an API key in Providers to start."
 }

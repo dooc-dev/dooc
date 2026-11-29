@@ -1,22 +1,30 @@
 export const LLM_PROVIDERS = {
-    openrouter: { name: "OpenRouter", endpoint: "https://openrouter.ai/api/v1/chat/completions" },
-    openai: { name: "OpenAI", endpoint: "https://api.openai.com/v1/chat/completions" },
-    anthropic: { name: "Anthropic", endpoint: "https://api.anthropic.com/v1/messages" },
+    openai: {
+        name: "OpenAI",
+        endpoint: "https://api.openai.com/v1/chat/completions",
+        model: "gpt-4.1-mini",
+    },
+    anthropic: {
+        name: "Anthropic",
+        endpoint: "https://api.anthropic.com/v1/messages",
+        model: "claude-haiku-5-5",
+    },
     gemini: {
         name: "Gemini",
         endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        model: "gemini-4-hydrogen",
     },
-    custom: { name: "OpenAI-compatible", endpoint: "" },
+    openrouter: {
+        name: "OpenRouter",
+        endpoint: "https://openrouter.ai/api/v1/chat/completions",
+        model: "openrouter/auto",
+    },
 } as const;
 
 export interface LlmConnection {
-    id: string;
-    name: string;
     provider: keyof typeof LLM_PROVIDERS;
-    endpoint: string;
     model: string;
     apiKey: string;
-    injectKey: boolean;
 }
 export interface LlmMessage {
     role: "user" | "assistant";
@@ -36,40 +44,18 @@ export const parseLlmConnection = (value: unknown): LlmConnection => {
     const c = value as LlmConnection | undefined;
     if (
         !c ||
-        ![c.id, c.name, c.endpoint, c.model, c.apiKey].every((v) => typeof v === "string") ||
+        typeof c.provider !== "string" ||
         !Object.hasOwn(LLM_PROVIDERS, c.provider) ||
-        typeof c.injectKey !== "boolean" ||
-        !c.id ||
-        !c.name.trim() ||
+        typeof c.model !== "string" ||
         !c.model.trim() ||
-        c.name.length > 100 ||
         c.model.length > 200 ||
+        typeof c.apiKey !== "string" ||
+        !c.apiKey.trim() ||
         c.apiKey.length > 4096 ||
         /[\r\n\0]/.test(c.apiKey)
     )
-        throw new Error("Enter a connection name, provider, model, and valid API key.");
-    const endpoint = new URL(c.endpoint);
-    const local = ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname);
-    if (
-        (endpoint.protocol !== "https:" && !(local && endpoint.protocol === "http:")) ||
-        endpoint.username ||
-        endpoint.password ||
-        endpoint.search ||
-        endpoint.hash ||
-        (c.provider !== "custom" && endpoint.href !== LLM_PROVIDERS[c.provider].endpoint)
-    )
-        throw new Error(
-            "Use the provider endpoint or an HTTPS custom endpoint without credentials or query parameters.",
-        );
-    return {
-        id: c.id,
-        name: c.name.trim(),
-        provider: c.provider,
-        endpoint: endpoint.href,
-        model: c.model.trim(),
-        apiKey: c.apiKey,
-        injectKey: c.injectKey,
-    };
+        throw new Error("Enter a valid API key and model.");
+    return { provider: c.provider, model: c.model.trim(), apiKey: c.apiKey.trim() };
 };
 
 export const llmReferences = (message: string): LlmReference[] => {
@@ -154,19 +140,16 @@ export const requestLlm = async (
         throw new Error("Invalid conversation.");
     if (messages.reduce((size, m) => size + m.content.length, 0) > LLM_MAX_CHARS)
         throw new Error("Conversation is too large. Start a new chat.");
-    if ((c.injectKey && !c.apiKey.trim()) || (c.provider !== "custom" && !c.injectKey))
-        throw new Error("Enable API key injection and enter a key for this connection.");
     const anthropic = c.provider === "anthropic";
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (anthropic) {
         headers["anthropic-version"] = "2023-06-01";
         headers["anthropic-dangerous-direct-browser-access"] = "true";
     }
-    if (c.injectKey && c.apiKey)
-        headers[anthropic ? "x-api-key" : "Authorization"] = anthropic
-            ? c.apiKey
-            : `Bearer ${c.apiKey}`;
-    const response = await request(c.endpoint, {
+    headers[anthropic ? "x-api-key" : "Authorization"] = anthropic
+        ? c.apiKey
+        : `Bearer ${c.apiKey}`;
+    const response = await request(LLM_PROVIDERS[c.provider].endpoint, {
         method: "POST",
         headers,
         credentials: "omit",
@@ -188,7 +171,7 @@ export const requestLlm = async (
                 ? "The provider rejected access. Check the API key and model permissions."
                 : response.status === 429
                   ? "The provider rate limit was reached. Try again later."
-                  : `The provider request failed (HTTP ${response.status}). Check the model and endpoint.`,
+                  : `The provider request failed (HTTP ${response.status}). Check the model and try again.`,
         );
     }
     const reader = response.body?.getReader();

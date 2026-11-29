@@ -3101,8 +3101,8 @@ body.edit .nav-row { cursor: grab; }
                 ? `<div class="nav-resources" id="nav-git"><div class="nav-item" data-node-id="_git"><div class="nav-row"><a class="nav-link${currentRes === "_git" ? " cur" : ""}" href="/_git" title="Git controls" data-i18n-title="Git controls">${GIT_ICON}<span class="nav-label">Git</span></a></div></div></div>`
                 : "";
         const extensions = `<div class="nav-resources" id="nav-extensions" data-scope="${createHash("sha256").update(root).digest("hex")}"><div class="nav-item" data-node-id="_extensions"><div class="nav-row"><a class="nav-link${currentRes === "_extensions" ? " cur" : ""}" href="/_extensions" title="Plugins" data-i18n-title="Plugins">${PLUGINS_ICON}<span class="nav-label" data-i18n="Plugins">Plugins</span></a></div></div><div class="extensions-drop-hint" aria-hidden="true">${PLUGINS_ICON}<span data-i18n="Add plugins">Add plugins</span></div></div>`;
-        const subformats = `<div class="nav-resources" id="nav-subformats"><div class="nav-item" data-node-id="_subformats"><div class="nav-row"><a class="nav-link${currentRes === "_subformats" ? " cur" : ""}" href="/_subformats" title="Subformats" data-i18n-title="Subformats">${SUBFORMATS_ICON}<span class="nav-label" data-i18n="Subformats">Subformats</span></a></div></div></div><div class="nav-resources" id="nav-llm"><div class="nav-item"><div class="nav-row"><button type="button" class="nav-link" data-llm-open aria-controls="llm-chat">${LLM_ICON}<span class="nav-label">LLM</span></button></div></div></div>`;
-        return `<details id="nav-tools" open>${location}<div class="nav-tool-cards"><div class="nav-resources" id="nav-manifest"><div class="nav-item" data-node-id="_manifest"><div class="nav-row"><a class="nav-link${currentRes === "_manifest" ? " cur" : ""}" href="/_manifest" title="dooc.yaml">${GEAR_ICON}<span class="nav-label">dooc.yaml</span></a></div></div></div><div class="nav-resources" id="nav-files"><div class="nav-item" data-node-id="_files"><div class="nav-row"><a class="nav-link${currentRes !== undefined && currentRes !== "_manifest" && currentRes !== "_git" && currentRes !== "_extensions" && currentRes !== "_subformats" && !library && !format ? " cur" : ""}" href="/_files" title="Files" data-i18n-title="Files">${FOLDER_ICON}<span class="nav-label" data-i18n="Files">Files</span></a><span class="files-upload-status" role="status"></span></div></div>${hint}</div><div class="nav-resources" id="nav-library"><div class="nav-item" data-node-id="_library"><div class="nav-row"><a class="nav-link${library ? " cur" : ""}" href="/_library" title="Library" data-i18n-title="Library">${STATICS_ICON}<span class="nav-label" data-i18n="Library">Library</span></a></div></div></div><div class="nav-resources" id="nav-format"><div class="nav-item" data-node-id="_format"><div class="nav-row"><a class="nav-link${format ? " cur" : ""}" href="/_format" title="Format" data-i18n-title="Format">${libraryIcon("codeblocks") ?? STATICS_ICON}<span class="nav-label" data-i18n="Format">Format</span></a></div></div></div>${subformats}${git}${extensions}</div></details>`;
+        const subformats = `<div class="nav-resources" id="nav-subformats"><div class="nav-item" data-node-id="_subformats"><div class="nav-row"><a class="nav-link${currentRes === "_subformats" ? " cur" : ""}" href="/_subformats" title="Subformats" data-i18n-title="Subformats">${SUBFORMATS_ICON}<span class="nav-label" data-i18n="Subformats">Subformats</span></a></div></div></div><div class="nav-resources" id="nav-llm"><div class="nav-item" data-node-id="_llm"><div class="nav-row"><a class="nav-link${currentRes === "_llm" ? " cur" : ""}" href="/_llm" title="LLM">${LLM_ICON}<span class="nav-label">LLM</span></a></div></div></div>`;
+        return `<details id="nav-tools" open>${location}<div class="nav-tool-cards"><div class="nav-resources" id="nav-manifest"><div class="nav-item" data-node-id="_manifest"><div class="nav-row"><a class="nav-link${currentRes === "_manifest" ? " cur" : ""}" href="/_manifest" title="dooc.yaml">${GEAR_ICON}<span class="nav-label">dooc.yaml</span></a></div></div></div><div class="nav-resources" id="nav-files"><div class="nav-item" data-node-id="_files"><div class="nav-row"><a class="nav-link${currentRes !== undefined && currentRes !== "_manifest" && currentRes !== "_git" && currentRes !== "_extensions" && currentRes !== "_subformats" && currentRes !== "_llm" && !library && !format ? " cur" : ""}" href="/_files" title="Files" data-i18n-title="Files">${FOLDER_ICON}<span class="nav-label" data-i18n="Files">Files</span></a><span class="files-upload-status" role="status"></span></div></div>${hint}</div><div class="nav-resources" id="nav-library"><div class="nav-item" data-node-id="_library"><div class="nav-row"><a class="nav-link${library ? " cur" : ""}" href="/_library" title="Library" data-i18n-title="Library">${STATICS_ICON}<span class="nav-label" data-i18n="Library">Library</span></a></div></div></div><div class="nav-resources" id="nav-format"><div class="nav-item" data-node-id="_format"><div class="nav-row"><a class="nav-link${format ? " cur" : ""}" href="/_format" title="Format" data-i18n-title="Format">${libraryIcon("codeblocks") ?? STATICS_ICON}<span class="nav-label" data-i18n="Format">Format</span></a></div></div></div>${subformats}${git}${extensions}</div></details>`;
     };
 
     const formatSize = (bytes: number): string =>
@@ -3337,6 +3337,11 @@ body.edit .nav-row { cursor: grab; }
                 main: `<article class="res-page resource-library manifest-page"><div id="manifest-manager" data-file="${escapeHtml(file)}"></div></article>`,
             };
         }
+        if (rest === "_llm")
+            return {
+                title: "LLM",
+                main: '<article class="res-page resource-library llm-page"><div id="llm-providers"></div></article>',
+            };
         if (rest === "_extensions")
             return {
                 title: "Plugins",
@@ -3788,7 +3793,7 @@ ${
     const cur = document.querySelector("#nav-groups .nav-row a.cur");
     const id = (cur && cur.closest(".nav-item").dataset.docId) || "";
     const pathname = location.pathname.slice((globalThis.__doocClientBase ?? "").length) || "/";
-    const rp = pathname.startsWith("/_library") ? pathname.slice(1) : ["/_manifest", "/_git", "/_extensions", "/_subformats", "/_format"].includes(pathname) ? pathname.slice(1) : pathname.startsWith("/_files") ? pathname.slice(8).replace(/^\\/|\\/$/g, "") : null;
+    const rp = pathname.startsWith("/_library") ? pathname.slice(1) : ["/_manifest", "/_git", "/_extensions", "/_llm", "/_subformats", "/_format"].includes(pathname) ? pathname.slice(1) : pathname.startsWith("/_files") ? pathname.slice(8).replace(/^\\/|\\/$/g, "") : null;
     const res = await localeFetch("/api/nav?current=" + encodeURIComponent(id) + (rp == null ? "" : "&res=" + encodeURIComponent(rp)));
     if (res.ok) {
       const data = await res.json();
@@ -4683,6 +4688,7 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
         if (
             path === "/_manifest" ||
             path === "/_extensions" ||
+            path === "/_llm" ||
             path === "/_subformats" ||
             /^\/_format(?:[/?]|$)/.test(path) ||
             path === "/_git" ||
@@ -4700,6 +4706,7 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
                                 "/_manifest",
                                 "/_git",
                                 "/_extensions",
+                                "/_llm",
                                 "/_subformats",
                                 "/_format",
                             ].includes(path)
@@ -5560,6 +5567,7 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
             (mode === "edit" &&
                 (path === "/_manifest" ||
                     path === "/_extensions" ||
+                    path === "/_llm" ||
                     path === "/_subformats" ||
                     /^\/_format(?:[/?]|$)/.test(path) ||
                     path === "/_git" ||
@@ -5573,9 +5581,14 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
             const rest =
                 path.startsWith("/_library") || /^\/_format(?:[/?]|$)/.test(path)
                     ? path.slice(1)
-                    : ["/_manifest", "/_git", "/_extensions", "/_subformats", "/_format"].includes(
-                            path,
-                        )
+                    : [
+                            "/_manifest",
+                            "/_git",
+                            "/_extensions",
+                            "/_llm",
+                            "/_subformats",
+                            "/_format",
+                        ].includes(path)
                       ? path.slice(1)
                       : requestUrl.pathname.slice("/_files".length).replace(/^\/|\/$/g, "");
             const formatParams = new URLSearchParams(requestUrl.search);

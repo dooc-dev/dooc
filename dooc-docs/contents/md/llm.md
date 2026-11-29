@@ -1,14 +1,16 @@
 # LLM chat
 
-Open **LLM** in the lower-left workspace tools card. The chat appears to the right of the source editor. On smaller screens it opens as a side panel that you can close without losing the conversation.
+Open **LLM** in the workspace tools to see provider cards in the central page. Use the chat icon to open a conversation at the far left. The chat temporarily replaces navigation; **Close** restores it without losing the conversation. On smaller screens the chat opens as a dismissible overlay.
 
-## Connections and API keys
+## Providers and API keys
 
-Expand **Connections and API keys**, choose a provider, and enter a connection name, model ID, and API key. OpenRouter, OpenAI, Anthropic, and Gemini have fixed endpoints. Choose **OpenAI-compatible** for another service or a local model server, and enter its full chat completions endpoint. Custom endpoints must use HTTPS; HTTP is accepted for localhost, 127.0.0.1, and ::1. They must permit browser requests.
+OpenAI, Anthropic, Gemini, and OpenRouter are listed from the start. Enter an API key on a provider card to save it and make that provider available in the chat composer. The check icon means the key is saved, not that the provider has verified access. Use the trash icon to remove a key. Each provider has a default model; change the model ID in the composer when needed. There are no connection names, custom endpoint fields, or key-injection switches.
 
-Save multiple connections and choose one above the conversation. **Inject API key** controls whether that connection's key is included in its authentication header. Built-in providers require key injection; a custom endpoint can run without authentication. Changing the provider or custom endpoint clears the key field so you must explicitly supply the new destination's key.
+Keys and model choices are saved automatically in this browser's localStorage, shared across workspaces and tabs on the same origin, and survive reloads and browser restarts. They are not encrypted; scripts allowed on the same origin can access them. Clearing browser site data removes these settings. A storage failure is shown on the card and does not enable an unsaved key.
 
-Keys stay in memory by default. **Remember connections in this tab** stores the connections, including their keys, in this tab's browser session storage so they survive reloads. This is not encrypted credential storage; scripts allowed on the same origin can access it. Clear the checkbox to remove that saved state, or use **Forget connection** to remove a connection. Keys are never added to document files, source exports, or prompts. Requests go directly from your browser to the selected provider when you press **Send**. Provider charges and browser-access restrictions apply.
+Credentials never enter the dooc server, workspace files, source exports, URLs, or prompts. Only pressing **Send** starts a request, directly from the browser to the selected provider's fixed API endpoint. Provider charges and browser-access restrictions apply. Conversations remain in memory only.
+
+Existing enabled built-in connections from the old tab cache migrate once, preserving their chosen model. For duplicate providers the last saved connection is used. Disabled and custom connections are not enabled automatically. The original tab cache is retained so its data remains recoverable; new edits and removals apply to the new browser cache.
 
 ## Choose the context
 

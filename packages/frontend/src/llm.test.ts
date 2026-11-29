@@ -11,13 +11,9 @@ import {
 } from "./llm.js";
 
 const connection = (provider: LlmConnection["provider"] = "openrouter"): LlmConnection => ({
-    id: "test",
-    name: "Review",
     provider,
-    endpoint: LLM_PROVIDERS[provider].endpoint,
     model: "test-model",
     apiKey: "private-test-key",
-    injectKey: true,
 });
 const messages = [{ role: "user" as const, content: "Review the selected paragraph." }];
 const reply = () => Response.json({ choices: [{ message: { content: "Reviewed." } }] });
@@ -67,31 +63,32 @@ describe("LLM context", () => {
 
 describe("LLM provider boundary", () => {
     it.each([
-        "http://example.com/chat",
-        "https://user:password@example.com/chat",
-        "https://example.com/chat?key=secret",
-        "https://example.com/chat#token",
-        "file:///tmp/chat",
-        "javascript:alert(1)",
-    ])("rejects unsafe custom endpoint %s", (endpoint) => {
-        expect(() =>
-            parseLlmConnection({ ...connection(), provider: "custom", endpoint }),
-        ).toThrow();
+        { provider: "custom" },
+        { provider: "__proto__" },
+        { provider: {} },
+        { apiKey: "" },
+        { apiKey: "key\r\nHeader: injected" },
+        { model: " " },
+        { apiKey: "x".repeat(4097) },
+    ])("rejects invalid credentials before any request: %j", async (value) => {
+        const request = vi.fn<typeof fetch>();
+        expect(() => parseLlmConnection({ ...connection(), ...value })).toThrow();
+        await expect(
+            requestLlm(
+                { ...connection(), ...value } as LlmConnection,
+                messages,
+                new AbortController().signal,
+                request,
+            ),
+        ).rejects.toThrow();
+        expect(request).not.toHaveBeenCalled();
     });
-    it("pins built-in destinations and accepts explicitly configured loopback APIs", () => {
-        expect(() =>
-            parseLlmConnection({ ...connection(), endpoint: "https://other.test/chat" }),
-        ).toThrow();
-        expect(
-            parseLlmConnection({
-                ...connection(),
-                provider: "custom",
-                endpoint: "http://localhost:11434/v1/chat/completions",
-            }).endpoint,
-        ).toContain("localhost");
-        expect(() =>
-            parseLlmConnection({ ...connection(), apiKey: "key\r\nHeader: injected" }),
-        ).toThrow();
+    it("uses the catalog endpoint even when stored data supplies another destination", async () => {
+        const request = vi.fn<typeof fetch>().mockResolvedValue(reply());
+        const untrusted = { ...connection(), endpoint: "https://other.test/chat", name: "Unused" };
+        await requestLlm(untrusted, messages, new AbortController().signal, request);
+        expect(request.mock.calls[0]?.[0]).toBe(LLM_PROVIDERS.openrouter.endpoint);
+        expect(parseLlmConnection(untrusted)).toEqual(connection());
     });
     it.each([
         "openrouter",
@@ -138,30 +135,6 @@ describe("LLM provider boundary", () => {
         });
         expect(options?.headers).not.toHaveProperty("Authorization");
         expect(JSON.parse(String(options?.body)).max_tokens).toBe(4096);
-    });
-    it("never injects a disabled key and blocks authenticated presets before sending", async () => {
-        const request = vi.fn<typeof fetch>().mockImplementation(async () => reply());
-        await expect(
-            requestLlm(
-                { ...connection(), injectKey: false },
-                messages,
-                new AbortController().signal,
-                request,
-            ),
-        ).rejects.toThrow("Enable API key");
-        expect(request).not.toHaveBeenCalled();
-        await requestLlm(
-            {
-                ...connection(),
-                provider: "custom",
-                endpoint: "https://custom.test/chat",
-                injectKey: false,
-            },
-            messages,
-            new AbortController().signal,
-            request,
-        );
-        expect(request.mock.calls[0]?.[1]?.headers).toEqual({ "Content-Type": "application/json" });
     });
     it("does not echo provider error bodies or malformed JSON into the UI", async () => {
         for (const response of [

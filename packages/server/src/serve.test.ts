@@ -1010,3 +1010,17 @@ it("opens Subformats independently of Library and Files with guidance when uncon
     expect(nav).not.toContain('class="nav-link cur" href="/_library"');
     expect(nav).not.toContain('class="nav-link cur" href="/_files"');
 });
+
+it("LLM provider settings use the central resource route without server credentials", () => {
+    const site = emptySite();
+    const page = resourcesMain(site, "_llm");
+    expect(page?.main).toContain('id="llm-providers"');
+    expect(page?.main).not.toContain("apiKey");
+    expect(pageDataResponse(site, "/_llm")).toMatchObject({
+        status: 200,
+        body: { resource: true, path: "/_llm", html: page?.main },
+    });
+    const nav = navGroupsHtml("edit", site, undefined, "_llm");
+    expect(nav).toContain('class="nav-link cur" href="/_llm"');
+    expect(nav).not.toContain('class="nav-link cur" href="/_files"');
+});

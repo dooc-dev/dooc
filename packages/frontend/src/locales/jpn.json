@@ -541,5 +541,17 @@
     "Conversation is too large. Start a new chat.": "会話が長すぎます。新しいチャットを開始してください。",
     "Attach at most 16 context items per message.": "1 回の送信で追加できる範囲は 16 件までです。",
     "Workspace changed. Start a new chat.": "ワークスペースが変わりました。新しいチャットを開始してください。",
-    "No matching files or skills.": "一致するファイルやスキルがありません。"
+    "No matching files or skills.": "一致するファイルやスキルがありません。",
+    "LLM chat": "LLM チャット",
+    "Chat": "チャット",
+    "Open chat": "チャットを開く",
+    "Providers": "プロバイダー",
+    "Add an API key": "API キーを追加",
+    "Remove API key": "API キーを削除",
+    "Saved in this browser": "このブラウザーに保存済み",
+    "Saved in this browser. Sent only to the provider.": "このブラウザーに保存。送信先はプロバイダーのみ。",
+    "Saved providers could not be loaded. Check browser storage.": "保存した設定を読み込めません。ブラウザーのストレージを確認してください。",
+    "Could not save. Check browser storage and try again.": "保存できません。ブラウザーのストレージを確認して再試行してください。",
+    "Enter a valid API key and model.": "有効な API キーとモデルを入力してください。",
+    "Add an API key in Providers to start.": "プロバイダー設定で API キーを追加してください。"
 }

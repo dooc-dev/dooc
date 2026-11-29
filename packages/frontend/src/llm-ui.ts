@@ -1,5 +1,5 @@
 import { escapeHtml } from "../../engine/src/core/escape-html.js";
-import { LLM_ICON } from "../../engine/src/core/icons.js";
+import { CHECK_ICON, LLM_ICON } from "../../engine/src/core/icons.js";
 import { pageWorkspace } from "../../workspace/src/client.js";
 import { workspaceFetch, workspaceId } from "../../workspace/src/connection.js";
 import { t } from "./i18n.js";
@@ -14,6 +14,7 @@ import {
     parseLlmConnection,
     requestLlm,
 } from "./llm.js";
+import { LLM_STORAGE, readLlmProviders, saveLlmProvider } from "./llm-store.js";
 import { LLM_CSS } from "./llm-style.js";
 
 export interface LlmSource extends LlmContext {
@@ -36,57 +37,49 @@ export const llmButton = (): HTMLButtonElement => {
     return button;
 };
 
-const STORAGE = "dooc:llm-connections";
+const icon = (path: string) =>
+    `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+const CLOSE = icon("m5 5 10 10M15 5 5 15");
+const CHAT = icon("M3 3h14v11H8l-5 3Z");
+const SEND = icon("M10 16V4m-5 5 5-5 5 5");
+const KEY = icon("M12 3a4 4 0 1 1-2.8 6.8L3 16v-3l2-2h2l2.2-2.2A4 4 0 0 1 12 3Z");
+const REMOVE = icon("M3 5h14M8 5V3h4v2M5 5l1 12h8l1-12M8 8v6m4-6v6");
+const button = (label: string, glyph: string, attributes = "") =>
+    `<button type="button" class="pbtn" title="${escapeHtml(t(label))}" aria-label="${escapeHtml(t(label))}" data-i18n-title="${label}" data-i18n-aria-label="${label}" ${attributes}>${glyph}</button>`;
+
 export const mountLlm = (editor: LlmEditor): void => {
     if (document.getElementById("llm-chat")) return;
     const style = document.createElement("style");
     style.textContent = LLM_CSS;
     document.head.append(style);
     const h = (key: string) => escapeHtml(t(key));
+    const settingsLink = `<a class="pbtn" href="/_llm" title="${h("Providers")}" aria-label="${h("Providers")}" data-i18n-title="Providers" data-i18n-aria-label="Providers" data-llm-settings>${KEY}</a>`;
     const panel = document.createElement("aside");
     panel.id = "llm-chat";
     panel.hidden = true;
-    panel.setAttribute("aria-label", "LLM chat");
+    panel.setAttribute("aria-label", t("LLM chat"));
+    panel.dataset.i18nAriaLabel = "LLM chat";
     panel.innerHTML = `
-      <header class="llm-header"><h2>LLM</h2><button type="button" data-new>${h("New chat")}</button><button type="button" data-close>${h("Close")}</button></header>
-      <div class="llm-connection"><label>${h("Connection")}<select data-connection aria-label="${h("Connection")}"></select></label><small class="llm-destination"></small>
-      <details class="llm-settings"><summary>${h("Connections and API keys")}</summary>
-      <form><label>${h("Connection name")}<input name="name" required maxlength="100" autocomplete="off"></label>
-      <label>${h("Provider")}<select name="provider">${Object.entries(LLM_PROVIDERS)
-          .map(([key, value]) => `<option value="${key}">${value.name}</option>`)
-          .join("")}</select></label>
-      <label>${h("Endpoint")}<input name="endpoint" type="url" required autocomplete="off"></label>
-      <label>${h("Model ID")}<input name="model" required maxlength="200" autocomplete="off" placeholder="provider/model"></label>
-      <label>${h("API key")}<input name="apiKey" type="password" maxlength="4096" autocomplete="off" spellcheck="false"></label>
-      <label class="llm-check"><input name="injectKey" type="checkbox" checked>${h("Inject API key")}</label>
-      <label class="llm-check"><input name="remember" type="checkbox">${h("Remember connections in this tab")}</label>
-      <p>${h("Keys stay in memory unless you remember this tab. They are sent only to the selected provider, never to document files.")}</p>
-      <p>${h("Custom endpoints must allow browser requests.")}</p>
-      <div class="llm-actions"><button type="button" data-add>${h("New connection")}</button><button type="button" data-forget>${h("Forget connection")}</button><button type="submit">${h("Save")}</button></div>
-      <p class="llm-status" data-settings-status role="status"></p></form></details></div>
-      <div class="llm-messages" role="log" aria-live="polite" aria-label="${h("Conversation")}"><p class="llm-help">${h("Choose a connection and ask about a document, section, or file.")}</p></div>
-      <form class="llm-compose"><div class="llm-actions"><button type="button" data-document>${h("Current document")}</button><button type="button" data-selection>${h("Selected lines")}</button></div>
+      <header class="llm-header">${LLM_ICON}<span data-i18n="Chat">${h("Chat")}</span>${settingsLink}${button("New chat", icon("M10 4v12M4 10h12"), "data-new")}${button("Close", CLOSE, "data-close")}</header>
+      <div class="llm-messages" role="log" aria-live="polite" aria-label="${h("Conversation")}"></div>
+      <form class="llm-compose">
       <div class="llm-context" aria-label="${h("Selected context")}"></div>
-      <label for="llm-message">${h("Message")}</label><textarea id="llm-message" rows="3" required placeholder="@L36  @L36-L48  /filepath  $skill-name" aria-describedby="llm-help"></textarea>
+      <textarea id="llm-message" rows="3" required aria-label="${h("Message")}" data-i18n-aria-label="Message" placeholder="@L36  /file  $skill" title="${h("Only selected context and this conversation are sent. Ctrl+Enter to send.")}" data-i18n-title="Only selected context and this conversation are sent. Ctrl+Enter to send."></textarea>
       <div class="llm-suggestions" aria-label="${h("References")}"></div>
-      <p class="llm-help" id="llm-help">${h("Only selected context and this conversation are sent. Ctrl+Enter to send.")}</p>
+      <div class="llm-model"><select data-connection aria-label="${h("Provider")}" data-i18n-aria-label="Provider"></select><input data-model aria-label="${h("Model ID")}" data-i18n-aria-label="Model ID" title="${h("Model ID")}" data-i18n-title="Model ID" maxlength="200" autocomplete="off" spellcheck="false" required></div>
       <p class="llm-status" data-status role="status"></p>
-      <div class="llm-actions"><button type="button" data-cancel hidden>${h("Cancel")}</button><button type="submit">${h("Send")}</button></div></form>`;
-    document.body.append(panel);
+      <div class="llm-actions"><span class="llm-action-spacer"></span>${button("Current document", icon("M5 2h7l3 3v13H5ZM12 2v4h3M8 10h4m-4 3h4"), "data-document")}${button("Selected lines", icon("M2 4v12m16-12v12M5 6h10M5 10h10M5 14h10"), "data-selection")}${button("Cancel", icon("M5 5h10v10H5Z"), "data-cancel hidden")}<button type="submit" class="pbtn" title="${h("Send")}" aria-label="${h("Send")}" data-i18n-title="Send" data-i18n-aria-label="Send">${SEND}</button></div></form>`;
+    document.body.prepend(panel);
     const get = <T extends HTMLElement>(selector: string) => panel.querySelector<T>(selector) as T;
-    const settings = get<HTMLDetailsElement>(".llm-settings");
-    const form = get<HTMLFormElement>(".llm-settings form");
-    const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
     const select = get<HTMLSelectElement>("[data-connection]");
+    const model = get<HTMLInputElement>("[data-model]");
     const compose = get<HTMLFormElement>(".llm-compose");
     const message = get<HTMLTextAreaElement>("#llm-message");
     const status = get<HTMLParagraphElement>("[data-status]");
-    const settingsStatus = get<HTMLParagraphElement>("[data-settings-status]");
     const messages = get<HTMLDivElement>(".llm-messages");
     const contextList = get<HTMLDivElement>(".llm-context");
     const suggestions = get<HTMLDivElement>(".llm-suggestions");
     let connections: LlmConnection[] = [];
-    let editing = "";
     let attached: LlmContext[] = [];
     let referenced: LlmContext[] = [];
     let history: LlmMessage[] = [];
@@ -95,104 +88,123 @@ export const mountLlm = (editor: LlmEditor): void => {
     let previous: HTMLElement | null = null;
     let revision = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let cacheError = "";
+    let providerCards: HTMLElement[] = [];
 
-    try {
-        const saved = sessionStorage.getItem(STORAGE);
-        if (saved) {
-            const values = JSON.parse(saved);
-            if (Array.isArray(values)) connections = values.slice(0, 20).map(parseLlmConnection);
-            field("remember").checked = true;
-        }
-    } catch {
-        settingsStatus.textContent = t(
-            "Saved connections could not be loaded. Add a connection again.",
-        );
-    }
-
-    const persist = () => {
+    const load = (migrate = false) => {
         try {
-            if (field("remember").checked)
-                sessionStorage.setItem(STORAGE, JSON.stringify(connections));
-            else sessionStorage.removeItem(STORAGE);
+            connections = readLlmProviders(localStorage, migrate ? sessionStorage : undefined);
+            cacheError = "";
         } catch {
-            settingsStatus.textContent = t(
-                "Browser storage is unavailable. Connections are kept in memory.",
-            );
+            cacheError = t("Saved providers could not be loaded. Check browser storage.");
         }
     };
-    const destination = () => {
-        const c = connections.find((item) => item.id === select.value);
-        get(".llm-destination").textContent = c
-            ? `${c.model} · ${new URL(c.endpoint).host} · ${t(c.injectKey ? "Key injection on" : "Key injection off")}`
-            : "";
+    load(true);
+    const updateConnections = (provider = select.value) => {
+        select.replaceChildren(
+            ...connections.map((c) => new Option(LLM_PROVIDERS[c.provider].name, c.provider)),
+        );
+        if (!connections.length) select.add(new Option(t("Add an API key"), ""));
+        if (connections.some((c) => c.provider === provider)) select.value = provider;
+        model.value = connections.find((c) => c.provider === select.value)?.model ?? "";
+        model.disabled = select.disabled = !connections.length || !!controller;
+        model.placeholder = t("Model ID");
+        if (connections.length && status.textContent === t("Add an API key in Providers to start."))
+            status.textContent = "";
+        for (const card of providerCards) {
+            const c = connections.find((c) => c.provider === card.dataset.llmProvider);
+            const input = card.querySelector<HTMLInputElement>("input") as HTMLInputElement;
+            if (input !== document.activeElement && input.getAttribute("aria-invalid") !== "true")
+                input.value = c?.apiKey ?? "";
+            const saved = card.querySelector<HTMLElement>("[data-saved]") as HTMLElement;
+            saved.hidden = !c;
+            (card.querySelector<HTMLButtonElement>("[data-forget]") as HTMLButtonElement).disabled =
+                !c;
+        }
     };
-    const fill = (c?: LlmConnection) => {
-        editing = c?.id ?? "";
-        field("name").value = c?.name ?? "";
-        field("provider").value = c?.provider ?? "openrouter";
-        field("endpoint").value = c?.endpoint ?? LLM_PROVIDERS.openrouter.endpoint;
-        field("endpoint").readOnly = (c?.provider ?? "openrouter") !== "custom";
-        field("model").value = c?.model ?? "";
-        field("apiKey").value = c?.apiKey ?? "";
-        field("injectKey").checked = c?.injectKey ?? true;
-        get<HTMLButtonElement>("[data-forget]").disabled = !c;
-    };
-    const updateConnections = (id = select.value) => {
-        select.replaceChildren(...connections.map((c) => new Option(c.name, c.id)));
-        if (!connections.length) select.add(new Option(t("Add a connection to start."), ""));
-        if (connections.some((c) => c.id === id)) select.value = id;
-        destination();
-        fill(connections.find((c) => c.id === select.value));
-    };
-    field("provider").addEventListener("change", () => {
-        const provider = field("provider").value as LlmConnection["provider"];
-        field("endpoint").value = LLM_PROVIDERS[provider].endpoint;
-        field("endpoint").readOnly = provider !== "custom";
-        field("apiKey").value = "";
-    });
-    field("endpoint").addEventListener("input", () => {
-        field("apiKey").value = "";
-    });
-    select.addEventListener("change", () => {
-        destination();
-        fill(connections.find((c) => c.id === select.value));
-    });
-    get("[data-add]").onclick = () => {
-        fill();
-        field("name").focus();
-    };
-    get("[data-forget]").onclick = () => {
-        connections = connections.filter((c) => c.id !== editing);
-        persist();
+    const save = (provider: LlmConnection["provider"], apiKey: string, modelId: string) => {
+        const old = connections.find((c) => c.provider === select.value)?.apiKey;
+        connections = saveLlmProvider(localStorage, provider, apiKey, modelId);
+        if (old !== connections.find((c) => c.provider === select.value)?.apiKey)
+            controller?.abort();
+        cacheError = "";
         updateConnections();
     };
-    field("remember").onchange = persist;
-    form.onsubmit = (event) => {
-        event.preventDefault();
-        settingsStatus.textContent = "";
+    const storageError = (error: unknown) =>
+        t(
+            error instanceof Error && error.message === "Enter a valid API key and model."
+                ? error.message
+                : "Could not save. Check browser storage and try again.",
+        );
+    const mountProviders = () => {
+        const host = document.querySelector<HTMLElement>(".pane-resource .llm-page #llm-providers");
+        if (!host || host.dataset.mounted) return;
+        host.dataset.mounted = "true";
+        host.innerHTML = `<header class="llm-page-header"><h1>LLM</h1>${button("Open chat", CHAT, 'data-llm-open aria-controls="llm-chat"')}</header><div class="llm-providers">${Object.entries(
+            LLM_PROVIDERS,
+        )
+            .map(
+                ([provider, info]) =>
+                    `<fieldset class="llm-provider" data-llm-provider="${provider}"><legend>${info.name}</legend><div class="llm-key">${KEY}<input type="password" aria-label="${info.name} ${h("API key")}" placeholder="${h("API key")}" data-i18n-placeholder="API key" maxlength="4096" autocomplete="off" spellcheck="false"><span data-saved role="img" title="${h("Saved in this browser")}" aria-label="${h("Saved in this browser")}" data-i18n-title="Saved in this browser" data-i18n-aria-label="Saved in this browser" hidden>${CHECK_ICON}</span>${button("Remove API key", REMOVE, "data-forget")}</div><p class="llm-status" role="status"></p></fieldset>`,
+            )
+            .join(
+                "",
+            )}</div><p class="llm-cache-note" data-i18n="Saved in this browser. Sent only to the provider.">${h("Saved in this browser. Sent only to the provider.")}</p><p class="llm-status" data-cache-status role="status"></p>`;
+        (host.querySelector<HTMLElement>("[data-cache-status]") as HTMLElement).textContent =
+            cacheError;
+        providerCards = [...host.querySelectorAll<HTMLElement>("[data-llm-provider]")];
+        for (const card of providerCards) {
+            const provider = card.dataset.llmProvider as LlmConnection["provider"];
+            const input = card.querySelector<HTMLInputElement>("input") as HTMLInputElement;
+            const feedback = card.querySelector<HTMLElement>(".llm-status") as HTMLElement;
+            const commit = () => {
+                try {
+                    save(
+                        provider,
+                        input.value,
+                        connections.find((c) => c.provider === provider)?.model ??
+                            LLM_PROVIDERS[provider].model,
+                    );
+                    feedback.textContent = "";
+                    input.removeAttribute("aria-invalid");
+                } catch (error) {
+                    feedback.textContent = storageError(error);
+                    feedback.dataset.error = "true";
+                    input.setAttribute("aria-invalid", "true");
+                }
+            };
+            input.addEventListener("input", commit);
+            (card.querySelector<HTMLButtonElement>("[data-forget]") as HTMLButtonElement).onclick =
+                () => {
+                    input.value = "";
+                    commit();
+                    input.focus();
+                };
+        }
+        updateConnections();
+    };
+    select.onchange = () => updateConnections();
+    model.onchange = () => {
+        const c = connections.find((c) => c.provider === select.value);
+        if (!c) return;
         try {
-            if (!editing && connections.length >= 20)
-                throw new Error("Keep at most 20 connections.");
-            const c = parseLlmConnection({
-                id: editing || crypto.randomUUID(),
-                name: field("name").value,
-                provider: field("provider").value,
-                endpoint: field("endpoint").value,
-                model: field("model").value,
-                apiKey: field("apiKey").value,
-                injectKey: field("injectKey").checked,
-            });
-            connections = [...connections.filter((item) => item.id !== c.id), c];
-            persist();
-            updateConnections(c.id);
-            settings.open = false;
-            message.focus();
+            save(c.provider, c.apiKey, model.value);
+            status.textContent = "";
         } catch (error) {
-            settingsStatus.textContent = t(
-                error instanceof Error ? error.message : "Invalid connection.",
-            );
+            status.textContent = storageError(error);
+            status.dataset.error = "true";
         }
     };
+    window.addEventListener("storage", (event) => {
+        if (event.storageArea !== localStorage || (event.key !== LLM_STORAGE && event.key !== null))
+            return;
+        const old = connections.find((c) => c.provider === select.value)?.apiKey;
+        load();
+        if (old !== connections.find((c) => c.provider === select.value)?.apiKey)
+            controller?.abort();
+        updateConnections();
+        status.textContent = cacheError;
+    });
     updateConnections();
 
     const showContext = () => {
@@ -209,7 +221,9 @@ export const mountLlm = (editor: LlmEditor): void => {
             if (index < attached.length) {
                 const remove = document.createElement("button");
                 remove.type = "button";
-                remove.textContent = t("Remove");
+                remove.className = "pbtn";
+                remove.innerHTML = CLOSE;
+                remove.title = t("Remove");
                 remove.setAttribute("aria-label", `${t("Remove")} ${item.label}`);
                 remove.onclick = () => {
                     if (controller) return;
@@ -224,11 +238,12 @@ export const mountLlm = (editor: LlmEditor): void => {
     const reset = () => {
         controller?.abort();
         controller = undefined;
-        for (const control of compose.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement>(
-            "button, textarea",
-        ))
+        for (const control of compose.querySelectorAll<
+            HTMLButtonElement | HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement
+        >("button, textarea, select, input"))
             control.disabled = false;
         get("[data-cancel]").hidden = true;
+        updateConnections();
         revision++;
         clearTimeout(timer);
         attached = [];
@@ -250,10 +265,11 @@ export const mountLlm = (editor: LlmEditor): void => {
         checkWorkspace();
         previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         panel.hidden = false;
+        status.textContent = cacheError;
         if (!connections.length) {
-            settings.open = true;
-            field("name").focus();
-        } else message.focus();
+            status.textContent ||= t("Add an API key in Providers to start.");
+        }
+        message.focus();
     };
     get("[data-close]").onclick = () => {
         panel.hidden = true;
@@ -450,13 +466,21 @@ export const mountLlm = (editor: LlmEditor): void => {
         event.preventDefault();
         if (controller) return;
         checkWorkspace();
-        const connection = connections.find((c) => c.id === select.value);
+        let connection = connections.find((c) => c.provider === select.value);
         if (!connection) {
-            settings.open = true;
-            field("name").focus();
-            status.textContent = t("Add a connection to start.");
+            status.textContent = t("Add an API key in Providers to start.");
+            get<HTMLAnchorElement>(".llm-header a").focus();
             return;
         }
+        try {
+            connection = parseLlmConnection({ ...connection, model: model.value });
+            save(connection.provider, connection.apiKey, connection.model);
+        } catch (error) {
+            status.textContent = storageError(error);
+            status.dataset.error = "true";
+            return;
+        }
+        const selectedConnection = connection;
         const text = message.value,
             workspace = chatWorkspace;
         const pending = new AbortController();
@@ -465,9 +489,9 @@ export const mountLlm = (editor: LlmEditor): void => {
         clearTimeout(timer);
         suggestions.replaceChildren();
         const controls = [
-            ...compose.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement>(
-                "button, textarea",
-            ),
+            ...compose.querySelectorAll<
+                HTMLButtonElement | HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement
+            >("button, textarea, select, input"),
         ];
         for (const control of controls) control.disabled = !control.hasAttribute("data-cancel");
         get("[data-cancel]").hidden = false;
@@ -485,12 +509,12 @@ export const mountLlm = (editor: LlmEditor): void => {
                 ...history,
                 { role: "user", content: llmPrompt(text, contexts) },
             ];
-            const answer = await requestLlm(connection, next, pending.signal);
+            const answer = await requestLlm(selectedConnection, next, pending.signal);
             pending.signal.throwIfAborted();
             if (workspace !== workspaceId()) return;
             history = [...next, { role: "assistant", content: answer }];
             appendMessage(t("You"), text, contexts);
-            appendMessage(connection.name, answer);
+            appendMessage(LLM_PROVIDERS[selectedConnection.provider].name, answer);
             message.value = "";
             attached = [];
             referenced = [];
@@ -511,6 +535,7 @@ export const mountLlm = (editor: LlmEditor): void => {
                 controller = undefined;
                 for (const control of controls) control.disabled = false;
                 get("[data-cancel]").hidden = true;
+                updateConnections();
             });
     };
 
@@ -526,7 +551,7 @@ export const mountLlm = (editor: LlmEditor): void => {
         popup.popover = "auto";
         popup.setAttribute("role", "dialog");
         popup.setAttribute("aria-label", t("Ask LLM"));
-        popup.innerHTML = `<strong></strong><form><textarea aria-label="${h("Message")}" required placeholder="${h("Ask about this context")}"></textarea><div class="llm-actions"><button type="button">${h("Add to chat")}</button><button type="submit">${h("Send")}</button></div></form>`;
+        popup.innerHTML = `<strong></strong><form><textarea aria-label="${h("Message")}" required placeholder="${h("Ask about this context")}"></textarea><div class="llm-actions">${button("Add to chat", CHAT)}<button type="submit" class="pbtn" title="${h("Send")}" aria-label="${h("Send")}">${SEND}</button></div></form>`;
         (popup.querySelector("strong") as HTMLElement).textContent = context.label;
         document.body.append(popup);
         popup.showPopover();
@@ -562,6 +587,8 @@ export const mountLlm = (editor: LlmEditor): void => {
     });
     document.addEventListener("click", (event) => {
         const target = event.target instanceof Element ? event.target : null;
+        if (target?.closest("[data-llm-settings]") && matchMedia("(max-width: 1100px)").matches)
+            panel.hidden = true;
         if (target?.closest("[data-llm-open]")) {
             event.preventDefault();
             open();
@@ -616,6 +643,7 @@ export const mountLlm = (editor: LlmEditor): void => {
     );
     const mountActions = () => {
         checkWorkspace();
+        mountProviders();
         for (const host of document.querySelectorAll<HTMLElement>(
             ".preview-pane.active .section-fold, .preview-pane.active .codeblk-head, .preview-pane.active article summary, .preview-pane.active .doc-title, .preview-pane.active [data-toc-target], .preview-pane.active .resource-download-tools, .preview-pane.active .res-file-page > h1, #nav-docs .nav-row",
         )) {

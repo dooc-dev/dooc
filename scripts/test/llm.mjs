@@ -2,6 +2,21 @@ import assert from "node:assert/strict";
 
 export async function testLlmChat(page, url, browserFiles) {
     const requests = [];
+    const leaks = [];
+    page.on("request", (request) => {
+        if (
+            new URL(request.url()).origin === new URL(url).origin &&
+            JSON.stringify([request.url(), request.headers(), request.postData()]).includes(
+                "private-test-key",
+            )
+        )
+            leaks.push("request");
+    });
+    page.on("websocket", (socket) =>
+        socket.on("framesent", ({ payload }) => {
+            if (String(payload).includes("private-test-key")) leaks.push("workspace frame");
+        }),
+    );
     let failure = false;
     let delayReply = false;
     let releaseReply;
@@ -71,27 +86,71 @@ export async function testLlmChat(page, url, browserFiles) {
             autosave.dispatchEvent(new Event("change"));
         }
     });
-    await page.locator("[data-llm-open]").click();
-    const panel = page.locator("#llm-chat");
-    const settings = panel.locator(".llm-settings");
-    await settings.locator('[name="name"]').fill("Review model");
-    await settings.locator('[name="model"]').fill("test/model");
-    await settings.locator('[name="apiKey"]').fill("private-test-key");
-    await settings.locator('[type="submit"]').click();
+    await page.locator("#nav-llm a").click();
+    const settings = page.locator("main #llm-providers");
+    await settings.waitFor();
+    assert.equal(await settings.locator("[data-llm-provider]").count(), 4);
     assert.equal(
-        await page.evaluate(() => sessionStorage.getItem("dooc:llm-connections")),
-        null,
-        "Keys are memory-only by default",
+        await settings.locator('[name="name"], [name="endpoint"], [name="injectKey"]').count(),
+        0,
     );
+    assert.equal(await settings.locator("[data-saved]:visible").count(), 0);
+    const blocked = settings.locator('[data-llm-provider="gemini"]');
+    await page.evaluate(() => {
+        window.restoreLlmStorage = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+            if (key === "dooc:llm-providers")
+                throw new DOMException("Unavailable", "QuotaExceededError");
+            return window.restoreLlmStorage.call(this, key, value);
+        };
+    });
+    await blocked.locator("input").fill("not-saved");
+    assert((await blocked.locator(".llm-status").textContent()).includes("Could not save"));
+    assert.equal(await blocked.locator("[data-saved]").isVisible(), false);
+    await page.evaluate(() => {
+        Storage.prototype.setItem = window.restoreLlmStorage;
+        delete window.restoreLlmStorage;
+    });
+    const card = settings.locator('[data-llm-provider="openrouter"]');
+    await card.locator("input").fill("private-test-key");
+    assert.equal(
+        await blocked.locator("input").inputValue(),
+        "not-saved",
+        "Another provider update preserves a failed key draft",
+    );
+    await blocked.locator("input").fill("");
+    await card.locator("[data-saved]:not([hidden])").waitFor();
+    assert.equal(
+        await page.evaluate(() => JSON.parse(localStorage.getItem("dooc:llm-providers"))[0].apiKey),
+        "private-test-key",
+    );
+    assert.equal(requests.length, 0, "Saving a key makes no provider request");
+    await settings.locator("[data-llm-open]").click();
+    const panel = page.locator("#llm-chat");
+    assert.equal(await panel.locator("[data-cancel]").isVisible(), false);
+    assert.equal(
+        await panel.locator("input[type=password]").count(),
+        0,
+        "Credentials only appear in the central page",
+    );
+    assert.equal(await panel.locator("[data-connection]").inputValue(), "openrouter");
+    assert.equal(await panel.locator("[data-model]").inputValue(), "openrouter/auto");
+    await panel.locator("[data-model]").fill("test/model");
+    await panel.locator("#llm-message").focus();
     const layout = await page.evaluate(() => ({
-        chat: document.querySelector("#llm-chat").getBoundingClientRect().left,
-        editor: document.querySelector("#panel").getBoundingClientRect().right,
-        preview: document.querySelector("main").getBoundingClientRect().width,
+        chat: document.querySelector("#llm-chat").getBoundingClientRect(),
+        center: document.querySelector("main").getBoundingClientRect(),
+        nav: getComputedStyle(document.querySelector("#sidebar")).display,
     }));
     assert(
-        layout.chat >= layout.editor - 1 && layout.preview >= 320,
-        "Chat docks after the editor without crushing the preview",
+        layout.chat.x === 0 &&
+            layout.center.x >= layout.chat.right - 1 &&
+            layout.center.width >= 320,
+        "Chat occupies the far-left panel and preserves the central page",
     );
+    assert.equal(layout.nav, "none");
+    await page.goBack();
+    await page.locator(".preview-pane.active article:not(.llm-page)").waitFor();
 
     const source =
         "# Guide\n\nUnsaved selected paragraph.\n\n## Section\nSection body.\n### Child\nChild body.\n## Next\nExcluded sibling.";
@@ -213,43 +272,85 @@ export async function testLlmChat(page, url, browserFiles) {
     );
     await panel.locator("[data-new]").click();
 
-    await settings.locator("summary").click();
-    await settings.locator('[name="injectKey"]').uncheck();
-    await settings.locator('[type="submit"]').click();
-    await message.fill("Disabled key");
-    await send.click();
-    await page.waitForFunction(() =>
-        document.querySelector("[data-status]").textContent.includes("Enable API key"),
+    await panel.locator(".llm-header a").click();
+    await settings.waitFor();
+    await page.locator('#cm .cm-inline-fold[aria-expanded="false"]').first().click();
+    assert(
+        (await page.locator("#cm .cm-content").textContent()).includes(
+            "Unsaved selected paragraph.",
+        ),
+        "Opening provider settings retains the editor draft",
     );
-    assert.equal(requests.length, count, "Disabling key injection stops authenticated requests");
-    await settings.locator("summary").click();
-    await settings.locator('[name="injectKey"]').check();
-    await settings.locator('[name="remember"]').check();
-    await settings.locator('[type="submit"]').click();
+    await card.locator("[data-forget]").click();
+    assert.equal(await panel.locator("[data-connection]").inputValue(), "");
+    await message.fill("Removed key");
+    await send.click();
+    assert.equal(requests.length, count, "Removing a key stops generation");
+    assert((await panel.locator("[data-status]").textContent()).includes("Add an API key"));
+    await card.locator("input").fill("private-test-key");
+    assert.equal(await panel.locator("[data-status]").textContent(), "");
     await page.reload();
-    if (browserFiles) await openSaved();
-    await page.waitForSelector("#cm .cm-content");
-    await page.locator("[data-llm-open]").click();
+    if (browserFiles) {
+        await openSaved();
+        await page.locator("#nav-llm a").click();
+    }
+    await settings.waitFor();
+    await settings.locator("[data-llm-open]").click();
     assert.equal(
         await panel.locator("[data-connection] option:checked").textContent(),
-        "Review model",
-        "Opt-in tab storage restores connections",
+        "OpenRouter",
+        "Browser cache restores providers",
     );
     assert.equal(
         await panel.locator(".llm-message").count(),
         0,
         "Reload does not persist conversations",
     );
-    await settings.locator("summary").click();
-    await settings.locator('[name="remember"]').uncheck();
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("dooc:llm-connections")), null);
+    const otherTab = await page.context().newPage();
+    const cacheUrl = new URL("__llm-cache", url).href;
+    await otherTab.route(cacheUrl, (route) =>
+        route.fulfill({
+            contentType: "text/html",
+            body: "<!doctype html><title>Cache test</title>",
+        }),
+    );
+    await otherTab.goto(cacheUrl);
+    await otherTab.evaluate(() => {
+        const connections = JSON.parse(localStorage.getItem("dooc:llm-providers"));
+        connections.push({ provider: "openai", apiKey: "second-test-key", model: "gpt-4.1-mini" });
+        localStorage.setItem("dooc:llm-providers", JSON.stringify(connections));
+    });
+    await panel.locator('[data-connection] option[value="openai"]').waitFor({ state: "attached" });
+    await panel.locator("[data-connection]").selectOption("openai");
+    assert.equal(await panel.locator("[data-model]").inputValue(), "gpt-4.1-mini");
+    await otherTab.evaluate(() =>
+        localStorage.setItem(
+            "dooc:llm-providers",
+            JSON.stringify(
+                JSON.parse(localStorage.getItem("dooc:llm-providers")).filter(
+                    (c) => c.provider !== "openai",
+                ),
+            ),
+        ),
+    );
+    await panel.locator('[data-connection] option[value="openai"]').waitFor({ state: "detached" });
+    assert.equal(await panel.locator("[data-connection]").inputValue(), "openrouter");
+    await otherTab.close();
+    await card.locator("[data-forget]").click();
+    assert.equal(await page.evaluate(() => localStorage.getItem("dooc:llm-providers")), "[]");
     await panel.locator("[data-close]").click();
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator("body.sidebar-closed").waitFor();
-    await page.locator("#sidebar-toggle").click();
-    await page.locator("[data-llm-open]").click();
+    await settings.locator("[data-llm-open]").click();
     await panel.waitFor();
     const bounds = await panel.boundingBox();
-    assert(bounds.x >= 0 && bounds.x + bounds.width <= 390, "Chat fits a narrow viewport");
+    assert(
+        bounds.x === 0 && bounds.x + bounds.width <= 390,
+        "Chat overlays from the left on a narrow viewport",
+    );
     assert(await panel.locator("[data-close]").isVisible(), "The narrow panel remains dismissible");
+    assert.equal(
+        leaks.length,
+        0,
+        "Credentials never enter dooc requests or workspace WebSocket messages",
+    );
 }

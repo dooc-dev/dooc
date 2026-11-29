@@ -1153,11 +1153,11 @@ const updateNavLocation = (): void => {
         resourceView?.title ??
         (docTitle === siteTitle ? docTitle : `${docTitle} — ${siteTitle ?? "dooc editor"}`);
     for (const link of document.querySelectorAll<HTMLAnchorElement>(
-        "#nav-manifest a, #nav-files a, #nav-git a, #nav-library a, #nav-format a, #nav-subformats a, #nav-extensions a",
+        "#nav-manifest a, #nav-files a, #nav-git a, #nav-library a, #nav-format a, #nav-subformats a, #nav-extensions a, #nav-llm a",
     )) {
         const current =
             resourceView !== undefined &&
-            (["/_manifest", "/_git", "/_extensions", "/_subformats", "/_format"].includes(
+            (["/_manifest", "/_git", "/_extensions", "/_llm", "/_subformats", "/_format"].includes(
                 workspacePath(link.pathname),
             )
                 ? workspacePath(link.pathname) === "/_format"
@@ -1348,7 +1348,7 @@ const refreshNav = async (): Promise<void> => {
         ?.closest<HTMLElement>("[data-doc-id]")?.dataset.docId;
     try {
         const res = await localeFetch(
-            `/api/nav?current=${encodeURIComponent(boot.docId)}${resourceView ? `&res=${encodeURIComponent(resourceView.path.startsWith("/_library") || /^\/_format(?:[/?]|$)/.test(resourceView.path) ? resourceView.path.slice(1) : ["/_manifest", "/_git", "/_extensions", "/_subformats", "/_format"].includes(resourceView.path) ? resourceView.path.slice(1) : resourceView.path.slice("/_files".length).replace(/^\/|\/$/g, ""))}` : ""}`,
+            `/api/nav?current=${encodeURIComponent(boot.docId)}${resourceView ? `&res=${encodeURIComponent(resourceView.path.startsWith("/_library") || /^\/_format(?:[/?]|$)/.test(resourceView.path) ? resourceView.path.slice(1) : ["/_manifest", "/_git", "/_extensions", "/_llm", "/_subformats", "/_format"].includes(resourceView.path) ? resourceView.path.slice(1) : resourceView.path.slice("/_files".length).replace(/^\/|\/$/g, ""))}` : ""}`,
         );
         if (!res.ok) {
             return;
@@ -3489,6 +3489,7 @@ const isResourcePath = (path: string): boolean =>
           ].some((link) => workspacePath(link.pathname) === path) ||
           path === "/_manifest" ||
           path === "/_extensions" ||
+          path === "/_llm" ||
           path === "/_subformats" ||
           path === "/_git" ||
           /^\/_format(?:[/?]|$)/.test(path) ||

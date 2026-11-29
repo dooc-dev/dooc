@@ -541,5 +541,17 @@
     "Conversation is too large. Start a new chat.": "对话过长。请开始新对话。",
     "Attach at most 16 context items per message.": "每条消息最多附加 16 个上下文项目。",
     "Workspace changed. Start a new chat.": "工作区已更改。请开始新对话。",
-    "No matching files or skills.": "没有匹配的文件或技能。"
+    "No matching files or skills.": "没有匹配的文件或技能。",
+    "LLM chat": "LLM 聊天",
+    "Chat": "聊天",
+    "Open chat": "打开聊天",
+    "Providers": "提供商",
+    "Add an API key": "添加 API 密钥",
+    "Remove API key": "删除 API 密钥",
+    "Saved in this browser": "已保存在此浏览器",
+    "Saved in this browser. Sent only to the provider.": "保存在此浏览器，仅发送给所选提供商。",
+    "Saved providers could not be loaded. Check browser storage.": "无法加载已保存的提供商，请检查浏览器存储。",
+    "Could not save. Check browser storage and try again.": "无法保存，请检查浏览器存储后重试。",
+    "Enter a valid API key and model.": "请输入有效的 API 密钥和模型。",
+    "Add an API key in Providers to start.": "请在提供商设置中添加 API 密钥。"
 }
