@@ -17,6 +17,7 @@ import {
     testDocumentVersionLayout,
     testDocumentVersionReader,
 } from "./document-versions.mjs";
+import { testTouchLinkPreviews } from "./link-preview-touch.mjs";
 import { testLlmChat } from "./llm.mjs";
 import { testEmptyManifestSettings, testManifestSettings } from "./manifest-settings.mjs";
 import { testPageJump } from "./page-jump.mjs";
@@ -103,9 +104,12 @@ after(async () => {
     }
 });
 
-function browserTest(name, run) {
+function browserTest(name, run, options = {}) {
     test(name, { timeout: 120_000 }, async (t) => {
-        const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+        const context = await browser.newContext({
+            viewport: { width: 1440, height: 1000 },
+            ...options,
+        });
         t.after(() => context.close());
         const page = await context.newPage();
         page.setDefaultTimeout(30_000);
@@ -115,6 +119,29 @@ function browserTest(name, run) {
         assert.deepEqual(errors, [], "Browser scripts must not raise uncaught errors");
     });
 }
+
+for (const product of ["editor", "reader"])
+    browserTest(
+        `Touch link previews preserve taps and scrolling (${product})`,
+        async (page) => {
+            const project = join(root, `touch-preview-${product}`);
+            mkdirSync(project);
+            writeFileSync(
+                join(project, "dooc.yaml"),
+                "document:\n  title: Home\n  url: home.md\n  children:\n    - document: { title: Guide, url: guide.md }\n",
+            );
+            writeFileSync(
+                join(project, "home.md"),
+                `# Home\n\n[Read the guide](guide.md)\n\n${"A paragraph for scrolling the document.\n\n".repeat(40)}`,
+            );
+            writeFileSync(
+                join(project, "guide.md"),
+                `# Guide\n\n${"A paragraph for scrolling the preview.\n\n".repeat(40)}`,
+            );
+            await testTouchLinkPreviews(page, await start(product, "node", project));
+        },
+        { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+    );
 
 for (const mode of ["editor", "reader"])
     browserTest(`Playground home opens feature and collection pages (${mode})`, async (page) => {

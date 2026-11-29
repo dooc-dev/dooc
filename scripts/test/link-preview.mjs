@@ -4,7 +4,7 @@ const testPreviews = async (network) => {
     const assert = (value, message) => {
         if (!value) throw new Error(message);
     };
-    const wait = () => new Promise((resolve) => setTimeout(resolve, 300));
+    const wait = (ms = 700) => new Promise((resolve) => setTimeout(resolve, ms));
     const host = document.createElement("main");
     host.innerHTML = `<div data-workspace="other" style="position:fixed;right:8px;bottom:8px">
         <a id="preview-doc" href="/client/guide?lang=eng" title="Guide title" aria-describedby="existing"><span>Guide</span><b> document</b></a>
@@ -17,11 +17,16 @@ const testPreviews = async (network) => {
         <a id="preview-download" href="/download" download>Download</a>
         <a id="preview-unsafe" href="javascript:void(0)">Unsupported</a>
         <a id="preview-anchor" href="#preview-section">Section</a>
+        <div class="page-actions"><a id="preview-action" href="/client/guide">Control</a></div>
         <table><tbody><tr data-record-file="src/example.ts"><td><button type="button" data-subformat-record="0" id="preview-table">Example</button></td></tr></tbody></table>
         <article class="subformat-card"><div class="format-preview">Unrelated card</div><a id="preview-reference" href="/client/guide">Reference</a></article>
         <section id="preview-section"><h2>Section content</h2></section>
         </div><template data-route="published"><h1>Offline document</h1></template><template data-route="_files/file/src%2Fexample.ts"><pre>const example = 1;</pre></template>`;
     document.body.append(host);
+    const sidebar = document.createElement("aside");
+    sidebar.id = "sidebar";
+    sidebar.innerHTML = '<a id="preview-navigation" href="/client/guide">Navigation</a>';
+    document.body.append(sidebar);
     window.__doocClientBase = "/client/";
     const requests = [];
     let slow;
@@ -47,6 +52,31 @@ const testPreviews = async (network) => {
     const close = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     try {
         const doc = document.getElementById("preview-doc");
+        const point = (type, target = doc, extra = {}) =>
+            target.dispatchEvent(
+                new PointerEvent(type, { bubbles: true, pointerType: "mouse", ...extra }),
+            );
+        point("pointerover");
+        await wait(300);
+        assert(
+            !popup() && !requests.length,
+            "Passing over a link does not open or fetch its preview",
+        );
+        point("pointerout", doc, { relatedTarget: host });
+        await wait();
+        assert(
+            !popup() && doc.title === "Guide title",
+            "Leaving cancels the pending preview and restores its title",
+        );
+        point("pointerover");
+        await wait(350);
+        point("pointermove", doc, { clientX: 40 });
+        await wait(350);
+        assert(!popup(), "A moving pointer must pause before a preview opens");
+        close();
+        await hover("preview-navigation");
+        await hover("preview-action");
+        assert(!popup() && !requests.length, "Navigation and toolbar controls remain clear");
         doc.firstChild.dispatchEvent(
             new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }),
         );
@@ -124,7 +154,44 @@ const testPreviews = async (network) => {
         doc.focus();
         await wait();
         assert(popup(), "Keyboard focus opens a preview");
+        assert(document.activeElement === doc, "Hover and focus previews never steal focus");
         close();
+        let activated = 0;
+        const activation = () => activated++;
+        window.addEventListener("click", activation, true);
+        try {
+            doc.dispatchEvent(
+                new PointerEvent("pointerdown", {
+                    bubbles: true,
+                    pointerType: "touch",
+                    isPrimary: true,
+                    pointerId: 1,
+                    button: 0,
+                }),
+            );
+            await wait();
+            assert(popup()?.matches("dialog:modal"), "A stationary touch opens the overlay");
+            doc.dispatchEvent(
+                new PointerEvent("pointerup", {
+                    bubbles: true,
+                    pointerType: "touch",
+                    pointerId: 1,
+                }),
+            );
+            const released = new MouseEvent("click", {
+                bubbles: true,
+                cancelable: true,
+                detail: 1,
+            });
+            doc.dispatchEvent(released);
+            assert(
+                released.defaultPrevented && activated === 0,
+                "Long-press release is suppressed before window-level link actions",
+            );
+        } finally {
+            window.removeEventListener("click", activation, true);
+            close();
+        }
         if (network) {
             await hover("preview-slow");
             assert(popup().textContent.includes("Loading"), "Slow reads show a loading state");
@@ -165,6 +232,7 @@ const testPreviews = async (network) => {
     } finally {
         close();
         host.remove();
+        sidebar.remove();
     }
 };
 

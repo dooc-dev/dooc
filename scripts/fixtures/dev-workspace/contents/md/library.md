@@ -10,9 +10,11 @@ Library collects references and project skills. Formats collects files and fence
 | [Local integrations](contents/md/integrations.md) | Try fictional tickets, reviews, conversations, and sign-in with local mock data |
 | [Formats](contents/md/collections.md) | Browse source files, code blocks, media, diagrams, and tables |
 
-## Links and hover previews
+## Link previews
 
-Hover or keyboard-focus [an internal page](contents/md/form-controls.md), [a reusable figure](contents/svg/workflow.svg), [a term](contents/termth/workspace.termth), and [an external website](https://dooc.dev/). Compare their previews, then activate a link to navigate. External previews depend on the destination's network and embedding policy.
+Pause over or keyboard-focus [an internal page](contents/md/form-controls.md), [a reusable figure](contents/svg/workflow.svg), [a term](contents/termth/workspace.termth), and [an external website](https://dooc.dev/) to see a compact preview. Moving past a link or scrolling cancels the preview; sidebar navigation stays clear. Press Escape to dismiss it, or activate the link to navigate.
+
+On a touch screen, tap to follow a link or hold it briefly to open a larger preview. Moving your finger scrolls normally. The overlay has **Close** and **Open link** actions, and tapping outside closes it. External previews depend on the destination's network and embedding policy.
 
 ## Project skill and LLM context
 
