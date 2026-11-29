@@ -553,5 +553,22 @@
     "Saved providers could not be loaded. Check browser storage.": "无法加载已保存的提供商，请检查浏览器存储。",
     "Could not save. Check browser storage and try again.": "无法保存，请检查浏览器存储后重试。",
     "Enter a valid API key and model.": "请输入有效的 API 密钥和模型。",
-    "Add an API key in Providers to start.": "请在提供商设置中添加 API 密钥。"
+    "Add an API key in Providers to start.": "请在提供商设置中添加 API 密钥。",
+    "Open section agent": "打开章节智能体",
+    "Agent": "智能体",
+    "Move conversation": "移动对话",
+    "Move to sidebar": "移至侧栏",
+    "Message the agent": "向智能体发送指令",
+    "Read and write": "读取和编辑",
+    "Read only": "只读",
+    "Section updated": "已更新章节",
+    "Section read": "已读取章节",
+    "The source changed. Select the section again before editing.": "源文件已更改。请重新选择要编辑的章节。",
+    "This section is read-only.": "此章节为只读。",
+    "Read the section before editing it.": "请先读取章节再编辑。",
+    "Invalid section action.": "章节操作无效。",
+    "The section could not be updated.": "无法更新章节。",
+    "Agent step limit reached. Review the changes and send a follow-up.": "智能体已达到操作次数上限。请检查更改并发送后续指令。",
+    "No section is selected for agent actions.": "尚未选择要操作的章节。",
+    "The provider returned invalid tool calls.": "提供商返回了无效的工具调用。"
 }

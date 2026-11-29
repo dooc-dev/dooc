@@ -1,5 +1,87 @@
 import assert from "node:assert/strict";
 
+export async function testLlmCardTouch(page, url) {
+    await page.goto(url);
+    const trigger = page.locator(".preview-pane.active article > h2 .llm-trigger").first();
+    await trigger.tap();
+    const panel = page.locator("#llm-chat");
+    const message = panel.locator("#llm-message");
+    await message.fill("Keep this draft while moving");
+    const appearance = await panel.evaluate((node) => {
+        const style = getComputedStyle(node),
+            input = getComputedStyle(node.querySelector("textarea")),
+            backdrop = getComputedStyle(node, "::backdrop");
+        return {
+            background: style.backgroundColor,
+            blur: style.backdropFilter,
+            backdrop: backdrop.backgroundColor,
+            backdropBlur: backdrop.backdropFilter,
+            outline: input.outlineWidth,
+            font: input.fontFamily,
+            panelFont: style.fontFamily,
+            size: input.fontSize,
+        };
+    });
+    assert.deepEqual(appearance, {
+        background: "rgba(0, 0, 0, 0)",
+        blur: "none",
+        backdrop: "rgba(0, 0, 0, 0)",
+        backdropBlur: "none",
+        outline: "1px",
+        font: appearance.panelFont,
+        panelFont: appearance.panelFont,
+        size: "16px",
+    });
+    for (const button of await panel.locator(".pbtn:visible").all()) {
+        const box = await button.boundingBox(),
+            glyph = await button.locator("svg").boundingBox();
+        assert(
+            box.width >= 44 && box.height >= 44 && glyph.width >= 16 && glyph.height >= 16,
+            "Touch targets and icons keep their usable sizes",
+        );
+    }
+    const grip = panel.locator(".llm-grip"),
+        before = await panel.boundingBox(),
+        handle = await grip.boundingBox();
+    const session = await page.context().newCDPSession(page);
+    const origin = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [origin] });
+    for (let step = 1; step <= 6; step++)
+        await session.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x: origin.x, y: origin.y - step * 16 }],
+        });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    const after = await panel.boundingBox();
+    assert(
+        after.y < before.y && after.y >= 8,
+        "Touch dragging moves the card without leaving the screen",
+    );
+    await session.detach();
+    await page.setViewportSize({ width: 320, height: 300 });
+    await page.waitForFunction(() => {
+        const box = document.querySelector("#llm-chat").getBoundingClientRect();
+        return box.right <= innerWidth - 7 && box.bottom <= innerHeight - 7;
+    });
+    await panel.locator('[type="submit"]').scrollIntoViewIfNeeded();
+    const send = await panel.locator('[type="submit"]').boundingBox();
+    assert(
+        send.x >= 8 && send.x + send.width <= 312 && send.y + send.height <= 292,
+        "Send remains reachable in a short viewport",
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    // Chromium suppresses taps while the preceding viewport gesture is settling.
+    await page.waitForTimeout(800);
+    await panel.locator("[data-dock]").tap();
+    await page.waitForFunction(
+        () => !document.querySelector("#llm-chat").classList.contains("llm-floating"),
+    );
+    assert.equal(await message.inputValue(), "Keep this draft while moving");
+    assert.equal((await panel.boundingBox()).x, 0);
+    await page.keyboard.press("Escape");
+    assert.equal(await panel.isVisible(), false);
+}
+
 export async function testLlmChat(page, url, browserFiles) {
     const requests = [];
     const leaks = [];
@@ -18,12 +100,51 @@ export async function testLlmChat(page, url, browserFiles) {
         }),
     );
     let failure = false;
+    let editSection = false;
+    let delayWrite = false;
     let delayReply = false;
     let releaseReply;
     let received;
     await page.route("https://openrouter.ai/api/v1/chat/completions", async (route) => {
         requests.push({ headers: route.request().headers(), body: route.request().postDataJSON() });
-        if (delayReply)
+        const body = route.request().postDataJSON();
+        let response = { content: "Reviewed <script>unsafe()</script> as plain text." };
+        if (editSection) {
+            const last = body.messages.at(-1);
+            const result = last.role === "tool" ? JSON.parse(last.content) : null;
+            const name = !result ? "read_section" : "content" in result ? "write_section" : null;
+            response = name
+                ? {
+                      tool_calls: [
+                          {
+                              id: name,
+                              type: "function",
+                              function: {
+                                  name,
+                                  arguments: JSON.stringify(
+                                      name === "read_section"
+                                          ? {}
+                                          : {
+                                                content: result.content.replace(
+                                                    "Section body.",
+                                                    "Edited section.",
+                                                ),
+                                            },
+                                  ),
+                              },
+                          },
+                      ],
+                  }
+                : {
+                      content: result.error
+                          ? "Could not update the selected section."
+                          : "Updated the selected section.",
+                  };
+        }
+        if (
+            delayReply ||
+            (delayWrite && response.tool_calls?.[0].function.name === "write_section")
+        )
             await new Promise((resolve) => {
                 releaseReply = resolve;
                 received();
@@ -35,13 +156,7 @@ export async function testLlmChat(page, url, browserFiles) {
                 failure
                     ? { error: "private-test-key must never be displayed" }
                     : {
-                          choices: [
-                              {
-                                  message: {
-                                      content: "Reviewed <script>unsafe()</script> as plain text.",
-                                  },
-                              },
-                          ],
+                          choices: [{ message: response }],
                       },
             ),
         });
@@ -202,16 +317,33 @@ export async function testLlmChat(page, url, browserFiles) {
     assert.equal(requests[1].body.messages.length, 3, "Follow-ups carry the same conversation");
 
     await panel.locator("[data-new]").click();
+    await panel.locator("[data-document]").click();
+    assert.equal(await panel.locator("[data-scope]").textContent(), "home.md");
+    await panel.locator(".llm-context button").click();
+    assert.equal(
+        await panel.locator("[data-scope]").textContent(),
+        "",
+        "Removing attached source also removes edit access",
+    );
     const section = page.locator(".preview-pane.active article > h2").first();
     await section.hover();
     await section.locator(".llm-trigger").click();
-    await page.locator('.llm-prompt button[type="button"]').click();
-    const attached = await panel.locator(".llm-context pre").textContent();
+    assert(await panel.evaluate((element) => element.matches(":popover-open")));
+    assert.equal(await panel.locator("[data-scope]").textContent(), "home.md @L5-L8");
+    const grip = panel.locator(".llm-grip");
+    const before = await panel.boundingBox();
+    await grip.focus();
+    await page.keyboard.press("Shift+ArrowLeft");
+    assert((await panel.boundingBox()).x < before.x, "The focused title moves with arrow keys");
+    const handle = await grip.boundingBox();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(12, 12, { steps: 8 });
+    await page.mouse.up();
+    const dragged = await panel.boundingBox();
     assert(
-        attached.includes("Section body.") &&
-            attached.includes("Child body.") &&
-            !attached.includes("Excluded sibling."),
-        "A heading includes descendants but not its next sibling",
+        dragged.x >= 8 && dragged.y >= 8 && dragged.x < before.x,
+        "Dragging stays inside the viewport",
     );
     await message.fill("Explain this section");
     failure = true;
@@ -224,7 +356,13 @@ export async function testLlmChat(page, url, browserFiles) {
         "Explain this section",
         "Provider failure preserves the draft",
     );
-    assert.equal(await panel.locator(".llm-context details").count(), 1);
+    const attached = await panel.locator(".llm-message pre").textContent();
+    assert(
+        attached.includes("Section body.") &&
+            attached.includes("Child body.") &&
+            !attached.includes("Excluded sibling."),
+        "A heading includes descendants but not its next sibling",
+    );
     assert(
         !(await panel.innerText()).includes("private-test-key"),
         "Provider error text cannot expose a key",
@@ -232,6 +370,97 @@ export async function testLlmChat(page, url, browserFiles) {
     failure = false;
     await send.click();
     await page.waitForFunction(() => document.querySelectorAll(".llm-message").length === 2);
+
+    await panel.locator("[data-new]").click();
+    await panel.locator("[data-close]").click();
+    await section.hover();
+    await section.locator(".llm-trigger").click();
+    await panel.locator("[data-close]").click();
+    await page.locator(".preview-pane.active .toc-current").click();
+    await page
+        .locator('.preview-pane.active li:has([data-toc-target="section"]) .llm-trigger')
+        .click();
+    assert.equal(
+        await panel.locator("[data-scope]").textContent(),
+        "home.md @L5-L8",
+        "The table of contents selects the same writable section",
+    );
+    editSection = true;
+    await message.fill("Edit the paragraph in this section.");
+    await send.click();
+    await panel.getByText("Updated the selected section.", { exact: true }).waitFor();
+    assert.deepEqual(
+        await panel
+            .locator(".llm-messages > *")
+            .evaluateAll((items) => items.map((item) => item.dataset.role ?? item.textContent)),
+        ["user", "Section read", "Section updated", "assistant"],
+    );
+    const edited = await page.locator("#cm .cm-content").textContent();
+    assert(
+        edited.includes("Edited section.") &&
+            edited.includes("Child body.") &&
+            edited.includes("Excluded sibling."),
+    );
+    await message.fill("Keep this follow-up draft");
+    await panel.locator("[data-dock]").click();
+    assert.equal(
+        await panel.evaluate((element) => element.classList.contains("llm-floating")),
+        false,
+    );
+    assert.equal(await message.inputValue(), "Keep this follow-up draft");
+    assert.equal(await panel.locator(".llm-message").count(), 2, "Docking preserves the thread");
+    await page.locator("#cm .cm-content").focus();
+    await page.keyboard.press("Control+z");
+    await page.waitForFunction(() =>
+        document.querySelector("#cm .cm-content").textContent.includes("Section body."),
+    );
+    assert(
+        !(await page.locator("#cm .cm-content").textContent()).includes("Edited section."),
+        "One Undo restores the agent edit",
+    );
+
+    await panel.locator("[data-new]").click();
+    await panel.locator("[data-close]").click();
+    await section.hover();
+    await section.locator(".llm-trigger").click();
+    delayWrite = true;
+    const writing = new Promise((resolve) => {
+        received = resolve;
+    });
+    await message.fill("Edit the section again.");
+    await send.click();
+    await writing;
+    assert.equal(
+        await panel.locator('.llm-message[data-role="user"]').count(),
+        1,
+        "The user's turn appears before the agent finishes",
+    );
+    await panel.locator("[data-dock]").click();
+    assert.equal(
+        await panel.locator("[data-status]").textContent(),
+        "Sending…",
+        "Docking keeps pending activity",
+    );
+    await page
+        .locator("#cm .cm-content")
+        .fill(source.replace("Excluded sibling.", "Concurrent sibling edit."));
+    releaseReply();
+    delayWrite = false;
+    await panel.getByText("Could not update the selected section.", { exact: true }).waitFor();
+    assert(
+        (await panel.locator('.llm-activity[data-error="true"]').textContent()).includes(
+            "source changed",
+        ),
+    );
+    const concurrent = await page.locator("#cm .cm-content").textContent();
+    assert(
+        concurrent.includes("Concurrent sibling edit.") &&
+            concurrent.includes("Section body.") &&
+            !concurrent.includes("Edited section."),
+        "Concurrent edits are never overwritten",
+    );
+    await page.locator("#cm .cm-content").fill(source);
+    editSection = false;
 
     await panel.locator("[data-new]").click();
     delayReply = true;
@@ -243,7 +472,11 @@ export async function testLlmChat(page, url, browserFiles) {
     await waiting;
     await section.hover();
     await section.locator(".llm-trigger").click();
-    assert.equal(await page.locator(".llm-prompt").count(), 0);
+    assert.equal(
+        await panel.locator("[data-scope]").textContent(),
+        "",
+        "A pending conversation cannot be retargeted",
+    );
     await panel.locator("[data-cancel]").click();
     await page.waitForFunction(
         () => document.querySelector("[data-status]").textContent === "Cancelled",
@@ -255,7 +488,7 @@ export async function testLlmChat(page, url, browserFiles) {
 
     await panel.locator("[data-new]").click();
     await message.fill("Review @L999");
-    const count = requests.length;
+    let count = requests.length;
     await send.click();
     await page.waitForFunction(() =>
         document.querySelector("[data-status]").textContent.includes("do not exist"),
@@ -265,12 +498,15 @@ export async function testLlmChat(page, url, browserFiles) {
     await panel.locator("[data-new]").click();
     await page.locator("#cm .cm-inline-fold").first().click();
     await page.locator("#cm .llm-fold-tools .llm-trigger").first().click();
-    await page.locator('.llm-prompt button[type="button"]').click();
+    await message.fill("Explain the folded source");
+    await send.click();
+    await page.waitForFunction(() => document.querySelectorAll(".llm-message").length === 2);
     assert(
-        (await panel.locator(".llm-context pre").textContent()).includes("Excluded sibling."),
+        (await panel.locator(".llm-message pre").textContent()).includes("Excluded sibling."),
         "A collapsed source fold retains its complete range",
     );
     await panel.locator("[data-new]").click();
+    count = requests.length;
 
     await panel.locator(".llm-header a").click();
     await settings.waitFor();

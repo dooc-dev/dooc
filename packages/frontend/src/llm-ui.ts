@@ -12,18 +12,21 @@ import {
     llmPrompt,
     llmReferences,
     parseLlmConnection,
-    requestLlm,
 } from "./llm.js";
+import { type LlmScope, runLlmAgent } from "./llm-agent.js";
 import { LLM_STORAGE, readLlmProviders, saveLlmProvider } from "./llm-store.js";
 import { LLM_CSS } from "./llm-style.js";
 
-export interface LlmSource extends LlmContext {
+export interface LlmSelection extends LlmContext {
+    scope?: LlmScope;
+}
+export interface LlmSource extends LlmSelection {
     workspace: string;
 }
 export interface LlmEditor {
     current(): LlmSource | undefined;
-    selection(): LlmContext | undefined;
-    context(element: HTMLElement): LlmContext | undefined;
+    selection(): LlmSelection | undefined;
+    context(element: HTMLElement): LlmSelection | undefined;
 }
 
 export const llmButton = (): HTMLButtonElement => {
@@ -31,9 +34,9 @@ export const llmButton = (): HTMLButtonElement => {
     button.type = "button";
     button.className = "llm-trigger";
     button.innerHTML = LLM_ICON;
-    button.title = t("Ask LLM");
+    button.title = t("Open section agent");
     button.setAttribute("aria-label", button.title);
-    button.dataset.i18nTitle = button.dataset.i18nAriaLabel = "Ask LLM";
+    button.dataset.i18nTitle = button.dataset.i18nAriaLabel = "Open section agent";
     return button;
 };
 
@@ -60,11 +63,12 @@ export const mountLlm = (editor: LlmEditor): void => {
     panel.setAttribute("aria-label", t("LLM chat"));
     panel.dataset.i18nAriaLabel = "LLM chat";
     panel.innerHTML = `
-      <header class="llm-header">${LLM_ICON}<span data-i18n="Chat">${h("Chat")}</span>${settingsLink}${button("New chat", icon("M10 4v12M4 10h12"), "data-new")}${button("Close", CLOSE, "data-close")}</header>
+      <header class="llm-header"><div class="llm-grip" role="button" tabindex="-1" aria-disabled="true" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight" title="${h("Move conversation")}" aria-label="${h("Move conversation")}" data-i18n-title="Move conversation" data-i18n-aria-label="Move conversation">${LLM_ICON}<span data-i18n="Agent">${h("Agent")}</span></div>${settingsLink}${button("Move to sidebar", icon("M3 4h14v12H3ZM7 4v12m6-9-3 3 3 3"), "data-dock hidden")}${button("New chat", icon("M10 4v12M4 10h12"), "data-new")}${button("Close", CLOSE, "data-close")}</header>
+      <div class="llm-scope" data-scope></div>
       <div class="llm-messages" role="log" aria-live="polite" aria-label="${h("Conversation")}"></div>
       <form class="llm-compose">
       <div class="llm-context" aria-label="${h("Selected context")}"></div>
-      <textarea id="llm-message" rows="3" required aria-label="${h("Message")}" data-i18n-aria-label="Message" placeholder="@L36  /file  $skill" title="${h("Only selected context and this conversation are sent. Ctrl+Enter to send.")}" data-i18n-title="Only selected context and this conversation are sent. Ctrl+Enter to send."></textarea>
+      <textarea id="llm-message" rows="3" required aria-label="${h("Message")}" data-i18n-aria-label="Message" placeholder="${h("Message the agent")}" data-i18n-placeholder="Message the agent" title="${h("Only selected context and this conversation are sent. Ctrl+Enter to send.")}" data-i18n-title="Only selected context and this conversation are sent. Ctrl+Enter to send."></textarea>
       <div class="llm-suggestions" aria-label="${h("References")}"></div>
       <div class="llm-model"><select data-connection aria-label="${h("Provider")}" data-i18n-aria-label="Provider"></select><input data-model aria-label="${h("Model ID")}" data-i18n-aria-label="Model ID" title="${h("Model ID")}" data-i18n-title="Model ID" maxlength="200" autocomplete="off" spellcheck="false" required></div>
       <p class="llm-status" data-status role="status"></p>
@@ -88,6 +92,8 @@ export const mountLlm = (editor: LlmEditor): void => {
     let previous: HTMLElement | null = null;
     let revision = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let scope: LlmScope | undefined;
+    let failedPrompt: string | undefined;
     let cacheError = "";
     let providerCards: HTMLElement[] = [];
 
@@ -227,6 +233,10 @@ export const mountLlm = (editor: LlmEditor): void => {
                 remove.setAttribute("aria-label", `${t("Remove")} ${item.label}`);
                 remove.onclick = () => {
                     if (controller) return;
+                    if (scope?.label === item.label) {
+                        scope = undefined;
+                        get("[data-scope]").textContent = "";
+                    }
                     attached.splice(index, 1);
                     showContext();
                 };
@@ -249,6 +259,9 @@ export const mountLlm = (editor: LlmEditor): void => {
         attached = [];
         referenced = [];
         history = [];
+        scope = undefined;
+        failedPrompt = undefined;
+        get("[data-scope]").textContent = "";
         message.value = "";
         messages.replaceChildren();
         suggestions.replaceChildren();
@@ -263,29 +276,44 @@ export const mountLlm = (editor: LlmEditor): void => {
     };
     const open = () => {
         checkWorkspace();
-        previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        if (!panel.contains(document.activeElement))
+            previous =
+                document.activeElement instanceof HTMLElement ? document.activeElement : null;
         panel.hidden = false;
-        status.textContent = cacheError;
+        if (cacheError) status.textContent = cacheError;
         if (!connections.length) {
             status.textContent ||= t("Add an API key in Providers to start.");
         }
         message.focus();
     };
     get("[data-close]").onclick = () => {
+        if (panel.matches(":popover-open")) panel.hidePopover();
         panel.hidden = true;
         previous?.focus();
     };
+    panel.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !suggestions.childElementCount) {
+            event.preventDefault();
+            event.stopPropagation();
+            get<HTMLButtonElement>("[data-close]").click();
+        }
+    });
     get("[data-new]").onclick = () => {
         reset();
         message.focus();
     };
     get("[data-cancel]").onclick = () => controller?.abort();
-    const attach = (item?: LlmContext) => {
+    const attach = (item?: LlmSelection) => {
         checkWorkspace();
         if (controller) return;
         if (!item) {
             status.textContent = t("Open a source file or select lines first.");
             return;
+        }
+        if (item.scope) {
+            scope = item.scope;
+            get("[data-scope]").textContent = item.label;
+            get("[data-scope]").title = t(scope.write ? "Read and write" : "Read only");
         }
         if (!attached.some((c) => c.label === item.label && c.content === item.content))
             attached.push({ label: item.label, content: item.content });
@@ -420,7 +448,8 @@ export const mountLlm = (editor: LlmEditor): void => {
             event.preventDefault();
             (suggestions.firstElementChild as HTMLElement).focus();
         }
-        if (event.key === "Escape") {
+        if (event.key === "Escape" && suggestions.childElementCount) {
+            event.stopPropagation();
             suggestions.replaceChildren();
             message.focus();
         }
@@ -428,7 +457,8 @@ export const mountLlm = (editor: LlmEditor): void => {
     suggestions.addEventListener("keydown", (event) => {
         const focused = document.activeElement;
         if (!(focused instanceof HTMLElement)) return;
-        if (event.key === "Escape") {
+        if (event.key === "Escape" && suggestions.childElementCount) {
+            event.stopPropagation();
             suggestions.replaceChildren();
             message.focus();
         }
@@ -447,6 +477,7 @@ export const mountLlm = (editor: LlmEditor): void => {
             heading = document.createElement("strong"),
             body = document.createElement("div");
         item.className = "llm-message";
+        item.dataset.role = role === t("You") ? "user" : "assistant";
         heading.textContent = role;
         body.textContent = text;
         item.append(heading, body);
@@ -504,17 +535,43 @@ export const mountLlm = (editor: LlmEditor): void => {
                 throw new Error("Workspace changed. Start a new chat.");
             referenced = refs;
             showContext();
-            const contexts = [...attached, ...refs];
-            const next: LlmMessage[] = [
-                ...history,
-                { role: "user", content: llmPrompt(text, contexts) },
-            ];
-            const answer = await requestLlm(selectedConnection, next, pending.signal);
+            const activeScope = scope;
+            const contexts = [...attached, ...refs].filter((c) => c.label !== activeScope?.label);
+            if (activeScope)
+                contexts.unshift({ label: activeScope.label, content: activeScope.read() });
+            const content = llmPrompt(text, contexts);
+            if (failedPrompt !== content) {
+                history.push({ role: "user", content });
+                appendMessage(t("You"), text, contexts);
+            }
+            failedPrompt = content;
+            const conversation = history;
+            await runLlmAgent(
+                selectedConnection,
+                conversation,
+                activeScope,
+                pending.signal,
+                (item) => {
+                    if (workspace !== workspaceId() || controller !== pending) return;
+                    if (item.role === "tool") {
+                        const activity = document.createElement("div");
+                        activity.className = "llm-activity";
+                        activity.dataset.error = String(!!item.error);
+                        activity.textContent = item.error
+                            ? t(JSON.parse(item.content).error)
+                            : t(
+                                  item.action === "write_section"
+                                      ? "Section updated"
+                                      : "Section read",
+                              );
+                        messages.append(activity);
+                        messages.scrollTop = messages.scrollHeight;
+                    } else appendMessage(t("Agent"), item.content);
+                },
+            );
             pending.signal.throwIfAborted();
             if (workspace !== workspaceId()) return;
-            history = [...next, { role: "assistant", content: answer }];
-            appendMessage(t("You"), text, contexts);
-            appendMessage(LLM_PROVIDERS[selectedConnection.provider].name, answer);
+            failedPrompt = undefined;
             message.value = "";
             attached = [];
             referenced = [];
@@ -539,59 +596,113 @@ export const mountLlm = (editor: LlmEditor): void => {
             });
     };
 
-    const prompt = (anchor: HTMLElement, context: LlmContext) => {
-        checkWorkspace();
-        if (controller) {
-            open();
-            return;
+    const grip = get<HTMLElement>(".llm-grip");
+    const fit = (left: number, top: number) => {
+        const viewport = window.visualViewport;
+        const x = (viewport?.offsetLeft ?? 0) + 8,
+            y = (viewport?.offsetTop ?? 0) + 8;
+        const width = viewport?.width ?? innerWidth,
+            height = viewport?.height ?? innerHeight;
+        panel.style.maxWidth = `${Math.max(0, width - 16)}px`;
+        panel.style.maxHeight = `${Math.max(0, Math.min(480, height - 16))}px`;
+        panel.style.left = `${Math.max(x, Math.min(left, x + width - panel.offsetWidth - 16))}px`;
+        panel.style.top = `${Math.max(y, Math.min(top, y + height - panel.offsetHeight - 16))}px`;
+    };
+    const refit = () => {
+        if (panel.classList.contains("llm-floating")) {
+            const rect = panel.getBoundingClientRect();
+            fit(rect.left, rect.top);
         }
-        document.querySelector(".llm-prompt")?.remove();
-        const popup = document.createElement("div");
-        popup.className = "llm-prompt app-dialog";
-        popup.popover = "auto";
-        popup.setAttribute("role", "dialog");
-        popup.setAttribute("aria-label", t("Ask LLM"));
-        popup.innerHTML = `<strong></strong><form><textarea aria-label="${h("Message")}" required placeholder="${h("Ask about this context")}"></textarea><div class="llm-actions">${button("Add to chat", CHAT)}<button type="submit" class="pbtn" title="${h("Send")}" aria-label="${h("Send")}">${SEND}</button></div></form>`;
-        (popup.querySelector("strong") as HTMLElement).textContent = context.label;
-        document.body.append(popup);
-        popup.showPopover();
+    };
+    window.addEventListener("resize", refit);
+    window.visualViewport?.addEventListener("resize", refit);
+    window.visualViewport?.addEventListener("scroll", refit);
+    new ResizeObserver(refit).observe(panel);
+    let drag: { id: number; x: number; y: number; rect: DOMRect } | undefined;
+    grip.addEventListener("pointerdown", (event) => {
+        if (
+            !panel.classList.contains("llm-floating") ||
+            event.button !== 0 ||
+            !event.isPrimary ||
+            drag
+        )
+            return;
+        event.preventDefault();
+        drag = {
+            id: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            rect: panel.getBoundingClientRect(),
+        };
+        grip.setPointerCapture(event.pointerId);
+        grip.classList.add("drag");
+    });
+    grip.addEventListener("pointermove", (event) => {
+        if (drag?.id === event.pointerId)
+            fit(drag.rect.left + event.clientX - drag.x, drag.rect.top + event.clientY - drag.y);
+    });
+    const stop = () => {
+        drag = undefined;
+        grip.classList.remove("drag");
+    };
+    for (const event of ["pointerup", "pointercancel", "lostpointercapture"])
+        grip.addEventListener(event, stop);
+    grip.addEventListener("keydown", (event) => {
+        if (!panel.classList.contains("llm-floating") || !event.key.startsWith("Arrow")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const rect = panel.getBoundingClientRect(),
+            step = event.shiftKey ? 40 : 10;
+        fit(
+            rect.left + (event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0),
+            rect.top + (event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0),
+        );
+    });
+    const dock = () => {
+        stop();
+        if (panel.matches(":popover-open")) panel.hidePopover();
+        panel.removeAttribute("popover");
+        panel.classList.remove("llm-floating");
+        panel.style.cssText = "";
+        grip.tabIndex = -1;
+        grip.setAttribute("aria-disabled", "true");
+        get("[data-dock]").hidden = true;
+        open();
+    };
+    get("[data-dock]").onclick = dock;
+    const prompt = (anchor: HTMLElement, context: LlmSelection) => {
+        checkWorkspace();
+        if (!controller) {
+            scope = context.scope ?? { label: context.label, read: () => context.content };
+            get("[data-scope]").textContent = scope.label;
+            get("[data-scope]").title = t(scope.write ? "Read and write" : "Read only");
+        }
+        previous = anchor;
+        panel.classList.add("llm-floating");
+        panel.hidden = false;
+        panel.popover = "manual";
+        grip.tabIndex = 0;
+        grip.setAttribute("aria-disabled", "false");
+        get("[data-dock]").hidden = false;
+        if (!panel.matches(":popover-open")) panel.showPopover();
         const rect = anchor.getBoundingClientRect();
-        popup.style.left = `${Math.max(8, Math.min(rect.right - popup.offsetWidth, innerWidth - popup.offsetWidth - 8))}px`;
-        popup.style.top = `${Math.max(8, Math.min(rect.bottom + 6, innerHeight - popup.offsetHeight - 8))}px`;
-        const input = popup.querySelector("textarea") as HTMLTextAreaElement;
-        input.focus();
-        const workspace = chatWorkspace;
-        const add = () => {
-            if (workspace !== workspaceId()) {
-                popup.hidePopover();
-                return false;
-            }
-            open();
-            attach(context);
-            if (input.value.trim()) message.value = input.value;
-            popup.hidePopover();
-            return true;
-        };
-        (popup.querySelector("button") as HTMLButtonElement).onclick = add;
-        (popup.querySelector("form") as HTMLFormElement).onsubmit = (event) => {
-            event.preventDefault();
-            if (add()) compose.requestSubmit();
-        };
-        popup.addEventListener("toggle", () => {
-            if (!popup.matches(":popover-open")) popup.remove();
-        });
+        fit(rect.right - panel.offsetWidth, rect.bottom + 6);
+        message.focus();
     };
     document.addEventListener("docs:llm-context", (event) => {
-        const detail = (event as CustomEvent<{ context: LlmContext; anchor: HTMLElement }>).detail;
+        const detail = (event as CustomEvent<{ context: LlmSelection; anchor: HTMLElement }>)
+            .detail;
         if (detail?.anchor && detail.context) prompt(detail.anchor, detail.context);
     });
     document.addEventListener("click", (event) => {
         const target = event.target instanceof Element ? event.target : null;
-        if (target?.closest("[data-llm-settings]") && matchMedia("(max-width: 1100px)").matches)
-            panel.hidden = true;
+        if (target?.closest("[data-llm-settings]")) {
+            dock();
+            if (matchMedia("(max-width: 1100px)").matches) panel.hidden = true;
+        }
         if (target?.closest("[data-llm-open]")) {
             event.preventDefault();
-            open();
+            dock();
         }
     });
     document.addEventListener(
@@ -614,9 +725,11 @@ export const mountLlm = (editor: LlmEditor): void => {
                     ? parent.querySelector<HTMLElement>("[data-toc-target]")?.dataset.tocTarget
                     : undefined;
                 const heading = toc
-                    ? parent.closest("article")?.querySelector<HTMLElement>(`#${CSS.escape(toc)}`)
+                    ? (
+                          parent.closest(".preview-pane") ?? parent.closest("article")
+                      )?.querySelector<HTMLElement>(`#${CSS.escape(toc)}`)
                     : undefined;
-                let context: LlmContext | undefined;
+                let context: LlmSelection | undefined;
                 if (file) context = await readFile(file, workspace);
                 else if (nav?.dataset.docId) {
                     const data = await json(
@@ -633,7 +746,13 @@ export const mountLlm = (editor: LlmEditor): void => {
                 } else context = editor.context(heading ?? parent);
                 if (!context || typeof context.content !== "string")
                     throw new Error("Open a source file or select lines first.");
-                if (workspace === workspaceId()) prompt(button, context);
+                if (workspace === workspaceId()) {
+                    const anchor = toc
+                        ? parent.closest(".in-toc")?.querySelector<HTMLElement>(".toc-current")
+                        : undefined;
+                    if (toc) parent.closest<HTMLElement>(".toc-options")?.hidePopover();
+                    prompt(anchor ?? button, context);
+                }
             })().catch((error) => {
                 open();
                 status.textContent = t(error.message);

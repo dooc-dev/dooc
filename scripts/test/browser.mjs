@@ -18,7 +18,7 @@ import {
     testDocumentVersionReader,
 } from "./document-versions.mjs";
 import { testTouchLinkPreviews } from "./link-preview-touch.mjs";
-import { testLlmChat } from "./llm.mjs";
+import { testLlmCardTouch, testLlmChat } from "./llm.mjs";
 import { testEmptyManifestSettings, testManifestSettings } from "./manifest-settings.mjs";
 import { testPageJump } from "./page-jump.mjs";
 import { testSidebarDisclosure } from "./sidebar-disclosure.mjs";
@@ -193,6 +193,14 @@ for (const runtime of ["node", "web"])
                 : undefined,
         );
     });
+
+browserTest(
+    "LLM conversation card supports touch and small viewports",
+    async (page) => {
+        await testLlmCardTouch(page, urls.editor);
+    },
+    { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+);
 
 async function inject(page, file) {
     const result = await build({

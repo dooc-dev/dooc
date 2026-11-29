@@ -553,5 +553,22 @@
     "Saved providers could not be loaded. Check browser storage.": "保存した設定を読み込めません。ブラウザーのストレージを確認してください。",
     "Could not save. Check browser storage and try again.": "保存できません。ブラウザーのストレージを確認して再試行してください。",
     "Enter a valid API key and model.": "有効な API キーとモデルを入力してください。",
-    "Add an API key in Providers to start.": "プロバイダー設定で API キーを追加してください。"
+    "Add an API key in Providers to start.": "プロバイダー設定で API キーを追加してください。",
+    "Open section agent": "節のエージェントを開く",
+    "Agent": "エージェント",
+    "Move conversation": "対話を移動",
+    "Move to sidebar": "サイドバーへ移動",
+    "Message the agent": "エージェントに指示する",
+    "Read and write": "読み取り・編集",
+    "Read only": "読み取り専用",
+    "Section updated": "節を更新しました",
+    "Section read": "節を読み取りました",
+    "The source changed. Select the section again before editing.": "ソースが変更されました。編集する節を選び直してください。",
+    "This section is read-only.": "この節は読み取り専用です。",
+    "Read the section before editing it.": "編集する前に節を読み取ってください。",
+    "Invalid section action.": "節への操作が無効です。",
+    "The section could not be updated.": "節を更新できませんでした。",
+    "Agent step limit reached. Review the changes and send a follow-up.": "操作回数の上限に達しました。変更を確認して続きの指示を送ってください。",
+    "No section is selected for agent actions.": "操作する節が選択されていません。",
+    "The provider returned invalid tool calls.": "プロバイダーから無効な操作が返されました。"
 }

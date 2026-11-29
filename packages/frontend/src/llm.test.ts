@@ -3,6 +3,7 @@ import {
     LLM_MAX_CHARS,
     LLM_PROVIDERS,
     type LlmConnection,
+    type LlmMessage,
     llmLines,
     llmPrompt,
     llmReferences,
@@ -98,7 +99,7 @@ describe("LLM provider boundary", () => {
         const request = vi.fn<typeof fetch>().mockResolvedValue(reply());
         expect(
             await requestLlm(connection(provider), messages, new AbortController().signal, request),
-        ).toBe("Reviewed.");
+        ).toMatchObject({ role: "assistant", content: "Reviewed." });
         const [url, options] = request.mock.calls[0] ?? [];
         expect(url).toBe(LLM_PROVIDERS[provider].endpoint);
         expect(options).toMatchObject({
@@ -127,7 +128,7 @@ describe("LLM provider boundary", () => {
                 new AbortController().signal,
                 request,
             ),
-        ).toBe("Hello\nworld");
+        ).toMatchObject({ role: "assistant", content: "Hello\nworld" });
         const options = request.mock.calls[0]?.[1];
         expect(options?.headers).toMatchObject({
             "x-api-key": "private-test-key",
@@ -145,6 +146,120 @@ describe("LLM provider boundary", () => {
             await expect(
                 requestLlm(connection(), messages, new AbortController().signal, request),
             ).rejects.not.toThrow("secret-key");
+        }
+    });
+    it("accepts text responses with an explicitly empty tool list", async () => {
+        const request = vi.fn<typeof fetch>().mockResolvedValue(
+            Response.json({
+                choices: [{ message: { content: "Reviewed.", tool_calls: null } }],
+            }),
+        );
+        await expect(
+            requestLlm(connection(), messages, new AbortController().signal, request),
+        ).resolves.toMatchObject({ content: "Reviewed." });
+    });
+    it("keeps tool IDs and provider metadata while excluding local activity fields", async () => {
+        const call = {
+            id: "read-1",
+            type: "function" as const,
+            function: { name: "read_section", arguments: "{}" },
+            extra_content: { google: { thought_signature: "signature" } },
+        };
+        const request = vi
+            .fn<typeof fetch>()
+            .mockResolvedValueOnce(
+                Response.json({ choices: [{ message: { tool_calls: [call] } }] }),
+            )
+            .mockResolvedValueOnce(reply());
+        const signal = new AbortController().signal;
+        const answer = await requestLlm(connection("gemini"), messages, signal, request, "write");
+        expect(answer.tool_calls).toEqual([call]);
+        await requestLlm(
+            connection("gemini"),
+            [
+                ...messages,
+                answer,
+                {
+                    role: "tool",
+                    tool_call_id: "read-1",
+                    content: "Section text",
+                    action: "read_section",
+                },
+            ],
+            signal,
+            request,
+            "write",
+        );
+        const body = JSON.parse(String(request.mock.calls[1]?.[1]?.body));
+        expect(body.messages[2].tool_calls).toEqual([call]);
+        expect(body.messages[3]).toEqual({
+            role: "tool",
+            content: "Section text",
+            tool_call_id: "read-1",
+        });
+        expect(
+            body.tools.map((tool: { function: { name: string } }) => tool.function.name),
+        ).toEqual(["read_section", "write_section"]);
+    });
+    it("preserves Anthropic blocks and groups tool results into one user turn", async () => {
+        const blocks = [
+            { type: "thinking", thinking: "Private reasoning", signature: "signature" },
+            { type: "tool_use", id: "a", name: "read_section", input: {} },
+            { type: "tool_use", id: "b", name: "read_section", input: {} },
+        ];
+        const request = vi
+            .fn<typeof fetch>()
+            .mockResolvedValueOnce(Response.json({ content: blocks }))
+            .mockResolvedValueOnce(Response.json({ content: [{ type: "text", text: "Read." }] }));
+        const signal = new AbortController().signal;
+        const answer = await requestLlm(connection("anthropic"), messages, signal, request, "read");
+        expect(answer.content).toBe("");
+        const results: LlmMessage[] = [
+            { role: "tool", tool_call_id: "a", content: "Source" },
+            { role: "tool", tool_call_id: "b", content: "Unavailable", error: true },
+        ];
+        await requestLlm(
+            connection("anthropic"),
+            [...messages, answer, ...results],
+            signal,
+            request,
+            "read",
+        );
+        const body = JSON.parse(String(request.mock.calls[1]?.[1]?.body));
+        expect(body.messages[1]).toEqual({ role: "assistant", content: blocks });
+        expect(body.messages[2]).toEqual({
+            role: "user",
+            content: [
+                { type: "tool_result", tool_use_id: "a", content: "Source" },
+                { type: "tool_result", tool_use_id: "b", content: "Unavailable", is_error: true },
+            ],
+        });
+        expect(body.tools).toHaveLength(1);
+        expect(body.tools[0]).toMatchObject({
+            name: "read_section",
+            input_schema: { type: "object" },
+        });
+    });
+    it("rejects malformed or duplicate tool calls before any action", async () => {
+        const call = {
+            id: "a",
+            type: "function",
+            function: { name: "read_section", arguments: "{}" },
+        };
+        for (const calls of [
+            [call, call],
+            [{ ...call, id: "" }],
+            [{ ...call, function: null }],
+            "invalid",
+        ]) {
+            const request = vi
+                .fn<typeof fetch>()
+                .mockResolvedValue(
+                    Response.json({ choices: [{ message: { tool_calls: calls } }] }),
+                );
+            await expect(
+                requestLlm(connection(), messages, new AbortController().signal, request, "write"),
+            ).rejects.toThrow("invalid tool calls");
         }
     });
     it("bounds responses and rejects missing text", async () => {

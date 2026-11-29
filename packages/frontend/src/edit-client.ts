@@ -92,7 +92,7 @@ import { applyUiLanguage, mountUiLanguage, t } from "./i18n.js";
 import { mountIdentity } from "./identity.js";
 import { mountSelectPickers } from "./language-picker.js";
 import { llmLines } from "./llm.js";
-import { type LlmSource, mountLlm } from "./llm-ui.js";
+import { type LlmSelection, type LlmSource, mountLlm } from "./llm-ui.js";
 import { hasManifestDraft, mountManifest } from "./manifest-ui.js";
 import { focusNavTree } from "./nav-focus.js";
 import { type NavigationProgress, readNavigationText, startNavLoading } from "./nav-loading.js";
@@ -3695,15 +3695,60 @@ const llmSource = (source = llmEditor()): LlmSource | undefined =>
           }
         : undefined;
 
+const llmRange = (source: EditorView, start = 1, end = source.state.doc.lines): LlmSelection => {
+    const context = llmSource(source) as LlmSource;
+    const selected =
+        start === 1 && end === source.state.doc.lines ? context : llmLines(context, start, end);
+    let expected = source.state.doc;
+    const from = expected.line(start).from;
+    let to = expected.line(end).to;
+    const read = () => {
+        // A stale range must never overwrite concurrent edits or another source.
+        if (
+            !source.dom.isConnected ||
+            workspaceId() !== context.workspace ||
+            llmSource(source)?.label !== context.label ||
+            source.state.doc !== expected
+        )
+            throw new Error("The source changed. Select the section again before editing.");
+        return expected.sliceString(from, to);
+    };
+    return {
+        ...selected,
+        scope: {
+            label: selected.label,
+            read,
+            ...(source.state.facet(EditorState.readOnly)
+                ? {}
+                : {
+                      write: (content: string) => {
+                          read();
+                          if (source.state.facet(EditorState.readOnly))
+                              throw new Error("This section is read-only.");
+                          source.dispatch({
+                              changes: { from, to, insert: content },
+                              annotations: isolateHistory.of("full"),
+                          });
+                          to = from + content.length;
+                          expected = source.state.doc;
+                      },
+                  }),
+        },
+    };
+};
+
 mountLlm({
-    current: () => llmSource(),
+    current: () => {
+        const source = llmEditor();
+        return source ? { ...llmRange(source), workspace: workspaceId() } : undefined;
+    },
     selection: () => {
         const source = llmEditor(),
             context = llmSource(source);
         if (!source || !context) return undefined;
         const range = source.state.selection.main;
-        return llmLines(
-            context,
+        return llmRange(
+            source,
             source.state.doc.lineAt(range.from).number,
             source.state.doc.lineAt(range.to).number,
         );
@@ -3711,7 +3756,7 @@ mountLlm({
     context: (element) => {
         const source = llmSource(resourceView ? llmEditor() : view);
         if (!source) return undefined;
-        if (element.matches(".doc-title") || resourceView) return source;
+        if (element.matches(".doc-title") || resourceView) return llmRange(llmEditor() ?? view);
         const article = mainEl.querySelector("article");
         if (!article?.contains(element)) return undefined;
         if (source.content !== previewSource)
@@ -3740,11 +3785,7 @@ mountLlm({
             if (!node || nodes.length !== headings.length) return undefined;
             const line = view.state.doc.lineAt(node.from);
             const range = foldable(view.state, line.from, line.to);
-            return llmLines(
-                source,
-                line.number,
-                view.state.doc.lineAt(range?.to ?? node.to).number,
-            );
+            return llmRange(view, line.number, view.state.doc.lineAt(range?.to ?? node.to).number);
         }
         const blocks = [...article.children].filter(
             (child) => !child.matches(".errors, .doc-title, .fullname"),
@@ -3754,8 +3795,8 @@ mountLlm({
         const start = lastBlockLines[index];
         return start === undefined
             ? undefined
-            : llmLines(
-                  source,
+            : llmRange(
+                  view,
                   start,
                   Math.min(
                       view.state.doc.lines,
@@ -3778,8 +3819,8 @@ document.addEventListener("docs:llm-fold", (event) => {
         new CustomEvent("docs:llm-context", {
             detail: {
                 anchor,
-                context: llmLines(
-                    context,
+                context: llmRange(
+                    source,
                     source.state.doc.lineAt(from).number,
                     source.state.doc.lineAt(to).number,
                 ),

@@ -553,5 +553,22 @@
     "Saved providers could not be loaded. Check browser storage.": "Saved providers could not be loaded. Check browser storage.",
     "Could not save. Check browser storage and try again.": "Could not save. Check browser storage and try again.",
     "Enter a valid API key and model.": "Enter a valid API key and model.",
-    "Add an API key in Providers to start.": "Add an API key in Providers to start."
+    "Add an API key in Providers to start.": "Add an API key in Providers to start.",
+    "Open section agent": "Open section agent",
+    "Agent": "Agent",
+    "Move conversation": "Move conversation",
+    "Move to sidebar": "Move to sidebar",
+    "Message the agent": "Message the agent",
+    "Read and write": "Read and write",
+    "Read only": "Read only",
+    "Section updated": "Section updated",
+    "Section read": "Section read",
+    "The source changed. Select the section again before editing.": "The source changed. Select the section again before editing.",
+    "This section is read-only.": "This section is read-only.",
+    "Read the section before editing it.": "Read the section before editing it.",
+    "Invalid section action.": "Invalid section action.",
+    "The section could not be updated.": "The section could not be updated.",
+    "Agent step limit reached. Review the changes and send a follow-up.": "Agent step limit reached. Review the changes and send a follow-up.",
+    "No section is selected for agent actions.": "No section is selected for agent actions.",
+    "The provider returned invalid tool calls.": "The provider returned invalid tool calls."
 }

@@ -16,7 +16,9 @@ Existing enabled built-in connections from the old tab cache migrate once, prese
 
 Use **Current document** to attach the open editor buffer, including unsaved changes, or **Selected lines** to attach the current selection. With no selection, Selected lines uses the cursor's line. Expand a context item to inspect its text, or remove it before sending.
 
-Hover or keyboard-focus a heading, source fold control, document row, or resource control to reveal **Ask LLM**. Its small prompt card lets you send a message about that section or add the selected content to the chat. A heading includes its descendants through the next heading of the same or higher level. An SVG or icon resource supplies its source text. Binary files cannot be attached as text.
+Hover or keyboard-focus a heading, table-of-contents entry, source fold control, document row, or resource control to reveal **Open section agent**. It opens a floating conversation for that section. A heading includes its descendants through the next heading of the same or higher level. An SVG or icon resource supplies its source text. Binary files cannot be attached as text.
+
+Drag the conversation's title to move it, including on touch screens. With the title focused, arrow keys move it; Shift moves it further. The card stays inside the visible viewport. There is no dimmed or blurred backdrop, and the rest of the page remains usable. **Move to sidebar** in the upper-right corner moves the same conversation to the left sidebar, preserving messages and the draft. **Send** stays in the lower-right corner. **Close** or Escape hides the conversation without clearing it.
 
 The composer also accepts references:
 
@@ -32,10 +34,14 @@ Type `/` or `$` for completion candidates. Use Arrow Down to focus the list and 
 
 ## Conversation behavior
 
-Press **Send** or Ctrl+Enter (Command+Enter on macOS). Each request includes the conversation so far and the context explicitly selected for that message. **Sent context** records the exact submitted text. Replies are displayed as text; they do not execute tools or modify documents automatically.
+Press **Send** or Ctrl+Enter (Command+Enter on macOS). Each request includes the conversation so far and the context explicitly selected for that message. **Sent context** records the exact submitted text. Your message, agent replies, and read/write activity appear in order. Replies are displayed as plain text.
 
-**Cancel** stops waiting for the response. It cannot undo work already accepted by the provider. Failed requests keep the draft and attachments so you can correct the connection and retry. **New chat** clears the conversation and its context. Switching workspaces also starts a new chat so content from one workspace does not enter another workspace's conversation. Conversations are kept in memory and are lost on a full reload.
+For a section in an open editor, the agent can read its current source and apply requested edits through `read_section` and `write_section`. It reads before writing, and can replace only that selected range. **Current document** and **Selected lines** also select an editable scope. The scope stays selected for follow-up messages. Other attachments and references are read-only; selecting a document or resource that is not open in an editor provides read-only context. Read-only versions cannot be changed.
 
-Each request is limited to 16 newly attached context items and 256,000 characters across the conversation. Responses are limited to 2 MB and requests time out after two minutes. Select a smaller range or start a new chat when a limit is reached.
+Edits use the editor's normal Undo history and follow its existing autosave setting. If the source changes outside the agent, is closed, or switches to another file, the agent refuses to overwrite it. Select the section again to continue with the new source. No tool accepts an arbitrary file path or writes outside the selected range.
+
+**Cancel** stops pending requests and further edits. Completed edits remain visible and can be undone in the editor, even if a later provider request fails. Failed requests keep the draft, context, and actual conversation so you can retry or give a follow-up. **New chat** clears the conversation and its context. Switching workspaces also starts a new chat so content from one workspace does not enter another workspace's conversation. Conversations are kept in memory and are lost on a full reload.
+
+Each request is limited to 16 newly attached context items and 256,000 characters across the serialized conversation. Responses are limited to 2 MB and requests time out after two minutes. One send makes at most six provider requests, including tool-result continuations. Select a smaller range or start a new chat when a limit is reached.
 
 The integrations use the providers' documented APIs: [OpenRouter chat completions](https://openrouter.ai/docs/api/reference/overview), [OpenAI chat completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create), [Gemini OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai), and [Anthropic Messages](https://platform.claude.com/docs/en/api/messages).
