@@ -7,9 +7,8 @@ body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min
 .llm-header, .llm-actions, .llm-page-header, .llm-key, .llm-model { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .llm-header { flex: none; min-height: 36px; padding: 2px 8px; border-bottom: 1px solid var(--c-line); }
 .llm-grip { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 28px; font-weight: var(--fw-body); }
-.llm-grip > .nav-icon { flex: none; width: 16px; height: 16px; color: var(--c-fg-muted); }
 .llm-grip:focus-visible { outline: 1px solid var(--c-fg-muted); outline-offset: -1px; }
-.llm-scope { flex: none; padding: 6px 12px; font-size: 12px; color: var(--c-fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.llm-scope { min-width: 0; font-size: 12px; color: var(--c-fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .llm-scope:empty { display: none; }
 .llm-activity { margin: 0 0 16px; color: var(--c-fg-muted); font-size: 12px; }
 .llm-activity[data-error="true"] { color: var(--c-danger); }
@@ -30,11 +29,19 @@ body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min
 .llm-context summary, .llm-message summary { cursor: pointer; overflow-wrap: anywhere; }
 .llm-context pre, .llm-message pre { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 var(--doc-mono); }
 .llm-compose { display: grid; gap: 8px; padding: 12px; border-top: 1px solid var(--c-line); max-height: 65dvh; overflow: auto; }
-.llm-compose textarea { display: block; width: 100%; min-height: 86px; max-height: 25dvh; resize: vertical; padding: 8px; }
-.llm-model { gap: 4px; }
-.llm-model select { max-width: 45%; padding: 4px; }
-.llm-model input { width: 100%; flex: 1; padding: 4px 6px; font-size: 12px; }
-.llm-action-spacer { flex: 1; }
+.llm-input { min-width: 0; border: 1px solid var(--c-line); border-radius: 4px; }
+.llm-input:focus-within { border-color: var(--c-fg-muted); }
+#llm-chat .llm-input textarea { display: block; width: 100%; min-height: 86px; max-height: 25dvh; resize: vertical; padding: 8px; border: 0; background: transparent; outline: none; }
+.llm-actions { gap: 4px; padding: 4px; }
+.llm-model { flex: 1; gap: 0; border: 1px solid var(--c-line); border-radius: 4px; }
+.llm-model .language-select { flex: 1; min-width: 0; }
+#llm-chat .llm-model > .pbtn { border: 0; border-left: 1px solid var(--c-line); border-radius: 0 3px 3px 0; }
+.llm-model .language-select::after { top: calc(50% - 4px); }
+#llm-chat .llm-model input { border: 0; background-color: transparent; font-size: 12px; }
+.llm-model .language-options .llm-model-option { display: flex; align-items: center; gap: 8px; padding-block: 0; padding-right: 0; }
+.llm-model-option > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.llm-model-key { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; min-height: 30px; color: var(--c-fg-muted); }
+.llm-model-key:hover { color: var(--c-fg); background: var(--c-line); }
 .llm-status { margin: 0; font-size: 12px; color: var(--c-fg-muted); overflow-wrap: anywhere; }
 .llm-status:empty { display: none; }
 .llm-status[data-error="true"] { color: var(--c-danger); }
@@ -43,6 +50,8 @@ body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min
 .llm-suggestions button { border: 0; padding: 6px; text-align: left; overflow-wrap: anywhere; background: transparent; color: var(--c-fg); font: inherit; cursor: pointer; }
 .llm-suggestions button:is(:hover, :focus-visible) { background: var(--c-raised); }
 .llm-page { font: 13px/1.5 var(--font-sans); }
+.llm-settings-overlay { box-sizing: border-box; width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 20px; margin: auto; border: 1px solid var(--c-line); border-radius: 6px; background: var(--c-bg1); color: var(--c-fg); overflow: auto; overscroll-behavior: contain; }
+.llm-settings-overlay::backdrop { background: transparent; backdrop-filter: none; }
 .llm-page-header { margin-bottom: 20px; }
 .llm-page-header h1 { margin: 0 auto 0 0; padding: 0; border: 0; color: var(--c-fg); font-size: 18px; font-weight: 500; }
 .llm-providers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -72,19 +81,19 @@ body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min
 @media (pointer: coarse) {
   :is(#llm-chat, .llm-page) .pbtn { min-width: 44px; min-height: 44px; }
   :is(#llm-chat, .llm-page) :is(input, select, textarea) { min-height: 44px; font-size: 16px; }
+  #llm-chat .llm-model input { font-size: 16px; }
+  .llm-model .language-options button, .llm-model-key { min-height: 44px; }
+  .llm-model-key { width: 44px; }
   .llm-trigger { min-width: 28px; min-height: 28px; opacity: 1; }
 }
 #llm-chat.llm-floating { position: fixed; inset: auto; z-index: 30; margin: 0; padding: 0; width: min(360px, calc(100vw - 16px)); height: auto; max-height: min(480px, calc(100dvh - 16px)); min-width: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
 #llm-chat.llm-floating::backdrop { background: transparent; backdrop-filter: none; pointer-events: none; }
-.llm-floating > :is(.llm-header, .llm-scope, .llm-messages, .llm-compose) { background: var(--c-bg0); border-inline: 1px solid var(--c-line); }
+.llm-floating > :is(.llm-header, .llm-messages, .llm-compose) { background: var(--c-bg0); border-inline: 1px solid var(--c-line); }
 .llm-floating > .llm-header { border-top: 1px solid var(--c-line); border-bottom: 0; border-radius: 5px 5px 0 0; }
 .llm-floating > .llm-compose { border-bottom: 1px solid var(--c-line); border-radius: 0 0 5px 5px; max-height: 60%; flex: none; }
 .llm-floating > .llm-messages:empty { display: none; }
 .llm-floating .llm-grip { cursor: grab; touch-action: none; user-select: none; }
 .llm-floating .llm-grip.drag { cursor: grabbing; }
 .llm-floating .llm-header .pbtn svg { flex: none; width: 18px; height: 18px; }
-@media (max-width: 360px) {
-  .llm-floating .llm-grip > span { display: none; }
-}
 :is(#llm-chat, .llm-page) [hidden] { display: none; }
 `;

@@ -20,6 +20,6 @@ On a touch screen, tap to follow a link or hold it briefly to open a larger prev
 
 The tracked `review-playground` skill demonstrates a configured project skill. It contains review instructions and makes no changes by itself. Inspect its instructions and source through **Library → Project skills** or the [MCP skills tools](contents/md/web-mcp.md#project-skills).
 
-Open **LLM** to add your API key on a provider card in the central page, then use the chat icon. In the far-right chat, type `$review-playground` to try skill completion and add the current document or selected lines as context. You can inspect context before sending. Keys stay in your browser cache; no API key is supplied. See [LLM chat](contents/md/llm.md).
+Open the far-right chat from **LLM** and choose a model from the pulldown, even without an API key. The key icon opens provider settings in an overlay. Type `$review-playground` for skill completion, `/` for a workspace file, or `@L1-L10` for lines in the open editor. You can inspect context before sending. Keys stay in your browser cache; no API key is supplied. See [LLM chat](contents/md/llm.md).
 
 Return to the [playground home](contents/md/start.md) for every demonstration and guide.

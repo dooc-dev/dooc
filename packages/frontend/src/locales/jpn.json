@@ -570,5 +570,9 @@
     "The section could not be updated.": "節を更新できませんでした。",
     "Agent step limit reached. Review the changes and send a follow-up.": "操作回数の上限に達しました。変更を確認して続きの指示を送ってください。",
     "No section is selected for agent actions.": "操作する節が選択されていません。",
-    "The provider returned invalid tool calls.": "プロバイダーから無効な操作が返されました。"
+    "The provider returned invalid tool calls.": "プロバイダーから無効な操作が返されました。",
+    "Model": "モデル",
+    "API key missing": "API キー未設定",
+    "Model list unavailable. Using local choices.": "モデル一覧を取得できません。標準の候補を表示しています。",
+    "Enter to select; Ctrl+Enter to configure": "Enter で選択、Ctrl+Enter で設定"
 }

@@ -19,6 +19,11 @@ const fitWorkspaceLabel = (input: HTMLInputElement, label: string): void => {
 export const mountSelectPickers = (
     t: (key: string) => string,
     selects: Iterable<HTMLSelectElement> = document.querySelectorAll("#fm-lang, #ui-language"),
+    settings: {
+        minWidth?: number;
+        renderOption?: (item: HTMLButtonElement, option: HTMLOptionElement) => void;
+        onAction?: () => void;
+    } = {},
 ): (() => void) => {
     const disposers: (() => void)[] = [];
     for (const select of selects) {
@@ -51,6 +56,8 @@ export const mountSelectPickers = (
         list.setAttribute("role", "listbox");
         if (translations) {
             list.setAttribute("aria-multiselectable", "true");
+        }
+        if (translations || settings.onAction) {
             input.setAttribute("aria-keyshortcuts", "Control+Enter");
         }
         input.setAttribute("aria-controls", list.id);
@@ -75,14 +82,17 @@ export const mountSelectPickers = (
         const position = (): void => {
             const rect = input.getBoundingClientRect();
             const width =
-                workspace || versions
-                    ? Math.min(Math.max(rect.width, workspace ? 280 : 180), innerWidth - 16)
+                workspace || versions || settings.minWidth
+                    ? Math.min(
+                          Math.max(rect.width, settings.minWidth ?? (workspace ? 280 : 180)),
+                          innerWidth - 16,
+                      )
                     : rect.width;
             const below = innerHeight - rect.bottom;
             const above = below < 240 && rect.top > below;
             Object.assign(popup.style, {
                 width: `${width}px`,
-                left: `${workspace || versions ? Math.max(8, Math.min(workspace ? rect.left + (rect.width - width) / 2 : rect.left, innerWidth - width - 8)) : rect.left}px`,
+                left: `${workspace || versions || settings.minWidth ? Math.max(8, Math.min(workspace ? rect.left + (rect.width - width) / 2 : rect.left, innerWidth - width - 8)) : rect.left}px`,
                 maxHeight: `${Math.max(80, Math.min(360, (above ? rect.top : below) - 12))}px`,
                 top: above ? "auto" : `${rect.bottom + 4}px`,
                 bottom: above ? `${innerHeight - rect.top + 4}px` : "auto",
@@ -172,6 +182,7 @@ export const mountSelectPickers = (
                     item.prepend(marker);
                     item.setAttribute("aria-current", String(option.selected));
                 }
+                settings.renderOption?.(item, option);
                 if (option.selected) selected = count;
                 if (option.value === highlighted) preserved = count;
                 fragment.append(item);
@@ -209,6 +220,11 @@ export const mountSelectPickers = (
                 input.setAttribute(
                     "aria-description",
                     t("Enter to edit; Ctrl+Enter to add or remove translation"),
+                );
+            if (settings.onAction)
+                input.setAttribute(
+                    "aria-description",
+                    t("Enter to select; Ctrl+Enter to configure"),
                 );
             if (!isOpen() || !query) {
                 if (workspace) fitWorkspaceLabel(input, selectedText());
@@ -251,6 +267,11 @@ export const mountSelectPickers = (
                 new CustomEvent("docs:toggle-language", { detail: item.dataset.value }),
             );
         };
+        const act = (item: HTMLButtonElement | null): void => {
+            if (!item || select.disabled) return;
+            choose(item);
+            settings.onAction?.();
+        };
         const open = (): void => {
             if (isOpen() || select.disabled) return;
             select.dispatchEvent(new Event("docs:picker-open"));
@@ -285,6 +306,7 @@ export const mountSelectPickers = (
                 event.preventDefault();
                 const item = list.querySelector<HTMLButtonElement>('[data-active="true"]');
                 if (translations && event.ctrlKey) toggle(item);
+                else if (settings.onAction && event.ctrlKey) act(item);
                 else choose(item);
             } else if (workspace && (event.key === "Enter" || event.key === " ")) {
                 event.preventDefault();
@@ -301,6 +323,7 @@ export const mountSelectPickers = (
             const target = event.target as Element;
             const item = target.closest<HTMLButtonElement>("button");
             if (translations && target.closest(".language-toggle")) toggle(item);
+            else if (settings.onAction && target.closest("[data-picker-action]")) act(item);
             else choose(item);
         });
         popup.addEventListener("toggle", () => {

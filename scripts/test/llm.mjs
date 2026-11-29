@@ -1,11 +1,34 @@
 import assert from "node:assert/strict";
 
+const catalog = {
+    data: [
+        {
+            id: "test/model",
+            name: "Test Model",
+            architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+            supported_parameters: ["tools"],
+            endpoints: ["/api/v1/chat/completions"],
+        },
+    ],
+};
+const chooseModel = async (panel, value, query) => {
+    const input = panel.locator(".llm-model .language-select-input");
+    await input.click();
+    await input.fill(query);
+    await panel.locator(`.llm-model [role="option"][data-value="${value}"]`).click();
+};
+
 export async function testLlmCardTouch(page, url) {
+    await page.route("https://openrouter.ai/api/v1/models", (route) =>
+        route.fulfill({ status: 503, body: "Unavailable" }),
+    );
     await page.goto(url);
     const trigger = page.locator(".preview-pane.active article > h2 .llm-trigger").first();
     await trigger.tap();
     const panel = page.locator("#llm-chat");
     const message = panel.locator("#llm-message");
+    assert.equal(await panel.locator(".llm-grip svg").count(), 0);
+    assert(await panel.locator(".llm-header [data-scope]").textContent());
     await message.fill("Keep this draft while moving");
     const appearance = await panel.evaluate((node) => {
         const style = getComputedStyle(node),
@@ -16,7 +39,7 @@ export async function testLlmCardTouch(page, url) {
             blur: style.backdropFilter,
             backdrop: backdrop.backgroundColor,
             backdropBlur: backdrop.backdropFilter,
-            outline: input.outlineWidth,
+            outline: input.outlineStyle,
             font: input.fontFamily,
             panelFont: style.fontFamily,
             size: input.fontSize,
@@ -27,11 +50,27 @@ export async function testLlmCardTouch(page, url) {
         blur: "none",
         backdrop: "rgba(0, 0, 0, 0)",
         backdropBlur: "none",
-        outline: "1px",
+        outline: "none",
         font: appearance.panelFont,
         panelFont: appearance.panelFont,
         size: "16px",
     });
+    await page.waitForFunction(() =>
+        document
+            .querySelector(".llm-model input")
+            .getAttribute("aria-description")
+            ?.includes("Model list unavailable"),
+    );
+    await panel.locator(".llm-model input").tap();
+    await panel.locator('.llm-model [data-value="openrouter:openrouter/auto"]').tap();
+    assert.equal(await panel.locator('[type="submit"]').isEnabled(), false);
+    await panel.locator("[data-llm-settings]").tap();
+    const overlay = panel.locator("#llm-provider-overlay");
+    assert.equal(await panel.locator(".language-picker").isVisible(), false);
+    const overlayBounds = await overlay.boundingBox();
+    assert(overlayBounds.x >= 0 && overlayBounds.x + overlayBounds.width <= 390);
+    await overlay.locator("[data-settings-close]").tap();
+    assert.equal(await message.inputValue(), "Keep this draft while moving");
     for (const button of await panel.locator(".pbtn:visible").all()) {
         const box = await button.boundingBox(),
             glyph = await button.locator("svg").boundingBox();
@@ -85,6 +124,15 @@ export async function testLlmCardTouch(page, url) {
 
 export async function testLlmChat(page, url, browserFiles) {
     const requests = [];
+    const catalogRequests = [];
+    await page.route("https://openrouter.ai/api/v1/models", async (route) => {
+        const request = route.request();
+        catalogRequests.push(request);
+        assert.equal(request.headers().authorization, undefined);
+        assert.equal(request.headers().cookie, undefined);
+        assert.equal(request.postData(), null);
+        await route.fulfill({ json: catalog });
+    });
     const leaks = [];
     page.on("request", (request) => {
         if (
@@ -211,6 +259,87 @@ export async function testLlmChat(page, url, browserFiles) {
         0,
     );
     assert.equal(await settings.locator("[data-saved]:visible").count(), 0);
+    await settings.locator("[data-llm-open]").click();
+    const panel = page.locator("#llm-chat");
+    const picker = panel.locator(".llm-model .language-select-input");
+    assert.equal(await panel.locator("#llm-message").getAttribute("placeholder"), null);
+    assert.equal(await panel.locator(".llm-header").innerText(), "");
+    assert.equal(await panel.locator("[data-status]").textContent(), "");
+    assert.equal(await panel.locator('[type="submit"]').isEnabled(), false);
+    const control = await panel.locator(".llm-model").boundingBox();
+    const key = await panel.locator(".llm-model > [data-llm-settings]").boundingBox();
+    assert(key.x > control.x && key.x + key.width <= control.x + control.width);
+    await picker.click();
+    await panel.locator('.llm-model [data-value="openrouter:test/model"]').waitFor();
+    assert.equal(
+        await panel.locator(".llm-model [role=option]").count(),
+        await panel.locator(".llm-model-key").count(),
+    );
+    await picker.press("Escape");
+    assert.equal(
+        await panel.isVisible(),
+        true,
+        "Closing the model menu keeps the conversation open",
+    );
+    await chooseModel(panel, "openrouter:openrouter/auto", "OpenRouter");
+    await panel.locator("#llm-message").fill("Keep the draft while checking a key");
+    const draftUrl = page.url();
+    await panel.locator("[data-llm-settings]").click();
+    const overlay = panel.locator("#llm-provider-overlay");
+    await overlay.waitFor();
+    assert.equal(await overlay.locator("[data-llm-provider]").count(), 4);
+    assert(
+        await overlay
+            .locator('[data-llm-provider="openrouter"] input')
+            .evaluate((input) => input === document.activeElement),
+    );
+    await page.keyboard.press("Escape");
+    assert.equal(await overlay.isVisible(), false);
+    assert.equal(await panel.isVisible(), true);
+    assert.equal(page.url(), draftUrl, "Provider settings do not navigate");
+    assert.equal(
+        await panel.locator("#llm-message").inputValue(),
+        "Keep the draft while checking a key",
+    );
+    assert(
+        await panel
+            .locator("[data-llm-settings]")
+            .evaluate((button) => button === document.activeElement),
+    );
+    await panel.locator("[data-llm-settings]").click();
+    await settings.locator('[data-llm-provider="openai"] input').click();
+    assert.equal(await overlay.isVisible(), false, "Clicking outside dismisses settings");
+    assert(
+        await settings
+            .locator('[data-llm-provider="openai"] input')
+            .evaluate((input) => input === document.activeElement),
+        "Dismissal preserves focus on the clicked control",
+    );
+    await picker.click();
+    await picker.fill("gpt-4.1-nano");
+    await panel
+        .locator('.llm-model [data-value="openai:gpt-4.1-nano"] [data-picker-action]')
+        .click();
+    await overlay.waitFor();
+    assert.equal(await panel.locator("[data-model]").inputValue(), "openai:gpt-4.1-nano");
+    assert(
+        await overlay
+            .locator('[data-llm-provider="openai"] input')
+            .evaluate((input) => input === document.activeElement),
+    );
+    await overlay.locator("[data-settings-close]").click();
+    await picker.click();
+    await picker.fill("claude-haiku");
+    await picker.press("Control+Enter");
+    await overlay.waitFor();
+    assert(
+        await overlay
+            .locator('[data-llm-provider="anthropic"] input')
+            .evaluate((input) => input === document.activeElement),
+    );
+    await overlay.locator("[data-settings-close]").click();
+    await chooseModel(panel, "openrouter:openrouter/auto", "OpenRouter");
+    await panel.locator("[data-close]").click();
     const blocked = settings.locator('[data-llm-provider="gemini"]');
     await page.evaluate(() => {
         window.restoreLlmStorage = Storage.prototype.setItem;
@@ -242,16 +371,15 @@ export async function testLlmChat(page, url, browserFiles) {
     );
     assert.equal(requests.length, 0, "Saving a key makes no provider request");
     await settings.locator("[data-llm-open]").click();
-    const panel = page.locator("#llm-chat");
     assert.equal(await panel.locator("[data-cancel]").isVisible(), false);
     assert.equal(
-        await panel.locator("input[type=password]").count(),
+        await panel.locator("input[type=password]:visible").count(),
         0,
-        "Credentials only appear in the central page",
+        "Credentials stay out of the composer",
     );
-    assert.equal(await panel.locator("[data-connection]").inputValue(), "openrouter");
-    assert.equal(await panel.locator("[data-model]").inputValue(), "openrouter/auto");
-    await panel.locator("[data-model]").fill("test/model");
+    assert.equal(await panel.locator("[data-model]").inputValue(), "openrouter:openrouter/auto");
+    await panel.locator("[data-new]").click();
+    await chooseModel(panel, "openrouter:test/model", "Test Model");
     await panel.locator("#llm-message").focus();
     const layout = await page.evaluate(() => ({
         chat: document.querySelector("#llm-chat").getBoundingClientRect(),
@@ -321,14 +449,7 @@ export async function testLlmChat(page, url, browserFiles) {
     assert.equal(requests[1].body.messages.length, 3, "Follow-ups carry the same conversation");
 
     await panel.locator("[data-new]").click();
-    await panel.locator("[data-document]").click();
-    assert.equal(await panel.locator("[data-scope]").textContent(), "home.md");
-    await panel.locator(".llm-context button").click();
-    assert.equal(
-        await panel.locator("[data-scope]").textContent(),
-        "",
-        "Removing attached source also removes edit access",
-    );
+    assert.equal(await panel.locator("[data-document], [data-selection]").count(), 0);
     const section = page.locator(".preview-pane.active article > h2").first();
     await section.hover();
     await section.locator(".llm-trigger").click();
@@ -512,8 +633,27 @@ export async function testLlmChat(page, url, browserFiles) {
     await panel.locator("[data-new]").click();
     count = requests.length;
 
-    await panel.locator(".llm-header a").click();
-    await settings.waitFor();
+    await message.fill("Keep this draft in settings");
+    const beforeSettings = page.url();
+    await panel.locator("[data-llm-settings]").click();
+    await overlay.waitFor();
+    assert.equal(page.url(), beforeSettings);
+    const overlayCard = overlay.locator('[data-llm-provider="openrouter"]');
+    await overlayCard.locator("[data-forget]").click();
+    assert.equal(await panel.locator("[data-model]").inputValue(), "openrouter:test/model");
+    assert.equal(await send.isEnabled(), false);
+    assert.equal(
+        await panel.locator("[data-llm-settings]").getAttribute("data-key-missing"),
+        "true",
+    );
+    assert.equal(requests.length, count, "Removing a key stops generation");
+    assert.equal(await panel.locator("[data-status]").textContent(), "");
+    await overlayCard.locator("input").fill("private-test-key");
+    assert.equal(await send.isEnabled(), true);
+    await overlay.locator("[data-settings-close]").click();
+    assert.equal(await message.inputValue(), "Keep this draft in settings");
+    assert.equal(await panel.locator("[data-status]").textContent(), "");
+    await panel.locator("[data-dock]").click();
     await page.locator('#cm .cm-inline-fold[aria-expanded="false"]').first().click();
     assert(
         (await page.locator("#cm .cm-content").textContent()).includes(
@@ -521,14 +661,13 @@ export async function testLlmChat(page, url, browserFiles) {
         ),
         "Opening provider settings retains the editor draft",
     );
-    await card.locator("[data-forget]").click();
-    assert.equal(await panel.locator("[data-connection]").inputValue(), "");
-    await message.fill("Removed key");
-    await send.click();
-    assert.equal(requests.length, count, "Removing a key stops generation");
-    assert((await panel.locator("[data-status]").textContent()).includes("Add an API key"));
-    await card.locator("input").fill("private-test-key");
-    assert.equal(await panel.locator("[data-status]").textContent(), "");
+    await page.locator("#nav-llm a").click();
+    await settings.waitFor();
+    assert.equal(
+        await card.locator("input").inputValue(),
+        "private-test-key",
+        "Overlay changes reach the central settings page",
+    );
     await page.reload();
     if (browserFiles) {
         await openSaved();
@@ -537,9 +676,9 @@ export async function testLlmChat(page, url, browserFiles) {
     await settings.waitFor();
     await settings.locator("[data-llm-open]").click();
     assert.equal(
-        await panel.locator("[data-connection] option:checked").textContent(),
-        "OpenRouter",
-        "Browser cache restores providers",
+        await panel.locator("[data-model]").inputValue(),
+        "openrouter:test/model",
+        "Browser cache restores the selected model",
     );
     assert.equal(
         await panel.locator(".llm-message").count(),
@@ -557,12 +696,16 @@ export async function testLlmChat(page, url, browserFiles) {
     await otherTab.goto(cacheUrl);
     await otherTab.evaluate(() => {
         const connections = JSON.parse(localStorage.getItem("dooc:llm-providers"));
-        connections.push({ provider: "openai", apiKey: "second-test-key", model: "gpt-4.1-mini" });
+        connections.push({ provider: "openai", apiKey: "second-test-key", model: "custom/model" });
         localStorage.setItem("dooc:llm-providers", JSON.stringify(connections));
     });
-    await panel.locator('[data-connection] option[value="openai"]').waitFor({ state: "attached" });
-    await panel.locator("[data-connection]").selectOption("openai");
-    assert.equal(await panel.locator("[data-model]").inputValue(), "gpt-4.1-mini");
+    await page.waitForFunction(
+        () =>
+            document.querySelector('[data-model] option[value="openai:custom/model"]').dataset
+                .keyMissing === "false",
+    );
+    await chooseModel(panel, "openai:custom/model", "custom/model");
+    assert.equal(await send.isEnabled(), true);
     await otherTab.evaluate(() =>
         localStorage.setItem(
             "dooc:llm-providers",
@@ -573,8 +716,18 @@ export async function testLlmChat(page, url, browserFiles) {
             ),
         ),
     );
-    await panel.locator('[data-connection] option[value="openai"]').waitFor({ state: "detached" });
-    assert.equal(await panel.locator("[data-connection]").inputValue(), "openrouter");
+    await page.waitForFunction(
+        () =>
+            document.querySelector('[data-model] option[value="openai:custom/model"]').dataset
+                .keyMissing === "true",
+    );
+    assert.equal(
+        await panel.locator("[data-model]").inputValue(),
+        "openai:custom/model",
+        "Removing a key preserves the chosen model",
+    );
+    assert.equal(await send.isEnabled(), false);
+    await chooseModel(panel, "openrouter:test/model", "Test Model");
     await otherTab.close();
     await card.locator("[data-forget]").click();
     assert.equal(await page.evaluate(() => localStorage.getItem("dooc:llm-providers")), "[]");
@@ -588,6 +741,7 @@ export async function testLlmChat(page, url, browserFiles) {
         "Chat overlays from the right on a narrow viewport",
     );
     assert(await panel.locator("[data-close]").isVisible(), "The narrow panel remains dismissible");
+    assert.equal(catalogRequests.length, 2, "The public catalog is cached until reload");
     assert.equal(
         leaks.length,
         0,

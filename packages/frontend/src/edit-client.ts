@@ -3742,17 +3742,6 @@ mountLlm({
         const source = llmEditor();
         return source ? { ...llmRange(source), workspace: workspaceId() } : undefined;
     },
-    selection: () => {
-        const source = llmEditor(),
-            context = llmSource(source);
-        if (!source || !context) return undefined;
-        const range = source.state.selection.main;
-        return llmRange(
-            source,
-            source.state.doc.lineAt(range.from).number,
-            source.state.doc.lineAt(range.to).number,
-        );
-    },
     context: (element) => {
         const source = llmSource(resourceView ? llmEditor() : view);
         if (!source) return undefined;

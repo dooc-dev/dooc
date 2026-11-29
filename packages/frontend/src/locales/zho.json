@@ -570,5 +570,9 @@
     "The section could not be updated.": "无法更新章节。",
     "Agent step limit reached. Review the changes and send a follow-up.": "智能体已达到操作次数上限。请检查更改并发送后续指令。",
     "No section is selected for agent actions.": "尚未选择要操作的章节。",
-    "The provider returned invalid tool calls.": "提供商返回了无效的工具调用。"
+    "The provider returned invalid tool calls.": "提供商返回了无效的工具调用。",
+    "Model": "模型",
+    "API key missing": "未设置 API 密钥",
+    "Model list unavailable. Using local choices.": "无法获取模型列表。正在使用本地选项。",
+    "Enter to select; Ctrl+Enter to configure": "Enter 选择；Ctrl+Enter 设置"
 }
