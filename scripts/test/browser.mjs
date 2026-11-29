@@ -1071,7 +1071,7 @@ for (const [file, name] of [
     ["nav-rename", "testNavRename"],
 ]) {
     browserTest(name, async (page) => {
-        await open(page, urls.editor);
+        await open(page, file === "nav-rename" ? new URL("index", urls.editor).href : urls.editor);
         await inject(page, file);
         await page.evaluate((name) => window[name](), name);
     });
