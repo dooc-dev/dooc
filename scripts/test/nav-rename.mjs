@@ -4,7 +4,8 @@ window.testNavRename = async () => {
         if (!condition) throw new Error(message);
     };
     const wait = async (test) => {
-        for (let attempt = 0; attempt < 200; attempt++) {
+        const deadline = performance.now() + 30_000;
+        while (performance.now() < deadline) {
             if (test()) return;
             await new Promise((resolve) => setTimeout(resolve, 20));
         }

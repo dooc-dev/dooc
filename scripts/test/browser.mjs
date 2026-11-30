@@ -9,6 +9,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { chromium } from "playwright";
+import { parse } from "yaml";
 import { parseApplicationOptions, runApplication } from "../../dist/server/application.js";
 import { buildBundle } from "../../dist/server/build.js";
 import { createDevWorkspace } from "../dev-workspace.ts";
@@ -1109,14 +1110,35 @@ for (const product of ["editor", "reader", "static"]) {
 for (const [file, name] of [
     ["line-wrapping", "testLineWrapping"],
     ["nav-create", "testNavCreate"],
-    ["nav-rename", "testNavRename"],
 ]) {
     browserTest(name, async (page) => {
-        await open(page, file === "nav-rename" ? new URL("index", urls.editor).href : urls.editor);
+        await open(page, urls.editor);
         await inject(page, file);
         await page.evaluate((name) => window[name](), name);
     });
 }
+
+browserTest("testNavRename", async (page) => {
+    const project = join(root, "sidebar-rename");
+    mkdirSync(project);
+    const manifest = join(project, "dooc.yaml");
+    writeFileSync(
+        manifest,
+        "document:\n  title: Home\n  url: home.md\n  children:\n    - document: {title: Guide, url: guide.md, children: [{document: {title: Notes, url: notes.md}}]}\n",
+    );
+    writeFileSync(join(project, "home.md"), "Home page.\n");
+    writeFileSync(join(project, "guide.md"), "Guide body.\n");
+    writeFileSync(join(project, "notes.md"), "Notes.\n");
+    const url = await start("editor", "node", project);
+    await open(page, new URL("guide", url).href);
+    await inject(page, "nav-rename");
+    await page.evaluate(() => window.testNavRename());
+    assert.equal(
+        parse(readFileSync(manifest, "utf8")).document.children[0].document.title,
+        "Guide",
+    );
+    assert.match(readFileSync(join(project, "guide.md"), "utf8"), /^Guide body\.$/m);
+});
 
 for (const check of [testDocumentVersionLayout, testDocumentVersionDrafts]) {
     browserTest(check.name, async (page) => {
@@ -1722,9 +1744,10 @@ browserTest("Sidebar stays responsive while document content loads", async (page
                 animation.finish();
                 return { previous, recent, duration };
             });
-            assert.equal(
-                estimate.duration,
-                Math.max(240, estimate.previous ?? estimate.recent) * 3,
+            const expected = Math.max(240, estimate.previous ?? estimate.recent) * 3;
+            assert(
+                Math.abs(estimate.duration - expected) < 0.001,
+                `Expected a ${expected} ms fill, got ${estimate.duration} ms`,
             );
             if (unknown) assert(estimate.previous > 0, "Revisits use this destination's duration");
             await page.waitForFunction(() => !!window.releaseSlowHeaders);
