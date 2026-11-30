@@ -1916,7 +1916,7 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 #manifest-manager { max-width: 760px; margin-inline: auto; }
 .manifest-toolbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-block: 8px; background: var(--c-bg1); }
 .manifest-toolbar h1 { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; font: 500 14px/1.5 var(--font-sans); overflow-wrap: anywhere; }
-.manifest-page :is(input, select, button) { box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 30px; border: 1px solid var(--c-line); border-radius: 4px; padding: 4px 8px; background: var(--c-bg1); color: var(--c-fg); font: inherit; }
+.manifest-page :where(input:not([type="checkbox"]), select, button) { box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 30px; border: 1px solid var(--c-line); border-radius: 4px; padding: 4px 8px; background: var(--c-bg1); color: var(--c-fg); font: inherit; }
 .manifest-page button { cursor: pointer; }
 .manifest-page button:hover { background: var(--c-raised); }
 .manifest-page button:disabled { opacity: .5; cursor: default; }
@@ -1935,7 +1935,6 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .manifest-group > summary { display: flex; align-items: center; gap: 8px; min-height: 30px; padding-inline: 4px; list-style: none; opacity: 1; font-weight: 500; }
 .manifest-remove-format { margin-inline-start: auto; }
 .manifest-reference { display: flex; align-items: center; gap: 8px; }
-.manifest-reference input { min-height: 0; accent-color: var(--c-accent); }
 .manifest-path-row > .manifest-field { flex: 1; }
 .manifest-group > summary::-webkit-details-marker { display: none; }
 .manifest-group > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin-inline: 2px 4px; border-right: 1px solid var(--c-fg-muted); border-bottom: 1px solid var(--c-fg-muted); transform: rotate(-45deg); }
@@ -1943,8 +1942,7 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .manifest-group > summary:hover { background: var(--c-raised); }
 .manifest-group > .manifest-grid { margin-left: 8px; padding: 12px 0 2px 16px; border-left: 1px solid var(--c-line); }
 .manifest-field { position: relative; display: block; min-width: 0; align-self: start; }
-.manifest-field :is(input, select) { min-height: 34px; padding-top: 6px; }
-.manifest-grid :is(input, select) { width: 100%; }
+.manifest-field :is(input, select) { width: 100%; min-height: 34px; padding-top: 6px; }
 .manifest-paths { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 8px; border: 1px solid var(--c-line); border-radius: 4px; }
 .manifest-paths > legend { padding-inline: 4px; color: var(--c-fg-muted); font: 11px/14px var(--font-sans); }
 .manifest-paths button { display: inline-grid; place-items: center; width: 30px; padding: 0; }
@@ -1959,7 +1957,7 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .manifest-source .cm-gutters { background: transparent; color: var(--c-fg-muted); border: 0; }
 @container (max-width: 540px) { .manifest-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) {
-  .manifest-page :is(input, select, button, summary, .manifest-schema-link) { min-height: 44px; }
+  .manifest-page :is(input:not([type="checkbox"]), select, button, summary, .manifest-reference, .manifest-schema-link) { min-height: 44px; }
   .manifest-paths button { width: 44px; }
   .manifest-schema-link { display: inline-flex; align-items: center; }
 }

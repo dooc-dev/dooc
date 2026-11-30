@@ -249,13 +249,29 @@ export async function testEmptyManifestSettings(page, url, file) {
     await page.goto(url);
     await page.locator("#nav-manifest a").click();
     const host = page.locator("#manifest-manager");
+    const library = host.locator('[data-path="system.library"]');
+    await library.locator("summary").click();
+    const urls = library.getByRole("checkbox", { name: "urls", exact: true });
+    for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        const box = await urls.boundingBox();
+        assert(
+            box.width === box.height && box.width < 24,
+            "Library checkboxes stay compact and square",
+        );
+    }
+    const label = library.getByText("urls", { exact: true });
+    assert((await label.boundingBox()).height >= 44, "Mobile labels provide a full touch target");
+    await label.click();
     const title = host.locator('[name="document.title"]');
     await title.fill("Updated empty workspace");
     await title.press("ControlOrMeta+s");
     await page.waitForFunction(
         () => document.querySelector("#manifest-manager")?.dataset.dirty === "false",
     );
-    assert.equal(parse(readFileSync(file, "utf8")).document.title, "Updated empty workspace");
+    const saved = parse(readFileSync(file, "utf8"));
+    assert.equal(saved.document.title, "Updated empty workspace");
+    assert(!saved.system.library.includes("urls"));
     await page.reload();
     await title.waitFor();
     assert.equal(await title.inputValue(), "Updated empty workspace");
