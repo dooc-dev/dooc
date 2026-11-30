@@ -13,6 +13,26 @@ const fixture = {
     base: { ref: "main" },
 };
 const context = { root: "/repo", branch: "feature", head: "abc" };
+it("qualifies a fork branch with the same name as a branch in the origin repository", async () => {
+    const base = { ...fixture.base, repo: { id: 1 } };
+    const head = { ...fixture.head, label: "contributor:feature", repo: { id: 2 } };
+    const request = vi.fn(async (path: string) =>
+        path.includes("/pulls?")
+            ? [
+                  { ...fixture, base, head },
+                  { ...fixture, base, head: { ...head, repo: base.repo } },
+                  { ...fixture, base, head: { ...head, repo: null } },
+              ]
+            : { html_url: "", default_branch: "main" },
+    );
+    const origin = createGithubOrigin("owner/repo", request as never, vi.fn());
+    const { pullRequests } = await origin.read(context, true);
+    expect(pullRequests.map((pr) => pr.forkHead)).toEqual([
+        "contributor:feature",
+        undefined,
+        "contributor:feature",
+    ]);
+});
 it("includes closed and merged pull requests across all result pages", async () => {
     const request = vi.fn(async (path: string) =>
         path === "repos/owner/repo"
@@ -77,4 +97,67 @@ it("requires a pushed head to create a PR and pins the reviewed head when mergin
             previous: { ...previous, headCommit: "changed" },
         }),
     ).rejects.toThrow("Pull request changed");
+});
+
+it("loads the open queue with GitHub's review decisions and keeps PRs readable on a review lookup failure", async () => {
+    const request = vi.fn(async (path: string) => {
+        if (path === "graphql")
+            return { data: { nodes: [{ number: fixture.number, reviewDecision: "APPROVED" }] } };
+        if (path.includes("/pulls?")) return [{ ...fixture, node_id: "PR_7" }];
+        return { html_url: "https://github.com/owner/repo", default_branch: "main" };
+    });
+    const origin = createGithubOrigin("owner/repo", request as never, vi.fn(), true);
+    expect((await origin.read(context, true)).pullRequests[0]?.status).toBe("Open · APPROVED");
+    expect(request).toHaveBeenCalledWith(expect.stringContaining("/pulls?state=open&"));
+    expect(request).toHaveBeenCalledWith("graphql", "POST", {
+        query: expect.stringContaining("reviewDecision"),
+        variables: { ids: ["PR_7"] },
+    });
+    request.mockImplementation(async (path) => {
+        if (path === "graphql") throw new Error("Review data unavailable");
+        if (path.includes("/pulls?")) return [{ ...fixture, node_id: "PR_7" }];
+        return { html_url: "", default_branch: "main" };
+    });
+    expect((await origin.read(context, true)).pullRequests[0]?.status).toContain(
+        "REVIEW_UNAVAILABLE",
+    );
+});
+
+it("reads one page of patches and submits feedback only for the reviewed head and base", async () => {
+    const pr = { ...fixture, base: { ref: "main", sha: "base" }, changed_files: 21 };
+    const request = vi.fn(async (path: string) =>
+        path.includes("/files?")
+            ? [
+                  {
+                      filename: "guide.md",
+                      additions: 1,
+                      deletions: 1,
+                      patch: "@@ -1 +1 @@\n-old\n+new",
+                  },
+              ]
+            : pr,
+    );
+    const origin = createGithubOrigin("owner/repo", request as never, vi.fn());
+    const target = { number: 7, headCommit: "abc", base: "main", baseCommit: "base" };
+    const review = {
+        action: "reviewPr",
+        ...target,
+        event: "REQUEST_CHANGES",
+        body: "Clarify the example.",
+    } as const;
+    expect(await origin.readFiles?.(context, target, 1)).toMatchObject({
+        files: [{ path: "guide.md", patch: expect.stringContaining("+new") }],
+        nextPage: 2,
+    });
+    expect(request).toHaveBeenCalledWith("repos/owner/repo/pulls/7/files?per_page=20&page=1");
+    await origin.execute(context, review);
+    expect(request).toHaveBeenLastCalledWith("repos/owner/repo/pulls/7/reviews", "POST", {
+        commit_id: "abc",
+        event: "REQUEST_CHANGES",
+        body: "Clarify the example.",
+    });
+    pr.base.sha = "updated-base";
+    await expect(origin.readFiles?.(context, target, 1)).rejects.toThrow("Pull request changed");
+    await expect(origin.execute(context, review)).rejects.toThrow("Pull request changed");
+    expect(request.mock.calls.filter(([path]) => path.endsWith("/reviews"))).toHaveLength(1);
 });

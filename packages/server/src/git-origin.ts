@@ -120,5 +120,6 @@ export const nativeGitOrigin = async (root: string, git: Git): Promise<GitOrigin
             });
         },
         sync,
+        true,
     );
 };

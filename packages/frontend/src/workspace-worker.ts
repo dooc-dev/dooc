@@ -429,7 +429,9 @@ const server = createWorkspaceServer(
                         if (
                             changed.length > 0 ||
                             (name === "git" &&
-                                !["read", "branches", "diff"].includes(String(input.action))) ||
+                                !["read", "branches", "diff", "prFiles"].includes(
+                                    String(input.action),
+                                )) ||
                             (name === "files" &&
                                 !["read", "complete"].includes(String(input.action))) ||
                             (name === "http" &&

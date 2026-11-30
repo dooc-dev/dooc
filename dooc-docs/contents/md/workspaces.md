@@ -18,6 +18,20 @@ Split view shows two branch selectors in preview-pane order. Choosing a branch i
 
 Each branch reuses its existing workspace. Node workspaces use existing Git worktrees or create persistent worktrees under the repository's Git metadata in `dooc-worktrees`. Browser branches use separate persisted repository copies. Opening another branch does not stash or discard the original workspace's changes, and closing the page does not delete these workspaces.
 
+## Git console
+
+Open **Git** in the workspace sidebar. The header identifies the repository, branch and current commit. For a document that will go through review, open or create its source branch before editing. Use the sidebar to return to the document.
+
+1. Save your document. In **Changes**, expand a file under **Unstaged** to review its edits. Choose **+** to stage the file. Expanding a row shows its directory and change type.
+2. Under **Staged**, inspect the exact changes going into the commit. A partially staged file appears in both lists. Choose **−** to unstage it and keep the working copy. The count beside the commit button includes staged files outside the path filter.
+3. Enter a commit message. Choose **Commit and push** to publish to the current branch, or open its options and choose **Commit only**. In a local repository the button reads **Commit**. If the push fails, the local commit is kept and **Push** retries just the upload. For a conflict, resolve the file and choose **Mark resolved** before committing.
+
+After a push, choose **Pull requests** to open the branch's existing PR. If several are open, choose the target branch from the matching requests. If none are open, enter a title and base branch for a new PR. **Create pull request** is also available in the header. A new PR starts ready for review. Select **Draft** to keep it in progress. The list can also show closed or merged requests and displays the review decision reported by a signed-in GitHub account.
+
+While the console is visible, saved changes and Git operations update the display automatically. Returning to the tab or reconnecting checks the current state. The console also checks periodically for outside changes and fetches configured remotes in the background. Choose **Pull** to apply incoming commits to the working tree.
+
+Each PR shows its source and target branches. Select **PR head** to see its full commit ID. Expand a GitHub PR and open **Files changed** to review its patches. A refresh keeps your place in the same revision. In **Write a review**, choose **Comment**, **Approve**, or **Request changes** and submit the review for the displayed commit. **Merge pull request** asks you to confirm the commit, target branch and merge method. GitHub applies its permissions and branch protections. Use **Open in GitHub** for inline discussions, files without a patch, and provider-specific actions.
+
 ## Editing in the browser
 
 The workspace chooser supports **Local folder**, **New browser workspace**, **Saved browser workspace**, and **Clone Git repository**, without a Node workspace server.
@@ -30,9 +44,9 @@ Browser Git supports stage, unstage, diff, commit, fetch, fast-forward pull, pus
 
 SSH remotes, stashes, and external formatting or lint commands require the Node server. Plugins whose server capabilities are unavailable keep their source links in the browser editor.
 
-For Node workspaces, Git uses the system credential helper. GitHub pull-request operations use GitHub CLI (`gh auth login`), unless an origin plugin supplies another provider. The pull-request view includes open, closed, and merged requests. Creation requires pushing the current commit first; merging includes the reviewed head commit and respects GitHub branch protections. Editing a file alone never starts a remote operation.
+For Node workspaces, Git uses the system credential helper. GitHub pull-request operations use GitHub CLI (`gh auth login`), unless an origin plugin supplies another provider. Creating a PR requires a pushed commit. Pushes and merges run when you choose them in the console.
 
-Node and browser workspaces require a clean working tree before **Pull (fast-forward)**. Commit or stash pending changes first; a pull fails if the histories have diverged instead of creating a merge commit. Stashing is available only through the Node server.
+Node and browser workspaces require a clean working tree before **Pull**. Commit or stash pending changes first. Pull uses fast-forward and stops if the histories have diverged. Stashing is available only through the Node server.
 
 ## History
 

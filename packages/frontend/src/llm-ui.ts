@@ -847,7 +847,7 @@ export const mountLlm = (editor: LlmEditor): void => {
         checkWorkspace();
         mountProviders();
         for (const host of document.querySelectorAll<HTMLElement>(
-            ".preview-pane.active .section-fold, .preview-pane.active .codeblk-head, .preview-pane.active article summary, .preview-pane.active .doc-title, .preview-pane.active [data-toc-target], .preview-pane.active .resource-download-tools, .preview-pane.active .res-file-page > h1, #nav-docs .nav-row",
+            ".preview-pane.active .section-fold, .preview-pane.active .codeblk-head, .preview-pane.active article:not(.git-page) summary, .preview-pane.active .doc-title, .preview-pane.active [data-toc-target], .preview-pane.active .resource-download-tools, .preview-pane.active .res-file-page > h1, #nav-docs .nav-row",
         )) {
             const parent = host.matches(".section-fold, [data-toc-target]")
                 ? host.parentElement

@@ -15,7 +15,8 @@ it("stages selected files, guards stale edits, commits and shows staged plus wor
     const run = async (input: Record<string, unknown>) =>
         driver.execute({ ...input, version: (await driver.state()).version });
     await run({ action: "stage", path: "a.md" });
-    await run({ action: "commit", message: "Initial" });
+    const created = await run({ action: "commit", message: "Initial" });
+    expect(created).toMatchObject({ ok: true, head: (await driver.state()).head });
     expect((await driver.state()).changes).toEqual([{ path: "b.md", index: "?", worktree: "?" }]);
     fs.writeFileSync(`${root}/a.md`, "two\n");
     const stale = await driver.state();
@@ -28,6 +29,13 @@ it("stages selected files, guards stale edits, commits and shows staged plus wor
     const diff = (await run({ action: "diff", path: "a.md" })) as { diff: string };
     expect(diff.diff).toContain("+three");
     expect(diff.diff).toContain("+four");
+    const preview = async (side: string) =>
+        ((await run({ action: "diff", path: "a.md", side })) as { diff: string }).diff;
+    expect(await preview("staged")).toContain("-one\n+three");
+    expect(await preview("staged")).not.toContain("four");
+    expect(await preview("unstaged")).toContain("-three\n+four");
+    expect(await preview("unstaged")).not.toContain("-one");
+    await expect(preview("other")).rejects.toThrow("Invalid Git diff side");
     expect(((await driver.execute({ action: "read" })) as GitState).localCapabilities).toEqual([]);
     await run({ action: "unstage", path: "a.md" });
     expect((await driver.state()).changes[0]?.index).toBe(" ");

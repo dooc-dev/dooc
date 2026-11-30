@@ -17,6 +17,7 @@ import {
     testDocumentVersionLayout,
     testDocumentVersionReader,
 } from "./document-versions.mjs";
+import { testGitConsole } from "./git-console.mjs";
 import { testTouchLinkPreviews } from "./link-preview-touch.mjs";
 import { testLlmCardTouch, testLlmChat } from "./llm.mjs";
 import { testEmptyManifestSettings, testManifestSettings } from "./manifest-settings.mjs";
@@ -119,6 +120,11 @@ function browserTest(name, run, options = {}) {
         assert.deepEqual(errors, [], "Browser scripts must not raise uncaught errors");
     });
 }
+
+browserTest(
+    "Git console commits the reviewed index and takes a document PR through review and merge",
+    (page) => testGitConsole(page, root, start),
+);
 
 for (const product of ["editor", "reader"])
     browserTest(

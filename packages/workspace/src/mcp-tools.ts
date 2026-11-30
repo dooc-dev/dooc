@@ -131,7 +131,7 @@ const definitions: Record<string, Omit<Tool, "run">> = {
     },
     git: {
         description:
-            "Git workflow in the repository containing this bundle. Read first; every other action except branches requires that state's version. diff/stage/unstage use path; commit uses message; branch creates and switches to branch; switch accepts stash=true to save dirty work in the single stash slot. Origin operations require an externally injected provider. createPr needs title/body/base/draft; updatePr needs number/title/body/revision; mergePr needs number/method/revision. PR revision must be JSON.stringify of the PR returned by read. Read again after each action.",
+            "Git workflow in the repository containing this bundle. Read first; every other action except branches requires that state's version. diff/stage/unstage use path; commit uses message; branch creates and switches to branch; switch accepts stash=true to save dirty work in the single stash slot. Use the origin capabilities returned by read. createPr needs title/body/base/draft; updatePr needs number/title/body/revision; mergePr needs number/method/revision. For updatePr and mergePr, revision must be JSON.stringify of the PR returned by read. prFiles and reviewPr take number, headCommit, base and baseCommit from that PR. prFiles accepts page, and reviewPr takes event and body. Read again after each action.",
         props: {
             action: {
                 ...str,
@@ -151,11 +151,31 @@ const definitions: Record<string, Omit<Tool, "run">> = {
                     "push",
                     "createPr",
                     "updatePr",
+                    "prFiles",
+                    "reviewPr",
                     "mergePr",
                 ],
             },
             version: str,
             path: str,
+            headCommit: str,
+            baseCommit: str,
+            page: { ...num, minimum: 1 },
+            event: { ...str, enum: ["COMMENT", "APPROVE", "REQUEST_CHANGES"] },
+            side: {
+                ...str,
+                enum: ["staged", "unstaged"],
+                description: "Limit a diff to one side of the index. Omit for both.",
+            },
+            includePullRequests: {
+                ...bool,
+                description:
+                    "Set to false to read local status without contacting a pull request provider.",
+            },
+            openPullRequestsOnly: {
+                ...bool,
+                description: "Limit the pull request list to open requests.",
+            },
             message: str,
             branch: str,
             stash: bool,

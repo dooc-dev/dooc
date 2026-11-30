@@ -33,9 +33,15 @@ export const loggedWorkspaceOps = <Session>(ops: WorkspaceOps<Session>): Workspa
                 const action = typeof input.action === "string" ? input.action : "";
                 const visible =
                     ["files", "git", "history", "workspaces"].includes(name) &&
-                    !["read", "list", "complete", "diff", "branches", "contribute"].includes(
-                        action,
-                    );
+                    ![
+                        "read",
+                        "list",
+                        "complete",
+                        "diff",
+                        "prFiles",
+                        "branches",
+                        "contribute",
+                    ].includes(action);
                 try {
                     const result = await operation(input, session);
                     if (name === "http" && result && typeof result === "object") {

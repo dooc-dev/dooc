@@ -10,7 +10,10 @@ export interface GitPullRequest {
     body: string;
     url: string;
     head: string;
+    /** Qualified source branch when the pull request comes from a fork. */
+    forkHead?: string;
     base: string;
+    baseCommit?: string;
     headCommit: string;
     draft: boolean;
     status: string;
@@ -23,10 +26,25 @@ export interface GitOriginState {
     pullRequests: GitPullRequest[];
 }
 
+export type GitReviewTarget = Pick<GitPullRequest, "number" | "headCommit" | "base" | "baseCommit">;
+export type GitReviewEvent = "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
+export interface GitReviewFiles {
+    files: {
+        path: string;
+        previousPath?: string;
+        additions: number;
+        deletions: number;
+        patch?: string;
+    }[];
+    nextPage?: number;
+    limited?: boolean;
+}
+
 export type GitOriginAction =
     | { action: "fetch" | "pull" | "push" }
     | { action: "createPr"; title: string; body: string; base: string; draft: boolean }
     | { action: "updatePr"; number: number; title: string; body: string; previous: GitPullRequest }
+    | ({ action: "reviewPr"; event: GitReviewEvent; body: string } & GitReviewTarget)
     | {
           action: "mergePr";
           number: number;
@@ -38,7 +56,8 @@ export type GitOriginAction =
 export interface GitOrigin {
     name: string;
     capabilities: readonly GitOriginAction["action"][];
-    read(context: GitContext): Promise<GitOriginState>;
+    read(context: GitContext, openOnly?: boolean): Promise<GitOriginState>;
+    readFiles?(context: GitContext, target: GitReviewTarget, page: number): Promise<GitReviewFiles>;
     execute(context: GitContext, request: GitOriginAction): Promise<void>;
 }
 
@@ -48,6 +67,13 @@ export interface GitChange {
     worktree: string;
 }
 
+export type GitDiffSide = "staged" | "unstaged";
+
+export const gitDiffSide = (side: unknown): GitDiffSide | undefined => {
+    if (side === undefined || side === "staged" || side === "unstaged") return side;
+    throw new Error("Invalid Git diff side");
+};
+
 export interface GitState {
     repo: string;
     branch: string;
@@ -56,11 +82,18 @@ export interface GitState {
     branches: string[];
     branchWorkspaces?: { manifest: string; unavailable: string[]; canCreate: boolean };
     changes: GitChange[];
+    scopedDiff?: boolean;
     localCapabilities?: string[];
     stash?: { id: string; label: string };
     upstream: string;
     ahead: number;
     behind: number;
-    origin?: GitOriginState & { name: string; capabilities: readonly GitOriginAction["action"][] };
+    pullRequestsLoaded?: false;
+    openPullRequestsOnly?: true;
+    origin?: GitOriginState & {
+        name: string;
+        capabilities: readonly GitOriginAction["action"][];
+        canReadFiles?: boolean;
+    };
     originError?: string;
 }

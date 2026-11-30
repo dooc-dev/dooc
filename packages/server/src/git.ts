@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { lstat, readFile, readlink, stat } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 import { manifestFile } from "../../engine/src/compiler/manifest.js";
+import { readGitOrigin, runGitReview } from "../../workspace/src/git-review.js";
 import type {
     GitChange,
     GitContext,
@@ -10,6 +11,7 @@ import type {
     GitOriginAction,
     GitState,
 } from "../../workspace/src/git-types.js";
+import { gitDiffSide } from "../../workspace/src/git-types.js";
 import { nativeGitOrigin } from "./git-origin.js";
 import { readWorkspaceSource } from "./workspace.js";
 
@@ -106,10 +108,13 @@ export const validateGitOrigin = (value: unknown): GitOrigin => {
         !origin.name.trim() ||
         typeof origin.read !== "function" ||
         typeof origin.execute !== "function" ||
+        (origin.readFiles !== undefined && typeof origin.readFiles !== "function") ||
         !Array.isArray(origin.capabilities) ||
         origin.capabilities.some(
             (action) =>
-                !["fetch", "pull", "push", "createPr", "updatePr", "mergePr"].includes(action),
+                !["fetch", "pull", "push", "createPr", "updatePr", "reviewPr", "mergePr"].includes(
+                    action,
+                ),
         )
     )
         throw new Error("Git origin requires a name, capabilities, read and execute handlers");
@@ -179,9 +184,29 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 hash.update(`deleted:${change.path}`);
             }
         }
+        const tracking =
+            upstream ||
+            (branch && head && remote
+                ? await git(root, [
+                      "show-ref",
+                      "--verify",
+                      "--quiet",
+                      `refs/remotes/origin/${branch}`,
+                  ]).then(
+                      () => `origin/${branch}`,
+                      () => "",
+                  )
+                : "");
         const counts =
-            upstream && head
-                ? (await git(root, ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]))
+            tracking && head
+                ? (
+                      await git(root, [
+                          "rev-list",
+                          "--left-right",
+                          "--count",
+                          upstream ? "HEAD...@{upstream}" : `HEAD...refs/remotes/origin/${branch}`,
+                      ])
+                  )
                       .trim()
                       .split(/\s+/)
                 : [];
@@ -199,6 +224,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 version: hash.digest("hex"),
                 branches: branches.trim().split("\n").filter(Boolean),
                 changes,
+                scopedDiff: true,
                 ...(stash
                     ? {
                           stash: {
@@ -207,7 +233,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                           },
                       }
                     : {}),
-                upstream,
+                upstream: tracking,
                 ahead: Number(counts[0] ?? 0),
                 behind: Number(counts[1] ?? 0),
             },
@@ -241,29 +267,23 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                         canCreate: await hasGitManifest(context.root, manifest, "HEAD"),
                     };
                 }
-                if (origin && input.action === "read") {
-                    try {
-                        state.origin = {
-                            ...(await origin.read(context)),
-                            name: origin.name,
-                            capabilities: origin.capabilities,
-                        };
-                    } catch (error) {
-                        state.origin = {
-                            name: origin.name,
-                            capabilities: origin.capabilities,
-                            url: "",
-                            defaultBranch: "",
-                            pullRequests: [],
-                        };
-                        state.originError =
-                            error instanceof Error ? error.message : "Origin unavailable";
-                    }
-                }
+                if (origin && input.action === "read")
+                    await readGitOrigin(
+                        state,
+                        origin,
+                        context,
+                        input.includePullRequests !== false,
+                        input.openPullRequestsOnly === true,
+                    );
                 return state;
             }
             if (input.version !== state.version)
                 throw new Error("Repository changed. Reload before continuing.");
+            if (input.action === "prFiles" || input.action === "reviewPr") {
+                if (getOrigin() !== configuredOrigin)
+                    throw new Error("Origin changed. Reload before continuing.");
+                return await runGitReview(origin, context, input);
+            }
             const stashChanges = async () => {
                 if (state.stash)
                     throw new Error("Stash is occupied. Restore it before stashing more changes.");
@@ -295,7 +315,9 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 const change = state.changes.find((item) => item.path === path);
                 if (!change) throw new Error("Changed file not found");
                 if (input.action === "diff") {
+                    const side = gitDiffSide(input.side);
                     if (change.index === "?") {
+                        if (side === "staged") return { diff: "" };
                         const absolute = join(context.root, path);
                         const stat = await lstat(absolute);
                         if (stat.size > 1024 * 1024) return { diff: "File too large to preview" };
@@ -304,7 +326,15 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                             : await readFile(absolute);
                         return { diff: data.includes(0) ? "Binary file" : data.toString("utf8") };
                     }
-                    const args = ["--no-ext-diff", "--no-textconv", "--", path];
+                    const args = ["--no-color", "--no-ext-diff", "--no-textconv", "--", path];
+                    if (side)
+                        return {
+                            diff: await git(context.root, [
+                                "diff",
+                                ...(side === "staged" ? ["--cached"] : []),
+                                ...args,
+                            ]),
+                        };
                     const [staged, working] = await Promise.all([
                         git(context.root, ["diff", "--cached", ...args]),
                         git(context.root, ["diff", ...args]),
@@ -338,6 +368,16 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 if (!state.changes.some((change) => ![" ", "?"].includes(change.index)))
                     throw new Error("No staged changes");
                 await git(context.root, ["commit", "--file=-"], message);
+                return {
+                    ok: true,
+                    head: await git(context.root, [
+                        "rev-parse",
+                        context.branch ? `refs/heads/${context.branch}` : "HEAD",
+                    ]).then(
+                        (value) => value.trim(),
+                        () => "",
+                    ),
+                };
             } else if (input.action === "switch" || input.action === "branch") {
                 const branch = text(input.branch, 256);
                 if (branch.startsWith("-") || branch.includes("\n"))
@@ -393,7 +433,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 } else if (input.action === "updatePr" || input.action === "mergePr") {
                     if (!Number.isSafeInteger(input.number) || Number(input.number) < 1)
                         throw new Error("Invalid pull request number");
-                    const previous = (await origin.read(context)).pullRequests.find(
+                    const previous = (await origin.read(context, true)).pullRequests.find(
                         (pr) => pr.number === input.number,
                     );
                     if (!previous || JSON.stringify(previous) !== input.revision)

@@ -513,7 +513,8 @@ export const nodeWorkspaceOperations = async (
                 const reading =
                     (name === "http" && input.method === "GET") ||
                     (name === "files" && ["read", "complete"].includes(String(input.action))) ||
-                    (name === "git" && ["read", "branches", "diff"].includes(String(input.action)));
+                    (name === "git" &&
+                        ["read", "branches", "diff", "prFiles"].includes(String(input.action)));
                 const active = reads.get(id) ?? new Set<Promise<unknown>>();
                 reads.set(id, active);
                 // Reads share a snapshot between writes; slow remote Git reads do not hold up navigation.

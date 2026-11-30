@@ -3,7 +3,8 @@ import { createTwoFilesPatch } from "diff";
 import git from "isomorphic-git";
 import http from "isomorphic-git/http/web";
 import { createHash, fs } from "./browser-host.js";
-import type { GitOriginAction, GitState } from "./git-types.js";
+import { readGitOrigin, runGitReview } from "./git-review.js";
+import { type GitOriginAction, type GitState, gitDiffSide } from "./git-types.js";
 import { createGithubOrigin, githubFetch, githubRepository } from "./github.js";
 
 export interface BrowserGitOptions {
@@ -36,11 +37,19 @@ export const createBrowserGit = (
         ((await git.getConfig({ fs, dir: root, path: "remote.origin.url" })) as
             | string
             | undefined) ?? options.url;
-    const base = async (file: string, ref = "HEAD"): Promise<string | null> => {
+    const committedBlob = async (file: string, ref: string) => {
         try {
             const oid = await git.resolveRef({ fs, dir: root, ref });
             const { blob } = await git.readBlob({ fs, dir: root, oid, filepath: file });
-            return new TextDecoder("utf-8", { fatal: true }).decode(blob);
+            return Buffer.from(blob);
+        } catch {
+            return null;
+        }
+    };
+    const base = async (file: string, ref = "HEAD"): Promise<string | null> => {
+        const blob = await committedBlob(file, ref);
+        try {
+            return blob && new TextDecoder("utf-8", { fatal: true }).decode(blob);
         } catch {
             return null;
         }
@@ -81,6 +90,7 @@ export const createBrowserGit = (
         }
         return {
             localCapabilities: [],
+            scopedDiff: true,
             repo: label,
             branch,
             head,
@@ -137,31 +147,19 @@ export const createBrowserGit = (
                   repository,
                   githubFetch(() => options.token),
                   sync,
+                  !!options.token,
               )
             : undefined;
         if (input.action === "read" || input.action === "branches") {
-            if (origin && input.action === "read") {
-                try {
-                    current.origin = {
-                        ...(await origin.read({
-                            root,
-                            branch: current.branch,
-                            head: current.head,
-                        })),
-                        name: origin.name,
-                        capabilities: origin.capabilities,
-                    };
-                } catch (error) {
-                    current.originError = String(error);
-                    current.origin = {
-                        name: origin.name,
-                        capabilities: origin.capabilities,
-                        url: "",
-                        defaultBranch: "",
-                        pullRequests: [],
-                    };
-                }
-            } else if (url)
+            if (origin && input.action === "read")
+                await readGitOrigin(
+                    current,
+                    origin,
+                    { root, branch: current.branch, head: current.head },
+                    input.includePullRequests !== false,
+                    input.openPullRequestsOnly === true,
+                );
+            else if (url)
                 current.origin = {
                     url,
                     defaultBranch: "",
@@ -173,6 +171,12 @@ export const createBrowserGit = (
         }
         if (input.version !== current.version)
             throw new Error("Repository changed. Reload before continuing.");
+        if (input.action === "prFiles" || input.action === "reviewPr")
+            return runGitReview(
+                origin,
+                { root, branch: current.branch, head: current.head },
+                input,
+            );
         const path = typeof input.path === "string" ? input.path : "";
         if (["diff", "stage", "unstage"].includes(String(input.action))) {
             if (!current.changes.some((c) => c.path === path))
@@ -184,9 +188,7 @@ export const createBrowserGit = (
             } else if (input.action === "unstage")
                 await git.resetIndex({ fs, dir: root, filepath: path });
             else {
-                const data = fs.existsSync(`${root}/${path}`)
-                    ? Buffer.from(fs.readFileSync(`${root}/${path}`) as Uint8Array)
-                    : Buffer.alloc(0);
+                const side = gitDiffSide(input.side);
                 const staged = (
                     await git.walk({
                         fs,
@@ -202,33 +204,35 @@ export const createBrowserGit = (
                     })
                 ).find(Boolean) as Uint8Array | undefined;
                 const index = staged ? Buffer.from(staged) : Buffer.alloc(0);
-                const head = (await base(path)) ?? "";
+                const head =
+                    side === "unstaged"
+                        ? index
+                        : ((await committedBlob(path, "HEAD")) ?? Buffer.alloc(0));
+                const data =
+                    side === "staged"
+                        ? index
+                        : fs.existsSync(`${root}/${path}`)
+                          ? Buffer.from(fs.readFileSync(`${root}/${path}`) as Uint8Array)
+                          : Buffer.alloc(0);
+                if ([head, index, data].some((blob) => blob.includes(0)))
+                    return { diff: "Binary file" };
+                if (Math.max(data.length, index.length, head.length) > 1024 * 1024)
+                    return { diff: "File too large to preview" };
+                const patch = (from: typeof index, to: typeof index, a: string, b: string) =>
+                    from.equals(to)
+                        ? ""
+                        : createTwoFilesPatch(
+                              path,
+                              path,
+                              from.toString("utf8"),
+                              to.toString("utf8"),
+                              a,
+                              b,
+                          );
                 return {
                     diff:
-                        data.includes(0) || index.includes(0)
-                            ? "Binary file"
-                            : Math.max(data.length, index.length, head.length) > 1024 * 1024
-                              ? "File too large to preview"
-                              : (head === index.toString("utf8")
-                                    ? ""
-                                    : createTwoFilesPatch(
-                                          path,
-                                          path,
-                                          head,
-                                          index.toString("utf8"),
-                                          "HEAD",
-                                          "Index",
-                                      )) +
-                                (index.equals(data)
-                                    ? ""
-                                    : createTwoFilesPatch(
-                                          path,
-                                          path,
-                                          index.toString("utf8"),
-                                          data.toString("utf8"),
-                                          "Index",
-                                          "Working tree",
-                                      )),
+                        patch(head, index, "HEAD", "Index") +
+                        patch(index, data, "Index", "Working tree"),
                 };
             }
         } else if (input.action === "commit") {
@@ -240,13 +244,25 @@ export const createBrowserGit = (
                 throw new Error("Enter a commit message");
             if (!current.changes.some((c) => ![" ", "?"].includes(c.index)))
                 throw new Error("No staged changes");
-            await git.commit({ fs, dir: root, message: input.message, author: options.author });
+            const head = await git.commit({
+                fs,
+                dir: root,
+                message: input.message,
+                author: options.author,
+            });
+            return { ok: true, head };
         } else if (["fetch", "pull", "push"].includes(String(input.action)))
             await sync(input.action as "fetch" | "pull" | "push");
         else if (origin && ["createPr", "updatePr", "mergePr"].includes(String(input.action))) {
-            const previous = (
-                await origin.read({ root, branch: current.branch, head: current.head })
-            ).pullRequests.find((pr) => pr.number === input.number);
+            const previous =
+                input.action === "createPr"
+                    ? undefined
+                    : (
+                          await origin.read(
+                              { root, branch: current.branch, head: current.head },
+                              true,
+                          )
+                      ).pullRequests.find((pr) => pr.number === input.number);
             if (
                 input.action !== "createPr" &&
                 (!previous || JSON.stringify(previous) !== input.revision)

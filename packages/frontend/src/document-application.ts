@@ -141,6 +141,7 @@ import { deferredFigureHtml, mountFigurePreviews } from "./figure-preview.js";
 import { type FilePreviewResults, fileReferences } from "./file-references.js";
 import { mountFontPickers } from "./font-picker.js";
 import { createFontSettings } from "./font-settings.js";
+import { GIT_CSS } from "./git-style.js";
 import { translate } from "./i18n.js";
 import { jsonSchemaHtml } from "./json-schema.js";
 import { loadPreviewScript } from "./lazy-preview.js";
@@ -1961,41 +1962,6 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
   .manifest-paths button { width: 44px; }
   .manifest-schema-link { display: inline-flex; align-items: center; }
 }
-.git-page { padding-top: 8px; font: 12px/1.55 var(--font-sans); }
-.git-page > #git-manager { max-width: 880px; margin-inline: auto; }
-.git-toolbar { gap: 8px; padding-block: 6px; }
-.git-toolbar > :last-child { margin-left: auto; }
-.git-controls > section { padding: 4px 0; }
-.git-page .resource-tabs { margin: 12px 0; padding: 0; }
-.git-controls { min-width: 0; margin: 0; padding: 0; border: 0; }
-.git-toolbar, .git-actions, .git-branches { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 30px; }
-.git-toolbar { border-bottom: 1px solid var(--c-line); margin: 4px 0 8px; padding-inline: 6px; }
-.git-toolbar strong { font-size: 13px; font-weight: 500; }
-.git-branches { gap: 12px; margin-bottom: 8px; }
-.git-branches > form { flex: 1; }
-.git-branches input { width: 150px; flex: 1; }
-.git-actions { margin: 6px 0; }
-.git-page :is(input:not([type=checkbox]), textarea, select) { box-sizing: border-box; min-width: 0; max-width: 100%; border: 1px solid var(--c-line); border-radius: 4px; padding: 4px 8px; background: var(--c-bg1); color: var(--c-fg); font: inherit; }
-.git-page :is(input:not([type=checkbox]), select) { height: 28px; }
-.git-branches :is(input, select), .git-actions select { border-color: transparent; background: transparent; }
-.git-page :is(input, textarea, select):focus-visible { outline: 1px solid var(--c-fg-muted); outline-offset: -1px; }
-.git-page select:focus-visible { outline: none; background: var(--c-raised); }
-.git-page select option { background: var(--c-bg1); color: var(--c-fg); }
-.git-page .git-text-button { width: auto; padding: 0 8px; font: inherit; }
-.git-page .pbtn:disabled { opacity: .45; cursor: default; }
-.git-page .pbtn:disabled:hover { background: transparent; color: var(--c-fg-muted); }
-.git-page .resource-item > summary .pbtn { width: 24px; height: 24px; }
-.git-field { display: flex; flex-direction: column; gap: 4px; color: var(--c-fg-muted); }
-.git-field textarea { resize: vertical; }
-.git-form { display: flex; flex-direction: column; gap: 8px; }
-.git-form > button { align-self: flex-start; }
-.git-commit { margin: 10px 0 18px; }
-.git-commit textarea { height: 54px; }
-.git-caption, .git-notice { margin: 6px 0; font-size: 11px; color: var(--c-fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.git-notice:empty { display: none; }
-.git-status { width: 2ch; flex: none; white-space: pre; color: var(--c-fg-muted); }
-.git-diff { max-height: 320px; overflow: auto; padding: 8px; background: var(--c-surface); font: 11px/1.6 var(--editor-font, ${MONO_FONT}); }
-.git-checkbox { display: flex; align-items: center; gap: 6px; }
 .resource-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--doc-border); margin-bottom: 18px; }
 .resource-tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 9px 15px; color: var(--doc-fg-3); text-decoration: none; white-space: nowrap; font-size: 13px; border-bottom: 2px solid transparent; }
 .resource-tabs a svg, .resource-item > summary > svg { flex: none; width: 15px; height: 15px; }
@@ -2442,6 +2408,7 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
     // (autosave / correspondence display / fm visibility) are gathered in the header gear's
     // menu. Width is drag-resizable.
     const EDIT_CSS = `
+${GIT_CSS}
 body.line-wrap-off .cm-content { white-space: pre; }
 a.file-editor-title { color: inherit; text-decoration: none; }
 a.file-editor-title:hover { color: var(--c-accent); text-decoration: underline; }

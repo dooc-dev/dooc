@@ -22,10 +22,11 @@ const repository = async (root) => {
     return match[1];
 };
 
-const fields = "number,title,body,url,headRefName,baseRefName,headRefOid,isDraft,mergeStateStatus,reviewDecision";
+const fields = "number,title,body,url,headRefName,baseRefName,headRefOid,isCrossRepository,headRepositoryOwner,isDraft,mergeStateStatus,reviewDecision";
 const pullRequest = (pr) => ({
     number: pr.number, title: pr.title, body: pr.body, url: pr.url,
     head: pr.headRefName, base: pr.baseRefName, headCommit: pr.headRefOid,
+    ...(pr.isCrossRepository ? { forkHead: `${pr.headRepositoryOwner?.login ?? "?"}:${pr.headRefName}` } : {}),
     draft: pr.isDraft, status: [pr.mergeStateStatus, pr.reviewDecision].filter(Boolean).join(" · "),
 });
 

@@ -141,7 +141,8 @@ describe("local Git workflow", () => {
         await act("unstage", { path: "first.txt" });
         expect(readFileSync(join(root, "first.txt"), "utf8")).toBe("first\n");
         await act("stage", { path: "first.txt" });
-        await act("commit", { message: "First\n\nBody with `literal` $(text)" });
+        const created = await act("commit", { message: "First\n\nBody with `literal` $(text)" });
+        expect(created).toMatchObject({ ok: true, head: git("rev-parse", "HEAD").trim() });
         expect(git("show", "--format=%B", "--no-patch")).toContain("$(text)");
         expect(git("ls-tree", "--name-only", "HEAD").trim()).toBe("first.txt");
         await act("branch", { branch: "docs/topic" });
@@ -149,6 +150,9 @@ describe("local Git workflow", () => {
         await expect(act("switch", { branch: "main" })).rejects.toThrow("Commit changes");
         await act("stage", { path: "second.txt" });
         await act("commit", { message: "Second" });
+        git("remote", "add", "origin", root);
+        git("update-ref", "refs/remotes/origin/docs/topic", "main");
+        expect(await read()).toMatchObject({ upstream: "origin/docs/topic", ahead: 1, behind: 0 });
         await act("switch", { branch: "main" });
         expect((await read()).branch).toBe("main");
         await expect(act("commit", { message: "Nothing" })).rejects.toThrow("No staged");
@@ -172,6 +176,14 @@ describe("local Git workflow", () => {
         expect(await act("diff", { path })).toEqual({ diff: expect.stringContaining("+another") });
         await act("stage", { path });
         writeFileSync(join(root, path), "working\n");
+        const patch = async (side?: string) =>
+            ((await act("diff", { path, side })) as { diff: string }).diff;
+        expect(await patch("staged")).toContain("-initial\n+another");
+        expect(await patch("staged")).not.toContain("+working");
+        expect(await patch("unstaged")).toContain("-another\n+working");
+        expect(await patch("unstaged")).not.toContain("-initial");
+        expect(await patch()).toContain("+working");
+        await expect(patch("other")).rejects.toThrow("Invalid Git diff side");
         await act("unstage", { path });
         expect(readFileSync(join(root, path), "utf8")).toBe("working\n");
         expect((await read()).changes[0]?.index).toBe(" ");
@@ -266,7 +278,7 @@ describe("local Git workflow", () => {
 });
 
 it("delegates origin actions without credentials, validates PR revisions and supports revocation", async () => {
-    const { root, connect, act, read } = fixture();
+    const { root, connect, act, read, handle } = fixture();
     writeFileSync(join(root, "a"), "a");
     await act("stage", { path: "a" });
     await act("commit", { message: "Initial" });
@@ -292,6 +304,11 @@ it("delegates origin actions without credentials, validates PR revisions and sup
         execute: vi.fn(async () => {}),
     };
     connect(origin);
+    expect(await handle({ action: "read", includePullRequests: false })).toMatchObject({
+        pullRequestsLoaded: false,
+        origin: { name: origin.name, capabilities: origin.capabilities },
+    });
+    expect(origin.read).not.toHaveBeenCalled();
     expect((await read()).origin?.name).toBe("Injected origin");
     for (const action of ["fetch", "push", "pull"]) await act(action);
     await act("createPr", { title: "New", body: "Body", base: "main", draft: true });
@@ -306,6 +323,17 @@ it("delegates origin actions without credentials, validates PR revisions and sup
         expect.objectContaining({ root, branch: "main", head: expect.any(String) }),
         { action: "mergePr", number: 7, method: "squash", previous: pr },
     );
+    expect(origin.execute).toHaveBeenCalledTimes(6);
+    const target = { number: pr.number, headCommit: pr.headCommit, base: pr.base };
+    await expect(act("prFiles", { ...target, page: 0 })).rejects.toThrow("file page");
+    await expect(act("prFiles", { ...target, headCommit: "" })).rejects.toThrow("revision");
+    await expect(act("reviewPr", { ...target, event: "APPROVE", body: "" })).rejects.toThrow(
+        "unavailable",
+    );
+    connect({ ...origin, capabilities: [...origin.capabilities, "reviewPr"] });
+    await expect(
+        act("reviewPr", { ...target, event: "REQUEST_CHANGES", body: "  " }),
+    ).rejects.toThrow("review comment");
     expect(origin.execute).toHaveBeenCalledTimes(6);
     for (const input of [
         { number: -1 },
