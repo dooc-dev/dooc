@@ -83,6 +83,7 @@ import {
     parseFormatQuery,
 } from "../../engine/src/core/format-collections.js";
 import {
+    fenceFormat,
     fileFormat,
     isReferenceLibrary,
     REFERENCE_LIBRARIES,
@@ -898,22 +899,19 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
 
     /** Renders only the requested doc, not every doc in site.entries. */
     const renderEntryHtml = (site: Site, entry: Entry): { html: string; errors: string[] } => {
-        if (entry.library || entry.format) {
-            if (
-                entry.format &&
-                (entry.format.includes("/") || Object.hasOwn(FORMAT_TRAITS, entry.format))
-            )
-                return {
-                    html: `<article class="res-page resource-library">${renderFormatCollection(site, entry.format)}</article>`,
-                    errors: [...site.errors, ...entry.errors],
-                };
+        if (entry.format)
+            return {
+                html: `<article class="res-page resource-library">${renderFormatCollection(site, entry.format, "", docDisplayName(entry.frontmatter, entry.id))}</article>`,
+                errors: [...site.errors, ...entry.errors],
+            };
+        if (entry.library) {
             const index = resourceIndex(
                 site.root ?? root,
                 site.filePaths ?? filesSnapshot(site.root ?? root).files.map((item) => item.path),
                 site.previews?.domains,
             );
             return {
-                html: `<article class="res-page resource-library subformat-page">${entry.format ? formatPageHtml(index, entry.format, docDisplayName(entry.frontmatter, entry.id), formatPreview(site, index.files?.map((item) => item.file) ?? [])) : libraryPageHtml(index, entry.library ?? "", docDisplayName(entry.frontmatter, entry.id))}</article>`,
+                html: `<article class="res-page resource-library subformat-page">${libraryPageHtml(index, entry.library, docDisplayName(entry.frontmatter, entry.id))}</article>`,
                 errors: [...site.errors, ...entry.errors],
             };
         }
@@ -2195,6 +2193,8 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .format-preview :is(img, video, iframe):not(.resource-modal *) { max-width: 100%; max-height: 220px; object-fit: contain; }
 .format-card > .format-preview { display: grid; flex: 1; align-items: center; min-height: 180px; padding: 12px; box-sizing: border-box; background: var(--doc-bg-2); }
 .format-card > .format-preview .fig > :is(img, iframe) { margin-inline: auto; }
+.format-card > .format-preview:has(.fig > :is(img, iframe[data-doc-figure-frame="svg"])) { container-type: size; grid-template-columns: minmax(0, 1fr); }
+.format-card > .format-preview .fig > :is(img, iframe[data-doc-figure-frame="svg"]):not(.resource-modal *) { max-height: 100cqh; }
 .format-card > .format-preview:has(video) { display: block; min-height: 0; max-height: none; padding: 0; overflow: visible; }
 .format-card > .format-preview .video-player > video:not(.resource-modal *) { height: 180px; border-radius: 0; }
 .format-card .video-controls:not(.resource-modal *) { flex-wrap: wrap; padding: 6px 10px; gap: 4px; border-top: 1px solid var(--c-line); }
@@ -3262,12 +3262,23 @@ body.edit .nav-row { cursor: grab; }
         };
     };
 
-    const renderFormatCollection = (site: Site, selector: string, query = ""): string => {
-        const collection = readFormatCollection(
-            site.root ?? root,
-            selector,
-            parseFormatQuery(query),
-        );
+    const renderFormatCollection = (
+        site: Site,
+        selector: string,
+        query = "",
+        title = selector,
+    ): string => {
+        const project = site.root ?? root;
+        const alias = selector && fenceFormat(selector);
+        if (!query && site.subformats?.some(({ ext }) => ext === selector || ext === alias)) {
+            const files = site.filePaths ?? filesSnapshot(project).files.map((item) => item.path);
+            const index = resourceIndex(project, files, site.previews?.domains);
+            const format = index.formats?.includes(selector) ? selector : alias;
+            if (index.subformats.some(({ ext }) => ext === format))
+                return `<div class="subformat-page">${formatPageHtml(index, format, title)}</div>`;
+        }
+        const options = parseFormatQuery(query);
+        const collection = readFormatCollection(project, selector, options);
         const missing = collection.records
             .filter((record) =>
                 record.preview?.some(
@@ -3277,9 +3288,9 @@ body.edit .nav-row { cursor: grab; }
             .map((record) => record.file);
         const figures = new Map(site.ctx.figures);
         if (missing.length)
-            for (const figure of loadFigures(join(site.root ?? root, "figures"), missing).figures)
+            for (const figure of loadFigures(join(project, "figures"), missing).figures)
                 figures.set(figure.name, figure);
-        return blocksHtml([formatCollectionBlock(collection, parseFormatQuery(query))], {
+        return blocksHtml([formatCollectionBlock(collection, options)], {
             ...site.ctx,
             figures,
             figurePreview: figureFrameHtml,
@@ -3336,14 +3347,7 @@ body.edit .nav-row { cursor: grab; }
             }
             choices.add(selector);
             const navigation = `<nav class="format-navigation" aria-label="Format collections" data-i18n-aria-label="Format collections"><label><span data-i18n="Collection">Collection</span><select data-format-path>${[...choices].map((value) => `<option value="${escapeHtml(value)}"${value === selector ? " selected" : ""}${value ? "" : ' data-i18n="All formats"'}>${escapeHtml(value || "All formats")}</option>`).join("")}</select></label><code>format/${escapeHtml(selector || "all")}</code></nav>`;
-            const registered = !query && site.subformats?.some((format) => format.ext === selector);
-            const content = registered
-                ? formatPageHtml(
-                      resourceIndex(site.root ?? root, files, site.previews?.domains),
-                      selector,
-                      selector,
-                  )
-                : renderFormatCollection(site, selector, query);
+            const content = renderFormatCollection(site, selector, query);
             return {
                 title: "Format",
                 main: `<article class="res-page resource-library resource-results">${navigation}${content}</article>`,

@@ -528,7 +528,7 @@ const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
                         (name) => b.subformat?.fields.filter((field) => field.name === name) ?? [],
                     ) ?? b.subformat.fields;
                 const previews = b.subformat.resource
-                    ? `<template data-format-previews>${b.subformat.records.map((record) => `<div data-format-preview="${escapeHtml(JSON.stringify(record.data))}">${blocksHtml(record.preview ?? [], ctx)}</div>`).join("")}</template>`
+                    ? `<template data-format-previews>${b.subformat.records.map((record) => `<div data-format-preview="${escapeHtml(JSON.stringify(record.data))}">${blocksHtml(record.preview ?? [], ctx)}<a class="resource-source" href="/_files/file/${encodeURIComponent(record.file)}">${escapeHtml(record.file)}</a></div>`).join("")}</template>`
                     : "";
                 const collection = b.subformat.resource
                     ? {

@@ -640,7 +640,8 @@ document:
         ...[...(bundle.files?.values() ?? [])].map((file) => file.toString()),
     ].join("\n");
     expect(html).toContain('data-route="svg"');
-    expect(html).toContain('data-resource-group="svg"');
+    for (const format of ["svg", "mermaid", "ts", "bin"])
+        expect(html).toContain(`data-subformat-embed="format/${format}"`);
     if (split)
         expect(
             [...(bundle.files ?? [])].some(

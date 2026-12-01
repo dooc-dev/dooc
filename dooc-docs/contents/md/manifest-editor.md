@@ -76,7 +76,10 @@ not move or copy the source files. The built-in traits are `media`, `images`,
 
 The **Collection** picker exposes groups and their extensions. `media/svg`
 selects SVG files within Media; `media/images` selects the overlap of those
-traits. The corresponding editor route is `/_format/media/images`. Existing
+traits. A page with a single extension, such as `format: svg` or `format: csv`,
+has the same Grid, List, and Table views. Grid cards fit SVGs and raster images
+within the preview area while preserving their proportions.
+The corresponding editor route for `media/images` is `/_format/media/images`. Existing
 registered Subformats keep their record controls.
 
 Reuse a semantic collection in any document:

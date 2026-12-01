@@ -18,7 +18,6 @@ import { walkBlocks } from "../../engine/src/core/blocks.js";
 import { selectCodeGrammars } from "../../engine/src/core/code-grammars.js";
 import { parseVersionConfig } from "../../engine/src/core/document-version.js";
 import { isSkillFile } from "../../engine/src/core/files.js";
-import { FORMAT_TRAITS } from "../../engine/src/core/format-collections.js";
 import { fenceFormat } from "../../engine/src/core/formats.js";
 import { type PreviewSettings, parsePreviewSettings } from "../../engine/src/core/previewers.js";
 import type { PublishOutput } from "../../frontend/src/document-application.js";
@@ -204,12 +203,14 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
                 `data:application/octet-stream;base64,${(downloadSources?.get(name) ?? data).toString("base64")}`,
             ]),
         );
-    const formats = new Set(
-        compiled.docs.flatMap((doc) => (doc.format ? [doc.format, fenceFormat(doc.format)] : [])),
-    );
-    const collected = formats.size
+    const formats = new Set(compiled.docs.flatMap((doc) => (doc.format ? [doc.format] : [])));
+    const registered = new Set(compiled.subformats?.map(({ ext }) => ext));
+    const recordFormats = [...formats]
+        .flatMap((format) => [format, fenceFormat(format)])
+        .filter((format) => registered.has(format));
+    const collected = recordFormats.length
         ? resourceIndex(root, [...linkable])
-              .codeblocks.filter((item) => formats.has(item.format))
+              .codeblocks.filter((item) => recordFormats.includes(item.format))
               .flatMap(
                   (item) =>
                       parseContentSource(item.language, item.content, item.source.file)?.blocks ?? [
@@ -221,15 +222,15 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
                       ],
               )
         : [];
-    const traitBlocks = [...formats].flatMap((selector) =>
-        selector.includes("/") || Object.hasOwn(FORMAT_TRAITS, selector)
-            ? readFormatCollection(root, selector).records.flatMap((record) => record.preview ?? [])
-            : [],
-    );
+    const formatBlocks = [...formats]
+        .filter((selector) => !registered.has(selector))
+        .flatMap((selector) =>
+            readFormatCollection(root, selector).records.flatMap((record) => record.preview ?? []),
+        );
     const blocks = walkBlocks([
         ...site.entries.flatMap((entry) => entry.blocks),
         ...collected,
-        ...traitBlocks,
+        ...formatBlocks,
     ]);
     const code = blocks.flatMap((block) =>
         block.type === "code" && block.lang !== "mermaid" && !block.unavailable && !block.subformat

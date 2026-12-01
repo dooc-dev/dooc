@@ -99,6 +99,29 @@ it("refreshes collections and unsaved code previews while preserving virtual ref
     expect(rebaseFileLinks(source, "child/dooc.yaml")).toBe(source);
 });
 
+it("uses fence aliases when a Format page has no matching literal extension", () => {
+    const { root, write } = fixture();
+    write("dooc.yaml", "document: {format: typescript}\n");
+    expect(readFormatCollection(root, "typescript").records.map((record) => record.file)).toEqual([
+        "guide.md",
+        "src/example.ts",
+    ]);
+    write(
+        "dooc.yaml",
+        "json_subformats: [{ext: ts, format: json, schema: record.schema.json}]\ndocument: {format: typescript}\n",
+    );
+    write("record.schema.json", '{"type":"object","properties":{"title":{"type":"string"}}}');
+    write("src/example.ts", '{"title":"Sample"}');
+    const tool = () =>
+        resourcesMain({ ...siteFrom(compileSite(root)), root }, "_format/typescript")?.main;
+    expect(tool()).toContain('data-subformat-page="ts"');
+    write("literal.typescript", "literal extension");
+    expect(readFormatCollection(root, "typescript").records.map((record) => record.file)).toEqual([
+        "literal.typescript",
+    ]);
+    expect(tool()).toContain('data-subformat-embed="format/typescript"');
+});
+
 it("exports selected assets and renders trait pages and parameterized tool routes", async () => {
     const { root, write } = fixture();
     const entries = exportEntries(root).map((entry) => entry.name);

@@ -12,18 +12,21 @@ window.testFormatGallery = async () => {
         new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const figures = new Map();
     const downloads = new Map();
+    const portrait = document.createElement("canvas");
+    portrait.width = 200;
+    portrait.height = 2000;
     const records = [
         "assets/a.svg",
-        "assets/b.svg",
+        "assets/b.png",
         "assets/c.svg",
         "assets/d.svg",
         "movies/demo.webm",
     ].map((file, index) => {
-        const video = file.endsWith("webm");
+        const format = file.split(".").at(-1);
         const data = {
             file,
             folder: file.split("/")[0],
-            format: video ? "webm" : "svg",
+            format,
             traits: ["media"],
             kind: "file",
             line: 1,
@@ -32,10 +35,13 @@ window.testFormatGallery = async () => {
         figures.set(name, {
             name,
             file,
-            kind: video ? "video" : "svg",
-            markup: video
-                ? '<video data-dooc-video controls preload="none" aria-label="Demo video"></video>'
-                : '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 140"><rect x="20" y="20" width="160" height="100" fill="teal"/></svg>',
+            kind: format === "webm" ? "video" : format === "png" ? "image" : "svg",
+            markup:
+                format === "webm"
+                    ? '<video data-dooc-video controls preload="none" aria-label="Demo video"></video>'
+                    : format === "png"
+                      ? `<img src="${portrait.toDataURL()}" alt="Portrait">`
+                      : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${index === 0 ? "200 2000" : "2000 200"}"><rect width="100%" height="100%" fill="teal"/></svg>`,
         });
         downloads.set(file, `data:text/plain,${encodeURIComponent(file)}`);
         return {
@@ -85,6 +91,25 @@ window.testFormatGallery = async () => {
     try {
         await tick();
         assert(cards().length === 5, "Grid defaults show up to columns times rows");
+        await root.querySelector(".format-preview img").decode();
+        for (const media of root.querySelectorAll(
+            '.format-preview :is(img, iframe[data-doc-figure-frame="svg"])',
+        )) {
+            const preview = media.closest(".format-preview");
+            const box = media.getBoundingClientRect();
+            const frame = preview.getBoundingClientRect();
+            assert(
+                preview.scrollWidth === preview.clientWidth &&
+                    preview.scrollHeight === preview.clientHeight &&
+                    box.width > 0 &&
+                    box.height > 0 &&
+                    box.left >= frame.left &&
+                    box.right <= frame.right &&
+                    box.top >= frame.top &&
+                    box.bottom <= frame.bottom,
+                "The whole image fits in its card without scrolling",
+            );
+        }
         assert(
             root.querySelectorAll(".format-card-header [data-resource-expand]").length === 5,
             "Every expansion action belongs to its card header",

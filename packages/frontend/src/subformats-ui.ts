@@ -706,7 +706,12 @@ const openRecord = async (
         )
         .join("")}</dl>`;
     const preview = state.previews.get(JSON.stringify(record.data));
-    if (preview) content.prepend(preview.cloneNode(true));
+    if (preview) {
+        const element = preview.cloneNode(true) as HTMLElement;
+        const source = element.querySelector(":scope > a.resource-source");
+        if (source) content.querySelector(".subformat-detail-path")?.replaceChildren(source);
+        content.prepend(element);
+    }
     try {
         await showDialog(title, content, [{ value: "", label: t("Close") }]);
     } finally {
@@ -1889,6 +1894,10 @@ const render = (
                     }
                 }
                 if (collection.resource) {
+                    const link = element.querySelector(
+                        ":scope > a.resource-source:not(:only-child)",
+                    );
+                    if (link) card.querySelector(".subformat-card-details")?.append(link);
                     for (const source of element.querySelectorAll<HTMLElement>(
                         ".downloadable-resource",
                     )) {

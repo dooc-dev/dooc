@@ -6,7 +6,7 @@ import {
     inFormatFolder,
     matchesFormat,
 } from "../core/format-collections.js";
-import { fileFormat } from "../core/formats.js";
+import { fenceFormat, fileFormat } from "../core/formats.js";
 import {
     matchesSubformatRecord,
     type SubformatCollection,
@@ -31,6 +31,13 @@ export const readFormatCollection = (
     validateSubformatOptions(options, FORMAT_META_FIELDS);
     const paths = projectFiles(root).map((file) => file.path);
     const index = resourceIndex(root, paths);
+    const alias = selector && fenceFormat(selector);
+    const match =
+        alias !== selector &&
+        !index.formats?.includes(selector) &&
+        !paths.some((file) => fileFormat(file) === selector)
+            ? alias
+            : selector;
     const records: SubformatRecord[] = [];
     const add = (
         file: string,
@@ -42,7 +49,7 @@ export const readFormatCollection = (
         const traits = formatTraits(format);
         if (inline && !traits.includes("codes")) traits.push("codes");
         if (
-            !matchesFormat(format, selector, traits) ||
+            !matchesFormat(format, match, traits) ||
             (options.folder && !inFormatFolder(file, options.folder))
         )
             return;
