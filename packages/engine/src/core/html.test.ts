@@ -176,10 +176,15 @@ describe("blocksHtml", () => {
         const blocks = toBlocks(parseDoc(source).root, source).blocks;
         const output = docHtml({ title: "Manifest title" }, blocks, [], {
             ...CTX,
-            pageDownload: { file: "guide.md", href: "data:text/plain,Guide" },
+            pageDownload: {
+                file: "guide.md",
+                href: "data:text/plain,Guide",
+                htmlHref: "/api/download?page=%2Fguide",
+            },
         });
         expect(output).toContain('<h1 id="authored-heading">Authored heading</h1>');
         expect(output).toContain('download="guide.md"');
+        expect(output).toContain('href="/api/download?page=%2Fguide" download="guide.html"');
         expect(output).not.toContain("Manifest title");
     });
 

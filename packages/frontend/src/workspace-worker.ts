@@ -152,7 +152,7 @@ const configure = async () => {
         for (const file of files)
             base.set(file, await driver.base(prefix ? `${prefix}/${file}` : file));
     }
-    app.configure({ workspace: source, downloads: true });
+    app.configure({ workspace: source, downloads: !readOnly });
 };
 
 const initialize = async (input: Record<string, unknown>) => {

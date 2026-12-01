@@ -107,6 +107,7 @@ import {
     blocksHtml,
     docHtml,
     escapeHtml,
+    pageHtmlFilename,
     type RenderCtx,
     resourceDownloadHtml,
     termsHtml,
@@ -779,11 +780,78 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             return `${isLinkedEntry(entry) ? "data-document-link " : ""}${/^https?:\/\//i.test(jump) ? `data-jump-url="${escapeHtml(jump)}" ` : ""}href="${escapeHtml(docHref(site.entries, id, true))}`;
         });
 
-    /** Easy download offers the page's own Markdown above its content. */
+    const pageContext = (site: Site, entry: Entry): RenderCtx => ({
+        ...site.ctx,
+        pageContents: (file, recursive, title) => contentsLibrary(site, file, recursive, title),
+        terms: entry.terms ?? site.ctx.terms,
+        lang: webLanguage(entry.lang),
+        language: resolveLanguage(entry.lang, site.languages),
+    });
+
+    const offlinePolicy = (split = false): string => {
+        const self = split ? "'self' " : "";
+        return `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${self}'unsafe-inline'; style-src ${self}'unsafe-inline' data:; img-src ${self}data: blob:; media-src ${self}data: blob:; object-src ${self}data:; font-src ${self}data: blob:; frame-src ${self}data: blob:; connect-src ${split ? "'self'" : "'none'"}; base-uri 'none'; form-action 'none'">`;
+    };
+
+    const standalonePageHtml = (site: Site, entry: Entry): string => {
+        const ctx = pageContext(site, entry);
+        const body =
+            blocksHtml(entry.blocks, { ...ctx, downloads: undefined, figurePreview: undefined }) ||
+            (!entry.root && childrenOf(site.entries, entry.id).length
+                ? contentsTree(site, entry, true)
+                : "");
+        const pages = new Map(
+            Array.from(site.ctx.docLinks ?? [], ([file, route]) => [route, file]),
+        );
+        const source = entry.sourceFile ?? CONTENT_PREFIX + entry.file;
+        const content = docLinks(site, body).replace(
+            /href="(\/[^"#?]*)(#[^"]*)?"/g,
+            (original, path: string, hash = "") => {
+                const target = pages.get(path);
+                if (target === source) return `href="${hash || "#"}"`;
+                if (target)
+                    return `href="./${encodeURIComponent(pageHtmlFilename(target))}${hash}"`;
+                if (path.startsWith("/_files/file/"))
+                    return `href="./${path.slice("/_files/file/".length).split(/%2F/i).at(-1)}${hash}"`;
+                return original;
+            },
+        );
+        const frames = content.includes("data-doc-figure-frame=")
+            ? `<script>var __name = (f) => f; (${inlineScript(mountFigureFrames.toString())})(document);</script>`
+            : "";
+        return `<!doctype html><html lang="${escapeHtml(ctx.lang ?? "en")}"><head><meta charset="utf-8">${offlinePolicy()}<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(docDisplayName(entry.frontmatter, entry.id))}</title>
+<style>
+:root { ${LIGHT_C} ${DOC_FROM_C} }
+@media (prefers-color-scheme: dark) { :root { ${DARK_C} } }
+body { max-width: 75ch; margin: auto; padding: 1.5rem; color: var(--doc-fg); background: var(--doc-bg);
+  font: 1rem/1.6 system-ui, sans-serif; overflow-wrap: anywhere; }
+a { color: var(--doc-accent-2); }
+img, video, iframe, object, svg { max-width: 100%; }
+iframe { border: 0; }
+pre, .data-table-scroll { overflow: auto; }
+table { border-collapse: collapse; }
+th, td { padding: .3em .6em; border: 1px solid var(--doc-border); }
+figure { margin: 1em 0; }
+.cap { white-space: pre-line; }
+.codecopy, .codefold, .figpop, .dictpop, .dict-toolbar, .data-table-resize, .subformat-embed-toolbar { display: none; }
+.codeblk-head { display: flex; gap: .5em; }
+.doc-icon { width: 1em; height: 1em; margin-right: .4em; }
+</style>${frames}</head><body><article>${content}</article></body></html>`;
+    };
+
     const pageDownload = (site: Site, entry: Entry): Pick<RenderCtx, "pageDownload"> => {
         const file = entry.sourceFile ?? CONTENT_PREFIX + entry.file;
-        const href = site.ctx.downloads?.get(file);
-        return href ? { pageDownload: { file, href } } : {};
+        const source = site.ctx.downloads?.get(file);
+        if (!source) return {};
+        const language = contentLanguageCode(site.defaultLang);
+        const locale = site.contentLanguage ?? language;
+        const url = `/api/download?page=${encodeURIComponent(docPath(site.entries, entry.id))}&lang=${encodeURIComponent(locale)}`;
+        const href = site.download !== "easy" && locale !== language ? `${url}&format=md` : source;
+        const htmlHref =
+            site.download === "easy"
+                ? `data:application/octet-stream;base64,${Buffer.from(standalonePageHtml(site, entry)).toString("base64")}`
+                : `${url}&format=html`;
+        return { pageDownload: { file, href, htmlHref } };
     };
 
     const renderEntry = (site: Site, entry: Entry, fallbackTitle: string): string =>
@@ -794,15 +862,10 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                 entry.blocks,
                 [...site.errors, ...entry.errors],
                 {
-                    ...site.ctx,
-                    pageContents: (file, recursive, title) =>
-                        contentsLibrary(site, file, recursive, title),
+                    ...pageContext(site, entry),
                     ...pageDownload(site, entry),
-                    terms: entry.terms ?? site.ctx.terms,
-                    lang: webLanguage(entry.lang),
                     tocTitle: translate(entry.lang, "Contents"),
                     sectionUrl: `${docPath(site.entries, entry.id)}?lang=${encodeURIComponent(site.contentLanguage ?? entry.lang)}`,
-                    language: resolveLanguage(entry.lang, site.languages),
                 },
                 entry.toc,
             ),
@@ -1212,9 +1275,9 @@ body.edit :is(#sidebar, #panel, .resources-pane, .subformat-toast, .app-dialog, 
 .preview-pane { background: var(--c-bg0); color: var(--c-fg); }
 .theme-picker { position: fixed; margin: 0; padding: 5px; width: 148px; border: 1px solid var(--c-line);
   border-radius: 6px; background: var(--c-bg1); color: var(--c-fg); box-shadow: 0 8px 24px var(--c-shadow); }
-.theme-picker button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px;
-  border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-.theme-picker button:hover, .theme-picker button:focus-visible { background: var(--c-raised); }
+.theme-picker :is(button, a[download]) { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px;
+  border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 12px; text-align: left; text-decoration: none; cursor: pointer; }
+.theme-picker :is(button, a[download]):is(:hover, :focus-visible) { background: var(--c-raised); }
 .theme-picker [aria-checked="true"]::after { content: "✓"; margin-left: auto; color: var(--c-accent); }
 .font-control:focus:not(:focus-visible), .font-picker button:focus:not(:focus-visible) { outline: none; }
 .font-control:focus-visible, .font-picker button:focus-visible { outline: 1px solid var(--c-accent); outline-offset: 1px; }
@@ -3741,7 +3804,6 @@ body.edit .nav-row { cursor: grab; }
         const stylesheet = output
             ? `<link rel="stylesheet" href="${escapeHtml(output.asset(css, "css"))}">`
             : `<style>${css}</style>`;
-        const self = output ? "'self' " : "";
         const bootScripts =
             opts.boot != null
                 ? `<script id="boot" type="application/json">${JSON.stringify(opts.boot).replace(/</g, "\\u003c")}</script>
@@ -3771,7 +3833,7 @@ body.edit .nav-row { cursor: grab; }
               ? script(opts.publish.graphJs)
               : `<script>(${loadPreviewScript.toString()})("/assets/graph.js", "svg[data-sg-layout], [data-mermaid]", "module");</script>`;
         const frame = `<!doctype html><html lang="en"${site.accentColor ? ` style="--project-accent:${escapeHtml(site.accentColor)}"` : ""}><head><meta charset="utf-8">
-${opts.publish ? `<meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off">${opts.publish.network ? "" : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${self}'unsafe-inline'; style-src ${self}'unsafe-inline' data:; img-src ${self}data: blob:; media-src ${self}data: blob:; object-src ${self}data:; font-src ${self}data: blob:; frame-src ${self}data: blob:; connect-src ${output ? "'self'" : "'none'"}; base-uri 'none'; form-action 'none'">`}` : ""}
+${opts.publish ? `<meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off">${opts.publish.network ? "" : offlinePolicy(Boolean(output))}` : ""}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(pageTitle(mode, opts.title, site))}</title>
 ${favicons}
@@ -5386,11 +5448,40 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
 
         if (mode === "edit" && req.method === "GET" && path === "/api/download") {
             try {
-                const file = requestUrl.searchParams.get("file") ?? "";
-                const data = readDownloadFile(root, file);
+                const route = requestUrl.searchParams.get("page");
+                let filename: string;
+                let data: string | Buffer;
+                let contentType = "application/octet-stream";
+                if (route !== null) {
+                    const format = requestUrl.searchParams.get("format");
+                    if (format !== "html" && format !== "md") {
+                        sendJson(res, 400, { error: "Expected HTML or Markdown download format" });
+                        return;
+                    }
+                    const site = loadSite(locale, route);
+                    const id = resolveDocPath(site.entries, route);
+                    const entry = site.entries.find(
+                        (page) => page.id === id && isContentPage(page),
+                    );
+                    const file = entry && (entry.sourceFile ?? CONTENT_PREFIX + entry.file);
+                    if (!entry || !file || !site.ctx.downloads?.has(file)) {
+                        notFound(res, route);
+                        return;
+                    }
+                    filename = format === "html" ? pageHtmlFilename(file) : textfileName(file);
+                    data = format === "html" ? standalonePageHtml(site, entry) : entry.raw;
+                    contentType =
+                        format === "html"
+                            ? "text/html; charset=utf-8"
+                            : "text/markdown; charset=utf-8";
+                } else {
+                    const file = requestUrl.searchParams.get("file") ?? "";
+                    filename = textfileName(file);
+                    data = readDownloadFile(root, file);
+                }
                 res.writeHead(200, {
-                    "content-type": "application/octet-stream",
-                    "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(textfileName(file))}`,
+                    "content-type": contentType,
+                    "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
                     "cache-control": "no-store",
                     "x-content-type-options": "nosniff",
                 });

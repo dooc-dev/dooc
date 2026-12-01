@@ -49,8 +49,8 @@ export interface RenderCtx {
     lang?: string;
     /** Localized in-page table of contents title. Default: Contents. */
     tocTitle?: string;
-    /** Download URL of the page's own source, shown beside its title. */
-    pageDownload?: { file: string; href: string };
+    /** Download URLs for the page's source and standalone HTML. */
+    pageDownload?: { file: string; href: string; htmlHref: string };
     /** Document URL for the reader's section-copy buttons. */
     sectionUrl?: string;
     /**
@@ -460,8 +460,21 @@ export const termsHtml = (
         .join("")}</div></section>`;
 };
 
+const DOWNLOAD_ICON =
+    '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>';
+
 export const resourceDownloadHtml = (file: string, href: string): string =>
-    `<a class="resource-download" href="${escapeHtml(href)}" download="${escapeHtml(textfileName(file))}" data-resource-download title="${escapeHtml(`Download ${textfileName(file)}`)}" aria-label="${escapeHtml(`Download ${textfileName(file)}`)}"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg></a>`;
+    `<a class="resource-download" href="${escapeHtml(href)}" download="${escapeHtml(textfileName(file))}" data-resource-download title="${escapeHtml(`Download ${textfileName(file)}`)}" aria-label="${escapeHtml(`Download ${textfileName(file)}`)}">${DOWNLOAD_ICON}</a>`;
+
+export const pageHtmlFilename = (file: string): string =>
+    `${textfileName(file).replace(/\.(?:md|markdown)$/i, "")}.html`;
+
+const pageDownloadPicker = ({
+    file,
+    href,
+    htmlHref,
+}: NonNullable<RenderCtx["pageDownload"]>): string =>
+    `<div class="page-download"><button class="pbtn" type="button" title="Download page" aria-label="Download page" data-i18n-title="Download page" data-i18n-aria-label="Download page">${DOWNLOAD_ICON}</button><div class="page-download-options theme-picker" popover><a href="${escapeHtml(htmlHref)}" download="${escapeHtml(pageHtmlFilename(file))}" data-resource-download>HTML (.html)</a><a href="${escapeHtml(href)}" download="${escapeHtml(textfileName(file))}" data-resource-download>Markdown (.md)</a></div></div>`;
 
 export const subformatTableHtml = (collection: SubformatCollection, label: string): string =>
     `<div class="subformat-table" tabindex="0" role="region" aria-label="${escapeHtml(label)}"><table><thead><tr><th scope="col" data-i18n="File name">File name</th>${collection.fields.map((field) => `<th scope="col">${escapeHtml(field.title)}</th>`).join("")}</tr></thead><tbody>${collection.records.map((record, index) => `<tr data-record-file="${escapeHtml(record.file)}"><th scope="row"><button type="button" data-subformat-record="${index}" aria-haspopup="dialog" title="${escapeHtml(record.file)}">${escapeHtml(textfileName(record.file))}</button></th>${collection.fields.map((field) => `<td><span>${Object.hasOwn(record.data, field.name) ? escapeHtml(typeof record.data[field.name] === "object" ? JSON.stringify(record.data[field.name]) : String(record.data[field.name])) : ""}</span></td>`).join("")}</tr>`).join("")}</tbody></table></div>${collection.records.length ? "" : '<p data-i18n="No results">No results</p>'}`;
@@ -649,6 +662,6 @@ export const docHtml = (
             ? `<div class="errors">${errors.map((e) => `<div>${escapeHtml(e)}</div>`).join("")}</div>`
             : "";
     const lang = ctx.lang ? ` lang="${escapeHtml(ctx.lang)}"` : "";
-    const controls = `${inPageTocHtml(toc, ctx.tocTitle)}${ctx.pageDownload ? resourceDownloadHtml(ctx.pageDownload.file, ctx.pageDownload.href) : ""}`;
+    const controls = `${inPageTocHtml(toc, ctx.tocTitle)}${ctx.pageDownload ? pageDownloadPicker(ctx.pageDownload) : ""}`;
     return `<article${lang}>${errBox}${controls ? `<header class="doc-title">${controls}</header>` : ""}${blocksHtml(blocks, ctx)}</article>`;
 };

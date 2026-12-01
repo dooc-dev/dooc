@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { buildBundle, writeBuildOutput } from "../../dist/server/build.js";
@@ -28,6 +28,7 @@ export async function testSplitBuild(page, root) {
     const bundle = await buildBundle(project, {
         format: "html",
         mode: "static",
+        download: "easy",
         split: true,
         maxFileSize: "25MiB",
         maxBuildSize: "100MiB",
@@ -77,6 +78,21 @@ export async function testSplitBuild(page, root) {
         const url = `http://127.0.0.1:${server.address().port}/published/v1/index.html#/guide`;
         await page.goto(url);
         await page.locator("main article").waitFor();
+        for (const [label, filename] of [
+            ["HTML (.html)", "guide.html"],
+            ["Markdown (.md)", "guide.md"],
+        ]) {
+            await page.getByRole("button", { name: "Download page" }).click();
+            const [download] = await Promise.all([
+                page.waitForEvent("download"),
+                page.getByRole("link", { name: label }).click(),
+            ]);
+            assert.equal(download.suggestedFilename(), filename);
+            const saved = readFileSync(await download.path(), "utf8");
+            if (filename.endsWith(".html"))
+                assert.ok(saved.includes(`data:image/png;base64,${png}`));
+            else assert.equal(saved, readFileSync(join(project, "content/guide.md"), "utf8"));
+        }
         await page.waitForFunction(() =>
             [...document.querySelectorAll("main img")].some((img) => img.naturalWidth === 1),
         );

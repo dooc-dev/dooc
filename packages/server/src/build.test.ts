@@ -235,6 +235,7 @@ it.each([
     for (const download of [undefined, "normal", "block"] as const) {
         const disabled = await buildBundle(root, { format: "html", mode, download });
         expect(disabled.data).not.toContain('class="resource-download"');
+        expect(disabled.data).not.toContain('class="page-download"');
         expect(disabled.data).toContain(` data-download="${download ?? "normal"}"`);
         expect(String(disabled.data).includes('document.addEventListener("auxclick"')).toBe(
             download === "block",

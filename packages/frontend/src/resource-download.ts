@@ -88,7 +88,12 @@ export const mountResourceDownloads = (
             event.target instanceof Element
                 ? event.target.closest<HTMLAnchorElement>("a[data-resource-download]")
                 : null;
-        if (!link || !/^https?:/.test(link.href)) return;
+        if (!link) return;
+        const formats = link.closest<HTMLElement>(".page-download-options");
+        if (!/^https?:/.test(link.href)) {
+            formats?.hidePopover();
+            return;
+        }
         event.preventDefault();
         if (link.getAttribute("aria-busy") === "true") return;
         const translate = (key: string): string =>
@@ -132,6 +137,7 @@ export const mountResourceDownloads = (
             download.remove();
             setTimeout(() => URL.revokeObjectURL(url), 60000);
             status.textContent = "";
+            formats?.hidePopover();
         } catch {
             status.textContent = translate("Download failed. Retry.");
         } finally {

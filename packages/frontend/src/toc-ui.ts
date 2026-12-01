@@ -54,6 +54,22 @@ export function mountToc(doc: Document): () => void {
                 },
             };
             mounted.set(toolbar, state);
+            const download = controls.querySelector<HTMLElement>(".page-download");
+            const trigger = download?.querySelector("button");
+            const formats = download?.querySelector<HTMLElement>("[popover]");
+            if (trigger && formats) {
+                trigger.popoverTargetElement = formats;
+                formats.addEventListener(
+                    "beforetoggle",
+                    (event) => {
+                        if ((event as ToggleEvent).newState !== "open") return;
+                        const rect = trigger.getBoundingClientRect();
+                        formats.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - 156))}px`;
+                        formats.style.top = `${rect.bottom + 4}px`;
+                    },
+                    options,
+                );
+            }
             const nav = controls.querySelector<HTMLElement>(".in-toc");
             const button = nav?.querySelector<HTMLButtonElement>(".toc-current");
             const list = nav?.querySelector("ul");

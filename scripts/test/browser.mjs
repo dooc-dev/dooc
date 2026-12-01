@@ -996,9 +996,21 @@ for (const product of ["editor", "reader", "static"]) {
             "system:\n  default_lang: eng\ndocument:\n  title: Guide\n  url: guide.md\n  children:\n    - document: { title: Plain, url: plain.md }\n",
         );
         const source = join(project, "guide.md");
+        const translation = "# ガイド\r\n\r\n日本語の本文。\r\n";
+        if (product === "editor") {
+            mkdirSync(join(project, "locales/jpn"), { recursive: true });
+            writeFileSync(join(project, "locales/jpn/guide.md"), translation);
+        }
         const markdown =
-            "# Parent\n\nParent body.\n\n## Child\n\nChild body.\n\n### Grandchild\n\nGrandchild body.\n\n## Sibling\n\nSibling body.\n\n# Next\n\n[Jump to grandchild](#grandchild)\n";
+            "# Parent\n\nParent body.\n\n## Child\n\nChild body.\n\n### Grandchild\n\nGrandchild body.\n\n## Sibling\n\nSibling body.\n\n# Next\n\n[Jump to grandchild](#grandchild) · [次のページ](plain.md)\n\n![Pixel](pixel.png)\n";
         writeFileSync(source, markdown);
+        writeFileSync(
+            join(project, "pixel.png"),
+            Buffer.from(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=",
+                "base64",
+            ),
+        );
         writeFileSync(join(project, "plain.md"), "Plain body.\n");
         if (product === "static") {
             const file = join(root, "headings.html");
@@ -1012,12 +1024,43 @@ for (const product of ["editor", "reader", "static"]) {
         const article = page.locator("main article");
         const fold = (id) => article.locator(`#${id} > .section-fold`);
         await header.locator(".toc-current").waitFor();
+        const downloadPage = async (toolbar, format) => {
+            await toolbar.getByRole("button", { name: "Download page" }).click();
+            const [download] = await Promise.all([
+                page.waitForEvent("download"),
+                toolbar.getByRole("link", { name: format }).click(),
+            ]);
+            await toolbar.locator(".page-download-options").waitFor({ state: "hidden" });
+            return download;
+        };
         if (product !== "reader") {
-            const downloading = page.waitForEvent("download");
-            await header.locator(".resource-download").click();
-            const download = await downloading;
+            const trigger = header.getByRole("button", { name: "Download page" });
+            await trigger.focus();
+            await page.keyboard.press("Enter");
+            await header.getByRole("link", { name: "HTML (.html)" }).waitFor();
+            await page.keyboard.press("Escape");
+            assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
+            const download = await downloadPage(header, "Markdown (.md)");
             assert.equal(download.suggestedFilename(), "guide.md");
             assert.equal(readFileSync(await download.path(), "utf8"), markdown);
+            const html = await downloadPage(header, "HTML (.html)");
+            assert.equal(html.suggestedFilename(), "guide.html");
+            const saved = join(root, `download-${product}.html`);
+            await html.saveAs(saved);
+            const copy = await page.context().newPage();
+            await copy.goto(pathToFileURL(saved).href);
+            assert.equal(await copy.title(), "Guide");
+            assert.equal(await copy.locator("h1#parent").innerText(), "Parent");
+            assert.equal(
+                await copy.getByRole("link", { name: "次のページ" }).getAttribute("href"),
+                "./plain.html",
+            );
+            assert.equal(
+                await copy.locator("img").evaluate((el) => el.complete && el.naturalWidth),
+                1,
+            );
+            assert.equal(await copy.locator("#sidebar, #cm, .page-download").count(), 0);
+            await copy.close();
         }
         for (const width of [1440, 820, 390, 320, 740]) {
             await page.setViewportSize({ width, height: width === 740 ? 390 : 844 });
@@ -1182,17 +1225,26 @@ for (const product of ["editor", "reader", "static"]) {
             .click();
         await article.getByText("Plain body.", { exact: true }).waitFor();
         assert.equal(await header.locator(".toc-current").count(), 0);
-        assert.equal(
-            await header.locator(".resource-download").count(),
-            product === "reader" ? 0 : 1,
-        );
+        assert.equal(await header.locator(".page-download").count(), product === "reader" ? 0 : 1);
+        if (product !== "reader") {
+            const html = await downloadPage(header, "HTML (.html)");
+            assert.equal(html.suggestedFilename(), "plain.html");
+            assert.match(readFileSync(await html.path(), "utf8"), /<p>Plain body\.<\/p>/);
+        }
         await page.locator("#site-title").click();
         await header.locator(".toc-current").waitFor();
         assert.equal(await header.locator(".page-controls").count(), 1);
-        assert.equal(
-            await header.locator(".resource-download").count(),
-            product === "reader" ? 0 : 1,
-        );
+        assert.equal(await header.locator(".page-download").count(), product === "reader" ? 0 : 1);
+        if (product === "editor") {
+            const localized = new URL(page.url());
+            localized.searchParams.set("lang", "jpn");
+            await page.goto(localized.href);
+            await article.getByText("日本語の本文。", { exact: true }).waitFor();
+            const md = await downloadPage(header, "Markdown (.md)");
+            assert.equal(readFileSync(await md.path(), "utf8"), translation);
+            const html = await downloadPage(header, "HTML (.html)");
+            assert.match(readFileSync(await html.path(), "utf8"), /<p>日本語の本文。<\/p>/);
+        }
     });
 }
 
