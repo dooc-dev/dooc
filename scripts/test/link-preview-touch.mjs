@@ -7,7 +7,7 @@ export const testTouchLinkPreviews = async (page, url) => {
     const touch = (type, points = []) =>
         session.send("Input.dispatchTouchEvent", { type, touchPoints: points });
     const point = async () => {
-        await link.scrollIntoViewIfNeeded();
+        await link.tap({ trial: true });
         return link.evaluate((node) => {
             const box = node.getClientRects()[0];
             return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -17,6 +17,7 @@ export const testTouchLinkPreviews = async (page, url) => {
         await page.goto(url);
         await page.waitForFunction(() => document.body.dataset.linkPreviews !== undefined);
         await link.waitFor();
+        await page.evaluate(() => document.fonts.ready);
     };
     const hold = async () => {
         await touch("touchStart", [await point()]);
