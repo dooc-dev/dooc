@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import packageJson from "../../../package.json" with { type: "json" };
 import { zip } from "../../engine/src/compiler/zip.js";
 import { createLocalPluginStorage } from "./plugins/local-storage.js";
 import { terminal } from "./terminal.js";
@@ -414,6 +415,13 @@ describe("source-based CLI", () => {
         const empty = cli("font", "list", join(root, "dooc.yaml"));
         await empty.run();
         expect(JSON.parse(empty.stdout.mock.calls[0]?.[0] as string)).toEqual([]);
+    });
+
+    it.each(["-v", "--version"])("prints the package version for %s", async (flag) => {
+        const result = cli(flag);
+        await result.run();
+        expect(result.stdout.mock.calls).toEqual([[packageJson.version]]);
+        expect(result.stderr).not.toHaveBeenCalled();
     });
 
     it.each([[], ["help"], ["--help"], ["-h"]])("shows help for %j", async (...args) => {

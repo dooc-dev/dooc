@@ -11,7 +11,7 @@ import {
     serializeManifest,
 } from "../../engine/src/core/content-metadata.js";
 import type { ExtensionSummary } from "../../engine/src/core/extension-package.js";
-import { prebuilt } from "./assets.js";
+import { packageVersion, prebuilt } from "./assets.js";
 import { outputFile, writeBuildOutput } from "./build-output.js";
 import { terminal } from "./terminal.js";
 
@@ -64,6 +64,7 @@ commands:
      docs                             download GitHub docs and open the local reader
   relay                                browser MCP relay (relay --help for options)
      --stdio                          connect a Desktop MCP host to a browser workspace
+  --version, -v                        print the installed dooc version
   help, --help, -h                     show this help`;
 
 const fail = (message: string): never => {
@@ -593,6 +594,10 @@ URL handling:
         fail(
             "dooc mcp has moved: use dooc editor run node --mcp --mcp-transport stdio (or reader for read-only access). Browser relays use dooc relay.",
         );
+        break;
+    case "--version":
+    case "-v":
+        console.log(packageVersion);
         break;
     case undefined:
     case "help":

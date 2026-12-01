@@ -31,6 +31,7 @@ Use the explicit `build`/`run` form to choose components and runtimes. [App runt
 | `dooc font remove <name> [dooc.yaml]` | Remove a project font |
 | `dooc self update` | Update this dooc installation |
 | `dooc self docs` | Download documentation and open a local reader |
+| `dooc --version`, `dooc -v` | Print the installed dooc version |
 | `dooc help`, `dooc --help`, `dooc -h` | Show command help |
 
 Explicit application commands require at least one of `--client`, `--server`, or `--mcp`; `--all` selects all three. The shortcuts supply `run node --all` when no action or runtime is given. Runs default to port `3000` and bind to loopback. Document HTML defaults to `build/` and source ZIPs to `dist/` beside the manifest; named manifests use a subdirectory with the manifest name. Explicit relative output paths use the current working directory. Application builds default to `./dooc-<editor\|reader>-<node\|web>` and require an empty output directory.
