@@ -2317,14 +2317,22 @@ document: {title: Formats, url: guide.md}
             await page.locator(".nav-create").first().click();
             await page.locator('[data-page-type="format"]').click();
             await page.locator('#nav-subformat-menu [data-page="svg"]').click();
-            const svgPage = page.locator('main [data-subformat-embed="format/svg"]');
+            await page.locator('#nav-page-menu[aria-busy="true"]').waitFor({ state: "detached" });
+            await page.locator("#nav-manifest a").click();
+            await page.locator("#manifest-manager").waitFor();
+            await page.locator('#nav-docs a[title="svg" i]').click();
+            const svgPage = page.locator(
+                'main:not([aria-busy="true"]) [data-subformat-embed="format/svg"]',
+            );
             await svgPage
                 .locator('.format-card iframe[data-doc-figure-frame="svg"]')
                 .first()
                 .waitFor();
             assert.equal(await svgPage.locator(".format-card").count(), 3);
             await svgPage.locator('[data-format-view="table"]').click();
-            assert.equal(await svgPage.locator("tbody tr").count(), 3);
+            const rows = svgPage.locator("tbody tr");
+            await rows.nth(2).waitFor();
+            assert.equal(await rows.count(), 3);
         }
     },
 );
