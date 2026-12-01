@@ -1463,10 +1463,10 @@ body[data-version-read-only="true"] :is(.nav-doc-actions, .nav-icon-clear, #site
 .nav-list > .nav-item.open { grid-template-rows: auto 1fr; }
 .nav-item > .nav-list { min-height: 0; overflow: hidden; visibility: hidden; transition: visibility 0s 260ms; }
 .nav-item.open > .nav-list { visibility: visible; transition-delay: 0s; }
-.nav-tree-toggle { flex: none; display: flex; align-items: center; justify-content: center;
+.nav-tree-toggle, [data-root-source] { flex: none; display: flex; align-items: center; justify-content: center;
   width: 28px; height: 28px; margin-right: 6px; padding: 0; background: transparent; border: none;
   border-radius: 4px; color: var(--c-fg-faint); cursor: pointer; }
-.nav-tree-toggle:hover { color: var(--c-fg); }
+.nav-tree-toggle:hover, [data-root-source]:hover { color: var(--c-fg); }
 .nav-tree-toggle svg { transition: transform var(--nav-motion); }
 .nav-tree-toggle[aria-expanded="true"]:not([data-expansion="all"]) svg { transform: rotate(90deg); }
 .nav-tree-toggle .nav-chevron-double, .nav-tree-toggle[data-expansion="all"] .nav-chevron-single, .nav-tree-toggle[hidden], #nav-docs[hidden] { display: none; }
@@ -3715,7 +3715,7 @@ body.edit .nav-row { cursor: grab; }
         const siteTitle = escapeHtml(site.title ?? "dooc");
         const rootEdit =
             mode === "edit" && !historicalReadOnly
-                ? `<button type="button" class="nav-tree-toggle" data-root-source aria-haspopup="dialog" aria-label="Edit root page" title="Edit root page" data-i18n-aria-label="Edit root page" data-i18n-title="Edit root page">${icon('<path d="m4 12 8.8-8.8a1.6 1.6 0 0 1 2.3 2.3L6.3 14.3l-3.4.9Z"/><path d="m11.4 4.6 2.3 2.3"/>', 16)}</button>`
+                ? `<button type="button" data-root-source aria-haspopup="dialog" aria-label="Edit root page" title="Edit root page" data-i18n-aria-label="Edit root page" data-i18n-title="Edit root page">${icon('<path d="m4 12 8.8-8.8a1.6 1.6 0 0 1 2.3 2.3L6.3 14.3l-3.4.9Z"/><path d="m11.4 4.6 2.3 2.3"/>', 16)}</button>`
                 : "";
         const tabIcons = { "": site.icon, ...site.iconVariants };
         const favicons =
