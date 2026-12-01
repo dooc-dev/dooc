@@ -28,7 +28,7 @@ import { parseContentSource } from "./code-blocks.js";
 import { collectRefs, type ParsedDoc, parseDoc } from "./dialect.js";
 import { figureName, loadFigures } from "./figures.js";
 import { createFileCache, createSigCache, dirSig, fileSig } from "./file-cache.js";
-import { projectFiles, rebaseFileLinks } from "./files.js";
+import { projectFilePath, projectFiles, rebaseFileLinks } from "./files.js";
 import { formatCollectionBlock, readFormatCollection } from "./format-collections.js";
 import { toBlocks } from "./from-mdast.js";
 import { existsSync, join, readdirSync, statSync } from "./host.js";
@@ -36,7 +36,7 @@ import { loadIcons, siteIconAssets } from "./icons.js";
 import { assertNotIgnored, ignoredFiles } from "./ignored-files.js";
 import { contentLanguageCode, isContentLanguage } from "./language-codes.js";
 import { siteContentLanguages, translationFile } from "./locales.js";
-import { hasContentsSource, manifestFile, readManifest } from "./manifest.js";
+import { hasContentsSource, manifestFile, readManifest, sourceOrigin } from "./manifest.js";
 import {
     loadSubformat,
     parseSubformatRecord,
@@ -446,8 +446,25 @@ const toDoc = (
     refs: f.refs,
 });
 
+/** Markdown retained outside the sidebar opens through the project file viewer. */
+export const linkedMarkdownFile = (
+    root: string,
+    file: string,
+    fragment?: string,
+    textfiles?: ReadonlyMap<string, string>,
+): { toc?: readonly TocEntry[] } | undefined => {
+    try {
+        if (!statSync(projectFilePath(root, file)).isFile()) return;
+        if (!fragment) return {};
+        const text = textfiles?.get(file) ?? readTextfile(root, file);
+        return { toc: toBlocks(parseMdast(text), text).toc };
+    } catch {
+        return;
+    }
+};
+
 // Validate the dialect and resolution of visual assets, terms and document links.
-const docErrors = (f: ParsedFile, { docs, figures }: DraftContext): string[] => {
+const docErrors = (f: ParsedFile, { docs, figures, root, textfiles }: DraftContext): string[] => {
     const errors = [...f.parsed.errors];
     for (const file of f.figureFiles) {
         if (figures.get(figureName(file))?.file !== file) {
@@ -456,7 +473,10 @@ const docErrors = (f: ParsedFile, { docs, figures }: DraftContext): string[] => 
     }
     for (const url of f.docLinks) {
         const ref = parseDocLink(url);
-        const target = ref && docs.find((doc) => doc.file === ref.file);
+        const target =
+            ref &&
+            (docs.find((doc) => doc.file === ref.file) ??
+                (root ? linkedMarkdownFile(root, ref.file, ref.fragment, textfiles) : undefined));
         if (ref && !target)
             errors.push(`Document link "${url}" is unresolved (check the file path)`);
         else if (
@@ -702,6 +722,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
         const docs = files.map((f) => f.doc);
 
         const ctx: DraftContext = {
+            root,
             docs,
             figures: new Map(figures.map((f) => [f.name, f])),
             defaultLang,
@@ -922,11 +943,15 @@ export const compileDraft = (
 ): { doc: CompiledDoc; source: DocSource } => {
     const known = ctx.docs.find((d) => d.file === file);
     const previews = ctx.previews;
+    const manifest = ctx.root ? readManifest(ctx.root) : undefined;
+    const origin = known ? known.origin : manifest && sourceOrigin(manifest, file);
     const parsed = resolveFiles(
-        parseFile(raw, previews, file, known?.origin),
+        parseFile(raw, previews, file, origin),
         ctx.root,
         ctx.textfiles,
         previews,
+        undefined,
+        manifest,
     );
     const doc = toDoc(
         known?.id ?? "",

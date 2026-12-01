@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { parse } from "yaml";
 import { fileDocumentId } from "../core/files.js";
+import { checkSite } from "./check.js";
+import { compileDraft, compileSite } from "./compile.js";
 import {
     previewSidebarRemoval,
     removeSidebarEntry,
@@ -56,6 +58,34 @@ it("promotes surviving pages and deletes only the chosen sources in a mixed tree
         parse(readFileSync(join(root, "dooc.yaml"), "utf8")).document.children[0].document.url,
     ).toBe("child.md");
 });
+it("keeps links to a retained Markdown file and validates its headings and availability", () => {
+    const root = setup();
+    writeFileSync(join(root, "parent.md"), "# Introduction\n");
+    writeFileSync(join(root, "last.md"), "[Read](parent.md#introduction)\n");
+    const id = fileDocumentId("parent.md");
+    expect(removeSidebarEntry(root, id, { children: "promote", files: "keep" })).toMatchObject({
+        removed: { files: [] },
+    });
+    const site = compileSite(root);
+    expect(site.errors).toEqual([]);
+    expect(checkSite(root, { only: ["render"] }).summary.errors).toBe(0);
+    const draft = (url: string) =>
+        compileDraft({ root, docs: site.docs, figures: new Map() }, "last.md", `[Read](${url})`)
+            .source.errors;
+    expect(draft("parent.md#introduction")).toEqual([]);
+    expect(draft("parent.md#absent")).toContain(
+        'Document link "parent.md#absent" refers to a missing heading',
+    );
+    writeFileSync(join(root, ".gitignore"), "parent.md\n");
+    expect(draft("parent.md")).toContain(
+        'Document link "parent.md" is unresolved (check the file path)',
+    );
+    rmSync(join(root, "parent.md"));
+    expect(compileSite(root).errors.join()).toContain(
+        'Document link "parent.md#introduction" is unresolved',
+    );
+});
+
 it.each([
     "promote",
     "remove",

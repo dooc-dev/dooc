@@ -751,7 +751,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
 
     const draftContext = (site: Site): DraftContext => ({
         previews: site.previews,
-        root,
+        root: site.root ?? root,
         docs: site.entries.filter(isContentPage).map((e) => ({
             id: e.id,
             url: e.url,
@@ -3273,6 +3273,18 @@ body.edit .nav-row { cursor: grab; }
         const errors = parsed?.errors.map(({ message }) => message) ?? [];
         if (errors.length) return { html: "", errors };
         try {
+            if (language === "md" || language === "markdown") {
+                const { doc, source: parsed } = compileDraft(draftContext(site), file, source);
+                return {
+                    html: blocksHtml(doc.blocks, {
+                        ...site.ctx,
+                        terms: [...site.ctx.terms, ...parsed.terms],
+                        pageContents: (file, recursive, title) =>
+                            contentsLibrary(site, file, recursive, title),
+                    }),
+                    errors: parsed.errors,
+                };
+            }
             return {
                 html: blocksHtml(
                     parsed?.blocks ?? [
@@ -3303,15 +3315,6 @@ body.edit .nav-row { cursor: grab; }
             validateSubformatFile(root, file, source, site.previews?.domains);
         } catch (error) {
             errors.push(error instanceof Error ? error.message : String(error));
-        }
-        if (/\.(md|markdown)$/i.test(file)) {
-            const { doc, source: parsed } = compileDraft(draftContext(site), file, source);
-            errors.push(...parsed.errors);
-            try {
-                blocksHtml(doc.blocks, site.ctx);
-            } catch (error) {
-                errors.push(error instanceof Error ? error.message : String(error));
-            }
         }
         return errors;
     };
@@ -4568,18 +4571,16 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
         // Linked files get their previewer page too.
         // shortcut: file names containing HTML-escaped characters (& < > " ') get no page, decode entities if needed
         const routes = new Set(pages.map((p) => p.route));
-        for (const [, encoded] of pages
-            .map((p) => p.main)
-            .join("")
-            .matchAll(/href="\/(_files\/file\/[^"#&]+)/g)) {
-            if (!encoded || routes.has(encoded)) continue;
-            routes.add(encoded);
-            const linked = linkedFilePage(
-                site,
-                decodeURIComponent(encoded.slice("_files/file/".length)),
-            );
-            if (linked) pages.push({ route: encoded, ...linked });
-        }
+        for (const page of pages)
+            for (const [, encoded] of page.main.matchAll(/href="\/(_files\/file\/[^"#&]+)/g)) {
+                if (!encoded || routes.has(encoded)) continue;
+                routes.add(encoded);
+                const linked = linkedFilePage(
+                    site,
+                    decodeURIComponent(encoded.slice("_files/file/".length)),
+                );
+                if (linked) pages.push({ route: encoded, ...linked });
+            }
         const templates = pages
             .map((p) => {
                 const content = toHashLinks(p.main, p.route);

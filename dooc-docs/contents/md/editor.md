@@ -58,7 +58,7 @@ Drop an SVG on a page or site icon to use it. Click the icon to search project S
 
 Open **Delete doc** on a sidebar row to see its page tree. The top checkbox selects all pages. A branch checkbox selects its descendants, and each page can be selected individually. A dash marks a partial selection. Retained children move to their nearest surviving parent.
 
-Use the link icon to remove a sidebar reference and keep its files. The adjacent file icon also deletes eligible source files. The top pair sets the mode for the whole tree. Each row can override it. Pages with multiple sources let you select individual files.
+Use the link icon to remove a sidebar reference and keep its files. Body links to a retained Markdown file open its file preview, including links to headings. The adjacent file icon also deletes eligible source files. The top pair sets the mode for the whole tree. Each row can override it. Pages with multiple sources let you select individual files.
 
 Choose **Delete** to review the counts. Expand each row to see the files selected for deletion, which of them differ from their committed Git HEAD version, and the sidebar references being removed while their files are kept. Each file is counted once. Untracked files can appear in the deletion list and have no committed version to compare. The review also lists surviving pages whose links will break. **Back** preserves your selection. **Delete** in the confirmation dialog applies it.
 

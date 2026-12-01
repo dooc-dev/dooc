@@ -86,13 +86,14 @@ const inlineHtml = (segments: InlineSegment[], ctx: RenderCtx): string =>
                     let href = s.url;
                     try {
                         const ref = parseDocLink(s.url);
-                        const target = ref && ctx.docLinks?.get(ref.file);
-                        if (target && ref)
+                        if (ref) {
+                            const target =
+                                ctx.docLinks?.get(ref.file) ??
+                                `/_files/file/${encodeURIComponent(ref.file)}`;
                             href =
                                 target +
                                 (ref.fragment ? `#${encodeURIComponent(ref.fragment)}` : "");
-                        // Other local files open their resource page instead of a dead relative URL.
-                        if (!ref && !/^(?:[a-z][a-z\d+.-]*:|[/#])/i.test(s.url)) {
+                        } else if (!/^(?:[a-z][a-z\d+.-]*:|[/#])/i.test(s.url)) {
                             const { file, range } = parseFileReference(s.url);
                             const local = file.replace(/^(\.\/)+/, "");
                             if (localFile(local))

@@ -13,7 +13,7 @@ import {
     type CheckReport,
 } from "./check-types.js";
 import { parseContentSource } from "./code-blocks.js";
-import { compileSite } from "./compile.js";
+import { compileSite, linkedMarkdownFile } from "./compile.js";
 import { collectRefs, parseDoc } from "./dialect.js";
 import { rebaseFileLinks } from "./files.js";
 import { formatFiles } from "./format-files.js";
@@ -405,12 +405,16 @@ export const checkSite = (root: string, options: CheckOptions = {}): CheckReport
             for (const link of contentLinks(tree)) {
                 try {
                     const target = parseDocLink(link.url);
-                    if (target && !docs.has(target.file))
+                    if (
+                        target &&
+                        !docs.has(target.file) &&
+                        !linkedMarkdownFile(report.root, target.file)
+                    )
                         add(
                             "DOCUMENT_INVALID",
                             "error",
                             owner,
-                            `Linked document is not registered: ${target.file}`,
+                            `Linked document file is unavailable: ${target.file}`,
                             context,
                             { line: link.position?.start.line, relatedFile: target.file },
                         );

@@ -31,6 +31,18 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+it("publishes retained Markdown files, their headings and links between them", async () => {
+    write("dooc.yaml", "document: {title: Home, url: home.md}\n");
+    write("home.md", "[Introduction](notes/index.md#introduction)\n");
+    write("notes/index.md", "# Introduction\n\n[Continue](notes/next.md)\n");
+    write("notes/next.md", "[Back](notes/index.md#introduction)\n");
+    const html = (await buildBundle(root, { format: "html" })).data.toString();
+    expect(html).toContain('href="#/_files/file/notes%2Findex.md#introduction"');
+    expect(html).toContain('<h1 id="introduction">Introduction</h1>');
+    expect(html).toContain('href="#/_files/file/notes%2Fnext.md"');
+    expect(html.match(/data-route="_files\/file\/notes%2F(?:index|next)\.md"/g)).toHaveLength(2);
+});
+
 it.each([
     false,
     true,
