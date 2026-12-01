@@ -2,7 +2,7 @@ export const LLM_PROVIDERS = {
     openai: {
         name: "OpenAI",
         endpoint: "https://api.openai.com/v1/chat/completions",
-        model: "gpt-4.1-mini",
+        model: "chat-latest",
     },
     anthropic: {
         name: "Anthropic",
@@ -12,7 +12,7 @@ export const LLM_PROVIDERS = {
     gemini: {
         name: "Gemini",
         endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-        model: "gemini-4-hydrogen",
+        model: "gemini-flash-latest",
     },
     openrouter: {
         name: "OpenRouter",

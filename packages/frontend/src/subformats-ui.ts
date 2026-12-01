@@ -1,5 +1,5 @@
 import { escapeHtml } from "../../engine/src/core/escape-html.js";
-import { defaultFilePath, localFile } from "../../engine/src/core/files.js";
+import { isDocumentFileName, localFile } from "../../engine/src/core/files.js";
 import { inFormatFolder } from "../../engine/src/core/format-collections.js";
 import { resourceDownloadHtml, subformatTableHtml } from "../../engine/src/core/html.js";
 import { CHECK_ICON, FOLDER_ICON_PATH, SUBFORMATS_ICON } from "../../engine/src/core/icons.js";
@@ -20,7 +20,7 @@ import {
     subformatSourcePath,
     validateSubformatOptions,
 } from "../../engine/src/core/subformats.js";
-import { clientPath, workspacePath } from "../../workspace/src/client-path.js";
+import { clientPath } from "../../workspace/src/client-path.js";
 import {
     workspaceConnection,
     workspaceFetch,
@@ -28,6 +28,7 @@ import {
 } from "../../workspace/src/connection.js";
 import { confirmDialog, showDialog } from "./edit-dialog.js";
 import { t } from "./i18n.js";
+import { bindSubformatDraft, readSubformatDraft, subformatDraftKey } from "./subformat-drafts.js";
 
 interface State {
     id: number;
@@ -40,7 +41,7 @@ interface State {
     views: Map<
         string,
         Omit<Required<NonNullable<Subformat["layouts"]>>, "view"> & {
-            view: "card" | "list" | "table" | "grid";
+            view: NonNullable<SubformatEmbedOptions["view"]>;
             columns?: number;
             rows?: number;
             folder?: string;
@@ -63,7 +64,7 @@ interface State {
 }
 const formatIcon = (paths: string): string =>
     `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
-const formatGridHtml = (columns: number, rows: number): string => {
+const formatGridHtml = (columns: number, rows: number, grip = false): string => {
     const condensed = Math.max(columns, rows) > 6;
     const side = condensed ? 96 : Math.max(columns, rows) * 16;
     const boxes = condensed
@@ -73,9 +74,15 @@ const formatGridHtml = (columns: number, rows: number): string => {
               (_, index) =>
                   `<rect x="${(side - columns * 16) / 2 + (index % columns) * 16 + 2}" y="${(side - rows * 16) / 2 + Math.floor(index / columns) * 16 + 2}" width="12" height="12"/>`,
           ).join("");
-    return `<svg class="format-grid-boxes" viewBox="0 0 ${side} ${side}" aria-hidden="true">${boxes}</svg>`;
+    const right = condensed ? 88 : (side + columns * 16) / 2 - 2;
+    const bottom = condensed ? 88 : (side + rows * 16) / 2 - 2;
+    const handle = grip
+        ? `<path class="format-grid-grip" transform="translate(${right} ${bottom})" d="M-9 -1l8 -8m-5 8 5-5m-2 5 2-2"/>`
+        : "";
+    return `<svg class="format-grid-boxes" viewBox="0 0 ${side} ${side}" aria-hidden="true">${boxes}${handle}</svg>`;
 };
 const FORMAT_VIEWS = [
+    ["expand", "Expand", '<path d="M10 2v16M6 6l4-4 4 4M6 14l4 4 4-4"/>'],
     [
         "grid",
         "Grid",
@@ -119,7 +126,7 @@ const settleCards = (positions: Map<HTMLElement, DOMRect>): Promise<unknown[]> =
 };
 const forms = new Set<HTMLFormElement>();
 export const hasSubformatDraft = (): boolean =>
-    [...forms].some((form) => form.dataset.dirty === "true");
+    [...forms].some((form) => form.dataset.dirty === "true" && !form.dataset.cached);
 
 export const showSubformatError = (error: unknown): void => {
     document.querySelector(".subformat-toast")?.remove();
@@ -132,66 +139,88 @@ export const showSubformatError = (error: unknown): void => {
 };
 
 export const mountSubformatPageActions = (): void => {
-    document.addEventListener("docs:subformat-page-action", async (event) => {
+    document.addEventListener("docs:rename-sidebar-entry", async (event) => {
+        const item = (event as CustomEvent<HTMLElement>).detail;
+        const link = item.querySelector<HTMLAnchorElement>(":scope > .nav-row > a");
+        if (!link || !item.dataset.docId) return;
         const workspace = workspaceId();
-        const { id, action } = (event as CustomEvent<{ id: string; action: string }>).detail;
-        const link = document.querySelector<HTMLAnchorElement>(
-            `#nav-groups [data-doc-id="${CSS.escape(id)}"] > .nav-row > a`,
-        );
-        if (!link) return;
-        const path = link.pathname;
-        const title = link.textContent?.trim() ?? "";
-        let nextTitle = title;
-        if (action === "delete") {
-            if (
-                !(await confirmDialog(
-                    t("Remove this page from the sidebar? The records will be kept."),
-                    t("Remove page"),
-                ))
-            )
-                return;
-        } else if (action === "rename") {
+        const id = item.dataset.docId;
+        const original = link.textContent?.trim() ?? "";
+        const form = document.createElement("div");
+        const field = (name: string, value: string) => {
             const label = document.createElement("label");
-            label.textContent = t("title");
+            label.textContent = t(name);
             const input = document.createElement("input");
-            input.className = "subformat-page-name";
-            input.value = title;
             input.required = true;
+            input.value = value;
             label.append(input);
-            const result = showDialog(t("Rename page"), label, [
-                { value: "", label: t("Cancel") },
-                { value: "save", label: t("Save") },
-            ]);
-            input.focus();
-            input.select();
-            if ((await result) !== "save") return;
-            nextTitle = input.value.trim();
-        } else return;
-        try {
+            form.append(label);
+            return input;
+        };
+        const title = field("title", original);
+        title.className = "subformat-page-name";
+        const source = item.dataset.sourceFile;
+        const basename = source?.split("/").pop();
+        const name = basename ? field("File name", basename) : undefined;
+        const result = showDialog(t("Rename page"), form, [
+            { value: "", label: t("Cancel") },
+            {
+                value: "save",
+                label: t("Save"),
+                valid: () => {
+                    name?.setCustomValidity(
+                        name.value && !isDocumentFileName(name.value.trim())
+                            ? t("Enter a file name ending in .md")
+                            : "",
+                    );
+                    return title.reportValidity() && (name?.reportValidity() ?? true);
+                },
+            },
+        ]);
+        title.select();
+        if ((await result) !== "save" || workspaceId() !== workspace) return;
+        const post = async (url: string, body: Record<string, unknown>) => {
             const response = await workspaceFetch(
-                "/api/subformat-page",
+                url,
                 {
                     method: "POST",
                     headers: { "content-type": "application/json" },
-                    body: JSON.stringify({ id, action, title: nextTitle }),
+                    body: JSON.stringify(body),
                 },
                 workspace,
             );
-            const result = await response.json();
-            if (!response.ok) throw new Error(result.error ?? t("Save failed"));
-            if (action === "delete" && workspaceId() === workspace && location.pathname === path) {
-                const next = [
-                    ...document.querySelectorAll<HTMLAnchorElement>("#nav-docs .nav-row > a"),
-                ].find((item) => item !== link);
-                const navigate = (
-                    window as unknown as { __docsNavigate?: (path: string) => Promise<void> }
-                ).__docsNavigate;
-                if (navigate) await navigate(next ? workspacePath(next.pathname) : "/");
-                else location.href = next?.href ?? clientPath("/");
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error ?? t("Save failed"));
+            return data;
+        };
+        try {
+            if (title.value.trim() !== original)
+                await post("/api/sidebar-title", {
+                    id,
+                    title: title.value.trim(),
+                    baseTitle: original,
+                });
+            if (name && name.value.trim() !== basename) {
+                const data = await post("/api/rename", {
+                    file: `${id}.md`,
+                    name: name.value.trim(),
+                    sourceFile: source,
+                });
+                if (workspaceId() === workspace && link.pathname === location.pathname) {
+                    const href = new URL(link.href);
+                    href.pathname = clientPath(data.path);
+                    history.replaceState(null, "", href);
+                }
             }
-            document.dispatchEvent(new Event("docs:files-changed"));
         } catch (error) {
             showSubformatError(error);
+        } finally {
+            if (workspace === workspaceId()) {
+                await (
+                    window as Window & { __docsRefreshSidebar?: () => Promise<void> }
+                ).__docsRefreshSidebar?.();
+                document.dispatchEvent(new Event("docs:files-changed"));
+            }
         }
     });
 };
@@ -322,6 +351,12 @@ export const filterSubformats = (
     board.hidden = !collection;
     const items = root.querySelector<HTMLElement>(".resource-items");
     if (items) items.hidden = !!collection;
+    const changed = collection?.ext !== state.selected;
+    if (changed) {
+        state.recordForm?.dispatchEvent(new Event("docs:park-subformat-draft"));
+        state.registrationForm?.dispatchEvent(new Event("docs:park-subformat-draft"));
+        state.selected = collection?.ext;
+    }
     if (!collection) {
         state.stopDrag?.();
         root.querySelector(".subformat-controls")?.remove();
@@ -334,8 +369,15 @@ export const filterSubformats = (
         return false;
     }
     board.setAttribute("aria-label", collection.ext);
-    state.selected = collection.ext;
     render(root, board, state, collection, words);
+    if (
+        changed &&
+        !state.recordForm &&
+        !state.registrationForm &&
+        !root.closest(".preview-pane:not(.active)") &&
+        readSubformatDraft(subformatDraftKey(state.workspace, collection.ext))
+    )
+        root.querySelector<HTMLButtonElement>("[data-subformat-create]")?.click();
     if (items) {
         let inline = 0;
         for (const item of items.querySelectorAll<HTMLElement>("[data-resource-item]")) {
@@ -471,14 +513,14 @@ const deleteSubformat = async (
             ))
         )
             return;
-        const { ext, format, schema, icon, layouts } = collection;
+        const { ext, format, schema, icon, layouts, files } = collection;
         const response = await state.fetch("/api/subformat", {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
                 action: "delete",
                 ext,
-                base: { ext, format, schema, icon, layouts },
+                base: { ext, format, schema, icon, layouts, files },
             }),
         });
         const result = await response.json();
@@ -586,17 +628,16 @@ const addSubformat = (root: HTMLElement, state: State, select: HTMLSelectElement
         if (extension.value.trim()) path.placeholder = `${extension.value.trim()}.schema.json`;
         else path.placeholder = "path";
     });
-    form.addEventListener("input", () => {
-        form.dataset.dirty = "true";
-    });
     const dismiss = () => {
         state.registrationForm = undefined;
         forms.delete(form);
         document.dispatchEvent(new CustomEvent("docs:subformat-editor-close", { detail: form }));
         form.remove();
     };
+    const clearDraft = bindSubformatDraft(form, subformatDraftKey(state.workspace, "+"), dismiss);
     const close = () => {
         if (state.busy) return;
+        clearDraft();
         dismiss();
         (root.querySelector<HTMLElement>("[data-subformat-trigger]") ?? select).focus();
     };
@@ -644,6 +685,7 @@ const addSubformat = (root: HTMLElement, state: State, select: HTMLSelectElement
             state.collections.push(collection);
             select.add(new Option(collection.ext, collection.ext), select.options.length - 1);
             select.value = collection.ext;
+            clearDraft();
             dismiss();
             state.busy = false;
             select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -845,7 +887,7 @@ const render = (
         }
         const currentView = Math.max(
             0,
-            FORMAT_VIEWS.findIndex(([key]) => key === view.view),
+            FORMAT_VIEWS.findIndex(([key]) => key === (view.view === "card" ? "grid" : view.view)),
         );
         const cycle = document.createElement("button");
         const currentViewOption = FORMAT_VIEWS[currentView] ?? FORMAT_VIEWS[0];
@@ -856,7 +898,7 @@ const render = (
         cycle.setAttribute("aria-label", cycle.title);
         cycle.innerHTML = formatIcon(currentViewOption[2]);
         cycle.onclick = () => {
-            view.view = FORMAT_VIEWS[currentView + 1]?.[0] ?? "grid";
+            view.view = FORMAT_VIEWS[currentView + 1]?.[0] ?? FORMAT_VIEWS[0][0];
             render(root, board, state, collection, words);
             controls.querySelector<HTMLElement>("[data-format-view-cycle]")?.focus();
         };
@@ -1057,6 +1099,23 @@ const render = (
         };
         folderControl.append(folder);
         controls.append(folderControl);
+        if (view.view === "expand") {
+            const label = document.createElement("label");
+            label.className = "format-column-count";
+            label.textContent = t("Columns");
+            const select = document.createElement("select");
+            select.dataset.formatColumns = "";
+            for (let count = 1; count <= 12; count++)
+                select.add(new Option(String(count), String(count)));
+            select.value = String(view.columns ?? 3);
+            select.onchange = () => {
+                view.columns = Number(select.value);
+                render(root, board, state, collection, words);
+                controls.querySelector<HTMLElement>("[data-format-columns]")?.focus();
+            };
+            label.append(select);
+            controls.append(label);
+        }
         if (view.view === "grid") {
             const layout = document.createElement("div");
             layout.className = "format-layout";
@@ -1074,7 +1133,7 @@ const render = (
                     "aria-label",
                     `${t("Columns")}: ${columns}, ${t("Rows")}: ${rows}`,
                 );
-                resize.innerHTML = `${formatGridHtml(columns, rows)}<span class="format-grid-grip">${formatIcon('<path d="m8 16 8-8m-2 8 2-2"/>')}</span>`;
+                resize.innerHTML = formatGridHtml(columns, rows, true);
             };
             const apply = () => {
                 if (columns === view.columns && rows === view.rows) return;
@@ -1188,7 +1247,7 @@ const render = (
         trigger.type = "button";
         trigger.textContent = t("Fields");
         if (collection.resource) {
-            trigger.innerHTML = `${formatIcon(FORMAT_VIEWS[2][2])}<span class="format-control-text">${t("Fields")}</span>`;
+            trigger.innerHTML = `${formatIcon(FORMAT_VIEWS[3][2])}<span class="format-control-text">${t("Fields")}</span>`;
             trigger.title = t("Fields");
             trigger.setAttribute("aria-label", t("Fields"));
         }
@@ -1502,15 +1561,15 @@ const render = (
             form.dataset.workspace = state.workspace;
             form.className = "subformat-create-form";
             form.dataset.subformatRecord = collection.format;
+            form.dataset.recordType = collection.ext;
             form.setAttribute("aria-label", t("Create"));
             form.innerHTML = `<fieldset class="subformat-register-fields"><input name="file" required aria-label="${t("File path")}" autocomplete="off" spellcheck="false"></fieldset><fieldset><textarea name="content" hidden></textarea><div data-subformat-schema-editor></div><div class="subformat-create-actions"><button type="button" data-cancel>${t("Cancel")}</button><button type="submit">${t("Create")}</button></div></fieldset>`;
             const file = form.elements.namedItem("file") as HTMLInputElement;
             const content = form.elements.namedItem("content") as HTMLTextAreaElement;
-            const directory = collection.defaultFolder
-                ? `${collection.defaultFolder}/`
-                : ((collection.records[0]?.file ?? defaultFilePath(`new.${collection.ext}`)).match(
-                      /^.*\//,
-                  )?.[0] ?? "");
+            const folder =
+                collection.defaultFolder ??
+                collection.records[0]?.file.split("/").slice(0, -1).join("/");
+            const directory = folder && folder !== "." ? `${folder}/` : "";
             let name = "new";
             for (
                 let index = 2;
@@ -1522,9 +1581,6 @@ const render = (
                 name = `new-${index}`;
             file.value = `${directory}${name}.${collection.ext}`;
             content.value = collection.template ?? (collection.format === "json" ? "{}\n" : "");
-            form.addEventListener("input", () => {
-                form.dataset.dirty = "true";
-            });
             const dismiss = () => {
                 state.recordForm = undefined;
                 forms.delete(form);
@@ -1533,8 +1589,14 @@ const render = (
                 );
                 form.remove();
             };
+            const clearDraft = bindSubformatDraft(
+                form,
+                subformatDraftKey(state.workspace, collection.ext),
+                dismiss,
+            );
             const close = () => {
                 if (state.busy) return;
+                clearDraft();
                 dismiss();
                 root.querySelector<HTMLElement>("[data-subformat-create]")?.focus();
             };
@@ -1594,6 +1656,7 @@ const render = (
                         }),
                     );
                     state.busy = false;
+                    clearDraft();
                     dismiss();
                     filterSubformats(root, words);
                     state.openSource?.(path, 1);
@@ -1781,7 +1844,7 @@ const render = (
             column.innerHTML = `<h2>${escapeHtml(label)} <span class="subformat-count">${countHtml(matches)}</span></h2>`;
         const cards = document.createElement("div");
         cards.className = "subformat-cards";
-        if (view.view === "grid")
+        if (view.view === "grid" || view.view === "expand")
             cards.style.setProperty("--format-columns", String(view.columns ?? 3));
         if (view.view === "list") cards.setAttribute("role", "list");
         column.append(cards);

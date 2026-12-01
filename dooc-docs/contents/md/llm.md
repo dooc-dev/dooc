@@ -1,6 +1,6 @@
 # LLM chat
 
-Open **LLM** in the workspace tools to see provider cards in the central page. Use the chat icon to open a conversation at the far right, after the editor. Navigation stays on the left; **Close** hides the chat without losing the conversation. On smaller screens the chat opens as a dismissible overlay from the right edge.
+Choose **Open chat** in the right editor toolbar to start a conversation. The chat opens beside the editor. Drag the top-right corner of the message input upward to enlarge it. With keyboard focus on the handle, use Up or Down to adjust its height. Use the key icon beside the model to manage providers. **Close** hides the chat and keeps the conversation. On smaller screens the chat opens as a dismissible overlay from the right edge.
 
 ## Providers and API keys
 
@@ -12,13 +12,15 @@ Credentials never enter the dooc server, workspace files, source exports, URLs, 
 
 Opening chat loads the [OpenRouter public model catalog](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties) directly from the browser without credentials or conversation data. Its text models with tool support appear under OpenRouter. OpenAI, Anthropic, and Gemini have bundled native model choices because their account model lists require authentication. Local choices and saved model IDs remain available if the public catalog cannot be reached. A listed model still requires the selected provider's key and account access to generate.
 
+New OpenAI and Gemini connections use `chat-latest` and `gemini-flash-latest`. An explicitly selected model stays selected.
+
 Existing enabled built-in connections from the old tab cache migrate once, preserving their chosen model. For duplicate providers the last saved connection is used. Disabled and custom connections are not enabled automatically. The original tab cache is retained so its data remains recoverable; new edits and removals apply to the new browser cache.
 
 ## Choose the context
 
 Use `/file` and `$skill` in the message to include files and project skills. Use `@L` references for lines from the open editor, including unsaved changes. Expand a context item to inspect its text; remove its reference from the message to exclude it.
 
-Hover or keyboard-focus a heading, table-of-contents entry, source fold control, document row, or resource control to reveal **Open section agent**. It opens a floating conversation for that section. A heading includes its descendants through the next heading of the same or higher level. An SVG or icon resource supplies its source text. Binary files cannot be attached as text.
+In the right source editor, hover a foldable heading or code block, or tab to its **Open section agent** button. It opens a floating conversation for that section, even when the source is folded. A heading includes its descendants through the next heading of the same or higher level. An SVG or icon resource supplies its source text. Binary files cannot be attached as text.
 
 The conversation's top bar shows its file path and line range. Drag this bar to move it, including on touch screens. With the bar focused, arrow keys move it; Shift moves it further. The card stays inside the visible viewport. There is no dimmed or blurred backdrop, and the rest of the page remains usable. **Move to sidebar** in the upper-right corner moves the same conversation to the right sidebar, preserving messages and the draft. **Send** stays in the lower-right corner. **Close** or Escape hides the conversation without clearing it.
 
@@ -38,7 +40,7 @@ Type `/` or `$` for completion candidates. Use Arrow Down to focus the list and 
 
 Press **Send** or Ctrl+Enter (Command+Enter on macOS). Each request includes the conversation so far and the context explicitly selected for that message. **Sent context** records the exact submitted text. Your message, agent replies, and read/write activity appear in order. Replies are displayed as plain text.
 
-For a section in an open editor, the agent can read its current source and apply requested edits through `read_section` and `write_section`. It reads before writing, and can replace only that selected range. The scope stays selected for follow-up messages. File, skill, and line references are read-only; selecting a document or resource that is not open in an editor provides read-only context. Read-only versions cannot be changed.
+For a section in an open editor, the agent can read its current source and apply requested edits through `read_section` and `write_section`. It reads before writing, and can replace only that selected range. The scope stays selected for follow-up messages. File, skill, and line references supply read-only context. Read-only versions cannot be changed.
 
 Edits use the editor's normal Undo history and follow its existing autosave setting. If the source changes outside the agent, is closed, or switches to another file, the agent refuses to overwrite it. Select the section again to continue with the new source. No tool accepts an arbitrary file path or writes outside the selected range.
 

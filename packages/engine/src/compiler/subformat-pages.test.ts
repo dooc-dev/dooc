@@ -10,6 +10,7 @@ import {
     publishHtml,
     siteFrom,
 } from "../../../server/src/serve.js";
+import { textfileResponse } from "../../../workspace/src/textfile.js";
 import {
     flattenTree,
     parseManifest,
@@ -22,7 +23,8 @@ import { exportEntries } from "./export.js";
 import { filesSnapshot, updateFiles } from "./files.js";
 import { readManifest } from "./manifest.js";
 import { createDocOps } from "./ops.js";
-import { subformatResponse } from "./subformats.js";
+import { resourceIndex } from "./resource-index.js";
+import { subformatResponse, validateSubformatFile } from "./subformats.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -274,7 +276,7 @@ it.each([
     const site = siteFrom(compiled);
     expect(docPath(site.entries, id)).toBe("/issue");
     const nav = navGroupsHtml("edit", site);
-    expect(nav).toContain('type="file" accept=".svg,image/svg+xml"');
+    expect(nav).toContain('class="nav-icon-pick" type="button" aria-label="Choose an icon"');
     expect(nav).toContain('class="nav-icon-clear"');
     expect(nav).toContain('aria-keyshortcuts="F2"');
     expect(nav).toContain("Work items");
@@ -326,4 +328,68 @@ it("preserves subformat pages beneath Markdown parents when moving and exporting
     expect(compiled.errors).toEqual([]);
     expect(compiled.docs.filter((doc) => !doc.root).map((doc) => doc.id)).toEqual([id, added.id]);
     expect(exportEntries(root).map((entry) => entry.name)).toContain("files/md/guide.md");
+});
+
+it("restricts records to authored sources across boards, index, embeds, export and editing", async () => {
+    const { root, write } = fixture();
+    write(
+        "dooc.yaml",
+        `system: {format: {json: {folders: [records]}}}
+document:
+  url: home.md
+  children: [{document: {subformat: json}}]
+json_subformats: [{ext: json, format: json, schema: schema.json}]
+`,
+    );
+    write(
+        "schema.json",
+        '{"type":"object","required":["label"],"properties":{"label":{"type":"string"}}}',
+    );
+    write("home.md", "![](schema.json)\n");
+    write("package.json", '{"name":"not-a-record"}');
+    write("records/field.json", '{"type":"string"}');
+    write(
+        "schema.json",
+        '{"type":"object","required":["label"],"properties":{"label":{"$ref":"records/field.json"}}}',
+    );
+    write("records/sample.schema.json", '{"type":"object"}');
+    write("records/good.json", '{"label":"Example"}');
+    write("records/bad.json", '{"unexpected":true}');
+    expect(
+        subformatResponse(root, {
+            action: "create",
+            file: "picked/custom.json",
+            content: '{"label":"Picked"}',
+        }).status,
+    ).toBe(200);
+    expect(
+        subformatResponse(root, { action: "create", file: "bad/outside.json", content: "{}" })
+            .status,
+    ).toBe(400);
+    const compiled = compileSite(root);
+    const board = compiled.docs.find((doc) => doc.subformat)?.subformat;
+    expect(board?.records.map((record) => record.file).sort()).toEqual([
+        "picked/custom.json",
+        "records/good.json",
+    ]);
+    expect(compiled.errors.join("\n")).toContain("records/bad.json");
+    expect(compiled.errors.join("\n")).not.toMatch(
+        /package.json|sample.schema.json|records\/field.json/,
+    );
+    const files = filesSnapshot(root).files.map((file) => file.path);
+    const index = resourceIndex(root, files);
+    expect(index.subformats[0]?.records.map((record) => record.file).sort()).toEqual([
+        "picked/custom.json",
+        "records/good.json",
+    ]);
+    expect(index.errors.join("\n")).not.toContain("package.json");
+    expect(
+        (await textfileResponse(root, { action: "read", file: "package.json" })).body.schema,
+    ).toBeUndefined();
+    expect(
+        (await textfileResponse(root, { action: "read", file: "records/good.json" })).body.schema,
+    ).toBeDefined();
+    expect(() => validateSubformatFile(root, "package.json", '{"version":"1"}')).not.toThrow();
+    expect(() => validateSubformatFile(root, "schema.json", '{"type":"object"}')).not.toThrow();
+    expect(() => validateSubformatFile(root, "records/bad.json", "{}")).toThrow(/label/);
 });

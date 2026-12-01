@@ -552,7 +552,7 @@ it.each([
     false,
     true,
     undefined,
-])("uploads files with default layout %s without overwriting", (enabled) => {
+])("uploads to the root without overwriting regardless of the legacy layout (%s)", (enabled) => {
     const root = fixture();
     if (enabled !== undefined)
         updateFiles(root, { action: "layout", enabled, revision: filesSnapshot(root).revision });
@@ -562,17 +562,16 @@ it.each([
         ["clip.mp4", Buffer.from([0, 255, 17, 128])],
         ["empty.txt", Buffer.alloc(0)],
     ] as const) {
-        const file = enabled !== false ? `files/${name.split(".").pop()}/${name}` : name;
+        const file = name;
         expect(uploadFile(root, { name, data: bytes.toString("base64") })).toEqual({ file });
         expect(readFileSync(join(root, file))).toEqual(bytes);
         expect(filesSnapshot(root).files.map((file) => file.path)).toContain(file);
     }
-    const directory = enabled !== false ? "files/csv/" : "";
     expect(
         uploadFile(root, { name: "表.csv", data: Buffer.from("second").toString("base64") }),
-    ).toEqual({ file: `${directory}表-2.csv` });
-    expect(readFileSync(join(root, directory, "表.csv"), "utf8")).toBe("名前,件数\nA,3\n");
-    expect(readFileSync(join(root, directory, "表-2.csv"), "utf8")).toBe("second");
+    ).toEqual({ file: "表-2.csv" });
+    expect(readFileSync(join(root, "表.csv"), "utf8")).toBe("名前,件数\nA,3\n");
+    expect(readFileSync(join(root, "表-2.csv"), "utf8")).toBe("second");
     expect(compileSite(root).errors).toEqual([]);
 });
 
@@ -594,7 +593,50 @@ it("rejects upload traversal, configuration files, malformed data and symlink es
     expect(filesSnapshot(root)).toEqual(before);
     updateFiles(root, { action: "layout", enabled: true, revision: before.revision });
     symlinkSync(tmpdir(), join(root, "files"));
-    expect(() => uploadFile(root, { name: "escape.txt", data: "YQ==" })).toThrow("outside");
+    expect(() =>
+        uploadFile(root, { name: "escape.txt", data: "YQ==", directory: "files" }),
+    ).toThrow("outside");
+});
+
+it("registers a destination before importing and allows a one-time override", () => {
+    const root = fixture();
+    const before = filesSnapshot(root);
+    const input = { name: "card.svg", data: "YQ==" };
+    const saved = updateFiles(root, {
+        action: "directory",
+        directory: "art/brand",
+        revision: before.revision,
+    });
+    expect(saved.layout.uploadDirectory).toBe("art/brand");
+    expect(readTextfile(root, "dooc.yaml")).toContain("# Preserve this comment");
+    expect(existsSync(join(root, "art"))).toBe(false);
+    expect(uploadFile(root, input)).toEqual({ file: "art/brand/card.svg" });
+    expect(uploadFile(root, input)).toEqual({ file: "art/brand/card.svg" });
+    expect(uploadFile(root, { ...input, directory: "" })).toEqual({ file: "card.svg" });
+    expect(uploadFile(root, { ...input, data: "Yg==" })).toEqual({ file: "art/brand/card-2.svg" });
+    writeFileSync(join(root, ".gitignore"), "private/\n");
+    for (const directory of ["private", "../outside", ".git", "build", "card.svg"])
+        expect(() => uploadFile(root, { ...input, directory })).toThrow();
+    expect(existsSync(join(root, "private"))).toBe(false);
+});
+
+it("attaches an existing Markdown file in place, including in a nested document manifest", () => {
+    const root = fixture();
+    writeFileSync(join(root, "dooc.yaml"), "document: {title: Home, url: content/a.md}\n");
+    const source = "examples/notes.md";
+    writeFileSync(join(root, source), "Original bytes\r\n");
+    const ops = createDocOps(root);
+    expect(ops.addFile(source, "Notes", undefined, "reference")).toHaveProperty("id");
+    expect(readTextfile(root, source)).toBe("Original bytes\r\n");
+    expect(filesSnapshot(root).documents[source]).toBe("/notes");
+    expect(ops.addFile(source, "Again", undefined, "reference")).toHaveProperty("status", 409);
+    expect(ops.addFile("absent.md", "Absent", undefined, "reference")).toHaveProperty(
+        "status",
+        404,
+    );
+    expect(ops.addFile("chosen/new.md", "New", undefined, "path")).toHaveProperty("id");
+    expect(existsSync(join(root, "chosen/new.md"))).toBe(true);
+    expect(existsSync(join(root, "files"))).toBe(false);
 });
 
 it.each([

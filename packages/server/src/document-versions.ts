@@ -1,17 +1,6 @@
-import { execFile } from "node:child_process";
-import {
-    existsSync,
-    mkdirSync,
-    mkdtempSync,
-    rmSync,
-    symlinkSync,
-    unlinkSync,
-    writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { promisify } from "node:util";
-import { unzipSync } from "fflate";
+import { dirname, join } from "node:path";
 import { exportEntries } from "../../engine/src/compiler/export.js";
 import { manifestFile, projectRoot, readManifest } from "../../engine/src/compiler/manifest.js";
 import {
@@ -29,75 +18,34 @@ import {
     type VersionState,
 } from "../../engine/src/core/document-version.js";
 import { git } from "./git.js";
+import { gitDocumentSnapshot } from "./git-document-snapshot.js";
 import { prepareDocumentSources } from "./remote-manifests.js";
 import { gitHeadFile } from "./workspace.js";
 
 /** Historical sources live in disposable folders; viewing never changes a checkout. */
-export const createDocumentVersions = (root: string, name = manifestFile(root)) => {
+export const createDocumentVersions = (
+    root: string,
+    name = manifestFile(root),
+    prepareSources: typeof prepareDocumentSources | null = prepareDocumentSources,
+) => {
     let temporary: string | undefined;
     let cachedHead = "";
     let pending: Promise<DocumentRevision[]> | undefined;
     const snapshots = new Map<string, Promise<string>>();
     const revisionVersions = new Map<string, string>();
     const folder = () => (temporary ??= mkdtempSync(join(tmpdir(), "dooc-versions-")));
-    const archive = async (revision: string, destination: string): Promise<string> => {
-        if (!/^[a-f\d]{40}(?:[a-f\d]{24})?$/.test(revision))
-            throw new Error("Invalid document revision");
-        const repository = (await git(root, ["rev-parse", "--show-toplevel"])).trim();
-        const prefix = relative(repository, root).replaceAll("\\", "/");
-        const { stdout } = await promisify(execFile)(
-            "git",
-            [
-                "-C",
-                repository,
-                "archive",
-                "--format=zip",
-                `${revision}${prefix ? `:${prefix}` : ""}`,
-            ],
-            { encoding: "buffer", maxBuffer: 256 * 1024 * 1024, timeout: 30_000 },
-        );
-        mkdirSync(destination, { recursive: true });
-        let total = 0;
-        const files = unzipSync(stdout, {
-            filter(file) {
-                total += file.originalSize;
-                if (total > 256 * 1024 * 1024)
-                    throw new Error("Historical document exceeds 256 MiB");
-                return !file.name.endsWith("/");
-            },
-        });
-        for (const [name, data] of Object.entries(files)) {
-            // Git already selected tracked files; snapshot folders must not reapply ignore rules.
-            if (basename(name) === ".gitignore" || name.split("/").includes(".git")) continue;
-            const path = textfilePath(destination, name);
-            mkdirSync(dirname(path), { recursive: true });
-            writeFileSync(path, data);
+    const openCommit = (revision: string): Promise<string> => {
+        let snapshot = snapshots.get(revision);
+        if (!snapshot) {
+            const destination = mkdtempSync(join(folder(), "commit-"));
+            snapshot = gitDocumentSnapshot(root, name, revision, destination).catch((error) => {
+                snapshots.delete(revision);
+                rmSync(destination, { recursive: true, force: true });
+                throw error;
+            });
+            snapshots.set(revision, snapshot);
         }
-        const tree = await git(repository, [
-            "ls-tree",
-            "-r",
-            "-z",
-            `${revision}${prefix ? `:${prefix}` : ""}`,
-        ]);
-        for (const item of tree.split("\0")) {
-            if (!item.startsWith("120000 ")) continue;
-            const name = item.slice(item.indexOf("\t") + 1);
-            if (!files[name] || basename(name) === ".gitignore" || name.split("/").includes(".git"))
-                continue;
-            const target = Buffer.from(files[name]).toString("utf8");
-            const resolved = relative(destination, resolve(destination, dirname(name), target));
-            if (
-                isAbsolute(target) ||
-                resolved === ".." ||
-                resolved.startsWith("../") ||
-                isAbsolute(resolved)
-            )
-                throw new Error("Historical symlink points outside the document root");
-            const path = textfilePath(destination, name);
-            unlinkSync(path);
-            symlinkSync(target, path);
-        }
-        return projectRoot(join(destination, name));
+        return snapshot;
     };
     const load = async (head: string): Promise<DocumentRevision[]> => {
         revisionVersions.clear();
@@ -122,8 +70,8 @@ export const createDocumentVersions = (root: string, name = manifestFile(root)) 
                 continue;
             }
             try {
-                const snapshot = await archive(revision, scratch);
-                await prepareDocumentSources(snapshot);
+                const snapshot = await gitDocumentSnapshot(root, name, revision, scratch);
+                await prepareSources?.(snapshot);
                 const manifest = readManifest(snapshot);
                 if (manifest.errors.length) throw new Error(manifest.errors.join("\n"));
                 const config = manifest.version ?? parseVersionConfig({});
@@ -195,6 +143,7 @@ export const createDocumentVersions = (root: string, name = manifestFile(root)) 
     return {
         enabled: () => !!gitHeadFile(root) || !!readManifest(root, name).version,
         list,
+        openCommit,
         async versionAt(revision: string): Promise<string | undefined> {
             const rows = await list();
             const exact =
@@ -222,15 +171,7 @@ export const createDocumentVersions = (root: string, name = manifestFile(root)) 
                 return projectRoot(join(destination, name));
             }
             if (revision.startsWith("hash-")) return storedVersionRoot(root, revision, name);
-            let snapshot = snapshots.get(revision);
-            if (!snapshot) {
-                snapshot = archive(revision, join(folder(), revision)).catch((error) => {
-                    snapshots.delete(revision);
-                    throw error;
-                });
-                snapshots.set(revision, snapshot);
-            }
-            return snapshot;
+            return openCommit(revision);
         },
         close() {
             if (temporary && existsSync(temporary))

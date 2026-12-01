@@ -33,7 +33,7 @@ export const fileReferences = (
         if (node.type === "image" && images.has(node as Image)) {
             try {
                 const { file, kind } = parseFileEmbed(node.url, settings);
-                if (kind === "external") return;
+                if (kind === "external" || kind === "toc") return;
                 references.push({
                     line: node.position?.start.line ?? 1,
                     file: file.replace(/^(\.\/)+/, ""),

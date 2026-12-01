@@ -1,8 +1,4 @@
-Status: **Proposed; not implemented.** This page specifies the comparison command, shared comparison data, reader/editor behavior, and portable review artifacts. Examples below describe the proposed interface, not commands available in the current release.
-
-The primary sharing workflow is to compare two versions, automatically find the files that changed, and send one small review HTML file through Slack or another file-sharing service. Users do not select a chapter or assemble dependencies by hand. When only one chapter changes, only that chapter's changes enter the review artifact.
-
-The reader and editor also need a complete document with changes marked in context. These experiences share one comparison result, but a portable artifact does not carry the reader's entire document data.
+Run `dooc diff` to compare committed HEAD with the saved document. Text and JSON go to stdout by default. HTML produces a self-contained review of the changed files. PDF prints the review using an installed Chrome or Chromium. Set `DOOC_CHROMIUM` to the browser executable if it is outside your PATH. The CLI works with the npm package and standalone binary.
 
 ## Command
 
@@ -15,8 +11,6 @@ dooc diff [<to> | <from> <to>] [options]
 --exit-code                Return 1 when differences exist; errors return 2
 --help, -h                 Show usage and selector examples
 ```
-
-Use one command with an output option. Formats do not become subcommands: `dooc diff html` would unnecessarily occupy a position intended for a version. Terminal output is named `text`; a TUI means an interactive application, not colored text. If keyboard-driven terminal review becomes necessary, add `--interactive` separately, using the same comparison result. It is outside the initial implementation.
 
 ```sh
 # Compare committed HEAD with saved working files.
@@ -92,9 +86,9 @@ Use the selected manifest's scope, including local included documents. A remote 
 
 Resolve refs with argument-based Git calls and validate that they identify one commit. Do not pass user text through a shell, accept option-like refs, run repository-configured diff drivers, or execute historical configuration and plugins. Reuse existing path, symlink, size, and read-only snapshot validation. Freeze a consistent capture or fail if files change during capture. Missing objects and shallow history must produce actionable errors rather than guessed versions.
 
-## One comparison result, two consumers
+## Planned reader and editor integration
 
-The engine compares complete authorized snapshots and produces a shared `ChangeSet`. Reader/editor rendering combines that result with full snapshot content. Artifact serialization projects only the review material from that result.
+The CLI already reports the manifest, resolved endpoints and content hashes, an ordered comparison ID, and individual file changes. The following design extends that report with contextual reader and editor views, affected-document attribution, and review anchors.
 
 ```text
 Selected versions -> frozen source snapshots -> ChangeSet
@@ -156,13 +150,9 @@ Reader publication rules apply to both endpoints before any snapshot or diff dat
 
 ## Portable HTML and PDF
 
-HTML is a single offline review document. It embeds the compact review data, stylesheet, and optional interaction code; it does not require a running dooc server, original repository, CDN, or complete document bundle. Its default view is the changed-file list and contextual differences. Basic review works without JavaScript through normal links and readable diff sections. JavaScript adds search, collapse/expand, next/previous change, and layout switching over the same included material.
+The standalone HTML report lists changed files and links to each difference. For Markdown it displays the affected blocks before and after the change. Each text change includes a collapsible unified diff. Binary changes show file sizes, and the comparison identity contains the endpoint revisions and hashes. The report’s content security policy allows its embedded stylesheet and blocks scripts and remote resources. It opens directly from disk.
 
-Use the existing typography, light/dark tokens, source renderers, escaping, and preview isolation. Source HTML, SVG scripts, and plugin code are content, not executable review logic. Serialize embedded data safely, retain deleted-file labels and old/new paths, and avoid relying on interactive frames for core review content. Do not load remote embeds automatically when an attachment is opened.
-
-PDF uses the same compact report and print rendering, with all change sections expanded. Include endpoint metadata, file headings, clear addition/deletion labels, and legible pagination; navigation and comment controls are omitted. It is a frozen review copy, not a separate diff algorithm.
-
-The repository currently has PDF previews and Playwright browser tests, but no production PDF export pipeline. Implementing `--format pdf` requires an explicit supported browser-rendering runtime and distribution checks for both npm and standalone executables. Development-only Playwright availability is not sufficient. HTML printing provides the initial manual PDF path; ship the CLI PDF format only when its runtime, missing-browser error, and output verification are complete. Do not advertise an unimplemented format in released CLI help.
+PDF prints the same report with source diffs expanded and navigation omitted. The CLI uses Chrome or Chromium installed on the machine. Set `DOOC_CHROMIUM` to an executable path when needed. A missing browser or failed print returns status 2 and preserves an existing output file.
 
 ## Future connected comments
 
@@ -176,7 +166,7 @@ Local `file://` documents commonly have opaque origins under the browser's [same
 
 Keep access tokens, cookies, and secrets out of HTML, JSON, and PDF. Connect only after the reviewer selects a trusted destination; never upload source data simply because the file was opened. Posting a comment is a distinct permission from editing the document. The initial release creates no authentication UI, comment backend, synchronization queue, or Slack sender.
 
-## Implementation reach
+## Integration design
 
 | Area | Existing code to reuse or extend |
 | --- | --- |
@@ -187,7 +177,7 @@ Keep access tokens, cookies, and secrets out of HTML, JSON, and PDF. Connect onl
 | Workspace access | `packages/server/src/workspace-server.ts`, `packages/frontend/src/workspace-worker.ts`, `packages/workspace/src/read-only.ts`, capability advertisement and request tests |
 | Reader/editor | `packages/frontend/src/document-versions-ui.ts`, `edit-git-diff.ts`, `document-application.ts`, shared controls and localization files |
 | Portable rendering | Existing compiler/frontend rendering and bundle infrastructure; a compact review entry without the whole editor application |
-| Packaging | `package.json`, lockfile and build assets; if Node imports `diff` directly, move it from development-only to runtime dependencies; explicitly solve PDF runtime packaging |
+| Packaging | `package.json`, lockfile and build assets; the Node package lists `diff` as a runtime dependency, and the standalone executable bundles it |
 | Documentation and verification | CLI/version documentation when released; version, section, browser-version, diff, read-only, CLI, build, package, and browser fixtures |
 
 Do not replace existing Git status operations or version-switch behavior with this feature. In particular, the editor can open the catalog's current entry as a mutable workspace today; comparison must use its pinned historical source reader instead. Raw Git endpoints require validated immutable snapshot access rather than bypassing published-version checks through the existing open-version operation. No new public SDK or MCP tool is required for this design.
@@ -208,15 +198,3 @@ Implement in coherent steps: shared comparison and text/JSON; compact standalone
 - PDF includes every changed section without clipped lines or hidden collapsed blocks. Packaged npm and standalone distributions verify the chosen PDF runtime before the format is released.
 
 This document is the implementation design only. Existing commands and application behavior remain unchanged until the corresponding code and checks are added.
-
-## Local sample experiment
-
-The first runnable experiment lives under `.tmp/diff-lab/` and does not add a production CLI command. It creates an isolated Git fixture with committed revisions and working changes, then generates text, JSON, static HTML, interactive HTML, and a browser-printed PDF from real comparisons. Scenarios cover a small single-file edit, mixed additions/deletions/renames, working-tree changes, and no changes. A separate reader sample combines the complete selected document with the same change markers; it is deliberately not the compact sharing artifact.
-
-Use existing `diff` functions, Markdown parsing/rendering, and reader colors. The review surface is a restrained reading tool: comparison identity first, a changed-file navigation list, clearly labeled old/new excerpts, and optional source or side-by-side views. No fabricated comment connection or authentication controls are included. A local index links the generated examples and their actual file sizes.
-
-The generator must verify that unchanged fixture content is absent from compact artifacts, that additions and deletions are retained, that empty comparisons are valid, and that original Git state is preserved. Browser checks cover offline reading, disabled JavaScript, filtering, layout switching, narrow screens, inert hostile source text, and PDF generation. Record the results alongside the samples and open the index in totex. The experiment does not establish production support for all manifest features, remote history, or packaged PDF runtimes.
-
-The local experiment produced comparisons with 1, 7, 3, and 0 changed files. The single-chapter case contains 21,723 bytes of interactive HTML, 18,226 bytes of static HTML, or 1,883 bytes of JSON, against 119,317 bytes of target source data. The unchanged appendix sentinel is absent from the exported content. Exact source hunks and rendered before/after excerpts share the report; rendered excerpts additionally highlight changed words, while the reader sample retains the complete chapter.
-
-Generator assertions, offline and JavaScript-disabled browser checks, 390-pixel layouts, hostile-markup checks, and PDF content/page-bound checks passed. The four PDF samples contain 2, 6, 4, and 1 pages respectively. The scripts, Git fixture, retained source snapshots, screenshots, reports, and generated files remain in `.tmp/diff-lab/`; `RUN.txt` records how to repeat the experiment. These results validate the local sample, not a shipped `dooc diff` command.

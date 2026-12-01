@@ -50,6 +50,7 @@ commands:
      --url_preview network|embed      keep URL references (default) or capture their content
      --reader-plugins <module>        inject an external build plugin module (embed only)
   check [dooc.yaml] [options]          JSON consistency report (check --help for options)
+  diff [<to> | <from> <to>] [options]  compare documents (text, JSON, HTML or PDF)
   plugin                               manage local plugins
      pack <built-dir> [zip]            package bundled JS and assets as a plugin ZIP
      add <zip> [dooc.yaml] [port]      install a local plugin and print login links
@@ -323,6 +324,16 @@ Fonts:
                 );
         } catch (error) {
             fail(error instanceof Error ? error.message : String(error));
+        }
+        break;
+    }
+    case "diff": {
+        try {
+            const { diffCommand } = await import("./document-diff-cli.js");
+            process.exitCode = await diffCommand(args);
+        } catch (error) {
+            console.error(error instanceof Error ? error.message : String(error));
+            process.exitCode = 2;
         }
         break;
     }

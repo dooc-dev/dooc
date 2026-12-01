@@ -24,10 +24,11 @@ import { gitBaseState, gitDiffState, gitDiffTheme, setGitBase } from "./edit-git
 import { jsonEditor } from "./edit-json.js";
 import { hasSchemaBuilderDraft, prepareSchemaBuilder } from "./edit-schema-builder.js";
 import { editorSetup } from "./edit-setup.js";
-import { hasSubformatFormDraft, subformatForm } from "./edit-subformat-form.js";
+import { hasSubformatFormDraft, recordInputDrafts, subformatForm } from "./edit-subformat-form.js";
 import { type FilePreview, fileReferences } from "./file-references.js";
 import { t } from "./i18n.js";
-import { manifestPathCompletion } from "./manifest-editor.js";
+import { manifestAccentPicker, manifestPathCompletion } from "./manifest-editor.js";
+import { readSubformatDraft, subformatDraftKey, writeSubformatDraft } from "./subformat-drafts.js";
 
 export const textfileLines = (
     body: string,
@@ -43,6 +44,7 @@ interface FileDraft {
     state?: EditorState;
     operation?: "read" | "save" | "validate" | "conflict";
     timer?: ReturnType<typeof setTimeout>;
+    cacheKey?: string;
     changedExternally?: boolean;
     open: boolean;
     error: string;
@@ -93,8 +95,22 @@ export const createTextfileEditors = (
     const cleanup = new WeakMap<HTMLElement, () => void>();
     const dirty = (draft: FileDraft): boolean =>
         !!draft.state &&
-        (draft.state.sliceDoc() !== (draft.base ?? "") || hasSchemaBuilderDraft(draft.state));
+        (draft.state.sliceDoc() !== (draft.base ?? "") ||
+            hasSchemaBuilderDraft(draft.state) ||
+            hasSubformatFormDraft(draft.state));
     const notify = (draft: FileDraft): void => {
+        if (draft.cacheKey && draft.state && draft.base !== undefined) {
+            writeSubformatDraft(
+                draft.cacheKey,
+                dirty(draft)
+                    ? {
+                          base: JSON.stringify(draft.base),
+                          content: draft.state.sliceDoc(),
+                          inputs: JSON.stringify(recordInputDrafts(draft.state)),
+                      }
+                    : undefined,
+            );
+        }
         for (const listener of draft.listeners) listener();
         onDirty();
     };
@@ -107,12 +123,13 @@ export const createTextfileEditors = (
             isRemoteTextfile(file) ||
             !dirty(draft) ||
             draft.error ||
-            hasSchemaBuilderDraft(draft.state)
+            hasSchemaBuilderDraft(draft.state) ||
+            hasSubformatFormDraft(draft.state)
         )
             return;
         draft.timer = setTimeout(() => {
             draft.timer = undefined;
-            if (autosave()) void save(file, draft);
+            if (autosave()) void save(file, draft, true);
         }, 600);
     };
     const finish = (file: string, draft: FileDraft): void => {
@@ -149,11 +166,12 @@ export const createTextfileEditors = (
             });
         return result;
     };
-    const save = async (file: string, draft: FileDraft): Promise<void> => {
+    const save = async (file: string, draft: FileDraft, automatic = false): Promise<void> => {
         if (readOnly || isRemoteTextfile(file) || draft.operation || !draft.state || !dirty(draft))
             return;
         clearTimeout(draft.timer);
-        if (!prepareSchemaBuilder(draft.state)) {
+        if (hasSubformatFormDraft(draft.state) || !prepareSchemaBuilder(draft.state)) {
+            draft.invalid = true;
             draft.error = t("Check the parameter value.");
             draft.errorAction = "save";
             notify(draft);
@@ -176,6 +194,10 @@ export const createTextfileEditors = (
                 const compared = draft.state.doc;
                 if (external === draft.state.sliceDoc()) {
                     draft.base = external;
+                    return;
+                }
+                if (automatic) {
+                    draft.error = t("Changed externally. Save to review the differences.");
                     return;
                 }
                 draft.operation = "conflict";
@@ -288,8 +310,18 @@ export const createTextfileEditors = (
             }
             const filename = textfileName(file);
             const codeLanguage = language ?? (filename.split(".").at(-1) || filename).toLowerCase();
+            if (schema && !schemaDocument && !readOnly)
+                draft.cacheKey = subformatDraftKey(workspace, `file:${file}`);
+            const cached = draft.cacheKey ? readSubformatDraft(draft.cacheKey) : undefined;
+            if (cached && cached.base !== undefined) {
+                draft.base = JSON.parse(cached.base);
+                if (draft.base !== content && cached.content !== content) {
+                    draft.error = t("Changed externally. Save to review the differences.");
+                    draft.errorAction = "save";
+                } else if (cached.content === content) draft.base = content;
+            }
             draft.state = EditorState.create({
-                doc: content ?? "",
+                doc: cached?.content ?? content ?? "",
                 extensions: [
                     EditorState.readOnly.of(readOnly || isRemoteTextfile(file)),
                     EditorView.editable.of(!readOnly && !isRemoteTextfile(file)),
@@ -319,9 +351,14 @@ export const createTextfileEditors = (
                     theme,
                     editorCodeHighlight(codeLanguage, workspace),
                     isManifestFile(filename)
-                        ? autocompletion({
-                              override: [(context) => manifestPathCompletion(context, workspace)],
-                          })
+                        ? [
+                              manifestAccentPicker(),
+                              autocompletion({
+                                  override: [
+                                      (context) => manifestPathCompletion(context, workspace),
+                                  ],
+                              }),
+                          ]
                         : [],
                     codeLanguage === "json"
                         ? jsonEditor(schema, schemaDocument, file, schemaContext, workspace)
@@ -329,7 +366,12 @@ export const createTextfileEditors = (
                     schema &&
                     !schemaDocument &&
                     (codeLanguage === "json" || codeLanguage === "yaml" || codeLanguage === "toml")
-                        ? subformatForm(schema, codeLanguage, schemaContext)
+                        ? subformatForm(
+                              schema,
+                              codeLanguage,
+                              schemaContext,
+                              cached?.inputs ? JSON.parse(cached.inputs) : [],
+                          )
                         : [],
                     EditorState.lineSeparator.of(content?.includes("\r\n") ? "\r\n" : "\n"),
                     EditorView.contentAttributes.of({
@@ -338,6 +380,14 @@ export const createTextfileEditors = (
                     }),
                     EditorView.updateListener.of((update) => {
                         draft.state = update.state;
+                        if (
+                            draft.invalid &&
+                            hasSubformatFormDraft(update.startState) &&
+                            !hasSubformatFormDraft(update.state)
+                        ) {
+                            draft.invalid = false;
+                            draft.error = "";
+                        }
                         if (!update.docChanged) {
                             if (
                                 hasSchemaBuilderDraft(update.state) ||
@@ -348,7 +398,7 @@ export const createTextfileEditors = (
                                 scheduleSave(file, draft);
                             }
                             if (
-                                hasSubformatFormDraft(update.state) !==
+                                hasSubformatFormDraft(update.state) ||
                                 hasSubformatFormDraft(update.startState)
                             )
                                 notify(draft);
@@ -380,7 +430,7 @@ export const createTextfileEditors = (
         }
         if (draft.error) return;
         if (dirty(draft)) {
-            if (autosave()) await save(file, draft);
+            if (autosave()) await save(file, draft, true);
         } else await load(file, draft);
     };
 
@@ -640,10 +690,11 @@ export const createTextfileEditors = (
             previews = next;
             for (const draft of drafts.values()) for (const listener of draft.listeners) listener();
         },
-        flush: async (): Promise<void> => {
+        flush: async (reviewConflicts = false): Promise<void> => {
             for (const [file, draft] of drafts) {
                 if (isRemoteTextfile(file)) continue;
-                while (draft.operation || (dirty(draft) && !draft.error)) {
+                let review = reviewConflicts;
+                while (draft.operation || (dirty(draft) && (!draft.error || review))) {
                     if (draft.operation)
                         await new Promise<void>((resolve) => {
                             const done = () => {
@@ -653,7 +704,9 @@ export const createTextfileEditors = (
                             };
                             draft.listeners.add(done);
                         });
-                    if (!draft.error) await save(file, draft);
+                    if (!draft.error || (review && draft.errorAction === "save"))
+                        await save(file, draft, !reviewConflicts);
+                    review = false;
                 }
             }
         },

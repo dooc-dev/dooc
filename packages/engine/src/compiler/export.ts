@@ -5,6 +5,7 @@ import { formatReference, parseFormatQuery } from "../core/format-collections.js
 import { contentLinks, parseMdast } from "../core/markdown.js";
 import { visitSchema } from "../core/schema-refs.js";
 import { isRemoteTextfile, parseFileReference } from "../core/textfile.js";
+import { tocReference } from "../core/toc-library.js";
 import { assetReferences } from "./asset-references.js";
 import { CODE_LANGUAGES_DIR } from "./code-languages.js";
 import { CONFIG_FILE } from "./config.js";
@@ -26,8 +27,9 @@ import {
 } from "./host.js";
 import { assertNotIgnored, ignoredFiles } from "./ignored-files.js";
 import { siteContentLanguages, translationFile } from "./locales.js";
-import { manifestFile, readManifest, sourceOrigin } from "./manifest.js";
+import { hasContentsSource, manifestFile, readManifest, sourceOrigin } from "./manifest.js";
 import { readProjectSkills } from "./skills.js";
+import { recordSubformat } from "./subformats.js";
 import { readTextfile, textfilePath } from "./textfile.js";
 import { siteThemes, themeVariants } from "./theme-variants.js";
 import { type ZipEntry, zip } from "./zip.js";
@@ -102,7 +104,8 @@ export const exportEntries = (root: string, file = manifestFile(root)): ZipEntry
     for (const format of manifest.subformats ?? []) {
         add(format.schema);
         if (format.icon) add(format.icon);
-        for (const file of files) if (file.extension === format.ext) add(file.path);
+        for (const file of files)
+            if (recordSubformat(root, manifest, file.path)?.ext === format.ext) add(file.path);
     }
     for (const dir of [PROJECT_FONTS_DIR, CODE_LANGUAGES_DIR, ".dooc/editor-tools"]) {
         const path = textfilePath(root, dir);
@@ -171,7 +174,14 @@ export const exportEntries = (root: string, file = manifestFile(root)): ZipEntry
                     ).records)
                         add(record.file, origin);
             };
-            visit(tree, "image", (node) => reference(node.url));
+            visit(tree, "image", (node) => {
+                const contents = tocReference(node.url);
+                if (!contents) reference(node.url);
+                else if (!hasContentsSource(manifest, file, contents.file))
+                    throw new Error(
+                        `Table of contents source is not in this document: ${contents.file}`,
+                    );
+            });
             for (const link of contentLinks(tree)) reference(link.url);
         } else if (["html", "htm", "svg", "css"].includes(ext))
             assetReferences(entry.data.toString("utf8"), ext, (url, embedded) => {

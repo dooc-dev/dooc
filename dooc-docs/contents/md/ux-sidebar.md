@@ -24,7 +24,7 @@ Titles that link to another document, site page or website are underlined and us
 
 ### Space + arrow page jump
 
-While the reader content has focus, hold Space and press an arrow key to follow the document tree. In editor mode this applies to the active preview pane. The setting is enabled by default; the editor's upper-right **View settings** menu contains the **space+矢印 page jump** checkbox, whose value is retained in this browser.
+In the reader, click the page body, then hold Space and press an arrow key to follow the document tree. In the editor, click the body of a single preview or focus one of the two split panes to use the same shortcuts. Page jump is enabled by default. The editor saves the **space+矢印 page jump** checkbox in **View settings** in this browser.
 
 | Shortcut | Destination |
 | --- | --- |

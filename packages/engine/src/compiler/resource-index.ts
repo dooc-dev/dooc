@@ -21,6 +21,8 @@ import {
     type LoadedSubformat,
     loadSubformat,
     parseSubformatRecord,
+    recordSubformat,
+    subformatDirectory,
     subformatIconSvg,
     subformatRelations,
     validateSubformatRecord,
@@ -136,7 +138,7 @@ export const resourceIndex = (
                 ...(iconSvg ? { iconSvg } : {}),
                 fields: loaded.fields,
                 template: loaded.template,
-                defaultFolder: manifest.defaultSubformatFolder,
+                defaultFolder: subformatDirectory(manifest, config.ext),
                 records: [],
             });
         } catch (error) {
@@ -200,7 +202,7 @@ export const resourceIndex = (
                         preview ? target : (target.split(/[?#]/)[0] ?? target),
                     );
                     const referencedFile = ref.file.replace(/^(\.\/)+/, "");
-                    if (formatReference(referencedFile) !== undefined) return;
+                    if (ref.kind === "toc" || formatReference(referencedFile) !== undefined) return;
                     if (!preview || ref.kind !== "textfile") {
                         collect(referencedFile, source);
                         return;
@@ -250,7 +252,7 @@ export const resourceIndex = (
     };
     for (const file of paths) {
         const format = formats.get(fileExtension(file));
-        if (format && !(manifest.subformats ?? []).some((item) => item.schema === file)) {
+        if (format && recordSubformat(root, manifest, file, domains)) {
             try {
                 const content = readTextfile(root, file);
                 collect(file);

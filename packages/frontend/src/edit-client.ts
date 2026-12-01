@@ -19,13 +19,7 @@ import {
 } from "@codemirror/autocomplete";
 import { indentWithTab, isolateHistory } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import {
-    ensureSyntaxTree,
-    foldable,
-    HighlightStyle,
-    syntaxHighlighting,
-    syntaxTree,
-} from "@codemirror/language";
+import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import {
     Compartment,
     EditorState,
@@ -36,6 +30,7 @@ import {
 import { Decoration, type DecorationSet, EditorView, keymap } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { tags } from "@lezer/highlight";
+import type { RemovalResult } from "../../engine/src/compiler/sidebar-removal.js";
 import type { TocEntry } from "../../engine/src/core/blocks.js";
 import { isManifestFile, subformatPageId } from "../../engine/src/core/content-metadata.js";
 import type { TermEntry } from "../../engine/src/core/content-types.js";
@@ -75,13 +70,19 @@ import { inlineFoldButtons } from "./edit-fold.js";
 import { gitBaseState, gitDiffState, gitDiffTheme, setGitBase } from "./edit-git-diff.js";
 import { jsonEditor } from "./edit-json.js";
 import { filePathCompletion } from "./edit-path-completion.js";
-import { hasSchemaBuilderDraft, prepareSchemaBuilder } from "./edit-schema-builder.js";
+import {
+    hasSchemaBuilderDraft,
+    prepareSchemaBuilder,
+    restoreSchemaDrafts,
+    schemaInputDrafts,
+} from "./edit-schema-builder.js";
 import { schemaCompletion } from "./edit-schema-completion.js";
 import { editorSetup } from "./edit-setup.js";
-import { hasSubformatFormDraft, subformatForm } from "./edit-subformat-form.js";
+import { hasSubformatFormDraft, recordInputDrafts, subformatForm } from "./edit-subformat-form.js";
 import { createTextfileEditors } from "./edit-textfile.js";
 import { CODE_BLOCK_NODE_NAMES, isEditingCodeBlock } from "./edit-validation.js";
 import { mountExtensions } from "./extensions-ui.js";
+import { droppedFiles, hasFileItems, itemName, placeFiles } from "./file-placement.js";
 import { type FilePreview, type FilePreviewResults, fileReferences } from "./file-references.js";
 import { mountFileUpload } from "./file-upload.js";
 import { mountFiles } from "./files-ui.js";
@@ -100,6 +101,7 @@ import { updateNav } from "./nav-update.js";
 import { mountPlugins } from "./plugins-ui.js";
 import { createPreviewUpdater } from "./preview-update.js";
 import { mountResourceLibrary, restoreResourceFilters } from "./resource-library-ui.js";
+import { sidebarWindow } from "./sidebar-removal.js";
 import { hasSubformatDraft, showSubformatError } from "./subformats-ui.js";
 import { readWorkspaceOptions, type WorkspaceOption } from "./workspace-options.js";
 
@@ -148,21 +150,11 @@ interface Boot {
 
 /** Response of /api/rename. */
 interface RenameResponse {
+    id: string;
     path: string;
     ok?: boolean;
     error?: string;
     sourceFile: string;
-}
-
-/** Response of /api/delete. referencedBy is set only on 409 (without force). */
-interface DeleteResponse {
-    path: string;
-    ok?: boolean;
-    error?: string;
-    referencedBy?: string[];
-    /** Parent of the deleted doc (= navigation target; absent for a top-level doc). */
-    parent?: string;
-    danglingRefs?: number;
 }
 
 interface DraftFrontmatter {
@@ -211,6 +203,8 @@ interface DocResponse extends RenderSnapshot {
 
 /** Response of GET /api/nav?current=<docId> (inner html of `#nav-groups`). */
 interface NavResponse {
+    accentColor?: string;
+    iconImages?: string;
     translatedLanguages?: string[];
     html: string;
     siteTitle?: string;
@@ -440,7 +434,9 @@ const setDirty = (v: boolean): void => {
                 [...pane.drafts.values()].some(
                     (draft) =>
                         draft.boot !== boot &&
-                        (draft.dirty || draft.fileEditor?.element.dataset.dirty === "true"),
+                        (draft.dirty ||
+                            (draft.fileEditor?.element.dataset.dirty === "true" &&
+                                !draft.fileEditor.element.dataset.cached)),
                 ),
             ),
     );
@@ -449,7 +445,6 @@ document.addEventListener("docs:manifest-draft", () => setDirty(dirty));
 let corrOn = false;
 let ranges: Corr[] = [];
 let lastBlockLines: number[] = boot.blockLines ?? [];
-let previewSource = boot.body;
 // Base compared against disk right before saving. Updated to "current disk content" both on a
 // successful save (our write) and when reflecting a conflict (external write), so autosave
 // doesn't miss the next external change.
@@ -878,7 +873,7 @@ const workspaceTextfiles = (id: string) => {
 let textfiles = workspaceTextfiles(workspaceId());
 const revisionEditing = new Compartment();
 const editorExtensions = (): Extension[] => [
-    revisionEditing.of(EditorState.readOnly.of(!!boot.readOnly)),
+    revisionEditing.of(EditorState.readOnly.of(!!boot.readOnly || !boot.file)),
     keymap.of([
         {
             key: "Mod-s",
@@ -1002,7 +997,7 @@ const markValidationPending = (): void =>
 let codeToolBusy = false;
 let applyingValidation = false;
 const validatePage = async (automatic = false): Promise<void> => {
-    if (boot.readOnly) return;
+    if (boot.readOnly || !boot.file) return;
     if (automatic && !autoValidationReady()) {
         markValidationPending();
         return;
@@ -1153,7 +1148,7 @@ const updateNavLocation = (): void => {
         resourceView?.title ??
         (docTitle === siteTitle ? docTitle : `${docTitle} — ${siteTitle ?? "dooc editor"}`);
     for (const link of document.querySelectorAll<HTMLAnchorElement>(
-        "#nav-manifest a, #nav-files a, #nav-git a, #nav-library a, #nav-format a, #nav-subformats a, #nav-extensions a, #nav-llm a",
+        "#nav-manifest a, #nav-files a, #nav-git a, #nav-library a, #nav-format a, #nav-subformats a, #nav-extensions a",
     )) {
         const current =
             resourceView !== undefined &&
@@ -1241,7 +1236,6 @@ const apply = (r: RenderSnapshot, keepLastValid = true): void => {
     applyFilePreviews(r.filePreviews, keepLastValid ? errors : []);
     if (errors.length && keepLastValid) return;
     updatePreview(template.content);
-    previewSource = view.state.doc.toString();
     tagCorrespondence(r.blockLines ?? []);
     highlightPreviewForCursor();
     updateNavLocation();
@@ -1267,6 +1261,11 @@ const reflectExternal = (r: ExternalSnapshot, message: string): void => {
 };
 
 // Choosing local adopts this disk version as the base; a later external write still conflicts.
+const deferExternalConflict = (): void => {
+    conflictPending = true;
+    setSaveState("error");
+    setStatus(t("Changed externally. Save to review the differences."), true);
+};
 const handleConflict = async (r: ExternalSnapshot): Promise<"local" | "external" | undefined> => {
     const currentBoot = boot;
     conflictPending = true;
@@ -1361,6 +1360,13 @@ const refreshNav = async (): Promise<void> => {
             document.querySelector(".nav-rename-form")
         )
             return;
+        document.documentElement.style.setProperty("--project-accent", data.accentColor ?? "");
+        const slot = document.querySelector<HTMLElement>("#site-icon-slot");
+        if (slot && data.iconImages && slot.dataset.images !== data.iconImages) {
+            slot.querySelector(".site-icon-variants, #site-icon")?.remove();
+            slot.insertAdjacentHTML("afterbegin", data.iconImages);
+            slot.dataset.images = data.iconImages;
+        }
         siteTitle = data.siteTitle;
         siteIcon = data.siteIcon;
         boot.siteTitle = data.siteTitle;
@@ -1415,13 +1421,21 @@ const handleContentChange = async (files: string[]): Promise<void> => {
     const revision = contentRevision;
     const currentBoot = boot;
     const currentFiles = textfiles;
-    if (document.querySelector(".nav-rename-form")) {
+    if (
+        document.querySelector(".nav-rename-form") ||
+        document.body.classList.contains("resizing")
+    ) {
         return;
     }
     if (saveTask) await saveTask;
     if (revision !== contentRevision || boot !== currentBoot) return;
     await currentFiles.reloadChanged(files);
     if (revision !== contentRevision || boot !== currentBoot) return;
+    if (!boot.file) {
+        await refreshNav();
+        if (revision === contentRevision) pendingContentFiles = [];
+        return;
+    }
     if (files.some(isManifestFile) || files.some((file) => file.endsWith(".md"))) {
         try {
             const res = await localeFetch(`/api/doc?file=${encodeURIComponent(boot.file)}`);
@@ -1436,10 +1450,14 @@ const handleContentChange = async (files: string[]): Promise<void> => {
             }
             const result = (await res.json()) as DocResponse;
             if (revision !== contentRevision || boot !== currentBoot) return;
+            if (
+                document.body.classList.contains("resizing") ||
+                document.querySelector(".nav-rename-form")
+            )
+                return;
             if (result.raw !== baseRaw) {
                 if (dirty) {
-                    if (!conflictPending && (await handleConflict(result)) === "local")
-                        await save();
+                    deferExternalConflict();
                 } else reflectExternal(result, "Applied external changes");
             }
         } catch (e) {
@@ -1476,6 +1494,10 @@ const flushContent = debounce(120, () => {
     if (files.length) void handleContentChange(files);
 });
 
+document.addEventListener("docs:resize-end", () => {
+    if (pendingContentFiles.length) flushContent();
+});
+
 // mountHmr (below) merges setDirty into this object, so the order of the two does not matter.
 (window as unknown as { __docsHmr?: HmrBridge }).__docsHmr = {
     ...(hmr() ?? ({} as HmrBridge)),
@@ -1501,18 +1523,26 @@ mountFileUpload();
 mountExtensions();
 
 let saveTask: Promise<void> | undefined;
-const save = (): Promise<void> => {
-    saveTask ??= saveCurrent().finally(() => {
+let savingAutomatically = false;
+const save = (automatic = false): Promise<void> => {
+    if (saveTask && !automatic && savingAutomatically) {
+        const owner = boot;
+        return saveTask.then(() => {
+            if (boot === owner && dirty && conflictPending) return save();
+        });
+    }
+    if (!saveTask) savingAutomatically = automatic;
+    saveTask ??= saveCurrent(automatic).finally(() => {
         saveTask = undefined;
     });
     return saveTask;
 };
-const saveCurrent = async (): Promise<void> => {
+const saveCurrent = async (automatic = false): Promise<void> => {
     if (boot.readOnly) return;
     const savingFileEditor = fileEditor;
     if (savingFileEditor) {
         const savingTextfiles = textfiles;
-        await savingTextfiles.flush();
+        await savingTextfiles.flush(!automatic);
         if (textfiles !== savingTextfiles || fileEditor !== savingFileEditor) return;
         if (!dirty) {
             setDirty(dirty);
@@ -1520,6 +1550,7 @@ const saveCurrent = async (): Promise<void> => {
         }
     }
     const savingWorkspace = workspaceId();
+    if (!boot.file) return;
     const savingBoot = boot;
     const savingDoc = view.state.doc;
     const savingFm = JSON.stringify(readFm());
@@ -1531,6 +1562,10 @@ const saveCurrent = async (): Promise<void> => {
         const r = await post("/api/save");
         if (boot !== savingBoot) return;
         if (r.conflict) {
+            if (automatic) {
+                deferExternalConflict();
+                return;
+            }
             if ((await handleConflict(r)) === "local") await saveCurrent();
             if (dirty) setSaveState("error");
             return;
@@ -1580,7 +1615,7 @@ const schedulePreview = (files?: readonly string[]): void => {
 };
 const autosave = debounce(1000, () => {
     if (dirty && autosaveEl.checked && !conflictPending) {
-        void save();
+        void save(true);
     }
 });
 const validateSoon = debounce(600, () => {
@@ -1727,21 +1762,24 @@ $("fm-lang").addEventListener("docs:toggle-language", (event) => {
 $("save").addEventListener("click", () => void save());
 
 // ── Edit title and file name over the existing tree label ───────────────────────
-const FLASH_KEY = "docs:flash";
-const startRename = (): void => {
+const startRename = (id: string): void => {
     const existing = document.querySelector<HTMLFormElement>(".nav-rename-form");
     if (existing) {
         existing.requestSubmit();
         return;
     }
     const row = document.querySelector<HTMLElement>(
-        `#nav-groups [data-doc-id="${CSS.escape(boot.docId)}"] > .nav-row`,
+        `#nav-groups [data-doc-id="${CSS.escape(id)}"] > .nav-row`,
     );
     const link = row?.querySelector<HTMLAnchorElement>(":scope > a");
     if (!row || !link) return;
+    const editingWorkspace = workspaceId();
+    const active = boot.docId === id;
     const editingBoot = boot;
-    const originalTitle = boot.title;
-    const originalSource = ownWatchPath();
+    const originalTitle = (active ? boot.title : link.textContent?.trim()) ?? "";
+    let savedTitle = originalTitle;
+    const originalSource = row.parentElement?.dataset.sourceFile ?? (active ? ownWatchPath() : "");
+    if (!originalSource) return;
     const originalName = originalSource.split("/").pop() ?? boot.file;
     const form = document.createElement("form");
     form.id = "nav-rename-form";
@@ -1750,7 +1788,7 @@ const startRename = (): void => {
     const title = document.createElement("input");
     title.id = "fm-title";
     title.name = "title";
-    title.value = boot.title;
+    title.value = originalTitle;
     title.setAttribute("aria-label", t("title"));
     const input = document.createElement("input");
     input.id = "pfile-input";
@@ -1789,7 +1827,7 @@ const startRename = (): void => {
     title.select();
     let busy = false;
     let closed = false;
-    const end = (): void => {
+    const end = (refocus = true): void => {
         if (closed) return;
         closed = true;
         const restoreFocus =
@@ -1800,7 +1838,7 @@ const startRename = (): void => {
         cancel.remove();
         submit.remove();
         row.classList.remove("renaming");
-        if (restoreFocus) link.focus({ preventScroll: true });
+        if (refocus && restoreFocus) link.focus({ preventScroll: true });
         setStatus("");
         if (pendingContentFiles.length) flushContent();
         void refreshNav();
@@ -1814,13 +1852,13 @@ const startRename = (): void => {
             ev.relatedTarget === cancel
         )
             return;
-        end();
+        end(false);
         setStatus("");
     };
     form.addEventListener("focusout", cancelOnBlur);
     submit.addEventListener("focusout", cancelOnBlur);
     cancel.addEventListener("focusout", cancelOnBlur);
-    cancel.addEventListener("click", end);
+    cancel.addEventListener("click", () => end());
     const renameKey = (ev: KeyboardEvent): void => {
         if (ev.isComposing) return;
         if (ev.key === "Escape" && !busy) {
@@ -1850,34 +1888,68 @@ const startRename = (): void => {
         title.readOnly = input.readOnly = submit.disabled = cancel.disabled = true;
         void (async () => {
             try {
-                await saveTask;
-                if (boot !== editingBoot) return;
-                if (boot.title !== title.value) {
-                    boot.baseTitle ??= originalTitle;
-                    boot.title = title.value;
-                    setDirty(true);
+                if (workspaceId() !== editingWorkspace || boot !== editingBoot) return;
+                if (active) {
+                    await saveTask;
+                    if (boot !== editingBoot) return;
+                    if (boot.title !== title.value) {
+                        boot.baseTitle ??= originalTitle;
+                        boot.title = title.value;
+                        setDirty(true);
+                    }
+                    if (dirty) await save();
+                    if (dirty) throw new Error(t("Unsaved changes"));
+                } else if (savedTitle !== title.value) {
+                    const response = await localeFetch(
+                        "/api/sidebar-title",
+                        {
+                            method: "POST",
+                            headers: { "content-type": "application/json" },
+                            body: JSON.stringify({ id, title: title.value, baseTitle: savedTitle }),
+                        },
+                        editingWorkspace,
+                    );
+                    const result = await response.json();
+                    if (!response.ok) throw new Error(result.error ?? String(response.status));
+                    savedTitle = title.value;
                 }
-                if (dirty) await save();
-                // A failed or unresolved save must never be followed by a rename/reload.
-                if (dirty) throw new Error(t("Unsaved changes"));
                 if (next === originalName) {
                     end();
                     return;
                 }
-                if (!(await confirmLeave(true, true))) return;
-                const res = await localeFetch("/api/rename", {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({
-                        file: boot.file,
-                        name: next,
-                        sourceFile: originalSource,
-                    }),
-                });
+                const res = await localeFetch(
+                    "/api/rename",
+                    {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({
+                            file: `${id}.md`,
+                            name: next,
+                            sourceFile: originalSource,
+                        }),
+                    },
+                    editingWorkspace,
+                );
                 const data = (await res.json()) as RenameResponse;
                 if (!res.ok || !data.ok) throw new Error(data.error ?? String(res.status));
-                sessionStorage.setItem(FLASH_KEY, t("Renamed to {filename}", { filename: next }));
-                goToPage(localeUrl(data.path));
+                for (const pane of panes) {
+                    const state =
+                        pane === activePane && pane.workspace === editingWorkspace
+                            ? boot
+                            : pane.drafts.get(editingWorkspace)?.boot;
+                    if (state?.docId !== id) continue;
+                    state.docId = data.id;
+                    state.file = `${data.id}.md`;
+                    state.sourceFile = data.sourceFile;
+                    state.path = data.path;
+                    state.title = title.value;
+                }
+                if (active && boot === editingBoot) {
+                    syncPane();
+                    history.replaceState(null, "", currentUrl(location.hash));
+                }
+                end();
+                setStatus(t("Renamed to {filename}", { filename: next }));
             } catch (e) {
                 setStatus(
                     t("Can't rename: {error}", {
@@ -1885,7 +1957,8 @@ const startRename = (): void => {
                     }),
                     true,
                 );
-                input.focus();
+                if (form.contains(document.activeElement) || document.activeElement === submit)
+                    input.focus();
             } finally {
                 busy = false;
                 setPaneBusy(false);
@@ -1894,193 +1967,85 @@ const startRename = (): void => {
         })();
     });
 };
-// Show the result stored before the rename (= reload) exactly once.
-{
-    const flash = sessionStorage.getItem(FLASH_KEY);
-    if (flash) {
-        sessionStorage.removeItem(FLASH_KEY);
-        setStatus(flash);
-    }
-}
-
-// ── Adding figures (file picker / drop onto the editor) ──────────────────────
-// Write to figures/ (POST /api/figure) and insert a Markdown embed. Figures are site-wide, so
-// they work the same from a doc at any depth. Insertion point: the line itself if blank,
-// otherwise after the end of the line.
-const FIG_ACCEPT = /\.(svg|png|webp|jpe?g)$/i;
-const hasFiles = (ev: DragEvent): boolean => ev.dataTransfer?.types.includes("Files") ?? false;
-const readBase64 = (file: File): Promise<string> =>
-    new Promise((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ""));
-        r.onerror = () => reject(r.error);
-        r.readAsDataURL(file);
-    });
-const uploadFigure = async (file: File, target: Boot, id: string): Promise<string> => {
-    const res = await localeFetch(
-        "/api/figure",
-        {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ name: file.name, data: await readBase64(file) }),
-        },
-        id,
-        target.contentLanguage ?? target.defaultLang,
-    );
-    const data = (await res.json()) as { file?: string; path?: string; error?: string };
-    if (!res.ok || !data.file) {
-        throw new Error(data.error ?? String(res.status));
-    }
-    const path = data.path ?? `figures/${data.file}`;
-    if (!target.figures.includes(path)) {
-        target.figures.push(path);
-        if (boot === target) rebuildCompletions();
-    }
-    return path;
-};
-const insertFigures = async (files: File[], pos?: number): Promise<void> => {
-    if (boot.readOnly) return;
-    const target = boot;
-    const targetWorkspace = workspaceId();
-    const targetPane = activePane;
-    const ok = files.filter((f) => FIG_ACCEPT.test(f.name));
-    if (ok.length === 0) {
-        setStatus("Only svg / png / webp / jpeg can be added", true);
-        return;
-    }
-    setStatus(t("Adding figures… ({count})", { count: ok.length }));
+// Keep the originating document and workspace when a placement dialog spans a pane switch.
+const insertDroppedFiles = async (
+    ev: DragEvent,
+    pane: PreviewPane,
+    pos?: number,
+): Promise<void> => {
+    const target = pane === activePane ? boot : pane.draft?.boot;
+    if (!target || target.readOnly) return;
+    const id = pane.workspace;
     try {
-        const names: string[] = [];
-        for (const f of ok) {
-            names.push(await uploadFigure(f, target, targetWorkspace));
-        }
-        const draft = targetPane.drafts.get(targetWorkspace);
-        const current =
-            boot === target ? view.state : draft?.boot === target ? draft.state : undefined;
+        const directory = manifestDirectory(target.origin);
+        const result = await placeFiles(droppedFiles(ev, id), id, { within: directory });
+        if (!result?.paths.length) return;
+        const active = activePane === pane && boot === target;
+        const draft = pane.drafts.get(id);
+        const current = active ? view.state : draft?.boot === target ? draft.state : undefined;
         if (!current) return;
-        const line = current.doc.lineAt(
-            Math.min(pos ?? current.selection.main.head, current.doc.length),
-        );
-        const block = names.map((n) => `![](${n})`).join("\n\n");
-        const blank = line.text.trim() === "";
-        const insert = blank ? block : `\n\n${block}`;
-        const from = blank ? line.from : line.to;
+        const links = result.paths.map((path) => {
+            const url = termFileUrl(path.slice(directory.length));
+            const label = itemName(path)
+                .slice(0, -3)
+                .replace(/([\\[\]])/g, "\\$1");
+            return Object.hasOwn(result.documents, path) ? `[${label}](${url})` : `![](${url})`;
+        });
+        const position = Math.min(pos ?? current.selection.main.head, current.doc.length);
+        const line = current.doc.lineAt(position);
+        const inline = result.paths.every((path) => Object.hasOwn(result.documents, path));
+        const from = inline ? position : line.text.trim() ? line.to : line.from;
+        const insert =
+            (inline || !line.text.trim() ? "" : "\n\n") + links.join(inline ? " " : "\n\n");
         const transaction = current.update({
-            changes: { from, to: blank ? line.to : line.to, insert },
+            changes: { from, to: inline ? from : line.to, insert },
             selection: { anchor: from + insert.length },
             scrollIntoView: true,
         });
-        if (boot !== target) {
-            if (draft) {
-                draft.state = transaction.state;
-                draft.dirty = true;
-                setDirty(dirty);
-            }
-            return;
+        if (active) {
+            view.dispatch(transaction);
+            view.focus();
+        } else if (draft) {
+            draft.state = transaction.state;
+            draft.dirty = true;
+            setDirty(dirty);
         }
-        view.dispatch(transaction);
-        view.focus();
-        setStatus(t("Added figures: {names}", { names: names.join(", ") }));
-    } catch (e) {
-        if (boot !== target) return;
-        setStatus(
-            t("Failed to add figures: {error}", {
-                error: e instanceof Error ? e.message : String(e),
-            }),
-            true,
-        );
+    } catch (error) {
+        await showNotice(error instanceof Error ? error.message : String(error));
     }
 };
 const cmBox = $("cm");
 cmBox.addEventListener("dragover", (ev) => {
-    if (!hasFiles(ev)) return;
+    if (!hasFileItems(ev) || boot.readOnly) return;
     ev.preventDefault();
     cmBox.classList.add("dropping");
 });
 cmBox.addEventListener("dragleave", (ev) => {
     if (!cmBox.contains(ev.relatedTarget as Node)) cmBox.classList.remove("dropping");
 });
-// Use capture to take the drop before CM's own drop handling (which inserts the file name as
-// text).
 cmBox.addEventListener(
     "drop",
     (ev) => {
         cmBox.classList.remove("dropping");
-        if (!hasFiles(ev)) return;
+        if (!hasFileItems(ev)) return;
         ev.preventDefault();
         ev.stopPropagation();
-        const pos = view.posAtCoords({ x: ev.clientX, y: ev.clientY }) ?? undefined;
-        void insertFigures([...(ev.dataTransfer?.files ?? [])], pos);
+        void insertDroppedFiles(
+            ev,
+            activePane,
+            view.posAtCoords({ x: ev.clientX, y: ev.clientY }) ?? undefined,
+        );
     },
     true,
 );
-// A drop onto the main content (preview) inserts at the cursor position.
-workspace.addEventListener("dragover", (ev) => {
-    if (!mainEl.contains(ev.target as Node)) return;
-    if (hasFiles(ev)) ev.preventDefault();
-});
 workspace.addEventListener("drop", (ev) => {
-    if (!mainEl.contains(ev.target as Node)) return;
-    if (!hasFiles(ev)) return;
-    ev.preventDefault();
-    void insertFigures([...(ev.dataTransfer?.files ?? [])]);
-});
-
-// ── Deleting a doc ─────────────────────────────────────────────────────
-// If other docs reference it via file links, 409 + referencedBy is
-// returned; show the list, re-confirm deletion anyway, then resend with force.
-const deleteDoc = async (): Promise<void> => {
-    const deletingBoot = boot;
-    const deletingWorkspace = workspaceId();
-    const language = boot.contentLanguage ?? boot.defaultLang;
-    const file = boot.file;
-    if (
-        !(await confirmDialog(
-            t('Delete "{file}"? (this cannot be undone)', { file: boot.sourceFile ?? file }),
-            t("Delete doc"),
-            true,
-        ))
-    ) {
+    if (!hasFileItems(ev) || !(ev.target instanceof Element) || ev.target.closest(".pane-resource"))
         return;
-    }
-    if (boot !== deletingBoot || !(await confirmLeave(true, true)) || boot !== deletingBoot) return;
-    const attempt = async (force: boolean): Promise<void> => {
-        const res = await localeFetch(
-            "/api/delete",
-            {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ file, force }),
-            },
-            deletingWorkspace,
-            language,
-        );
-        const data = (await res.json()) as DeleteResponse;
-        if (res.status === 409 && data.referencedBy && !force) {
-            const list = data.referencedBy.join("\n");
-            if (
-                await confirmDialog(
-                    t("Referenced documents: {list}", { list }),
-                    t("Delete doc"),
-                    true,
-                )
-            ) {
-                await attempt(true);
-            }
-            return;
-        }
-        if (!res.ok || !data.ok) {
-            await showNotice(t("Failed to delete: {error}", { error: data.error ?? res.status }));
-            return;
-        }
-        if (boot === deletingBoot) goToPage(localeUrl(data.path));
-    };
-    try {
-        await attempt(false);
-    } catch (e) {
-        await showNotice(t("Failed to delete: {error}", { error: String(e) }));
-    }
-};
+    const pane = panes.find((item) => item.element.contains(ev.target as Node));
+    if (!pane) return;
+    ev.preventDefault();
+    void insertDroppedFiles(ev, pane);
+});
 
 // ── View settings (persisted in localStorage) ──────────────────────────────
 autosaveEl.checked = localStorage.getItem(AUTOSAVE_KEY) !== "0";
@@ -2162,7 +2127,9 @@ const otherUnsaved = (): boolean =>
         [...pane.drafts.values()].some(
             (draft) =>
                 draft.boot !== boot &&
-                (draft.dirty || draft.fileEditor?.element.dataset.dirty === "true"),
+                (draft.dirty ||
+                    (draft.fileEditor?.element.dataset.dirty === "true" &&
+                        !draft.fileEditor.element.dataset.cached)),
         ),
     );
 window.addEventListener("beforeunload", (ev) => {
@@ -2291,6 +2258,7 @@ languageMenu.addEventListener("click", (event) => {
 });
 
 interface PaneDraft {
+    removal?: RemovalResult;
     boot: Boot;
     state: EditorState;
     fm: DraftFrontmatter;
@@ -2298,7 +2266,6 @@ interface PaneDraft {
     dirty: boolean;
     conflictPending: boolean;
     blockLines: number[];
-    previewSource: string;
     html: string;
     nav: string;
     resource?: ResourceView;
@@ -2348,7 +2315,6 @@ const capturePane = (): void => {
         dirty,
         conflictPending,
         blockLines: lastBlockLines,
-        previewSource,
         html: mainEl.innerHTML,
         nav: $("nav-groups").innerHTML,
         resource: resourceView,
@@ -2468,7 +2434,9 @@ const invalidateWorkspaceOptions = (): void => {
 const syncPane = (): void => {
     document.body.dataset.versionReadOnly = String(!!boot.readOnly);
     view.dispatch({
-        effects: revisionEditing.reconfigure(EditorState.readOnly.of(!!boot.readOnly)),
+        effects: revisionEditing.reconfigure(
+            EditorState.readOnly.of(!!boot.readOnly || !boot.file),
+        ),
     });
     for (const element of document.querySelectorAll<HTMLInputElement>(
         "#fm input, #fm textarea, #fm select",
@@ -2535,7 +2503,6 @@ const restorePane = (pane: PreviewPane): void => {
     setDirty(draft.dirty);
     setStatus("");
     tagCorrespondence(draft.blockLines);
-    previewSource = draft.previewSource;
     syncPane();
     markValidationPending();
     validateSoon();
@@ -2568,6 +2535,10 @@ const closeFileEditor = (): void => {
 const confirmFileEditorLeave = async (): Promise<boolean> => {
     const editor = fileEditor;
     if (!editor?.element.matches("form")) return true;
+    if (editor.element.dataset.draftKey) {
+        editor.element.dispatchEvent(new Event("docs:park-subformat-draft"));
+        return fileEditor !== editor;
+    }
     if (
         editor.element.dataset.dirty === "true" &&
         !(await confirmDialog(
@@ -2634,7 +2605,7 @@ const openSubformatEditor = async (form: HTMLFormElement): Promise<void> => {
     if (boot.readOnly) return;
     if (fileEditor?.element === form) return;
     if (fileEditor?.element.matches("form") && !(await confirmFileEditorLeave())) {
-        form.querySelector<HTMLButtonElement>("[data-cancel]")?.click();
+        form.dispatchEvent(new Event("docs:park-subformat-draft"));
         return;
     }
     closeFileEditor();
@@ -2728,11 +2699,18 @@ const openSubformatEditor = async (form: HTMLFormElement): Promise<void> => {
                 )
                     return;
                 content.value = update.state.doc.toString();
-                form.dataset.dirty = "true";
-                setDirty(dirty);
+                form.dataset.editorDraft = JSON.stringify(
+                    recordFormat
+                        ? recordInputDrafts(update.state)
+                        : schemaInputDrafts(update.state),
+                );
+                form.dispatchEvent(new Event("input"));
             }),
         ],
     });
+    const cachedInputs = form.dataset.editorDraft && JSON.parse(form.dataset.editorDraft);
+    if (!recordFormat && cachedInputs?.length)
+        editor.dispatch({ effects: restoreSchemaDrafts(cachedInputs) });
     const prepare = (event: SubmitEvent) => {
         if (
             recordFormat ? !hasSubformatFormDraft(editor.state) : prepareSchemaBuilder(editor.state)
@@ -2752,7 +2730,7 @@ const openSubformatEditor = async (form: HTMLFormElement): Promise<void> => {
             {
                 method: "POST",
                 headers: { "content-type": "application/json" },
-                body: JSON.stringify({ action: "read", file }),
+                body: JSON.stringify({ action: "read", file, recordType: form.dataset.recordType }),
             },
             editingWorkspace,
         )
@@ -2772,7 +2750,12 @@ const openSubformatEditor = async (form: HTMLFormElement): Promise<void> => {
                               )
                             : [],
                         result.schema
-                            ? subformatForm(result.schema, recordFormat, result.schemaContext)
+                            ? subformatForm(
+                                  result.schema,
+                                  recordFormat,
+                                  result.schemaContext,
+                                  cachedInputs || [],
+                              )
                             : [],
                     ]),
                 });
@@ -2880,6 +2863,7 @@ const showResource = (resource: ResourcePage): void => {
     paneHost.hidden = false;
     activePane.element.classList.add("resources-pane");
     activePane.element.append(element);
+    void openFileEditor(resource.sourceFile ?? source);
     restoreResourceFilters(previous, element);
     element.scrollTop = scrollTop;
     const columns = element.querySelector(".subformat-columns");
@@ -2919,7 +2903,6 @@ const showResource = (resource: ResourcePage): void => {
         "resource-library-open",
         !!element.querySelector(".resource-library"),
     );
-    openFileEditor(resource.sourceFile ?? source);
     void refreshResourcePreview();
     closeLanguageMenu();
     updateNavLocation();
@@ -2961,7 +2944,10 @@ const activatePane = async (pane: PreviewPane): Promise<void> => {
         await saveTask;
         if (!pane.draft) return;
         capturePane();
+        const removal = pane.draft.removal;
+        delete pane.draft.removal;
         restorePane(pane);
+        if (removal) await reconcileRemoval(removal);
         pendingContentFiles = [];
         document.dispatchEvent(new Event("dooc:workspace-changed"));
         history.replaceState(null, "", currentUrl());
@@ -3188,7 +3174,7 @@ document.addEventListener("dooc:select-workspace", (event) => {
 });
 for (const event of ["pointerdown", "focusin"]) {
     paneHost.addEventListener(event, (ev) => {
-        if ((ev.target as Element).closest(".pane-language, .in-toc")) return;
+        if (panes.length < 2 || (ev.target as Element).closest(".pane-language, .in-toc")) return;
         const element = (ev.target as Element).closest(".preview-pane");
         const pane = panes.find((item) => item.element === element);
         if (pane) void activatePane(pane);
@@ -3197,6 +3183,7 @@ for (const event of ["pointerdown", "focusin"]) {
 // Focus entering a sandboxed figure iframe does not bubble into its parent pane.
 window.addEventListener("blur", () => {
     setTimeout(() => {
+        if (panes.length < 2) return;
         const element = document.activeElement?.closest(".preview-pane");
         const pane = panes.find((item) => item.element === element);
         if (pane) void activatePane(pane);
@@ -3296,7 +3283,8 @@ $("split-preview").addEventListener("click", () => {
                     [...other.drafts.values()].some(
                         (draft) =>
                             draft.dirty ||
-                            draft.fileEditor?.element.dataset.dirty === "true" ||
+                            (draft.fileEditor?.element.dataset.dirty === "true" &&
+                                !draft.fileEditor.element.dataset.cached) ||
                             (draft.resource && hasManifestDraft(draft.resource.element)),
                     ) &&
                     !(await confirmDialog(
@@ -3326,7 +3314,6 @@ $("split-preview").addEventListener("click", () => {
                     activePane.element.dataset.theme ??
                     document.documentElement.dataset.theme ??
                     "auto";
-                element.tabIndex = 0;
                 const actions = paneActions.cloneNode(true) as HTMLElement;
                 actions.querySelector(".page-controls")?.remove();
                 element.append(actions);
@@ -3351,6 +3338,10 @@ $("split-preview").addEventListener("click", () => {
                 syncPane();
             }
             paneHost.classList.toggle("split", panes.length === 2);
+            for (const pane of panes) {
+                if (panes.length === 2) pane.element.tabIndex = 0;
+                else pane.element.removeAttribute("tabindex");
+            }
             document.dispatchEvent(new Event("docs:panes-changed"));
             $("split-preview").setAttribute("aria-pressed", String(panes.length === 2));
         } catch {
@@ -3500,7 +3491,7 @@ const isResourcePath = (path: string): boolean =>
 let navigationTask: Promise<boolean> | undefined;
 let documentLeaveTask: Promise<boolean> | undefined;
 let navigationController: AbortController | undefined;
-const navigateTo = async (path: string, hash = "", popped?: URL): Promise<void> => {
+const navigateTo = async (path: string, hash = "", popped?: URL, reload = false): Promise<void> => {
     navigationController?.abort();
     const controller = new AbortController();
     navigationController = controller;
@@ -3561,6 +3552,7 @@ const navigateTo = async (path: string, hash = "", popped?: URL): Promise<void> 
                 return;
             }
         } else if (
+            !reload &&
             path === currentPath &&
             language === (boot.contentLanguage ?? boot.defaultLang)
         ) {
@@ -3593,17 +3585,100 @@ const navigateTo = async (path: string, hash = "", popped?: URL): Promise<void> 
 };
 (window as unknown as { __docsNavigate: typeof navigateTo }).__docsNavigate = navigateTo;
 
-const docAction = async (id: string, action: string): Promise<void> => {
-    if (boot.docId !== id) {
-        const link = document.querySelector<HTMLAnchorElement>(
-            `#nav-groups [data-doc-id="${CSS.escape(id)}"] > .nav-row > a`,
-        );
-        if (!link) return;
-        await navigateTo(workspacePath(new URL(link.href).pathname));
+const reconcileRemoval = async (result: RemovalResult): Promise<void> => {
+    const resource = resourceView?.path;
+    const lostDoc = result.removed.ids.includes(boot.docId);
+    const lostResource = resource && result.removed.paths.includes(resource);
+    if (lostDoc) {
+        if (!result.editorPath || !(await openDoc(result.editorPath))) {
+            boot = {
+                ...boot,
+                file: "",
+                docId: "",
+                sourceFile: undefined,
+                path: "/",
+                title: "",
+                body: "",
+                baseRaw: "",
+                blockLines: [],
+                icon: null,
+            };
+            baseRaw = "";
+            setDirty(false);
+            view.setState(EditorState.create({ extensions: editorExtensions() }));
+            mainEl.replaceChildren();
+            syncPane();
+        }
     }
-    if (boot.docId !== id || paneBusy) return;
-    if (action === "rename") startRename();
-    else if (action === "delete") await deleteDoc();
+    if (resource && result.moved[resource] && resourceView)
+        resourceView.path = result.moved[resource] as string;
+    if (lostResource || (lostDoc && !resource)) {
+        if (boot.file && result.path === boot.path) closeResource();
+        else if (!(await openResource(result.path))) {
+            if (boot.file) closeResource();
+            else await openResource("/_manifest");
+        }
+    }
+    await refreshNav();
+    history.replaceState(null, "", currentUrl(location.hash));
+};
+
+sidebarWindow.__docsBeforeRemoval = async (scope, workspace) => {
+    if (scope.ids.includes(boot.docId) && workspace === workspaceId()) {
+        await saveTask;
+        if (dirty) {
+            if (
+                !autosaveEl.checked &&
+                !(await confirmDialog(
+                    t("Save your changes before removing this entry?"),
+                    t("Save"),
+                ))
+            )
+                return false;
+            await save();
+            if (dirty) return false;
+        }
+    }
+    for (const pane of panes) {
+        const draft = pane.drafts.get(workspace);
+        if (draft && draft.boot !== boot && scope.ids.includes(draft.boot.docId) && draft.dirty) {
+            await showNotice(t("Save the changes in the other pane before removing this entry."));
+            return false;
+        }
+    }
+    if (
+        workspace === workspaceId() &&
+        (hasManifestDraft() || scope.files.some((file) => textfiles.snapshot(file).dirty))
+    ) {
+        await showNotice(t("Save the open file changes before removing this entry."));
+        return false;
+    }
+    return true;
+};
+sidebarWindow.__docsAfterRemoval = async (result, workspace) => {
+    for (const pane of panes) {
+        const draft = pane.drafts.get(workspace);
+        if (draft && draft.boot !== boot) {
+            if (
+                result.removed.ids.includes(draft.boot.docId) ||
+                (draft.resource && result.removed.paths.includes(draft.resource.path))
+            )
+                draft.removal = result;
+            if (result.moved[draft.boot.path])
+                draft.boot.path = result.moved[draft.boot.path] as string;
+        }
+    }
+    if (workspace === workspaceId()) await reconcileRemoval(result);
+};
+
+const docAction = async (id: string, action: string): Promise<void> => {
+    if (paneBusy) return;
+    if (action === "rename") startRename(id);
+    if (action === "delete") {
+        const item = document.querySelector(`#nav-docs [data-doc-id="${CSS.escape(id)}"]`);
+        if (item)
+            document.dispatchEvent(new CustomEvent("docs:remove-sidebar-entry", { detail: item }));
+    }
 };
 (window as unknown as { __docsDocAction: typeof docAction }).__docsDocAction = docAction;
 const initialAction = new URL(location.href).searchParams.get("doc-action");
@@ -3741,57 +3816,6 @@ mountLlm({
     current: () => {
         const source = llmEditor();
         return source ? { ...llmRange(source), workspace: workspaceId() } : undefined;
-    },
-    context: (element) => {
-        const source = llmSource(resourceView ? llmEditor() : view);
-        if (!source) return undefined;
-        if (element.matches(".doc-title") || resourceView) return llmRange(llmEditor() ?? view);
-        const article = mainEl.querySelector("article");
-        if (!article?.contains(element)) return undefined;
-        if (source.content !== previewSource)
-            throw new Error(
-                "Preview is out of date. Use the editor's LLM button or wait for a valid preview.",
-            );
-        if (/^H[1-6]$/.test(element.tagName)) {
-            const headings = [
-                ...article.querySelectorAll(
-                    ":scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6",
-                ),
-            ];
-            const nodes: { from: number; to: number }[] = [];
-            (
-                ensureSyntaxTree(view.state, view.state.doc.length, 100) ?? syntaxTree(view.state)
-            ).iterate({
-                enter(node) {
-                    if (
-                        /^(ATX|Setext)Heading[1-6]$/.test(node.name) &&
-                        node.node.parent?.name === "Document"
-                    )
-                        nodes.push({ from: node.from, to: node.to });
-                },
-            });
-            const node = nodes[headings.indexOf(element)];
-            if (!node || nodes.length !== headings.length) return undefined;
-            const line = view.state.doc.lineAt(node.from);
-            const range = foldable(view.state, line.from, line.to);
-            return llmRange(view, line.number, view.state.doc.lineAt(range?.to ?? node.to).number);
-        }
-        const blocks = [...article.children].filter(
-            (child) => !child.matches(".errors, .doc-title, .fullname"),
-        );
-        if (blocks.length !== lastBlockLines.length) return undefined;
-        const index = blocks.findIndex((child) => child === element || child.contains(element));
-        const start = lastBlockLines[index];
-        return start === undefined
-            ? undefined
-            : llmRange(
-                  view,
-                  start,
-                  Math.min(
-                      view.state.doc.lines,
-                      (lastBlockLines[index + 1] ?? view.state.doc.lines + 1) - 1,
-                  ),
-              );
     },
 });
 document.addEventListener("docs:llm-fold", (event) => {

@@ -256,6 +256,20 @@ it.each([
     expect(parseManifest(value).errors.length).toBeGreaterThan(0);
 });
 
+it("keeps a renamed legacy row's ID, source file and descendants", () => {
+    const { root } = fixture();
+    writeFileSync(
+        join(root, "dooc.yaml"),
+        "files: {documents: {guide: one/guide.md}}\ndocs: [{guide: [child]}]\n",
+    );
+    expect(createDocOps(root).setTitle("guide", "Field guide")).toEqual({ id: "guide" });
+    expect(readManifest(root)).toMatchObject({
+        errors: [],
+        tree: [{ id: "guide", title: "Field guide", children: [{ id: "child" }] }],
+        files: { documents: { guide: "one/guide.md" } },
+    });
+});
+
 it("takes document titles from the manifest, falling back to the file name", () => {
     const { root } = fixture();
     const one = fileDocumentId("one/guide.md");

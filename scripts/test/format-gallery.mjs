@@ -166,6 +166,17 @@ window.testFormatGallery = async () => {
             "The editor and its cells remain square for unequal row and column counts",
         );
         assert(cellBoxes[1].left - cellBoxes[0].right >= 4, "Square cells keep visible spacing");
+        const gripBox = root
+            .querySelector("[data-format-grid-resize] .format-grid-grip")
+            .getBoundingClientRect();
+        const lastCell = cellBoxes.at(-1);
+        assert(
+            gripBox.left >= lastCell.left &&
+                gripBox.top >= lastCell.top &&
+                gripBox.right <= lastCell.right + 1 &&
+                gripBox.bottom <= lastCell.bottom + 1,
+            "The grip belongs to the last grid cell",
+        );
         resizeKey("ArrowLeft");
         resizeKey("ArrowUp");
         closeLayout();
@@ -357,7 +368,24 @@ window.testFormatGallery = async () => {
             "The compact view button cycles to Table",
         );
         root.querySelector("[data-format-view-cycle]").click();
-        assert(cards().length === 4, "The compact view button cycles back to Grid");
+        assert(cards().length === 5, "Expand displays every matching card");
+        assert(
+            !root.querySelector("[data-format-page], [data-format-layout]"),
+            "Expand has no pages or row setting",
+        );
+        const columns = root.querySelector("[data-format-columns]");
+        columns.value = "3";
+        columns.dispatchEvent(new Event("change"));
+        assert(
+            getComputedStyle(root.querySelector(".subformat-cards")).gridTemplateColumns.split(" ")
+                .length === 3,
+            "Expand honors its column count",
+        );
+        root.querySelector("[data-format-view-cycle]").click();
+        assert(
+            cards().length === 5,
+            "Grid keeps the new column count and its configured row count",
+        );
         root.querySelector("[data-subformat-search]").click();
         const search = root.querySelector("[data-resource-search]");
         search.value = "missing";

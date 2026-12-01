@@ -23,7 +23,7 @@ export async function testLlmCardTouch(page, url) {
         route.fulfill({ status: 503, body: "Unavailable" }),
     );
     await page.goto(url);
-    const trigger = page.locator(".preview-pane.active article > h2 .llm-trigger").first();
+    const trigger = page.locator("#panel #cm .llm-trigger").first();
     await trigger.tap();
     const panel = page.locator("#llm-chat");
     const message = panel.locator("#llm-message");
@@ -254,17 +254,46 @@ export async function testLlmChat(page, url, browserFiles) {
             autosave.dispatchEvent(new Event("change"));
         }
     });
-    await page.locator("#nav-llm a").click();
-    const settings = page.locator("main #llm-providers");
-    await settings.waitFor();
+    const launch = page.locator("#panel").getByRole("button", { name: "Open chat" });
+    const panel = page.locator("#llm-chat");
+    const settings = panel.locator("#llm-provider-overlay");
+    const keySettings = panel.locator("[data-llm-settings]");
+    const outsideLaunchers = page
+        .locator("#sidebar, main")
+        .locator('.llm-trigger, [aria-controls="llm-chat"], a[href$="/_llm"]');
+    assert.equal(await outsideLaunchers.count(), 0);
+    await page.locator("#split-preview").click();
+    await page.waitForSelector("#preview-panes.split");
+    assert.equal(await outsideLaunchers.count(), 0);
+    await page.locator("#split-preview").click();
+    await page.waitForSelector("#preview-panes:not(.split)");
+    await launch.click();
+    assert.equal(await panel.locator("[data-model]").inputValue(), "openai:chat-latest");
+    const corner = panel.locator("[data-compose-resize]");
+    const inputBox = await panel.locator("#llm-message").boundingBox();
+    const cornerBox = await corner.boundingBox();
+    assert(
+        Math.abs(cornerBox.y - inputBox.y) < 6 &&
+            Math.abs(cornerBox.x + cornerBox.width - inputBox.x - inputBox.width) < 6,
+    );
+    await page.mouse.move(cornerBox.x + cornerBox.width / 2, cornerBox.y + cornerBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+        cornerBox.x + cornerBox.width / 2,
+        cornerBox.y + cornerBox.height / 2 - 60,
+        { steps: 5 },
+    );
+    await page.mouse.up();
+    assert((await panel.locator("#llm-message").boundingBox()).height >= inputBox.height + 55);
+    await corner.press("ArrowDown");
+    await keySettings.click();
     assert.equal(await settings.locator("[data-llm-provider]").count(), 4);
     assert.equal(
         await settings.locator('[name="name"], [name="endpoint"], [name="injectKey"]').count(),
         0,
     );
     assert.equal(await settings.locator("[data-saved]:visible").count(), 0);
-    await settings.locator("[data-llm-open]").click();
-    const panel = page.locator("#llm-chat");
+    await settings.locator("[data-settings-close]").click();
     const picker = panel.locator(".llm-model .language-select-input");
     assert.equal(await panel.locator("#llm-message").getAttribute("placeholder"), null);
     assert.equal(await panel.locator(".llm-header").innerText(), "");
@@ -289,7 +318,7 @@ export async function testLlmChat(page, url, browserFiles) {
     await panel.locator("#llm-message").fill("Keep the draft while checking a key");
     const draftUrl = page.url();
     await panel.locator("[data-llm-settings]").click();
-    const overlay = panel.locator("#llm-provider-overlay");
+    const overlay = settings;
     await overlay.waitFor();
     assert.equal(await overlay.locator("[data-llm-provider]").count(), 4);
     assert(
@@ -311,14 +340,15 @@ export async function testLlmChat(page, url, browserFiles) {
             .evaluate((button) => button === document.activeElement),
     );
     await panel.locator("[data-llm-settings]").click();
-    await settings.locator('[data-llm-provider="openai"] input').click();
+    await page.locator("#sidebar-toggle").click();
     assert.equal(await overlay.isVisible(), false, "Clicking outside dismisses settings");
     assert(
-        await settings
-            .locator('[data-llm-provider="openai"] input')
-            .evaluate((input) => input === document.activeElement),
+        await page
+            .locator("#sidebar-toggle")
+            .evaluate((button) => button === document.activeElement),
         "Dismissal preserves focus on the clicked control",
     );
+    await page.locator("#sidebar-toggle").click();
     await picker.click();
     await picker.fill("gpt-4.1-nano");
     await panel
@@ -343,7 +373,7 @@ export async function testLlmChat(page, url, browserFiles) {
     );
     await overlay.locator("[data-settings-close]").click();
     await chooseModel(panel, "openrouter:openrouter/auto", "OpenRouter");
-    await panel.locator("[data-close]").click();
+    await keySettings.click();
     const blocked = settings.locator('[data-llm-provider="gemini"]');
     await page.evaluate(() => {
         window.restoreLlmStorage = Storage.prototype.setItem;
@@ -374,7 +404,7 @@ export async function testLlmChat(page, url, browserFiles) {
         "private-test-key",
     );
     assert.equal(requests.length, 0, "Saving a key makes no provider request");
-    await settings.locator("[data-llm-open]").click();
+    await settings.locator("[data-settings-close]").click();
     assert.equal(await panel.locator("[data-cancel]").isVisible(), false);
     assert.equal(
         await panel.locator("input[type=password]:visible").count(),
@@ -400,8 +430,6 @@ export async function testLlmChat(page, url, browserFiles) {
         "Chat occupies the far-right panel after the editor and preserves the central page",
     );
     assert.notEqual(layout.nav, "none", "Navigation remains available on the left");
-    await page.goBack();
-    await page.locator(".preview-pane.active article:not(.llm-page)").waitFor();
 
     const source =
         "# Guide\n\nUnsaved selected paragraph.\n\n## Section\nSection body.\n### Child\nChild body.\n## Next\nExcluded sibling.";
@@ -454,7 +482,7 @@ export async function testLlmChat(page, url, browserFiles) {
 
     await panel.locator("[data-new]").click();
     assert.equal(await panel.locator("[data-document], [data-selection]").count(), 0);
-    const section = page.locator(".preview-pane.active article > h2").first();
+    const section = page.locator("#cm .cm-line").filter({ hasText: /^## Section$/ });
     await section.hover();
     await section.locator(".llm-trigger").click();
     assert(await panel.evaluate((element) => element.matches(":popover-open")));
@@ -502,18 +530,12 @@ export async function testLlmChat(page, url, browserFiles) {
 
     await panel.locator("[data-new]").click();
     await panel.locator("[data-close]").click();
-    await section.hover();
-    await section.locator(".llm-trigger").click();
-    await panel.locator("[data-close]").click();
     await page.locator(".preview-pane.active .toc-current").click();
-    await page
-        .locator('.preview-pane.active li:has([data-toc-target="section"]) .llm-trigger')
-        .click();
-    assert.equal(
-        await panel.locator("[data-scope]").textContent(),
-        "home.md @L5-L8",
-        "The table of contents selects the same writable section",
-    );
+    assert.equal(await outsideLaunchers.count(), 0);
+    await page.keyboard.press("Escape");
+    await section.locator(".llm-trigger").focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await panel.locator("[data-scope]").textContent(), "home.md @L5-L8");
     editSection = true;
     await message.fill("Edit the paragraph in this section.");
     await send.click();
@@ -665,20 +687,11 @@ export async function testLlmChat(page, url, browserFiles) {
         ),
         "Opening provider settings retains the editor draft",
     );
-    await page.locator("#nav-llm a").click();
-    await settings.waitFor();
-    assert.equal(
-        await card.locator("input").inputValue(),
-        "private-test-key",
-        "Overlay changes reach the central settings page",
-    );
+    await keySettings.click();
+    assert.equal(await card.locator("input").inputValue(), "private-test-key");
     await page.reload();
-    if (browserFiles) {
-        await openSaved();
-        await page.locator("#nav-llm a").click();
-    }
-    await settings.waitFor();
-    await settings.locator("[data-llm-open]").click();
+    if (browserFiles) await openSaved();
+    await launch.click();
     assert.equal(
         await panel.locator("[data-model]").inputValue(),
         "openrouter:test/model",
@@ -733,11 +746,13 @@ export async function testLlmChat(page, url, browserFiles) {
     assert.equal(await send.isEnabled(), false);
     await chooseModel(panel, "openrouter:test/model", "Test Model");
     await otherTab.close();
+    await keySettings.click();
     await card.locator("[data-forget]").click();
+    await settings.locator("[data-settings-close]").click();
     assert.equal(await page.evaluate(() => localStorage.getItem("dooc:llm-providers")), "[]");
     await panel.locator("[data-close]").click();
     await page.setViewportSize({ width: 390, height: 844 });
-    await settings.locator("[data-llm-open]").click();
+    await launch.click();
     await panel.waitFor();
     const bounds = await panel.boundingBox();
     assert(

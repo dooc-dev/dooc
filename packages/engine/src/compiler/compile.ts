@@ -32,14 +32,16 @@ import { projectFiles, rebaseFileLinks } from "./files.js";
 import { formatCollectionBlock, readFormatCollection } from "./format-collections.js";
 import { toBlocks } from "./from-mdast.js";
 import { existsSync, join, readdirSync, statSync } from "./host.js";
-import { loadIcons, squareSvg } from "./icons.js";
+import { loadIcons, siteIconAssets } from "./icons.js";
 import { assertNotIgnored, ignoredFiles } from "./ignored-files.js";
 import { contentLanguageCode, isContentLanguage } from "./language-codes.js";
 import { siteContentLanguages, translationFile } from "./locales.js";
-import { manifestFile, readManifest } from "./manifest.js";
+import { hasContentsSource, manifestFile, readManifest } from "./manifest.js";
 import {
     loadSubformat,
     parseSubformatRecord,
+    recordSubformat,
+    subformatDirectory,
     subformatIconSvg,
     validateSubformatRecord,
 } from "./subformats.js";
@@ -109,6 +111,7 @@ export interface Compiled {
     defaultLang: string;
     contentLanguages?: string[];
     themes?: ("light" | "dark")[];
+    accentColor?: string;
 }
 
 export interface CompileOptions {
@@ -202,7 +205,10 @@ const resolveFiles = (
     if (
         !f.refs.terms.length &&
         !walkBlocks(f.blocks).some(
-            (b) => b.type === "figureRef" || (b.type === "code" && b.filename),
+            (b) =>
+                b.type === "pageContents" ||
+                b.type === "figureRef" ||
+                (b.type === "code" && b.filename),
         )
     )
         return f;
@@ -220,6 +226,11 @@ const resolveFiles = (
               ? { blocks: item.blocks.map(resolveBlock) }
               : { ...item, children: item.children.map(resolveItem) };
     const resolveBlock = (b: Block): Block => {
+        if (b.type === "pageContents") {
+            if (root && manifest && !hasContentsSource(manifest, manifestFile(root), b.file))
+                errors.push(`Table of contents source is not in this document: ${b.file}`);
+            return b;
+        }
         const file =
             b.type === "code"
                 ? b.filename?.replace(/^(\.\/)+/, "")
@@ -274,7 +285,8 @@ const resolveFiles = (
             const schema = subformats?.find((format) => format.schema === file);
             const config =
                 b.range === undefined && !isRemoteTextfile(file)
-                    ? (schema ?? subformats?.find((format) => format.ext === b.lang))
+                    ? (schema ??
+                      (manifest && recordSubformat(root, manifest, file, previews?.domains)))
                     : undefined;
             if (config) {
                 const loaded = loadSubformat(root, config, previews?.domains);
@@ -284,7 +296,9 @@ const resolveFiles = (
                     ? projectFiles(root)
                           .filter(
                               (item) =>
-                                  item.extension === config.ext && item.path !== config.schema,
+                                  manifest &&
+                                  recordSubformat(root, manifest, item.path, previews?.domains)
+                                      ?.ext === config.ext,
                           )
                           .map((item) => item.path)
                     : [file];
@@ -556,23 +570,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
             iconFile = manifestIcon;
             if (iconFile) {
                 try {
-                    icon = squareSvg(readTextfile(root, iconFile));
-                    if (!icon)
-                        throw new Error("expected an SVG with a viewBox or width and height");
-                    const variants = Object.entries(
-                        manifest.themeIcons ?? themeVariants(root, iconFile, themes, manifest),
-                    );
-                    if (variants.length)
-                        iconVariants = Object.fromEntries(
-                            variants.map(([theme, file]) => {
-                                const svg = squareSvg(readTextfile(root, file));
-                                if (!svg)
-                                    throw new Error(
-                                        `${file}: expected an SVG with a viewBox or width and height`,
-                                    );
-                                return [theme, svg];
-                            }),
-                        );
+                    ({ icon, iconVariants } = siteIconAssets(root, manifest, themes));
                 } catch (error) {
                     siteErrors.push(
                         `${manifestFile(root)}: icon ${iconFile}: ${error instanceof Error ? error.message : error}`,
@@ -760,9 +758,11 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                     const loaded = loadSubformat(root, config, previews.domains);
                     collection.fields = loaded.fields;
                     collection.template = loaded.template;
-                    collection.defaultFolder = manifest.defaultSubformatFolder;
+                    collection.defaultFolder = subformatDirectory(manifest, config.ext);
                     for (const record of paths.filter(
-                        (file) => file.extension === config.ext && file.path !== config.schema,
+                        (file) =>
+                            recordSubformat(root, manifest, file.path, previews?.domains)?.ext ===
+                            config.ext,
                     )) {
                         try {
                             const content = readTextfile(root, record.path);
@@ -893,6 +893,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
             subformats: manifest.subformats,
             ...(manifest.languages ? { contentLanguages: manifest.languages } : {}),
             ...(manifest.themes ? { themes: manifest.themes } : {}),
+            ...(manifest.accentColor ? { accentColor: manifest.accentColor } : {}),
             ...(title === undefined ? {} : { title }),
             ...(icon === undefined ? {} : { icon }),
             ...(iconVariants === undefined ? {} : { iconVariants }),

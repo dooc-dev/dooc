@@ -1,5 +1,6 @@
 export interface FileLayout {
     defaultLayout: boolean;
+    uploadDirectory?: string;
     documents: Record<string, string>;
     icons?: Record<string, string>;
 }
@@ -58,11 +59,18 @@ export const parseFileLayout = (value: unknown): FileLayout => {
     // Accept the retired order field when opening older manifests, without retaining it.
     if (
         Object.keys(v).some(
-            (key) => !["defaultLayout", "documents", "order", "icons"].includes(key),
+            (key) =>
+                !["defaultLayout", "uploadDirectory", "documents", "order", "icons"].includes(key),
         ) ||
         (v.defaultLayout !== undefined && typeof v.defaultLayout !== "boolean")
     )
         throw new Error("Invalid file layout");
+    if (
+        v.uploadDirectory !== undefined &&
+        !localFile(v.uploadDirectory) &&
+        v.uploadDirectory !== "."
+    )
+        throw new Error("Expected a relative upload directory");
     const documents = v.documents ?? {};
     const icons = v.icons;
     if (
@@ -89,6 +97,7 @@ export const parseFileLayout = (value: unknown): FileLayout => {
         throw new Error("Invalid file paths");
     return {
         defaultLayout: v.defaultLayout !== false,
+        ...(typeof v.uploadDirectory === "string" ? { uploadDirectory: v.uploadDirectory } : {}),
         documents: documents as Record<string, string>,
         ...(icons ? { icons: icons as Record<string, string> } : {}),
     };

@@ -90,15 +90,19 @@ const definitions: Record<string, Omit<Tool, "run">> = {
     },
     upload_file: {
         description:
-            "Import a binary or text file from base64 data using the bundle file layout. Existing files are preserved with a unique name. Maximum 64 MiB.",
-        props: { name: str, data: { ...str, description: "Canonical base64 file bytes" } },
+            "Import a binary or text file from base64 data into a chosen directory, the registered upload directory, or the project root. Identical destination files are reused and name collisions are preserved. Maximum 64 MiB.",
+        props: {
+            name: str,
+            directory: str,
+            data: { ...str, description: "Canonical base64 file bytes" },
+        },
         required: ["name", "data"],
     },
     update_files: {
         description:
-            "Rename a file (file, name), move files/folders (paths, directory), change automatic layout (enabled), or restructure by extension. Updates document references and variants. Requires revision from list_files.",
+            "Rename a file (file, name), move files/folders (paths, directory), register an upload directory (action directory), change automatic layout (enabled), or restructure by extension. Updates document references and variants. Requires revision from list_files.",
         props: {
-            action: { ...str, enum: ["rename", "move", "layout", "restructure"] },
+            action: { ...str, enum: ["rename", "move", "layout", "directory", "restructure"] },
             revision: str,
             file: str,
             name: str,

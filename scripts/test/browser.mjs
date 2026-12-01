@@ -24,6 +24,12 @@ import { testLlmCardTouch, testLlmChat } from "./llm.mjs";
 import { testEmptyManifestSettings, testManifestSettings } from "./manifest-settings.mjs";
 import { testPageJump } from "./page-jump.mjs";
 import { testSidebarDisclosure } from "./sidebar-disclosure.mjs";
+import {
+    testRemovalFileTree,
+    testRootContents,
+    testSidebarEditing,
+    testSubformatDrafts,
+} from "./sidebar-drafts.mjs";
 import { testSplitBuild } from "./split-build.mjs";
 import { testSidebarReorder, testUxNavigation } from "./ux-navigation.mjs";
 import { testViewerStartup } from "./viewer-startup.mjs";
@@ -528,6 +534,9 @@ browserTest("Uploaded SVG previews load automatically in the editor and reader",
             new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }),
         );
     });
+    const placement = page.getByRole("dialog", { name: "Add files" });
+    await placement.getByLabel("Destination folder").fill("files/svg");
+    await placement.getByRole("button", { name: "Add files" }).click();
     const frame = page.frameLocator('iframe[data-doc-figure-frame="svg"]:visible');
     await frame.locator("#uploaded-shape").waitFor();
     assert.equal(await page.evaluate(() => window.uploadDocument === document), true);
@@ -539,6 +548,86 @@ browserTest("Uploaded SVG previews load automatically in the editor and reader",
     await frame.locator("#uploaded-shape").waitFor();
     assert.equal(await page.locator("[data-figure-preview] > button:visible").count(), 0);
 });
+
+browserTest(
+    "File drops resolve identical sources by path and preserve cancelled imports",
+    async (page) => {
+        const project = join(root, "file-placement");
+        mkdirSync(join(project, "brand"), { recursive: true });
+        mkdirSync(join(project, "archive"));
+        writeFileSync(
+            join(project, "dooc.yaml"),
+            "system: { files: { upload_directory: inbox } }\ndocument: { title: Field notes, url: guide.md }\n",
+        );
+        writeFileSync(join(project, "guide.md"), "# Field notes\n");
+        const svg = '<svg viewBox="0 0 24 12"><circle r="4"/></svg>';
+        for (const folder of ["archive", "brand"])
+            writeFileSync(join(project, folder, "mark.svg"), svg);
+        await open(page, await start("editor", "node", project));
+        const drop = (target, files) =>
+            target.evaluate((el, entries) => {
+                const dataTransfer = new DataTransfer();
+                for (const [name, text] of entries) dataTransfer.items.add(new File([text], name));
+                el.dispatchEvent(
+                    new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }),
+                );
+            }, files);
+        await drop(page.locator("#site-icon-slot"), [["mark.svg", svg]]);
+        const review = page.getByRole("dialog", { name: "Add files" });
+        const choose = review.getByLabel("Use existing path for mark.svg");
+        await choose.waitFor();
+        assert.equal(await choose.inputValue(), "");
+        await review.getByRole("button", { name: "Add files" }).click();
+        assert.equal(await review.isVisible(), true);
+        await choose.selectOption("brand/mark.svg");
+        await review.getByRole("button", { name: "Add files" }).click();
+        await page
+            .locator('#site-icon-slot img[data-theme-variant="light"][src]')
+            .waitFor({ state: "attached" });
+        assert.equal(
+            parse(readFileSync(join(project, "dooc.yaml"), "utf8")).document.icon.light,
+            "brand/mark.svg",
+        );
+        assert.equal(readFileSync(join(project, "brand/mark.svg"), "utf8"), svg);
+        const external = ["outside.md", "External draft"];
+        await drop(page.locator("#nav-tools"), [external]);
+        await review.getByLabel("Destination folder").fill("incoming/new");
+        await review.getByRole("button", { name: "Cancel" }).click();
+        assert.equal(existsSync(join(project, "incoming")), false);
+        assert.equal(existsSync(join(project, "files")), false);
+        await page.locator("#nav-files a").click();
+        await drop(page.locator("#files-manager:visible"), [external]);
+        assert.equal(await review.getByLabel("Destination folder").inputValue(), "inbox");
+        await review.getByRole("button", { name: "Cancel" }).click();
+        assert.equal(existsSync(join(project, "inbox")), false);
+        await drop(page.locator("#nav-tools"), [
+            ["guide.md", "# Field notes\n"],
+            external,
+            ["tides.csv", "Height\n1.8\n"],
+        ]);
+        await review.getByLabel("Folder for tides.csv").fill("data");
+        await review.getByRole("button", { name: "Add files" }).click();
+        await page.locator('#files-manager button[aria-label="inbox"]').waitFor();
+        assert.equal(readFileSync(join(project, "data/tides.csv"), "utf8"), "Height\n1.8\n");
+        assert.equal(readFileSync(join(project, "inbox/outside.md"), "utf8"), external[1]);
+        assert.equal(existsSync(join(project, "inbox/guide.md")), false);
+        await drop(page.locator("#nav-docs"), [external]);
+        await page.locator("#nav-docs .nav-link").filter({ hasText: "outside" }).waitFor();
+        assert.equal(
+            parse(readFileSync(join(project, "dooc.yaml"), "utf8")).document.children[0].document
+                .url,
+            "inbox/outside.md",
+        );
+        await page.locator("#site-icon-slot .nav-icon-pick").click();
+        const picker = page.getByRole("dialog", { name: "Choose an icon" });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await picker.getByRole("searchbox").fill("brand");
+        assert.equal(await picker.locator(".icon-picker-grid button:visible").count(), 1);
+        assert.equal(await picker.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+        await page.keyboard.press("Escape");
+    },
+);
 
 browserTest("Website iframe text remains readable across light and dark themes", async (page) => {
     const html = readFileSync(new URL("../fixtures/iframe.html", import.meta.url));
@@ -1555,6 +1644,16 @@ browserTest("Sidebar stays responsive while document content loads", async (page
     for (const name of ["home", "slow", "nested", "fast"])
         writeFileSync(join(project, `${name}.md`), `${name} document content.\n`);
     for (const product of ["editor", "reader"]) {
+        const ui = Promise.withResolvers();
+        if (product === "reader")
+            await page.route(
+                "**/assets/ui.js",
+                async (route) => {
+                    await ui.promise;
+                    await route.continue();
+                },
+                { times: 1 },
+            );
         await page.goto(await start(product, "node", project));
         await page.getByText("home document content.", { exact: true }).last().waitFor();
         await page.evaluate(() => {
@@ -1599,6 +1698,7 @@ browserTest("Sidebar stays responsive while document content loads", async (page
         const slow = page.locator("#nav-groups a").filter({ hasText: /^Slow$/ });
         await slow.click();
         await page.waitForFunction(() => !!window.releaseSlowHeaders);
+        ui.resolve();
         assert.equal(await slow.getAttribute("aria-current"), "page");
         assert.equal(await slow.getAttribute("aria-busy"), "true");
         assert.equal(await slow.locator(".nav-label").getAttribute("data-nav-loading"), "pending");
@@ -2228,3 +2328,11 @@ document: {title: Formats, url: guide.md}
         }
     },
 );
+
+for (const scenario of [
+    testRootContents,
+    testSidebarEditing,
+    testSubformatDrafts,
+    testRemovalFileTree,
+])
+    browserTest(scenario.name, (page) => scenario(page, root, start, open));

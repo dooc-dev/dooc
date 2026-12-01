@@ -13,7 +13,6 @@ import {
     moveDoc,
     type ParsedManifest,
     pageUrlKind,
-    removeDoc,
     renameDoc,
     subformatPageId,
 } from "../core/content-metadata.js";
@@ -36,6 +35,8 @@ import { collectDocLinks, compileSite } from "./compile.js";
 import { figureName, figureUploadName } from "./figures.js";
 import {
     filesSnapshot,
+    managedFile,
+    projectFilePath,
     projectFiles,
     rebaseFileLinks,
     rewriteFileLinks,
@@ -53,11 +54,11 @@ import {
     unlinkSync,
     writeFileSync,
 } from "./host.js";
-import { ownsDocIcon } from "./icons.js";
 import { translationFile, translationFiles, translationLanguages } from "./locales.js";
 import { docFile, readManifest, sourceOrigin, writeManifest } from "./manifest.js";
 import { isRemoteSourceFile } from "./remote-manifests.js";
-import { textfilePath } from "./textfile.js";
+import { removeSidebarEntry } from "./sidebar-removal.js";
+import { readTextfile, textfilePath } from "./textfile.js";
 
 export interface OpError {
     error: string;
@@ -133,6 +134,7 @@ export const createDocOps = (root: string) => {
         title: string,
         parent?: string,
         filename?: string,
+        placement?: "path" | "reference",
     ): OpResult<{ id: string }> => {
         if (!title) {
             return { error: "title is required", status: 400 };
@@ -140,7 +142,12 @@ export const createDocOps = (root: string) => {
         if (!isDocId(id)) {
             return { error: "id must be lowercase alphanumerics and hyphens", status: 400 };
         }
-        if (filename !== undefined && !isDocumentFileName(filename))
+        if (
+            filename !== undefined &&
+            !(placement
+                ? managedFile(filename) && filename.endsWith(".md")
+                : isDocumentFileName(filename))
+        )
             return { error: "Enter a file name ending in .md", status: 400 };
         if (existsSync(docPath(id))) {
             return { error: `id "${id}" is already in use`, status: 409 };
@@ -149,44 +156,68 @@ export const createDocOps = (root: string) => {
         if (isOpError(loaded)) {
             return loaded;
         }
-        if (loaded.format) {
-            const file =
-                loaded.files?.defaultLayout !== false
-                    ? defaultFilePath(filename ?? `${id}.md`)
-                    : `content/${filename ?? `${id}.md`}`;
-            id = fileDocumentId(file);
+        const name = filename ?? `${id}.md`;
+        const source = placement
+            ? name
+            : loaded.files?.defaultLayout !== false
+              ? defaultFilePath(name)
+              : `content/${name}`;
+        const existing = flattenTree(loaded.tree).find(
+            (node) => isContentPage(node) && docFile(node.id, loaded.files) === source,
+        );
+        if (existing && placement) return { error: "This file already has a page", status: 409 };
+        if (loaded.format) id = fileDocumentId(source);
+        if (loaded.format || filename !== undefined || loaded.files?.defaultLayout !== false) {
             loaded.files ??= parseFileLayout({});
-            loaded.files.documents[id] = file;
+            loaded.files.documents[id] = source;
         }
-        // Only the nested manifest stores document titles.
-        const tree = insertDoc(loaded.tree, id, parent, { title });
+        // Legacy ID-based additions keep their compact tree entry until explicitly renamed.
+        const tree = insertDoc(
+            loaded.tree,
+            id,
+            parent,
+            loaded.format || placement ? { title } : undefined,
+        );
         if (!tree) {
             return { error: `duplicate id "${id}" or missing parent "${parent}"`, status: 409 };
         }
-        if (!loaded.format && (filename !== undefined || loaded.files?.defaultLayout !== false)) {
-            loaded.files ??= parseFileLayout({});
-            loaded.files.documents[id] = loaded.files.defaultLayout
-                ? defaultFilePath(filename ?? `${id}.md`)
-                : `content/${filename}`;
-        }
         const invalidPath = pathError(tree, loaded);
         if (invalidPath) return invalidPath;
-        const file = textfilePath(root, docFile(id, loaded.files));
-        if (existsSync(file)) return { error: "File already exists", status: 409 };
-        mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(file, "", { flag: "wx" });
-        writeManifest(root, tree, loaded);
+        let created: string | undefined;
+        try {
+            const file = placement ? projectFilePath(root, source) : textfilePath(root, source);
+            if (existsSync(file)) {
+                if (!placement) return { error: "File already exists", status: 409 };
+                readTextfile(root, source);
+            } else {
+                if (placement === "reference")
+                    return { error: "File no longer exists", status: 404 };
+                mkdirSync(dirname(file), { recursive: true });
+                writeFileSync(file, "", { flag: "wx" });
+                created = file;
+            }
+            writeManifest(root, tree, loaded);
+        } catch (error) {
+            if (created) unlinkSync(created);
+            return { error: error instanceof Error ? error.message : String(error), status: 400 };
+        }
         return { id };
     };
 
-    const addFile = (name: string, title: string, parent?: string): OpResult<{ id: string }> => {
-        if (!isDocumentFileName(name))
+    const addFile = (
+        name: string,
+        title: string,
+        parent?: string,
+        placement?: "path" | "reference",
+    ): OpResult<{ id: string }> => {
+        if (!(placement ? managedFile(name) && name.endsWith(".md") : isDocumentFileName(name)))
             return { error: "Enter a file name ending in .md", status: 400 };
         const loaded = loadTree();
         if (isOpError(loaded)) return loaded;
         const ids = new Set(flattenTree(loaded.tree).map((doc) => doc.id));
         const stem =
-            name
+            posix
+                .basename(name)
                 .slice(0, -3)
                 .normalize("NFKD")
                 .toLowerCase()
@@ -195,7 +226,7 @@ export const createDocOps = (root: string) => {
         let id = stem;
         for (let index = 2; ids.has(id) || existsSync(docPath(id)); index++)
             id = `${stem}-${index}`;
-        return add(id, title, parent, name);
+        return add(id, title, parent, name, placement);
     };
 
     const addSubformat = (
@@ -417,85 +448,14 @@ export const createDocOps = (root: string) => {
         return { id: newId, updatedRefs };
     };
 
-    /**
-     * Removes the doc from the manifest and deletes the .md (and icon). Docs with children are
-     * not deleted. If other docs reference it via file links, refuses without force and returns
-     * referencedBy. parent = the deleted doc's parent.
-     */
     const remove = (
         id: string,
         force = false,
     ): OpResult<{ parent: string | undefined; danglingRefs: number }> => {
-        const manifest = loadTree();
-        if (isOpError(manifest)) return manifest;
-        const selected = flattenTree(manifest.tree).find((node) => node.id === id);
-        if (selected?.root) return { error: "The root document cannot be removed", status: 409 };
-        if (selected?.origin)
-            return {
-                error: "Edit the included document's own manifest to change its structure",
-                status: 409,
-            };
-        const page = flattenTree(manifest.tree).find(
-            (node) => node.id === id && !isContentPage(node),
-        );
-        if (page) {
-            const tree = removeDoc(manifest.tree, id);
-            if (!tree) return { error: "doc has children (move / delete them first)", status: 409 };
-            const removedIcon = ownsDocIcon(id, manifest) ? iconPath(id) : undefined;
-            if (manifest.files?.icons) delete manifest.files.icons[id];
-            writeManifest(root, tree, manifest);
-            if (removedIcon && existsSync(removedIcon)) unlinkSync(removedIcon);
-            return { parent: page.parent, danglingRefs: 0 };
-        }
-        const target = existingDoc(id);
-        if (isOpError(target)) {
-            return target;
-        }
-        const loaded = loadTree();
-        if (isOpError(loaded)) {
-            return loaded;
-        }
-        const tree = removeDoc(loaded.tree, id);
-        if (!tree) {
-            return { error: "doc has children (move / delete them first)", status: 409 };
-        }
-        const file = docFile(id, loaded.files);
-        let removed: string[];
-        let referencedBy: string[];
-        try {
-            removed = [
-                file,
-                ...translationLanguages(root).map((lang) => translationFile(file, lang)),
-            ];
-            for (const file of removed) textfilePath(root, file);
-            referencedBy = referencingFiles(id, removed);
-        } catch (error) {
-            return { error: String(error), status: 409 };
-        }
-        if (referencedBy.length > 0 && !force) {
-            return {
-                error: `${referencedBy.length} doc(s) reference it via file links`,
-                status: 409,
-                referencedBy,
-            };
-        }
-        const parent = flattenTree(loaded.tree).find((n) => n.id === id)?.parent;
-        const removedPath = docPath(id);
-        const removedIcon = ownsDocIcon(id, loaded) ? iconPath(id) : undefined;
-        if (loaded.files) {
-            delete loaded.files.documents[id];
-            if (loaded.files.icons) delete loaded.files.icons[id];
-        }
-        writeManifest(root, tree, loaded);
-        unlinkSync(removedPath);
-        if (removedIcon && existsSync(removedIcon)) {
-            unlinkSync(removedIcon);
-        }
-        for (const file of removed.slice(1)) {
-            const path = textfilePath(root, file);
-            if (existsSync(path)) unlinkSync(path);
-        }
-        return { parent, danglingRefs: referencedBy.length };
+        const result = removeSidebarEntry(root, id, { files: "delete", force });
+        return isOpError(result)
+            ? result
+            : { parent: result.parent, danglingRefs: result.danglingRefs };
     };
 
     /** Overwrites an existing doc's full raw text. */

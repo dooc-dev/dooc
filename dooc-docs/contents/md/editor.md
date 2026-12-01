@@ -46,11 +46,31 @@ Tree edits rewrite `dooc.yaml`; hand edits to the manifest appear in the tree. R
 | Edit a record or its schema | Subformats; see [Structured records](contents/md/subformats.md) |
 | Add a translation | Page language menu; see [Themes and languages](contents/md/variants.md) |
 
+### Add files and reuse existing sources
+
+Drag files onto the workspace card at the lower left, or open **Files** and choose **Add files**. The review lists the files already in the project and the new files to place. Set a destination for the batch and, if needed, enter a different folder beside an individual file. Dropping onto a folder in Files starts with that folder selected.
+
+Use **Default upload folder** in Files to register a project-relative path ahead of time. The project root is the initial destination. New folders are created when you confirm an import that needs them. If a device file matches an accessible project file by name and contents, the editor uses its existing path. When several paths match, choose the one you want.
+
+Drop an SVG on a page or site icon to use it. Click the icon to search project SVGs by path, preview them, or choose a file from your device. Drop Markdown on the document tree to add a page, or drop files in the Markdown editor or document preview to insert references. Registered pages become links and other sources become file embeds. You can also enter a project-relative path in the new Markdown page form. Editing a page writes to its source path.
+
+### Remove sidebar entries and files
+
+Open **Delete doc** on a sidebar row to see its page tree. The top checkbox selects all pages. A branch checkbox selects its descendants, and each page can be selected individually. A dash marks a partial selection. Retained children move to their nearest surviving parent.
+
+Use the link icon to remove a sidebar reference and keep its files. The adjacent file icon also deletes eligible source files. The top pair sets the mode for the whole tree. Each row can override it. Pages with multiple sources let you select individual files.
+
+Choose **Delete** to review the counts. Expand each row to see the files selected for deletion, which of them differ from their committed Git HEAD version, and the sidebar references being removed while their files are kept. Each file is counted once. Untracked files can appear in the deletion list and have no committed version to compare. The review also lists surviving pages whose links will break. **Back** preserves your selection. **Delete** in the confirmation dialog applies it.
+
+For a JSON review, send `id`, `selected` (page IDs), `files` (paths), the tree's structural `revision`, and `preview: true` to `POST /api/delete`. The response includes `revision`, `confirmation`, and `summary`. The groups `files`, `files.uncommittedChanges`, and `referencedBy` contain `count` and `paths`. The `references` group contains `count` and `entries` with each page's ID, title, and route. To apply, send the same selection with the returned revision and confirmation and omit `preview`. The result includes the applied summary.
+
+Only split preview pages have a pane focus ring. When another editor or MCP client saves a file you are editing, your draft stays open. Choose **Save** to review a conflict.
+
 ### Files tree design
 
 The workspace card's Files view uses compact IDE-style rows: one file-type icon, the basename, and consistent indentation. Folders start closed and sort before files at each level, with names sorted naturally. Remove the separate disclosure chevron and its empty gutter; clicking the folder row opens or closes it, and the folder icon shows the current state. Search reveals matching descendants, and clearing it restores the chosen open folders. Keep a visible keyboard focus and expose the expanded state on the folder button.
 
-Use outline SVGs from the [official Lucide repository](https://github.com/lucide-icons/lucide), pinned to commit `9cb3934c3628dfe3fbb34bc4c12209b2cee3a49f`, for common source, configuration, document and media formats and all Files toolbar actions. Render every icon in the same muted gray, at 16 pixels with a shared 24-unit viewBox, 1.5-unit stroke, rounded caps and joins, and no fill. File categories use distinct outlines rather than colored logos. Search, history, refresh and path copying share this treatment; refresh rotates its own icon while loading. Bundle only the selected paths with their upstream license notices, so the tree works offline. Unrecognized extensions use the generic file icon. Icons are decorative; filenames and button labels remain accessible. This icon treatment is scoped to Files and its controls.
+Use outline SVGs from the [official Lucide repository](https://github.com/lucide-icons/lucide), pinned to commit `9cb3934c3628dfe3fbb34bc4c12209b2cee3a49f`, for common source, configuration, document and media formats and all Files toolbar actions. Render every icon in the same muted gray, at 16 pixels with a shared 24-unit viewBox, 1.5-unit stroke, rounded caps and joins, and no fill. File categories use distinct outlines rather than colored logos. Search, history, refresh and path copying share this treatment; refresh rotates its own icon while loading. Bundle only the selected paths with their upstream license notices, so the tree works offline. Unrecognized extensions use the generic file icon. Icons are decorative; filenames and button labels remain accessible. The removal dialog uses the sidebar’s branch lines and a link/file switch.
 
 Keep search, file sizes, path copying, file opening, selection, drag moves, history, refresh, and each pane's workspace state. Copy actions appear on hover or keyboard focus and remain visible on touch screens. Reuse the shared Files renderer and existing theme colors; compact and split panes must retain usable names without horizontal overflow. Hide the size column in narrow panes and wrap search onto its own toolbar row in very narrow panes, using the pane's width rather than the browser's width. Verification covers folder toggling and focus, icon selection, directory ordering, search through closed folders, selection, refresh, and light/dark and narrow layouts.
 

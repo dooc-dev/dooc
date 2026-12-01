@@ -69,7 +69,7 @@ it("starts each resource library view with tabs without repeating the Git branch
         filePaths: [],
     };
     expect(resourcesMain(site, "")?.main).not.toContain("resource-tabs");
-    for (const view of ["urls", "url-previews", "skills"]) {
+    for (const view of ["urls", "url-previews", "skills", "toc"]) {
         const html = resourcesMain(site, view)?.main ?? "";
         expect(html).toMatch(/^<article[^>]+><nav class="resource-tabs"/);
         expect(html).not.toContain("<h1");
@@ -931,6 +931,15 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
         expect(html).not.toMatch(/href="\/(?!\/)/);
     });
 
+    it("publishes an embedded one-level table of contents with offline page links", () => {
+        const section =
+            /<section><h2>Writing content<\/h2>(<ul class="idx" data-library="toc">.*?)<\/section>/s.exec(
+                html,
+            )?.[1] ?? "";
+        expect(section).toContain('href="#/markdown/embeds"');
+        expect(section).not.toContain('href="#/markdown/embeds/media"');
+    });
+
     it("a doc with an empty body and children shows the list of children instead of a body", () => {
         const emptyGuide = {
             ...site,
@@ -944,9 +953,8 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
         const guide =
             /<template data-route="markdown\/embeds"[^>]*>(.*?)<\/template>/s.exec(output)?.[1] ??
             "";
-        expect(guide).toContain(
-            '<ul class="idx"><li><a href="#/markdown/embeds/media"><span class="doc-icon-frame">',
-        );
+        expect(guide).toContain('data-library="toc"');
+        expect(guide).toContain('<a href="#/markdown/embeds/media"><span class="doc-icon-frame">');
         expect(guide).toContain(
             '<span class="document-card-label">Images, video &amp; HTML</span>',
         );
@@ -1021,6 +1029,6 @@ it("LLM provider settings use the central resource route without server credenti
         body: { resource: true, path: "/_llm", html: page?.main },
     });
     const nav = navGroupsHtml("edit", site, undefined, "_llm");
-    expect(nav).toContain('class="nav-link cur" href="/_llm"');
+    expect(nav).not.toContain('href="/_llm"');
     expect(nav).not.toContain('class="nav-link cur" href="/_files"');
 });

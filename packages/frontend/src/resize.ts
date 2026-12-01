@@ -72,33 +72,52 @@ export const mountPanelResize = (): void => {
             }
         };
         let drag: { id: number; x: number; width: number } | undefined;
+        const stop = (event?: PointerEvent): void => {
+            if (!drag || (event && drag.id !== event.pointerId)) return;
+            const { id } = drag;
+            drag = undefined;
+            if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+            handle.classList.remove("drag");
+            document.body.classList.remove("resizing");
+            persist();
+            if (document.activeElement === handle) handle.blur();
+            document.dispatchEvent(new Event("docs:resize-end"));
+        };
         handle.addEventListener("pointerdown", (event) => {
-            if (event.button !== 0 || drag) return;
+            if (
+                event.button !== 0 ||
+                !event.isPrimary ||
+                document.body.classList.contains("resizing")
+            )
+                return;
             event.preventDefault();
-            handle.focus();
+            try {
+                handle.setPointerCapture(event.pointerId);
+            } catch {
+                return;
+            }
             drag = {
                 id: event.pointerId,
                 x: event.clientX,
                 width: element.getBoundingClientRect().width,
             };
-            handle.setPointerCapture(event.pointerId);
             handle.classList.add("drag");
             document.body.classList.add("resizing");
+            handle.focus({ preventScroll: true });
         });
         handle.addEventListener("pointermove", (event) => {
             if (drag?.id !== event.pointerId) return;
+            if (event.pointerType === "mouse" && !(event.buttons & 1)) return stop(event);
             apply(drag.width + options.direction * (event.clientX - drag.x));
         });
-        const stop = (event: PointerEvent): void => {
-            if (drag?.id !== event.pointerId) return;
-            drag = undefined;
-            handle.classList.remove("drag");
-            document.body.classList.remove("resizing");
-            persist();
-        };
-        handle.addEventListener("pointerup", stop);
+        window.addEventListener("pointerup", stop, true);
         handle.addEventListener("pointercancel", stop);
         handle.addEventListener("lostpointercapture", stop);
+        window.addEventListener("blur", () => stop());
+        handle.addEventListener("blur", () => stop());
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden) stop();
+        });
         handle.addEventListener("dblclick", () => {
             preferred = undefined;
             try {
@@ -109,6 +128,11 @@ export const mountPanelResize = (): void => {
             apply(requested());
         });
         handle.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && drag) {
+                event.preventDefault();
+                stop();
+                return;
+            }
             if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
             event.preventDefault();
             apply(

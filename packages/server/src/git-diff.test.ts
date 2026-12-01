@@ -4,9 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { type SubformatCollection, subformatChange } from "../../engine/src/core/subformats.js";
-import { gitBaseBody, gitFileChanges, setSubformatChanges } from "./git-diff.js";
+import {
+    changedTrackedFiles,
+    gitBaseBody,
+    gitFileChanges,
+    setSubformatChanges,
+} from "./git-diff.js";
 
-it("reads HEAD from a nested docs folder, keeping staged changes and new files distinct", () => {
+it("reads HEAD from a nested docs folder, keeping staged changes and new files distinct", async () => {
     const root = mkdtempSync(join(tmpdir(), "dooc-git-diff-"));
     const git = (...args: string[]) =>
         execFileSync("git", ["-C", root, ...args], { stdio: "pipe" });
@@ -15,7 +20,9 @@ it("reads HEAD from a nested docs folder, keeping staged changes and new files d
         const docs = join(root, "docs");
         expect(gitBaseBody(docs, "a.md")).toBeNull();
         expect(gitFileChanges(docs).size).toBe(0);
+        expect(await changedTrackedFiles(docs)).toEqual(new Set());
         git("init");
+        expect(await changedTrackedFiles(docs)).toEqual(new Set());
         expect(gitBaseBody(docs, "a.md")).toBe("");
         writeFileSync(join(docs, "a.md"), "Before\n");
         git("add", ".");
@@ -26,6 +33,7 @@ it("reads HEAD from a nested docs folder, keeping staged changes and new files d
         writeFileSync(join(docs, "new.issue"), "title: New\n");
         writeFileSync(join(docs, "staged.issue"), "title: Staged\n");
         git("add", "docs/staged.issue");
+        expect(await changedTrackedFiles(docs)).toEqual(new Set(["a.md"]));
         writeFileSync(join(root, "outside.issue"), "title: Outside\n");
         expect(Object.fromEntries(gitFileChanges(docs))).toEqual({
             "a.md": "modified",
@@ -42,6 +50,14 @@ it("reads HEAD from a nested docs folder, keeping staged changes and new files d
         expect(gitBaseBody(docs, "a.md")).toBe("After\n");
         expect(gitFileChanges(docs, "r2").has("a.md")).toBe(false);
         expect(Object.fromEntries(gitFileChanges(docs))).toEqual({ "new.issue": "added" });
+        writeFileSync(join(docs, "map[1].png"), Buffer.from([0, 255]));
+        git("add", "docs/map[1].png");
+        git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "map");
+        writeFileSync(join(docs, "map[1].png"), Buffer.from([255, 0, 1]));
+        writeFileSync(join(docs, "a.md"), "Staged only");
+        git("add", "docs/a.md");
+        writeFileSync(join(docs, "a.md"), "After\n");
+        expect(await changedTrackedFiles(docs)).toEqual(new Set(["map[1].png"]));
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

@@ -588,7 +588,7 @@ it.each([
             "globalThis.run = saveCurrent;",
         ].join("\n"),
         {
-            boot: { defaultLang: "eng" },
+            boot: { defaultLang: "eng", file: "home.md" },
             view: { state: { doc: { version: 1 } } },
             dirty: true,
             baseRaw: "old",
@@ -746,7 +746,11 @@ it("retains earlier changed files when a newer notification overtakes an update"
         globalThis.notify = (files) => { contentRevision++; pendingContentFiles.push(...files); flushContent(); };
         globalThis.pendingFiles = () => pendingContentFiles;`,
         {
-            document: { querySelector: () => null },
+            document: {
+                querySelector: () => null,
+                addEventListener() {},
+                body: { classList: { contains: () => false } },
+            },
             boot: { file: "home.md" },
             textfiles: { reloadChanged: async () => {} },
             saveTask: undefined,

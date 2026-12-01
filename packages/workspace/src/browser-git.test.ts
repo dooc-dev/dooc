@@ -6,6 +6,28 @@ import type { GitState } from "./git-types.js";
 
 const root = "/browser-git-test";
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+it("reports working changes to HEAD-tracked files under the browser manifest folder", async () => {
+    fs.mkdirSync(`${root}/docs`, { recursive: true });
+    await git.init({ fs, dir: root });
+    const driver = createBrowserGit(root, {});
+    expect(await driver.changedTrackedFiles("docs")).toEqual(new Set());
+    for (const file of ["docs/map.png", "docs/notes.md", "outside.md"]) {
+        fs.writeFileSync(`${root}/${file}`, new Uint8Array([0, 255]));
+        await git.add({ fs, dir: root, filepath: file });
+    }
+    await git.commit({
+        fs,
+        dir: root,
+        message: "Initial",
+        author: { name: "Test", email: "test@example.com" },
+    });
+    for (const file of ["docs/map.png", "docs/notes.md", "docs/new.md", "outside.md"])
+        fs.writeFileSync(`${root}/${file}`, new Uint8Array([255, 42, 0]));
+    await git.add({ fs, dir: root, filepath: "docs/notes.md" });
+    expect(await driver.changedTrackedFiles("docs")).toEqual(new Set(["map.png", "notes.md"]));
+    fs.writeFileSync(`${root}/docs/notes.md`, new Uint8Array([0, 255]));
+    expect(await driver.changedTrackedFiles("docs")).toEqual(new Set(["map.png"]));
+});
 it("stages selected files, guards stale edits, commits and shows staged plus working changes", async () => {
     fs.mkdirSync(root, { recursive: true });
     await git.init({ fs, dir: root, defaultBranch: "main" });

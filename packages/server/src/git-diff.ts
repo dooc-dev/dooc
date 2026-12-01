@@ -4,8 +4,27 @@ import { parseDoc } from "../../engine/src/compiler/dialect.js";
 import { manifestFile, parseManifestText } from "../../engine/src/compiler/manifest.js";
 import { textfilePath } from "../../engine/src/compiler/textfile.js";
 import type { SubformatCollection } from "../../engine/src/core/subformats.js";
-import { parseGitChanges } from "./git.js";
-import { gitSignature } from "./workspace.js";
+import { git, parseGitChanges } from "./git.js";
+import { gitHeadFile, gitSignature } from "./workspace.js";
+
+export async function changedTrackedFiles(root: string): Promise<Set<string>> {
+    if (!gitHeadFile(root)) return new Set();
+    const head = (await git(root, ["rev-parse", "--revs-only", "HEAD"])).trim();
+    if (!head) return new Set();
+    const paths = await git(root, [
+        "diff",
+        "--relative",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--no-ext-diff",
+        "--diff-filter=MTU",
+        head,
+        "--",
+        ".",
+    ]);
+    return new Set(paths.split("\0").filter(Boolean));
+}
 
 // Git answers are reused until the metadata they were read from changes (see gitSignature).
 const memo = new Map<string, { signature: string; values: Map<string, unknown> }>();

@@ -33,7 +33,6 @@ export interface LlmSource extends LlmSelection {
 }
 export interface LlmEditor {
     current(): LlmSource | undefined;
-    context(element: HTMLElement): LlmSelection | undefined;
 }
 
 export const llmButton = (): HTMLButtonElement => {
@@ -50,7 +49,6 @@ export const llmButton = (): HTMLButtonElement => {
 const icon = (path: string) =>
     `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
 const CLOSE = icon("m5 5 10 10M15 5 5 15");
-const CHAT = icon("M3 3h14v11H8l-5 3Z");
 const SEND = icon("M10 16V4m-5 5 5-5 5 5");
 const KEY = icon("M12 3a4 4 0 1 1-2.8 6.8L3 16v-3l2-2h2l2.2-2.2A4 4 0 0 1 12 3Z");
 const KEY_MISSING = icon("M12 3a4 4 0 1 1-2.8 6.8L3 16v-3l2-2h2l2.2-2.2A4 4 0 0 1 12 3ZM3 3l14 14");
@@ -74,7 +72,7 @@ export const mountLlm = (editor: LlmEditor): void => {
       <div class="llm-messages" role="log" aria-live="polite" aria-label="${h("Conversation")}"></div>
       <form class="llm-compose">
       <div class="llm-context" aria-label="${h("Selected context")}"></div>
-      <div class="llm-input"><textarea id="llm-message" rows="3" required aria-label="${h("Message")}" data-i18n-aria-label="Message"></textarea>
+      <div class="llm-input"><button type="button" data-compose-resize aria-label="${h("Resize message input")}" data-i18n-aria-label="Resize message input" title="${h("Resize message input")}" data-i18n-title="Resize message input" aria-controls="llm-message" aria-keyshortcuts="ArrowUp ArrowDown">${icon("M6 3l11 11M11 3l6 6M16 3l1 1")}</button><textarea id="llm-message" rows="3" required aria-label="${h("Message")}" data-i18n-aria-label="Message"></textarea>
       <div class="llm-suggestions" aria-label="${h("References")}"></div>
       <div class="llm-actions"><div class="llm-model"><select id="llm-model" data-model data-placeholder="" aria-label="${h("Model")}" data-i18n-aria-label="Model"></select>${button("API key missing", KEY_MISSING, 'data-llm-settings aria-haspopup="dialog" aria-expanded="false" aria-controls="llm-provider-overlay"')}</div>${button("Cancel", icon("M5 5h10v10H5Z"), "data-cancel hidden")}<button type="submit" class="pbtn" title="${h("Send")}" aria-label="${h("Send")}" data-i18n-title="Send" data-i18n-aria-label="Send">${SEND}</button></div></div>
       <p class="llm-status" data-status role="status"></p></form>`;
@@ -211,7 +209,7 @@ export const mountLlm = (editor: LlmEditor): void => {
         ]) {
             if (host.dataset.mounted) continue;
             host.dataset.mounted = "true";
-            host.innerHTML = `<header class="llm-page-header"><h1>LLM</h1>${host === settingsOverlay ? button("Close", CLOSE, "data-settings-close") : button("Open chat", CHAT, 'data-llm-open aria-controls="llm-chat"')}</header><div class="llm-providers">${Object.entries(
+            host.innerHTML = `<header class="llm-page-header"><h1>LLM</h1>${host === settingsOverlay ? button("Close", CLOSE, "data-settings-close") : ""}</header><div class="llm-providers">${Object.entries(
                 LLM_PROVIDERS,
             )
                 .map(
@@ -704,6 +702,35 @@ export const mountLlm = (editor: LlmEditor): void => {
     window.visualViewport?.addEventListener("resize", refit);
     window.visualViewport?.addEventListener("scroll", refit);
     new ResizeObserver(refit).observe(panel);
+    const resizeInput = get<HTMLButtonElement>("[data-compose-resize]");
+    let sizing: { id: number; y: number; height: number } | undefined;
+    const setInputHeight = (height: number) => {
+        const rect = panel.getBoundingClientRect();
+        message.style.height = `${Math.max(86, Math.min(height, innerHeight * 0.48))}px`;
+        if (panel.classList.contains("llm-floating"))
+            fit(rect.left, rect.bottom - panel.offsetHeight);
+    };
+    resizeInput.onpointerdown = (event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        event.preventDefault();
+        sizing = { id: event.pointerId, y: event.clientY, height: message.offsetHeight };
+        resizeInput.setPointerCapture(event.pointerId);
+    };
+    resizeInput.onpointermove = (event) => {
+        if (sizing?.id === event.pointerId)
+            setInputHeight(sizing.height + sizing.y - event.clientY);
+    };
+    resizeInput.onpointerup =
+        resizeInput.onpointercancel =
+        resizeInput.onlostpointercapture =
+            () => {
+                sizing = undefined;
+            };
+    resizeInput.onkeydown = (event) => {
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        event.preventDefault();
+        setInputHeight(message.offsetHeight + (event.key === "ArrowUp" ? 16 : -16));
+    };
     let drag: { id: number; x: number; y: number; rect: DOMRect } | undefined;
     grip.addEventListener("pointerdown", (event) => {
         if (
@@ -781,90 +808,10 @@ export const mountLlm = (editor: LlmEditor): void => {
             .detail;
         if (detail?.anchor && detail.context) prompt(detail.anchor, detail.context);
     });
-    document.addEventListener("click", (event) => {
-        const target = event.target instanceof Element ? event.target : null;
-        if (target?.closest("[data-llm-open]")) {
-            event.preventDefault();
-            dock();
-        }
-    });
-    document.addEventListener(
-        "click",
-        (event) => {
-            const button =
-                event.target instanceof Element
-                    ? event.target.closest<HTMLElement>(".llm-trigger[data-llm-context]")
-                    : null;
-            const parent = button?.parentElement;
-            if (!button || !parent) return;
-            event.preventDefault();
-            event.stopPropagation();
-            const workspace = workspaceId();
-            void (async () => {
-                const nav = parent.closest<HTMLElement>("[data-doc-id]");
-                const link = parent.querySelector<HTMLAnchorElement>("a[data-resource-download]");
-                const file = link ? new URL(link.href).searchParams.get("file") : undefined;
-                const toc = parent.matches("li")
-                    ? parent.querySelector<HTMLElement>("[data-toc-target]")?.dataset.tocTarget
-                    : undefined;
-                const heading = toc
-                    ? (
-                          parent.closest(".preview-pane") ?? parent.closest("article")
-                      )?.querySelector<HTMLElement>(`#${CSS.escape(toc)}`)
-                    : undefined;
-                let context: LlmSelection | undefined;
-                if (file) context = await readFile(file, workspace);
-                else if (nav?.dataset.docId) {
-                    const data = await json(
-                        `/api/doc?file=${encodeURIComponent(`${nav.dataset.docId}.md`)}`,
-                        workspace,
-                    );
-                    context =
-                        data.sourceFile === editor.current()?.label
-                            ? editor.current()
-                            : {
-                                  label: data.sourceFile ?? `${nav.dataset.docId}.md`,
-                                  content: data.body,
-                              };
-                } else context = editor.context(heading ?? parent);
-                if (!context || typeof context.content !== "string")
-                    throw new Error("Open a source file or select lines first.");
-                if (workspace === workspaceId()) {
-                    const anchor = toc
-                        ? parent.closest(".in-toc")?.querySelector<HTMLElement>(".toc-current")
-                        : undefined;
-                    if (toc) parent.closest<HTMLElement>(".toc-options")?.hidePopover();
-                    prompt(anchor ?? button, context);
-                }
-            })().catch((error) => {
-                open();
-                status.textContent = t(error.message);
-            });
-        },
-        true,
-    );
-    const mountActions = () => {
-        checkWorkspace();
-        mountProviders();
-        for (const host of document.querySelectorAll<HTMLElement>(
-            ".preview-pane.active .section-fold, .preview-pane.active .codeblk-head, .preview-pane.active article:not(.git-page) summary, .preview-pane.active .doc-title, .preview-pane.active [data-toc-target], .preview-pane.active .resource-download-tools, .preview-pane.active .res-file-page > h1, #nav-docs .nav-row",
-        )) {
-            const parent = host.matches(".section-fold, [data-toc-target]")
-                ? host.parentElement
-                : host;
-            if (!parent || parent.querySelector(":scope > .llm-trigger")) continue;
-            const button = llmButton();
-            button.dataset.llmContext = "";
-            parent.append(button);
-        }
-    };
-    const observer = new MutationObserver(() => mountActions());
-    observer.observe(document.querySelector("main") ?? document.body, {
-        childList: true,
-        subtree: true,
-    });
-    const nav = document.getElementById("nav-groups");
-    if (nav) observer.observe(nav, { childList: true, subtree: true });
-    document.addEventListener("docs:ui-refresh", mountActions);
-    mountActions();
+    document.getElementById("editor-llm")?.addEventListener("click", dock);
+    document.addEventListener("dooc:workspace-changed", checkWorkspace);
+    const main = document.querySelector("main");
+    if (main)
+        new MutationObserver(mountProviders).observe(main, { childList: true, subtree: true });
+    mountProviders();
 };

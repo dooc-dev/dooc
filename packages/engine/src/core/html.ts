@@ -35,6 +35,7 @@ import { parseFileReference, textfileName } from "./textfile.js";
 export { escapeHtml } from "./escape-html.js";
 
 export interface RenderCtx {
+    pageContents?: (file: string, recursive: boolean, title?: string) => string;
     downloads?: ReadonlyMap<string, string>;
     /** Source file to published document route. */
     docLinks?: ReadonlyMap<string, string>;
@@ -581,6 +582,11 @@ const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
         }
         case "term":
             return termsHtml([b.entry], ctx.language);
+        case "pageContents":
+            return (
+                ctx.pageContents?.(b.file, b.recursive, b.title) ??
+                `<p>${escapeHtml(b.title ?? b.file)}</p>`
+            );
         case "figures":
             // Figure list. The h2 doubles as the label, so captions omit it. h2 id = fig name
             // (anchor).

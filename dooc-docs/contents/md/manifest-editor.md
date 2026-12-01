@@ -8,7 +8,7 @@ Workspaces without a Markdown page open the same settings editor as a standalone
 
 This is an Operate surface inside the current editor. Reuse the resource toolbar, compact outlined fields with the existing border-overlapping labels, disclosure controls, CodeMirror, and theme tokens. Keep the existing sidebar, pane switching, and keyboard behavior. On narrow panes, fields stack and paths can shrink without horizontal page scrolling.
 
-**Settings** mirrors the YAML hierarchy. Labels show the actual keys instead of explanatory headings or descriptions. Native collapsible groups expose `document` and `system`; nesting and indentation connect `document.icon`, `system.format.<extension>.files`, `system.files.default_layout`, and `system.skills` to their owners. The `icon` group contains `light` and `dark` paths with completion, directly under `document`. A scalar icon supplies both fields until a theme path is edited. Older `document.sidebar.icon` values appear in the same controls and move to `document.icon` on save. `document`, `system`, and Format paths start expanded; secondary branches start collapsed. Group disclosure remains independent and survives switching between Settings and YAML without changing the draft.
+**Settings** mirrors the YAML hierarchy. Labels show the actual keys instead of explanatory headings or descriptions. Native collapsible groups expose `document` and `system`; nesting and indentation connect `document.icon`, `system.format.<extension>.files`, `system.files.default_layout`, and `system.skills` to their owners. The `icon` group contains `light` and `dark` paths with completion, directly under `document`. Click the icon preview to choose a project SVG, or drop an SVG on it. Expand the document’s children to edit individual page icons. The `system.accent_color` field offers a color palette and a hex input. The YAML source editor also shows a clickable color swatch beside this value. Clear the setting to use the theme default. A scalar icon supplies both fields until a theme path is edited. Older `document.sidebar.icon` values appear in the same controls and move to `document.icon` on save. `document`, `system`, and Format paths start expanded; secondary branches start collapsed. Group disclosure remains independent and survives switching between Settings and YAML without changing the draft.
 
 Scalar labels interrupt the top border of their input, using the same label treatment as the editor's existing controls. Path arrays use a matching outlined group labeled with the array key, one path per row, and compact add/remove icon buttons with accessible names. Completion uses the workspace's existing file completion operation; suggestions follow the typed directory and stay relative to the selected manifest. An empty list keeps the current automatic discovery behavior. `default_subformat_folder` and the existing `json_subformats` manager link stay at the root level.
 
@@ -77,7 +77,7 @@ not move or copy the source files. The built-in traits are `media`, `images`,
 The **Collection** picker exposes groups and their extensions. `media/svg`
 selects SVG files within Media; `media/images` selects the overlap of those
 traits. A page with a single extension, such as `format: svg` or `format: csv`,
-has the same Grid, List, and Table views. Grid cards fit SVGs and raster images
+has the same Expand, Grid, List, and Table views. Grid cards fit SVGs and raster images
 within the preview area while preserving their proportions.
 The corresponding editor route for `media/images` is `/_format/media/images`. Existing
 registered Subformats keep their record controls.
@@ -85,6 +85,7 @@ registered Subformats keep their record controls.
 Reuse a semantic collection in any document:
 
 ```md
+![](format/media/images?view=expand&columns=3)
 ![](format/media/images?view=grid&columns=3&rows=2&folder=assets)
 ![](format/codes/ts?view=list&sort_by=file)
 ![](format/images?view=table&fields=file,format,folder&filter.traits[contains]=diagrams)
@@ -96,7 +97,7 @@ extensions under a physical `format/` folder remain normal source files.
 
 | Parameter | Meaning |
 | --- | --- |
-| `view` | `grid`, `card`, `list`, or `table`; the default is `grid` |
+| `view` | `expand`, `grid`, `card`, `list`, or `table`; the default is `grid` |
 | `columns`, `rows` | Grid dimensions from 1 to 12; defaults are 3 columns and 2 rows per page |
 | `folder` | Project-relative folder, including descendants; `.` selects all folders |
 | `fields`, `q`, `sort_by`, `sort_order`, `filter.<field>` | The same display, search, sorting, and filter syntax as [Subformat embeds](contents/md/subformats.md) |
@@ -114,9 +115,9 @@ selection, independently for each embed. These views also work in reader and
 published HTML output. Use `document.format: media/images` to add a semantic
 collection directly to the page tree.
 
-The view icons switch between Grid, List, and Table. The square grid-size button
+Expand displays every matching image in one continuous gallery with a selectable column count. The up/down arrow is the first view button. The square grid-size button
 shows spaced square boxes with dimensions across its top border. It opens a fixed
-square editor: drag its diagonal grip or use arrow keys to change columns and rows.
+square editor: drag the grip inside the bottom-right cell or use arrow keys to change columns and rows.
 Boxes stay square as they shrink to fit. Beyond six columns or rows, two diagonal
 boxes and a wave replace the dense grid; the dimensions remain exact. **Display** contains the
 title and sorting settings. Page arrows fill the left and right edges of the
@@ -124,7 +125,7 @@ gallery, and the page count sits beside search. Cards separate their header
 actions from the preview with a rule and have no folder footer. Video cards
 keep playback and seeking controls below the video, including on narrow screens.
 List rows keep small previews beside their names, with expansion and download
-actions outside the thumbnail. On phones, one view button cycles Grid, List, and
+actions outside the thumbnail. On phones, one view button cycles Expand, Grid, List, and
 Table; Display, Filters, Fields, and Folder use compact icon controls with menus.
 
 Hover or keyboard-focus a document, file, media, term, or external link to preview

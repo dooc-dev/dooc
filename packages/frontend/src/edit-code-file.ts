@@ -47,21 +47,18 @@ export const codeFileButtons = (documentId: () => string, workspace = workspaceI
                         return data;
                     };
                     const snapshot = await pageWorkspace(workspace).request<{
-                        layout: { defaultLayout: boolean };
+                        layout: { uploadDirectory?: string };
                     }>("files", { action: "read" });
-                    let file: string | undefined;
-                    if (!snapshot.layout.defaultLayout) {
-                        const field = document.createElement("textarea");
-                        field.rows = 2;
-                        field.value = codeFileName(body, this.position, id);
-                        field.setAttribute("aria-label", t("File path"));
-                        const answer = await showDialog(t("Create file"), field, [
-                            { value: "", label: t("Cancel") },
-                            { value: "create", label: t("Create") },
-                        ]);
-                        if (answer !== "create") return;
-                        file = field.value;
-                    }
+                    const field = document.createElement("input");
+                    const directory = snapshot.layout.uploadDirectory;
+                    const name = codeFileName(body, this.position, id);
+                    field.value = directory && directory !== "." ? `${directory}/${name}` : name;
+                    field.setAttribute("aria-label", t("File path"));
+                    const answer = await showDialog(t("Create file"), field, [
+                        { value: "", label: t("Cancel") },
+                        { value: "create", label: t("Create") },
+                    ]);
+                    if (answer !== "create") return;
                     if (
                         view.state.doc !== doc ||
                         documentId() !== id ||
@@ -72,7 +69,7 @@ export const codeFileButtons = (documentId: () => string, workspace = workspaceI
                         body,
                         position: this.position,
                         documentId: id,
-                        ...(file ? { file } : {}),
+                        file: field.value,
                     });
                     if (
                         view.state.doc !== doc ||

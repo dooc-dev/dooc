@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 export async function testWorkerModes(page, url, readOnly, mcp) {
     await page.goto(url);
@@ -61,6 +62,9 @@ export async function testWorkerModes(page, url, readOnly, mcp) {
                         base: null,
                     }),
                 });
+                const hashes = readOnly
+                    ? undefined
+                    : await request("files", { action: "hashes", paths: ["guide.md"] });
                 const read = await request("mcp", {
                     name: "read_file",
                     args: { file: "guide.md" },
@@ -73,6 +77,7 @@ export async function testWorkerModes(page, url, readOnly, mcp) {
                     hello,
                     initialized,
                     save,
+                    hashes,
                     read,
                     write,
                     saved: await saved("saved.txt"),
@@ -87,7 +92,13 @@ export async function testWorkerModes(page, url, readOnly, mcp) {
     assert.equal(result.hello.value.ops.includes("mcp"), mcp);
     assert.equal(result.initialized.error, undefined);
     if (readOnly) assert.match(result.save.error, /read-only/);
-    else assert.equal(result.save.value.status, 200);
+    else {
+        assert.equal(result.save.value.status, 200);
+        assert.equal(
+            result.hashes.value["guide.md"],
+            createHash("sha256").update("# Original\n").digest("hex"),
+        );
+    }
     assert.equal(result.saved, readOnly ? null : "Saved");
     if (mcp) {
         assert.equal(result.read.value.content, "# Original\n");

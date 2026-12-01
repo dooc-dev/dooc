@@ -433,7 +433,13 @@ function attach(): void {
         const desktop = globalThis.__doocDesktopConnection;
         const url = desktop?.url ?? settings.relayUrl;
         void import(clientPath("/assets/mcp.js"))
-            .then((module: typeof import("./mcp-client.js")) => {
+            .then(async (module: typeof import("./mcp-client.js")) => {
+                if (document.readyState === "loading")
+                    await new Promise<void>((ready) =>
+                        document.addEventListener("DOMContentLoaded", () => ready(), {
+                            once: true,
+                        }),
+                    );
                 module.attachMcp(url, !!settings.readOnly, chooserStyle, desktop);
             })
             .catch((error: unknown) =>
@@ -502,7 +508,7 @@ function attach(): void {
             else url.searchParams.delete("manifest");
             void render(next, url.href, true).catch((error) => alert(errorText(error)));
         });
-        document.addEventListener("click", (event) => {
+        window.addEventListener("click", (event) => {
             if (
                 event.defaultPrevented ||
                 event.button !== 0 ||
@@ -613,9 +619,10 @@ async function render(
         let html = await readNavigationText(response, loading?.update, controller.signal);
         if (request !== navigation) return;
         if (settings.readOnly)
-            html = html
-                .replace("<body", '<body data-dooc-reader="true"')
-                .replace("</body>", '<script src="/assets/client.js"></script></body>');
+            html = html.replace(
+                /<body\b([^>]*)>/i,
+                '<body data-dooc-reader="true"$1><script src="/assets/client.js"></script>',
+            );
         const mounted = mountClientHtml(html);
         const nextUrl = response.url || url;
         if (push) history.pushState(null, "", nextUrl);

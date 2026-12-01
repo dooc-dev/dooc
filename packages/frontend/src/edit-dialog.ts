@@ -3,11 +3,15 @@ import { t } from "./i18n.js";
 export const showDialog = (
     title: string,
     content: string | HTMLElement,
-    actions: { value: string; label: string; danger?: boolean }[],
+    actions: { value: string; label: string; danger?: boolean; valid?: () => boolean }[],
 ): Promise<string> =>
     new Promise((resolve) => {
-        const previous = document.activeElement;
         const dialog = document.createElement("dialog");
+        const finish = () => {
+            dialog.removeEventListener("close", finish);
+            dialog.remove();
+            resolve(dialog.returnValue);
+        };
         dialog.className = "app-dialog";
         dialog.setAttribute("aria-label", title);
         const heading = document.createElement("h2");
@@ -22,19 +26,15 @@ export const showDialog = (
             button.textContent = action.label;
             button.autofocus = action.value === "";
             button.classList.toggle("danger", !!action.danger);
-            button.addEventListener("click", () => dialog.close(action.value));
+            button.addEventListener("click", () => {
+                if (action.valid && !action.valid()) return;
+                dialog.close(action.value);
+                finish();
+            });
             footer.append(button);
         }
         dialog.append(heading, body, footer);
-        dialog.addEventListener(
-            "close",
-            () => {
-                dialog.remove();
-                if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-                resolve(dialog.returnValue);
-            },
-            { once: true },
-        );
+        dialog.addEventListener("close", finish);
         document.body.append(dialog);
         dialog.showModal();
     });

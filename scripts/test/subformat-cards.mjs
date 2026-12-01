@@ -864,7 +864,10 @@ window.testSubformatCards = async () => {
         form = host.querySelector("[data-subformat-record]");
         form.elements.file.value = "created.issue";
         form.elements.file.dispatchEvent(new Event("input", { bubbles: true }));
-        assert(hasSubformatDraft(), "New record edits participate in the unsaved warning");
+        assert(
+            !hasSubformatDraft() && form.dataset.cached === "true",
+            "New record edits are cached for navigation",
+        );
         failCreate = true;
         const beforeCreate = card().getBoundingClientRect().top;
         form.requestSubmit();

@@ -86,8 +86,8 @@ export const parseFormatQuery = (query: string): SubformatEmbedOptions => {
         const value = params.get(key);
         if (value === null) continue;
         if (key === "view") {
-            if (value === "grid") {
-                extra.view = "grid";
+            if (value === "grid" || value === "expand") {
+                extra.view = value;
                 params.delete(key);
             }
         } else if (key === "folder") {

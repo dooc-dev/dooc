@@ -37,6 +37,13 @@ export const hasSchemaBuilderDraft = (state?: EditorState): boolean =>
     !!state?.field(fieldDrafts, false)?.size;
 const builders = new Set<SchemaBuilder>();
 let draftId = 0;
+export const schemaInputDrafts = (state: EditorState) => [
+    ...(state.field(fieldDrafts, false) ?? []),
+];
+export const restoreSchemaDrafts = (drafts: [string, FieldDraft][]) => {
+    for (const [, draft] of drafts) draftId = Math.max(draftId, Number(draft.id) || 0);
+    return setDrafts.of(new Map(drafts));
+};
 const at = (root: SchemaObject, path: string[]): SchemaObject => {
     let value: unknown = root;
     for (const key of path)

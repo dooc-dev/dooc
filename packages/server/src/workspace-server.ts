@@ -4,12 +4,6 @@ import type { Server } from "node:http";
 import { basename, dirname, join, resolve } from "node:path";
 import { WebSocketServer } from "ws";
 import {
-    completeFilePaths,
-    filesSnapshot,
-    updateFiles,
-    uploadFile,
-} from "../../engine/src/compiler/files.js";
-import {
     manifestFile,
     projectRoot,
     readManifest,
@@ -31,6 +25,7 @@ import {
     applicationRequest,
 } from "../../frontend/src/application-request.js";
 import { createDocumentApplication } from "../../frontend/src/document-application.js";
+import { fileOperation } from "../../workspace/src/file-operation.js";
 import { createHistoryOp, type Person, parsePerson } from "../../workspace/src/history.js";
 import { assertReadOnlyOperation } from "../../workspace/src/read-only.js";
 import { createWorkspaceServer, type WorkspaceOps } from "../../workspace/src/server.js";
@@ -53,7 +48,7 @@ import {
     hasGitManifest,
     validateGitOrigin,
 } from "./git.js";
-import { gitBaseBody, gitBaseText, setSubformatChanges } from "./git-diff.js";
+import { changedTrackedFiles, gitBaseBody, gitBaseText, setSubformatChanges } from "./git-diff.js";
 import { workspaceHistory } from "./history.js";
 import { watchProject } from "./hmr.js";
 import { DEFAULT_SITE_LANGUAGES, loadSiteLanguages } from "./languages.js";
@@ -179,6 +174,7 @@ export const nodeWorkspaceOperations = async (
             sourceFileBase,
             gitBaseBody,
             gitBaseText,
+            changedTrackedFiles,
             setSubformatChanges,
             runCodeTool,
             validateCodeTools,
@@ -420,13 +416,7 @@ export const nodeWorkspaceOperations = async (
         },
         files: (input) => {
             const { root } = entry(input);
-            return input.action === "read"
-                ? filesSnapshot(root)
-                : input.action === "complete"
-                  ? completeFilePaths(root, input.prefix)
-                  : input.action === "upload"
-                    ? uploadFile(root, input)
-                    : updateFiles(root, input);
+            return fileOperation(root, input);
         },
         git: (input, session) => {
             if (!session.local) throw new Error("Git requires a same-origin local editor request");
@@ -512,7 +502,10 @@ export const nodeWorkspaceOperations = async (
                 };
                 const reading =
                     (name === "http" && input.method === "GET") ||
-                    (name === "files" && ["read", "complete"].includes(String(input.action))) ||
+                    (name === "files" &&
+                        ["read", "complete", "hashes", "icon-preview"].includes(
+                            String(input.action),
+                        )) ||
                     (name === "git" &&
                         ["read", "branches", "diff", "prFiles"].includes(String(input.action)));
                 const active = reads.get(id) ?? new Set<Promise<unknown>>();

@@ -7,9 +7,15 @@ export interface LlmModel {
 }
 
 const nativeModels = {
-    openai: ["gpt-4.1-mini", "gpt-4.1", "gpt-4.1-nano"],
+    openai: [LLM_PROVIDERS.openai.model, "gpt-4.1-mini", "gpt-4.1", "gpt-4.1-nano"],
     anthropic: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"],
-    gemini: ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon", "gemini-4-argon"],
+    gemini: [
+        LLM_PROVIDERS.gemini.model,
+        "gemini-4-hydrogen",
+        "gemini-4-carbon",
+        "gemini-4-neon",
+        "gemini-4-argon",
+    ],
     openrouter: ["openrouter/auto"],
 };
 

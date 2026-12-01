@@ -30,6 +30,21 @@ afterEach(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+it("references a new theme icon without modifying either source", () => {
+    const root = fixture("document: {url: content/one.md, icon: previous.svg}\n");
+    const svg = '<svg viewBox="0 0 20 10"><circle r="4"/></svg>';
+    writeFileSync(join(root, "mark.svg"), svg);
+    writeFileSync(join(root, "previous.svg"), svg);
+    expect(siteIconResponse(root, { theme: "dark", path: "mark.svg" }).status).toBe(200);
+    expect(parse(readFileSync(join(root, "dooc.yaml"), "utf8")).document.icon).toEqual({
+        light: "previous.svg",
+        dark: "mark.svg",
+    });
+    expect(readFileSync(join(root, "mark.svg"), "utf8")).toBe(svg);
+    expect(readFileSync(join(root, "previous.svg"), "utf8")).toBe(svg);
+    expect(existsSync(join(root, "files"))).toBe(false);
+});
+
 it("saves a square site SVG while preserving title, docs, comments and language", () => {
     const root = fixture("# Keep this\ntitle: Guide\ndefaultLang: jpn\ndocs: [one]\n");
     expect(siteIconResponse(root, { data }).status).toBe(200);

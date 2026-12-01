@@ -1,11 +1,5 @@
 import git from "isomorphic-git";
 import { parseDoc } from "../../engine/src/compiler/dialect.js";
-import {
-    completeFilePaths,
-    filesSnapshot,
-    updateFiles,
-    uploadFile,
-} from "../../engine/src/compiler/files.js";
 import { projectRoot, readManifest, sectionManifest } from "../../engine/src/compiler/manifest.js";
 import { flattenTree } from "../../engine/src/core/content-metadata.js";
 import {
@@ -38,6 +32,7 @@ import {
     validateCodeTools,
     validateTextfileCode,
 } from "../../workspace/src/editor-tools.js";
+import { fileOperation } from "../../workspace/src/file-operation.js";
 import type { GitState } from "../../workspace/src/git-types.js";
 import { callMcpTool } from "../../workspace/src/mcp.js";
 import { createMcpTools } from "../../workspace/src/mcp-tools.js";
@@ -88,6 +83,8 @@ const makeApp = (path: string) =>
             return raw == null ? null : parseDoc(raw).body;
         },
         setSubformatChanges: () => {},
+        changedTrackedFiles: async (root) =>
+            driver ? driver.changedTrackedFiles(root.slice(repository.length + 1)) : new Set(),
         runCodeTool,
         validateCodeTools,
         validateTextfileCode,
@@ -293,14 +290,7 @@ const operations = {
             body: typeof result.body === "string" ? result.body : Array.from(result.body),
         };
     },
-    files: (input: Record<string, unknown>) =>
-        input.action === "read"
-            ? filesSnapshot(root)
-            : input.action === "complete"
-              ? completeFilePaths(root, input.prefix)
-              : input.action === "upload"
-                ? uploadFile(root, input)
-                : updateFiles(root, input),
+    files: (input: Record<string, unknown>) => fileOperation(root, input),
     git: async (input: Record<string, unknown>) => {
         if (!driver) throw new Error("This directory is not a Git repository");
         const result = await driver.execute(input);
@@ -433,7 +423,9 @@ const server = createWorkspaceServer(
                                     String(input.action),
                                 )) ||
                             (name === "files" &&
-                                !["read", "complete"].includes(String(input.action))) ||
+                                !["read", "complete", "hashes", "icon-preview"].includes(
+                                    String(input.action),
+                                )) ||
                             (name === "http" &&
                                 input.method === "POST" &&
                                 !["/api/render", "/api/lint"].includes(String(input.url)))

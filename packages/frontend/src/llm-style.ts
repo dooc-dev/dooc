@@ -1,5 +1,4 @@
 export const LLM_CSS = `
-body.sidebar-closed #nav-docs .llm-trigger { display: none; }
 #llm-chat { box-sizing: border-box; width: 320px; min-width: 280px; flex: 0 0 320px; height: 100dvh; position: sticky; top: 0; display: flex; flex-direction: column; border-left: 1px solid var(--c-line); background: var(--c-bg1); color: var(--c-fg); font: 13px/1.5 var(--font-sans); }
 #llm-chat[hidden] { display: none; }
 body:has(#llm-chat:not([hidden]):not(.llm-floating)) #panel { flex-shrink: 1; min-width: 280px; }
@@ -29,9 +28,11 @@ body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min
 .llm-context summary, .llm-message summary { cursor: pointer; overflow-wrap: anywhere; }
 .llm-context pre, .llm-message pre { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 var(--doc-mono); }
 .llm-compose { display: grid; gap: 8px; padding: 12px; max-height: 65dvh; overflow: auto; }
-.llm-input { min-width: 0; border: 1px solid var(--c-line); border-radius: 4px; }
+.llm-input { position: relative; min-width: 0; border: 1px solid var(--c-line); border-radius: 4px; }
 .llm-input:focus-within { border-color: var(--c-fg-muted); }
-#llm-chat .llm-input textarea { display: block; width: 100%; min-height: 86px; max-height: 25dvh; resize: vertical; padding: 8px; border: 0; background: transparent; outline: none; }
+#llm-chat .llm-input textarea { display: block; width: 100%; min-height: 86px; max-height: 48dvh; resize: none; padding: 8px 28px 8px 8px; border: 0; background: transparent; outline: none; }
+.llm-input [data-compose-resize] { position: absolute; top: 0; right: 0; display: grid; place-items: start end; width: 28px; height: 28px; padding: 3px; color: var(--c-fg-muted); background: transparent; border: 0; cursor: ns-resize; touch-action: none; }
+.llm-input [data-compose-resize] svg { width: 14px; height: 14px; }
 .llm-actions { gap: 4px; padding: 4px; }
 .llm-model { position: relative; flex: 0 1 auto; gap: 0; margin-right: auto; padding-right: 24px; border-radius: 4px; cursor: pointer; }
 .llm-model:is(:hover, :focus-within) { background: var(--c-raised); }
@@ -71,11 +72,9 @@ body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min
 .llm-trigger:focus-visible { outline: 1px solid var(--c-fg-muted); outline-offset: 1px; }
 .llm-fold-tools { display: inline-flex; align-items: center; }
 .llm-fold-tools .llm-trigger { margin-left: 0; }
-.toc-options li:has(> .llm-trigger) { display: flex; align-items: center; }
-.toc-options li > a { flex: 1; min-width: 0; }
 @media (hover: hover) {
   .llm-trigger { opacity: 0; }
-  :is(h1, h2, h3, h4, h5, h6, li, summary, .doc-title, .codeblk-head, .resource-download-tools, .nav-row, .cm-line):is(:hover, :focus-within) .llm-trigger, .llm-trigger:focus-visible { opacity: 1; }
+  .cm-line:is(:hover, :focus-within) .llm-trigger, .llm-trigger:focus-visible { opacity: 1; }
 }
 @media (max-width: 1400px) {
   #llm-chat { position: fixed; right: 0; top: 0; z-index: 30; width: min(360px, calc(100vw - 36px)); min-width: 0; }

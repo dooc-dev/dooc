@@ -1,5 +1,11 @@
 system:
   default_lang: eng
+  format:
+    team: { folders: [contents/team] }
+    project: { folders: [contents/project] }
+    milestone: { folders: [contents/milestone] }
+    issue: { folders: [contents/issue] }
+    note: { folders: [contents/note] }
   files:
     default_layout: false
 document:

@@ -16,6 +16,7 @@ Use the explicit `build`/`run` form to choose components and runtimes. [App runt
 | `dooc reader <build\|run> <node\|web> [components]` | Build or run selected read-only components |
 | `dooc init [path]` | Create a manifest without overwriting an existing one |
 | `dooc check [dooc.yaml]` | Print a JSON consistency report |
+| `dooc diff [<from>] [<to>]` | Compare saved files, document versions, or Git commits. Output text, JSON, HTML, or PDF. See [Document comparison](contents/md/diff.md). |
 | `dooc build [dooc.yaml] [out-dir]` | Build the reading page as one file: `build/index.html` |
 | `dooc zip [dooc.yaml] [out-dir]` | Archive the workspace: `dist/bundle.zip` |
 | `dooc editor run node --mcp --mcp-transport stdio` | Serve editable workspace operations over stdio |

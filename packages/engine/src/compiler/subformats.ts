@@ -1,8 +1,14 @@
 import type { AnySchemaObject, ValidateFunction } from "ajv";
 import { stringify as stringifyToml } from "smol-toml";
 import { Document, isSeq, parseDocument, stringify as stringifyYaml, visit } from "yaml";
-import { flattenTree, subformatPageId } from "../core/content-metadata.js";
+import {
+    flattenTree,
+    isManifestFile,
+    type ParsedManifest,
+    subformatPageId,
+} from "../core/content-metadata.js";
 import { fileExtension } from "../core/files.js";
+import { formatTraits, inFormatFolder } from "../core/format-collections.js";
 import { type SchemaObject, schemaObject } from "../core/schema-fields.js";
 import type { SchemaModel, SchemaTable } from "../core/schema-graph.js";
 import { schemaResolver } from "../core/schema-refs.js";
@@ -14,8 +20,16 @@ import {
     type SubformatCollection,
     type SubformatField,
 } from "../core/subformats.js";
-import { filesSnapshot, managedFile } from "./files.js";
-import { existsSync, isDeepStrictEqual, pathToFileURL } from "./host.js";
+import { filesSnapshot, managedFile, projectFilePath } from "./files.js";
+import {
+    existsSync,
+    fileURLToPath,
+    isDeepStrictEqual,
+    posix,
+    realpathSync,
+    relative,
+    unlinkSync,
+} from "./host.js";
 import { squareSvg } from "./icons.js";
 import { manifestFile, parseManifestText, readManifest } from "./manifest.js";
 import { compileSubformatSchema } from "./subformat-schema.js";
@@ -37,6 +51,84 @@ export const subformatIconSvg = (root: string, config: Subformat): string | unde
     return svg;
 };
 
+const schemaPath = (manifest: ParsedManifest, file: string): boolean =>
+    /\.schema\.json$/i.test(file) || !!manifest.subformats?.some((type) => type.schema === file);
+
+const schemaDependencies = new WeakMap<ParsedManifest, Map<string, Set<string>>>();
+const schemaFiles = (root: string, manifest: ParsedManifest, domains: readonly string[]) => {
+    let scopes = schemaDependencies.get(manifest);
+    if (!scopes) {
+        scopes = new Map();
+        schemaDependencies.set(manifest, scopes);
+    }
+    const key = JSON.stringify(domains);
+    let files = scopes.get(key);
+    if (files) return files;
+    files = new Set<string>();
+    const dir = realpathSync(root);
+    for (const { schema } of manifest.subformats ?? []) {
+        try {
+            const { dependencies } = compileSubformatSchema(readTextfile(root, schema), {
+                root,
+                file: schema,
+                domains,
+            });
+            for (const uri of dependencies.keys())
+                if (uri.startsWith("file:"))
+                    files.add(relative(dir, fileURLToPath(uri)).replaceAll("\\", "/"));
+        } catch {
+            /* The schema's own diagnostics report a broken dependency. */
+        }
+    }
+    scopes.set(key, files);
+    return files;
+};
+export const subformatDirectory = (manifest: ParsedManifest, ext: string) =>
+    manifest.formats?.[ext]?.folders?.[0] ??
+    Object.values(manifest.includedFormats ?? {}).find(
+        (settings) => settings[ext]?.folders?.length,
+    )?.[ext]?.folders?.[0] ??
+    manifest.includedRecordSources?.[ext]?.defaultFolder ??
+    manifest.includedRecordSources?.[ext]?.directory ??
+    manifest.defaultSubformatFolder ??
+    manifest.files?.uploadDirectory;
+export const recordSubformat = (
+    root: string,
+    manifest: ParsedManifest,
+    file: string,
+    domains: readonly string[] = [],
+): Subformat | undefined => {
+    const ext = fileExtension(file);
+    const type = manifest.subformats?.find((format) => format.ext === ext);
+    if (
+        !type ||
+        isManifestFile(file.split("/").at(-1) ?? "") ||
+        schemaPath(manifest, file) ||
+        schemaFiles(root, manifest, domains).has(file)
+    )
+        return;
+    const sources = [manifest.formats, ...Object.values(manifest.includedFormats ?? {})].flatMap(
+        (settings) => settings?.[ext] ?? [],
+    );
+    if (type.files?.includes(file) || sources.some((source) => source.files?.includes(file)))
+        return type;
+    const owner = manifest.includedRecordSources?.[ext];
+    const folder = owner ? owner.defaultFolder : manifest.defaultSubformatFolder;
+    const folders = sources.flatMap((source) => source.folders ?? []);
+    if (folder) folders.push(folder);
+    if (folder || sources.some((source) => source.files || source.folders))
+        return folders.some((path) => inFormatFolder(file, path)) ? type : undefined;
+    if (owner && !inFormatFolder(file, owner.directory)) return;
+    if (
+        formatTraits(ext).length ||
+        ["json", "yaml", "yml", "toml", "log", "lock", "ini", "conf"].includes(ext)
+    )
+        return inFormatFolder(file, posix.join(owner?.directory ?? ".", `files/${ext}`))
+            ? type
+            : undefined;
+    return type;
+};
+
 export const loadSubformat = (
     root: string,
     config: Subformat,
@@ -52,9 +144,14 @@ export const loadSubformat = (
     // shortcut: controls use top-level properties and refs; extend extraction for composed schemas.
     const recordFiles = (ext: string): string[] => {
         try {
+            const manifest = readManifest(root);
             return filesSnapshot(root)
                 .files.map((file) => file.path)
-                .filter((file) => fileExtension(file) === ext && file !== config.schema);
+                .filter(
+                    (file) =>
+                        fileExtension(file) === ext &&
+                        recordSubformat(root, manifest, file, domains)?.ext === ext,
+                );
         } catch {
             // Without a readable workspace the field stays a plain value.
             return [];
@@ -156,28 +253,9 @@ export const isSubformatSchemaFile = (
     file: string,
     domains: readonly string[] = [],
 ): boolean => {
-    const configs = readManifest(root).subformats ?? [];
-    if (
-        /\.schema\.json$/i.test(file) ||
-        configs.some((config) => config.schema === file.replace(/^(\.\/)+/, ""))
-    )
-        return true;
-    const uri = pathToFileURL(textfilePath(root, file)).href;
-    return configs.some((config) => {
-        try {
-            return Object.hasOwn(
-                compileSubformatSchema(readTextfile(root, config.schema), {
-                    root,
-                    file: config.schema,
-                    domains,
-                }).context.schemas,
-                uri,
-            );
-        } catch {
-            // A broken referring schema must not prevent opening a file for repair.
-            return false;
-        }
-    });
+    const manifest = readManifest(root);
+    const path = file.replace(/^(\.\/)+/, "");
+    return schemaPath(manifest, path) || schemaFiles(root, manifest, domains).has(path);
 };
 
 export const validateSubformatFile = (
@@ -186,10 +264,11 @@ export const validateSubformatFile = (
     content: string,
     domains: readonly string[] = [],
 ): void => {
-    const configs = readManifest(root).subformats;
-    if (isSubformatSchemaFile(root, file, domains))
+    if (isSubformatSchemaFile(root, file, domains)) {
         compileSubformatSchema(content, { root, file, domains });
-    const config = configs?.find((format) => format.ext === fileExtension(file));
+        return;
+    }
+    const config = recordSubformat(root, readManifest(root), file, domains);
     if (!config) return;
     if (!filesSnapshot(root).files.some((file) => file.path === config.schema))
         throw new Error("Subformat schema is not available in the workspace");
@@ -413,7 +492,7 @@ export const subformatResponse = (
                         iconSvg,
                         fields: loaded.fields,
                         template: loaded.template,
-                        defaultFolder: manifest.defaultSubformatFolder,
+                        defaultFolder: subformatDirectory(manifest, config.ext),
                         records: [],
                         change: "added",
                     },
@@ -423,14 +502,59 @@ export const subformatResponse = (
         if (input?.action === "create") {
             if (typeof input.file !== "string" || typeof input.content !== "string")
                 throw new Error("A record file and content are required");
-            const config = readManifest(root).subformats?.find(
-                (format) => format.ext === fileExtension(input.file as string),
+            const file = input.file;
+            const manifestPath = manifestFile(root);
+            const raw = readTextfile(root, manifestPath);
+            const manifest = readManifest(root);
+            const config = manifest.subformats?.find(
+                (format) => format.ext === fileExtension(file),
             );
-            if (!config) throw new Error("Choose a configured subformat extension");
-            validateSubformatFile(root, input.file, input.content, domains);
+            if (
+                !config ||
+                !managedFile(file) ||
+                isManifestFile(file.split("/").at(-1) ?? "") ||
+                isSubformatSchemaFile(root, file, domains)
+            )
+                throw new Error("Choose a configured subformat record path");
+            projectFilePath(root, file);
+            if (!filesSnapshot(root).files.some((item) => item.path === config.schema))
+                throw new Error("Subformat schema is not available in the workspace");
             const data = parseSubformatRecord(input.content, config.format);
-            if (!writeTextfile(root, input.file, input.content, null))
+            validateSubformatRecord(loadSubformat(root, config, domains), data);
+            let update: string | undefined;
+            if (!recordSubformat(root, manifest, file, domains)) {
+                const yaml = parseDocument(raw);
+                const index = manifest.subformats?.findIndex((type) => type.ext === config.ext);
+                const key = manifest.format
+                    ? ["system", "format", config.ext, "files"]
+                    : ["subformats", index, "files"];
+                if (
+                    manifest.format &&
+                    !manifest.defaultSubformatFolder &&
+                    !manifest.includedRecordSources?.[config.ext]?.defaultFolder &&
+                    !manifest.formats?.[config.ext]?.folders &&
+                    !manifest.formats?.[config.ext]?.files
+                )
+                    yaml.setIn(
+                        ["system", "format", config.ext, "folders"],
+                        [`files/${config.ext}`],
+                    );
+                if (yaml.hasIn(key)) yaml.addIn(key, file);
+                else yaml.setIn(key, [file]);
+                update = yaml.toString();
+            }
+            if (!writeTextfile(root, file, input.content, null))
                 return { status: 409, body: { error: "File already exists" } };
+            if (update) {
+                try {
+                    if (!writeTextfile(root, manifestPath, update, raw))
+                        throw new Error("Manifest changed externally. Try again.");
+                } catch (error) {
+                    if (readTextfile(root, file) === input.content)
+                        unlinkSync(textfilePath(root, file));
+                    throw error;
+                }
+            }
             return { status: 200, body: { content: input.content, data } };
         }
         if (
@@ -442,9 +566,7 @@ export const subformatResponse = (
         const files = filesSnapshot(root).files.map((file) => file.path);
         if (!files.includes(input.file))
             throw new Error("Record file is not available in the workspace");
-        const config = readManifest(root).subformats?.find(
-            (format) => format.ext === fileExtension(input.file as string),
-        );
+        const config = recordSubformat(root, readManifest(root), input.file, domains);
         if (!config || !files.includes(config.schema))
             throw new Error("Subformat schema is not available in the workspace");
         const format = loadSubformat(root, config, domains);

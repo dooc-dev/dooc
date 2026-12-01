@@ -302,5 +302,22 @@ export const createBrowserGit = (
         } else throw new Error("This Git operation is not available in this workspace");
         return { ok: true };
     };
-    return { state, base, execute };
+    const changedTrackedFiles = async (folder: string): Promise<Set<string>> => {
+        const prefix = folder ? `${folder}/` : "";
+        const matrix = await git.statusMatrix({
+            fs,
+            dir: root,
+            filepaths: folder ? [folder] : undefined,
+            refresh: false,
+        });
+        return new Set(
+            matrix
+                .filter(
+                    ([path, head, worktree]) =>
+                        head === 1 && worktree === 2 && path.startsWith(prefix),
+                )
+                .map(([path]) => path.slice(prefix.length)),
+        );
+    };
+    return { state, base, execute, changedTrackedFiles };
 };

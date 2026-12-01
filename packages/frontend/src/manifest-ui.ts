@@ -1,11 +1,13 @@
 import { isNode, parseDocument } from "yaml";
 import { migrateDocumentIcon } from "../../engine/src/core/content-metadata.js";
 import { escapeHtml } from "../../engine/src/core/escape-html.js";
+import { manifestDirectory } from "../../engine/src/core/files.js";
 import {
     isFormat,
     migrateCollections,
     REFERENCE_LIBRARIES,
 } from "../../engine/src/core/formats.js";
+import { FOLDER_ICON_PATH } from "../../engine/src/core/icons.js";
 import { pageWorkspace } from "../../workspace/src/client.js";
 import { clientPath } from "../../workspace/src/client-path.js";
 import {
@@ -14,7 +16,9 @@ import {
     workspaceId,
 } from "../../workspace/src/connection.js";
 import { createTextfileEditors } from "./edit-textfile.js";
+import { droppedFiles, hasFileItems } from "./file-placement.js";
 import { t } from "./i18n.js";
+import { chooseProjectIcon, resolveProjectIcon } from "./icon-picker.js";
 import { updateManifestSetting } from "./manifest-editor.js";
 
 const hosts = new Set<HTMLElement>();
@@ -162,6 +166,15 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
     const state = () => {
         const snapshot = files.snapshot(file);
         busy = snapshot.content === undefined;
+        if (
+            host.dataset.dirty === "true" &&
+            !snapshot.dirty &&
+            !snapshot.error &&
+            workspace === workspaceId()
+        )
+            void (
+                window as Window & { __docsRefreshSidebar?: () => Promise<void> }
+            ).__docsRefreshSidebar?.();
         host.dataset.dirty = String(snapshot.dirty);
         fields.disabled = busy || readOnly || !valid;
         if (fields.disabled) closeCompletion();
@@ -186,12 +199,15 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
         try {
             const paths = await client.request<string[]>("files", {
                 action: "complete",
-                prefix: input.value,
+                prefix: (input.dataset.svg ? within : "") + input.value,
             });
             if (disposed || request !== completionRevision || !input.isConnected) return false;
-            const candidates = paths.filter(
-                (path) => path !== input.value && (!input.dataset.folder || path.endsWith("/")),
-            );
+            const candidates = paths
+                .filter((path) => !input.dataset.svg || path.endsWith("/") || path.endsWith(".svg"))
+                .map((path) => (input.dataset.svg ? path.slice(within.length) : path))
+                .filter(
+                    (path) => path !== input.value && (!input.dataset.folder || path.endsWith("/")),
+                );
             if (!candidates.length) {
                 closeCompletion();
                 return false;
@@ -257,6 +273,31 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
             } else if (event.key === "Tab") closeCompletion();
         });
     };
+    const within = manifestDirectory(file);
+    const previewIcon = async (button: HTMLButtonElement) => {
+        const path = button.dataset.iconPath;
+        const image = button.querySelector("img");
+        if (!image || !path?.endsWith(".svg")) {
+            image?.removeAttribute("src");
+            return;
+        }
+        try {
+            const src = await client.request<string>("files", {
+                action: "icon-preview",
+                file: within + path,
+            });
+            if (button.dataset.iconPath === path) image.src = src;
+        } catch {
+            if (button.dataset.iconPath === path) image.removeAttribute("src");
+        }
+    };
+    const iconObserver = new IntersectionObserver((entries) => {
+        for (const { target, isIntersecting } of entries)
+            if (isIntersecting && target instanceof HTMLButtonElement) {
+                iconObserver.unobserve(target);
+                void previewIcon(target);
+            }
+    });
     const settings = (): boolean => {
         closeCompletion();
         const yaml = parseDocument(raw);
@@ -291,13 +332,19 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
                 group.open,
             ]),
         );
+        iconObserver.disconnect();
         fields.replaceChildren();
-        const group = (parent: HTMLElement, path: string[], open = false) => {
+        const group = (
+            parent: HTMLElement,
+            path: string[],
+            open = false,
+            title = path.at(-1) ?? "",
+        ) => {
             const details = document.createElement("details");
             details.className = "manifest-group";
             details.dataset.path = path.join(".");
             details.open = expanded.get(details.dataset.path) ?? open;
-            details.innerHTML = `<summary>${escapeHtml(path.at(-1) ?? "")}</summary><div class="manifest-grid"></div>`;
+            details.innerHTML = `<summary>${escapeHtml(title)}</summary><div class="manifest-grid"></div>`;
             parent.append(details);
             return details.querySelector(".manifest-grid") as HTMLElement;
         };
@@ -306,7 +353,7 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
             path: string[],
             options: {
                 fallback?: string;
-                path?: boolean;
+                path?: boolean | "folder" | "svg";
                 list?: boolean;
                 boolean?: boolean;
                 choices?: [string, string][];
@@ -333,7 +380,10 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
                 input.value = "light, dark";
             label.append(caption, input);
             parent.append(label);
-            if (options.path && input instanceof HTMLInputElement) complete(input);
+            if (options.path && input instanceof HTMLInputElement) {
+                if (options.path === "folder") input.dataset.folder = "true";
+                complete(input);
+            }
             input.addEventListener(input instanceof HTMLSelectElement ? "change" : "input", () => {
                 const value = input.value.trim();
                 change(
@@ -348,6 +398,57 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
                 );
             });
             return input;
+        };
+        const iconField = (parent: HTMLElement, path: string[], fallback?: string) => {
+            const row = document.createElement("div");
+            row.className = "manifest-icon-field";
+            parent.append(row);
+            const input = field(row, path, { path: "svg", fallback }) as HTMLInputElement;
+            input.dataset.svg = "true";
+            const button = document.createElement("button");
+            button.type = "button";
+            button.title = t("Choose an icon");
+            button.setAttribute("aria-label", button.title);
+            button.setAttribute("aria-haspopup", "dialog");
+            button.innerHTML =
+                '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true"><path d="' +
+                FOLDER_ICON_PATH +
+                '"/></svg><img alt="">';
+            row.append(button);
+            const preview = () => {
+                button.dataset.iconPath = input.value.trim();
+                iconObserver.unobserve(button);
+                iconObserver.observe(button);
+            };
+            input.addEventListener("input", preview);
+            preview();
+            const select = async (event?: DragEvent) => {
+                try {
+                    const items = event
+                        ? droppedFiles(event, workspace)
+                        : [await chooseProjectIcon(workspace, within)].filter(
+                              (item) => item !== undefined,
+                          );
+                    if (!items.length || disposed || !row.isConnected) return;
+                    const result = await resolveProjectIcon(items, workspace, within);
+                    if (!result || !row.isConnected) return;
+                    input.value = result.slice(within.length);
+                    input.dispatchEvent(new Event("input", { bubbles: true }));
+                } catch (cause) {
+                    showError(cause instanceof Error ? cause.message : String(cause));
+                }
+            };
+            button.onclick = () => void select();
+            row.ondragover = (event) => {
+                if (!fields.disabled && hasFileItems(event)) event.preventDefault();
+            };
+            row.ondrop = (event) => {
+                if (!fields.disabled && hasFileItems(event)) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void select(event);
+                }
+            };
         };
         const paths = (parent: HTMLElement, path: string[], folder = false) => {
             const section = document.createElement("fieldset");
@@ -413,10 +514,53 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
         const icon = group(general, ["document", "icon"]);
         const sharedIcon = valueAt(["document", "icon"]);
         for (const theme of ["light", "dark"])
-            field(icon, ["document", "icon", theme], {
-                path: true,
-                fallback: typeof sharedIcon === "string" ? sharedIcon : undefined,
+            iconField(
+                icon,
+                ["document", "icon", theme],
+                typeof sharedIcon === "string" ? sharedIcon : undefined,
+            );
+        const sidebar = group(group(general, ["document", "sidebar"]), [
+            "document",
+            "sidebar",
+            "title",
+        ]);
+        const titles = valueAt(["document", "sidebar", "title"]);
+        const languages = [
+            String(valueAt(["system", "default_lang"]) ?? "eng"),
+            ...listAt(["system", "languages"]),
+            ...Object.keys(titles && typeof titles === "object" ? titles : {}),
+        ];
+        for (const lang of new Set(languages))
+            field(sidebar, ["document", "sidebar", "title", lang]);
+        const childFields = (parent: HTMLElement, path: string[]) => {
+            const children = valueAt([...path, "children"]);
+            if (!Array.isArray(children) || !children.length) return;
+            const section = group(parent, [...path, "children"]);
+            children.forEach((entry, index) => {
+                const page = entry?.document;
+                if (!page || typeof page !== "object") return;
+                const key = [...path, "children", String(index), "document"];
+                const branch = group(
+                    section,
+                    key,
+                    false,
+                    String(
+                        page.title ||
+                            page.url ||
+                            page.subformat ||
+                            page.library ||
+                            page.format ||
+                            "document",
+                    ),
+                );
+                field(branch, [...key, "title"]);
+                if (!page.subformat && !page.library && !page.format)
+                    field(branch, [...key, "url"], { path: true });
+                iconField(branch, [...key, "icon"]);
+                childFields(branch, key);
             });
+        };
+        childFields(general, ["document"]);
         const system = group(fields, ["system"], true);
         const library = group(system, ["system", "library"]);
         const views = valueAt(["system", "library"]) ?? REFERENCE_LIBRARIES;
@@ -505,6 +649,27 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
             .catch(() => {});
         field(system, ["system", "default_lang"], { fallback: "eng" });
         field(system, ["system", "languages"], { list: true });
+        const colorRow = document.createElement("div");
+        colorRow.className = "manifest-color-field";
+        system.append(colorRow);
+        const accent = field(colorRow, ["system", "accent_color"]) as HTMLInputElement;
+        accent.placeholder = "#rrggbb";
+        const palette = document.createElement("input");
+        palette.type = "color";
+        palette.setAttribute("aria-label", t("Choose accent color"));
+        const syncPalette = () => {
+            const value =
+                accent.value ||
+                getComputedStyle(document.documentElement).getPropertyValue("--c-accent").trim();
+            if (/^#[0-9a-f]{6}$/i.test(value)) palette.value = value;
+        };
+        syncPalette();
+        accent.addEventListener("input", syncPalette);
+        palette.addEventListener("input", () => {
+            accent.value = palette.value;
+            accent.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        colorRow.append(palette);
         field(system, ["system", "themes"], {
             list: true,
             choices: [
@@ -523,6 +688,7 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
                 ["false", "Disabled"],
             ],
         });
+        field(files, ["system", "files", "upload_directory"], { path: "folder" });
         paths(system, ["system", "skills"]);
         field(fields, ["default_subformat_folder"], { path: true });
         const subformats = document.createElement("a");
@@ -568,6 +734,10 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
         event.stopPropagation();
         void save();
     };
+    const external = (event: Event) => {
+        void files.reloadChanged((event as CustomEvent<string[]>).detail);
+    };
+    if (!sharedFiles) document.addEventListener("docs:external-files", external);
     const disposeSource = sharedFiles ? undefined : files.mount(file, source);
     const unsubscribe = files.subscribe(file, () => {
         const content = files.content(file);
@@ -583,9 +753,11 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
         disposed = true;
         closeCompletion();
         completionResize.disconnect();
+        iconObserver.disconnect();
         document.removeEventListener("pointerdown", dismissCompletion);
         document.removeEventListener("scroll", dismissCompletion, true);
         window.removeEventListener("resize", repositionCompletion);
+        document.removeEventListener("docs:external-files", external);
         hosts.delete(host);
         unsubscribe();
         disposeSource?.();

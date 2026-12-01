@@ -1,18 +1,13 @@
 import { pageWorkspace } from "../../workspace/src/client.js";
-import { workspaceId } from "../../workspace/src/connection.js";
+import { workspaceConnection, workspaceId } from "../../workspace/src/connection.js";
 import { showNotice } from "./edit-dialog.js";
 import { fileIcon, filesIcon, folderIcon } from "./file-icons.js";
+import { placeFiles, registerDirectory, type FileSnapshot as Snapshot } from "./file-placement.js";
+import { fileTree, parentDirectory } from "./file-tree.js";
 import { openHistory } from "./history-ui.js";
 import { t } from "./i18n.js";
 
-type Snapshot = {
-    files: { path: string; size: number; extension: string }[];
-    revision: string;
-    documents: Record<string, string>;
-};
 type Row = { path: string; folder: boolean; depth: number };
-const parent = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
-const names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 let viewSequence = 0;
 
 export const mountFiles = (
@@ -22,6 +17,7 @@ export const mountFiles = (
 ): (() => void) | undefined => {
     if (!host || host.dataset.mounted) return;
     host.dataset.mounted = "true";
+    host.dataset.fileWorkspace = workspaceKey;
     const workspace = pageWorkspace(workspaceKey);
     let snapshot: Snapshot | undefined;
     let selected = new Set<string>();
@@ -69,7 +65,32 @@ export const mountFiles = (
             history.hidden = !info.ops.includes("history");
         })
         .catch(() => {});
-    toolbar.append(name, searchLabel, suggestions, history, refresh);
+    const destination = makeButton("Default upload folder", folderIcon(false));
+    destination.onclick = () =>
+        void registerDirectory(workspaceKey).catch((error) => showNotice(String(error)));
+    const upload = makeButton("Add files", filesIcon("upload"));
+    const picker = document.createElement("input");
+    picker.type = "file";
+    picker.multiple = true;
+    picker.hidden = true;
+    upload.onclick = () => picker.click();
+    picker.onchange = async () => {
+        const files = [...(picker.files ?? [])];
+        picker.value = "";
+        try {
+            await placeFiles(files, workspaceKey, { review: true });
+            refreshFiles();
+        } catch (error) {
+            await showNotice(error instanceof Error ? error.message : String(error));
+        }
+    };
+    toolbar.append(name, searchLabel, suggestions);
+    if (
+        !workspaceConnection(workspaceKey)?.readOnly &&
+        document.body.dataset.versionReadOnly !== "true"
+    )
+        toolbar.append(upload, destination, picker);
+    toolbar.append(history, refresh);
     const table = document.createElement("table");
     table.className = "files-table";
     table.setAttribute("aria-label", t("Files"));
@@ -183,27 +204,11 @@ export const mountFiles = (
                       })),
         );
         const files = snapshot.files.filter((file) => file.path.toLowerCase().includes(query));
-        const children = new Map<string, string[]>();
-        const folders = new Set<string>();
-        for (const file of files) {
-            const parts = file.path.split("/");
-            for (let i = 0; i < parts.length; i++) {
-                const path = parts.slice(0, i + 1).join("/");
-                const dir = parent(path);
-                const list = children.get(dir) ?? [];
-                if (!list.includes(path)) list.push(path);
-                children.set(dir, list);
-                if (i < parts.length - 1) folders.add(path);
-            }
-        }
-        for (const childrenInFolder of children.values())
-            childrenInFolder.sort(
-                (a, b) => Number(folders.has(b)) - Number(folders.has(a)) || names.compare(a, b),
-            );
+        const children = fileTree(files.map((file) => file.path));
         rows = [];
         const walk = (dir: string, depth: number) => {
             for (const path of children.get(dir) ?? []) {
-                const folder = folders.has(path);
+                const folder = children.has(path);
                 rows.push({ path, folder, depth });
                 if (folder && (opened.has(path) || query)) walk(path, depth + 1);
             }
@@ -212,7 +217,7 @@ export const mountFiles = (
         body.replaceChildren();
         const sizes = new Map(snapshot.files.map((f) => [f.path, f.size]));
         for (const file of snapshot.files)
-            for (let dir = parent(file.path); dir; dir = parent(dir))
+            for (let dir = parentDirectory(file.path); dir; dir = parentDirectory(dir))
                 sizes.set(dir, (sizes.get(dir) ?? 0) + file.size);
         for (const row of rows) {
             const tr = document.createElement("tr");
@@ -240,8 +245,9 @@ export const mountFiles = (
                 label.append(button);
             } else {
                 const link = document.createElement("a");
-                link.href =
-                    snapshot.documents[row.path] ?? `/_files/file/${encodeURIComponent(row.path)}`;
+                link.href = Object.hasOwn(snapshot.documents, row.path)
+                    ? (snapshot.documents[row.path] as string)
+                    : `/_files/file/${encodeURIComponent(row.path)}`;
                 link.append(symbol, filename);
                 link.title = row.path;
                 label.append(link);
@@ -298,7 +304,10 @@ export const mountFiles = (
                 if (!selected.has(row.path)) select(row.path, e);
                 dragging = true;
                 e.dataTransfer?.setData("application/x-dooc-files", JSON.stringify([...selected]));
-                if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                if (e.dataTransfer) {
+                    e.dataTransfer.setData("application/x-dooc-workspace", workspaceKey);
+                    e.dataTransfer.effectAllowed = "all";
+                }
             };
             tr.ondragover = (e) => {
                 if (!dragging || busy) return;
@@ -306,8 +315,9 @@ export const mountFiles = (
                 delete viewport.dataset.drop;
                 for (const node of body.querySelectorAll<HTMLElement>("[data-drop]"))
                     delete node.dataset.drop;
+                if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
                 tr.dataset.drop = "into";
-                drop = { directory: row.folder ? row.path : parent(row.path) };
+                drop = { directory: row.folder ? row.path : parentDirectory(row.path) };
             };
             tr.ondrop = (e) => {
                 if (!dragging || !drop) return;
@@ -342,7 +352,7 @@ export const mountFiles = (
                 target = body.querySelector<HTMLElement>(
                     `tr[data-path="${CSS.escape(path)}"] ${focusSelector}`,
                 );
-                path = parent(path);
+                path = parentDirectory(path);
             }
             (target ?? table).focus({ preventScroll: true });
         }
@@ -355,6 +365,7 @@ export const mountFiles = (
         e.preventDefault();
         for (const node of body.querySelectorAll<HTMLElement>("[data-drop]"))
             delete node.dataset.drop;
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
         viewport.dataset.drop = "into";
         drop = { directory: "" };
     };
@@ -381,8 +392,16 @@ export const mountFiles = (
         document.removeEventListener("docs:files-changed", refreshFiles);
         document.removeEventListener("docs:ui-language", relocalize);
         delete host.dataset.mounted;
+        delete host.dataset.fileWorkspace;
     };
     const relocalize = (): void => {
+        for (const [button, label] of [
+            [upload, "Add files"],
+            [destination, "Default upload folder"],
+        ] as const) {
+            button.title = t(label);
+            button.setAttribute("aria-label", t(label));
+        }
         name.textContent = t("Name");
         search.placeholder = t("Search files");
         search.setAttribute("aria-label", t("Search files"));

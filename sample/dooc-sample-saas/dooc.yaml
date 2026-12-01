@@ -1,5 +1,15 @@
 system:
   default_lang: eng
+  format:
+    team: { folders: [contents/team] }
+    vpc: { folders: [contents/vpc] }
+    loadbalancer: { folders: [contents/loadbalancer] }
+    container: { folders: [contents/container] }
+    worker: { folders: [contents/worker] }
+    datastore: { folders: [contents/datastore] }
+    log: { folders: [contents/log] }
+    slo: { folders: [contents/slo] }
+    incident: { folders: [contents/incident] }
   files:
     default_layout: false
 document:

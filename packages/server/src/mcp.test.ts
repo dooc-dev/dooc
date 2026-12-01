@@ -139,6 +139,7 @@ describe("mcp", () => {
         ).toMatchObject({ isError: true, status: 409 });
         const uploaded = await call(tools, "upload_file", {
             name: "notes.txt",
+            directory: "files/txt",
             data: Buffer.from("Notes").toString("base64"),
         });
         expect(uploaded.file).toBe("files/txt/notes.txt");
@@ -146,6 +147,7 @@ describe("mcp", () => {
             (
                 await call(tools, "upload_file", {
                     name: "notes.txt",
+                    directory: "files/txt",
                     data: Buffer.from("Other").toString("base64"),
                 })
             ).file,

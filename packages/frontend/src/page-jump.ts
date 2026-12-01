@@ -10,6 +10,7 @@ export const mountPageJump = (select: typeof focusNavTree): void => {
         if (editor) enabled = localStorage.getItem(key) !== "0";
     } catch {}
     let held: HTMLElement | null = null;
+    let clicked: HTMLElement | null = null;
     let jumped = false;
     const reset = () => {
         held = null;
@@ -33,6 +34,13 @@ export const mountPageJump = (select: typeof focusNavTree): void => {
         if (target === document.body && !editor) return document.querySelector("main");
         return target.closest<HTMLElement>(editor ? ".preview-pane.active" : "main");
     };
+    const focusPane = (pane: HTMLElement): void => {
+        if (editor && !pane.closest("#preview-panes.split")) return;
+        if (!pane.hasAttribute("tabindex")) pane.tabIndex = -1;
+        pane.focus({ preventScroll: true });
+    };
+    const keySurface = (target: EventTarget | null) =>
+        surface(editor && target === document.body && clicked?.isConnected ? clicked : target);
     if (toggle) {
         toggle.checked = enabled;
         toggle.addEventListener("change", () => {
@@ -45,13 +53,12 @@ export const mountPageJump = (select: typeof focusNavTree): void => {
     }
     document.addEventListener("pointerdown", (event) => {
         const pane = surface(event.target);
+        clicked = pane;
         if (pane !== held) reset();
-        if (pane) {
-            if (!pane.hasAttribute("tabindex")) pane.tabIndex = -1;
-            pane.focus({ preventScroll: true });
-        }
+        if (pane) focusPane(pane);
     });
     document.addEventListener("focusin", (event) => {
+        if (!surface(event.target)) clicked = null;
         if (held && surface(event.target) !== held) reset();
     });
     window.addEventListener("blur", reset);
@@ -70,7 +77,7 @@ export const mountPageJump = (select: typeof focusNavTree): void => {
             reset();
             return;
         }
-        const pane = surface(event.target);
+        const pane = keySurface(event.target);
         if (!pane) {
             reset();
             return;
@@ -79,6 +86,7 @@ export const mountPageJump = (select: typeof focusNavTree): void => {
             if (!held && !event.repeat) {
                 held = pane;
                 jumped = false;
+                focusPane(pane);
             }
             if (held) event.preventDefault();
             return;
@@ -118,15 +126,13 @@ export const mountPageJump = (select: typeof focusNavTree): void => {
             );
         }
         if (!destination) return;
-        if (!pane.hasAttribute("tabindex")) pane.tabIndex = -1;
-        pane.focus({ preventScroll: true });
         select(document.getElementById("nav-groups"), destination.href);
         destination.click();
     });
     document.addEventListener("keyup", (event) => {
         if (event.code !== "Space" && event.key !== " ") return;
         const pane = held;
-        const scroll = !jumped && pane && surface(event.target) === pane;
+        const scroll = !jumped && pane && keySurface(event.target) === pane;
         reset();
         if (!pane) return;
         event.preventDefault();

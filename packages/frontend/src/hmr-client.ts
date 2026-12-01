@@ -23,6 +23,10 @@ export const updateReaderPage = (next: Document): boolean => {
         __docsNavRestore?: () => void;
     };
     document.title = next.title;
+    document.documentElement.style.setProperty(
+        "--project-accent",
+        next.documentElement.style.getPropertyValue("--project-accent"),
+    );
     for (const icon of document.head.querySelectorAll("link[data-document-icon]")) icon.remove();
     document.head.append(...next.head.querySelectorAll("link[data-document-icon]"));
     const title = document.getElementById("site-title");

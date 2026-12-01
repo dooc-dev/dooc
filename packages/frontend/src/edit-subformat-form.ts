@@ -33,12 +33,17 @@ const formInputs = StateField.define<ReadonlyMap<string, { value: string; error:
 });
 export const hasSubformatFormDraft = (state?: EditorState): boolean =>
     !!state?.field(formInputs, false)?.size;
+type InputDraft = [string, { value: string; error: string }];
+export const recordInputDrafts = (state: EditorState): InputDraft[] => [
+    ...(state.field(formInputs, false) ?? []),
+];
 let fieldId = 0;
 
 export const subformatForm = (
     schema: JSONSchema,
     format: Subformat["format"],
     context?: SchemaContext,
+    drafts: InputDraft[] = [],
 ) => {
     const resolve = schemaResolver(schema as SchemaObject, context);
     return [
@@ -50,7 +55,7 @@ export const subformatForm = (
                 return false;
             }
         }),
-        formInputs,
+        formInputs.init(() => new Map(drafts)),
         ViewPlugin.fromClass(
             class {
                 private toggle = document.createElement("button");

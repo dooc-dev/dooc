@@ -25,6 +25,7 @@ const iconApplication = (root: string) => {
         sourceFileBase: unused,
         gitBaseBody: unused,
         gitBaseText: unused,
+        changedTrackedFiles: unused,
         setSubformatChanges: unused,
         runCodeTool: unused,
         validateCodeTools: unused,

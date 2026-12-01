@@ -1,6 +1,6 @@
-import { Document, isSeq, parseDocument } from "yaml";
+import { Document, isScalar, isSeq, parseDocument } from "yaml";
 import { existsSync } from "../../engine/src/compiler/host.js";
-import { ICONS_DIR, squareSvg } from "../../engine/src/compiler/icons.js";
+import { ICONS_DIR, projectIcon, squareSvg } from "../../engine/src/compiler/icons.js";
 import { manifestFile, parseManifestText } from "../../engine/src/compiler/manifest.js";
 import { readTextfile, textfilePath, writeTextfile } from "../../engine/src/compiler/textfile.js";
 import { migrateDocumentIcon } from "../../engine/src/core/content-metadata.js";
@@ -10,16 +10,19 @@ export const siteIconResponse = (
     root: string,
     input: Record<string, unknown> | undefined,
 ): { status: number; body: { icon: string } | { error: string } } => {
-    const svg =
-        typeof input?.data === "string"
-            ? squareSvg(Buffer.from(input.data, "base64").toString("utf8"))
-            : undefined;
-    if (!svg)
-        return {
-            status: 400,
-            body: { error: "specify an svg (viewBox or width / height required)" },
-        };
     try {
+        const reference = input?.path;
+        const svg =
+            reference !== undefined
+                ? projectIcon(root, reference)
+                : typeof input?.data === "string"
+                  ? squareSvg(Buffer.from(input.data, "base64").toString("utf8"))
+                  : undefined;
+        if (!svg)
+            return {
+                status: 400,
+                body: { error: "specify an svg (viewBox or width / height required)" },
+            };
         const raw = existsSync(textfilePath(root, manifestFile(root)))
             ? readTextfile(root, manifestFile(root))
             : null;
@@ -37,37 +40,40 @@ export const siteIconResponse = (
                       : undefined))
                 : manifest.icon;
         const file =
+            (typeof reference === "string" ? reference : undefined) ??
             configured ??
             (manifest.files?.defaultLayout !== false
                 ? defaultFilePath(
                       manifest.format !== undefined ? `_site-${theme}.svg` : "_site.svg",
                   )
                 : `${ICONS_DIR}/_site${manifest.format !== undefined ? `-${theme}` : ""}.svg`);
-        if (!configured && existsSync(textfilePath(root, file)))
+        if (reference === undefined && !configured && existsSync(textfilePath(root, file)))
             return {
                 status: 409,
                 body: { error: `${file} already exists; set dooc.yaml's icon to use it` },
             };
-        const base = existsSync(textfilePath(root, file)) ? readTextfile(root, file) : null;
-        if (!writeTextfile(root, file, svg, base))
-            return { status: 409, body: { error: "Icon changed externally. Try again." } };
+        if (reference === undefined) {
+            const base = existsSync(textfilePath(root, file)) ? readTextfile(root, file) : null;
+            if (!writeTextfile(root, file, svg, base))
+                return { status: 409, body: { error: "Icon changed externally. Try again." } };
+        }
         const parsed = parseDocument(raw ?? "docs: []\n");
         const document =
             isSeq(parsed.contents) || parsed.contents == null
                 ? new Document({ docs: parsed.toJS() ?? [] })
                 : parsed;
         const migrated = migrateDocumentIcon(document);
-        if (!configured || migrated) {
-            if (!configured && manifest.format !== undefined)
-                document.setIn(
-                    [
-                        ...(manifest.format === "document" ? ["document"] : ["left_sidebar"]),
-                        "icon",
-                        theme,
-                    ],
-                    file,
-                );
-            else if (!configured) document.set("icon", file);
+        if (configured !== file || migrated) {
+            if (configured !== file && manifest.format !== undefined) {
+                const key = [manifest.format === "document" ? "document" : "left_sidebar", "icon"];
+                const previous = document.getIn(key, true);
+                if (isScalar(previous) && typeof previous.value === "string")
+                    document.setIn(
+                        key,
+                        document.createNode({ light: previous, dark: previous.clone() }),
+                    );
+                document.setIn([...key, theme], file);
+            } else if (configured !== file) document.set("icon", file);
             if (!writeTextfile(root, manifestFile(root), document.toString(), raw))
                 return { status: 409, body: { error: "Manifest changed externally. Try again." } };
         }

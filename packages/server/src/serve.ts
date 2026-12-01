@@ -1,10 +1,5 @@
-import {
-    completeFilePaths,
-    filesSnapshot,
-    updateFiles,
-    uploadFile,
-} from "../../engine/src/compiler/files.js";
 import { MAX_FILE_UPLOAD_BYTES } from "../../engine/src/core/files.js";
+import { fileOperation } from "../../workspace/src/file-operation.js";
 // Combined Node reader: serves frontend assets and the shared document application.
 // Workspace requests and change notifications travel over a same-origin WebSocket.
 
@@ -40,7 +35,7 @@ import { createExtensionManager } from "./extensions.js";
 import { fontCss, readFont } from "./fonts.js";
 import { frameBlocked } from "./frame-policy.js";
 import { createGitHandler, validateGitOrigin } from "./git.js";
-import { gitBaseBody, gitBaseText, setSubformatChanges } from "./git-diff.js";
+import { changedTrackedFiles, gitBaseBody, gitBaseText, setSubformatChanges } from "./git-diff.js";
 import { workspaceHistory } from "./history.js";
 import { watchProject } from "./hmr.js";
 import { loadSiteLanguages } from "./languages.js";
@@ -78,6 +73,7 @@ const application = createDocumentApplication(root, {
     sourceFileBase,
     gitBaseBody,
     gitBaseText,
+    changedTrackedFiles,
     setSubformatChanges,
     runCodeTool,
     validateCodeTools,
@@ -239,14 +235,7 @@ export const startServer = async (
             session.user = parsePerson(input);
             return session.user;
         },
-        files: (input) =>
-            input.action === "complete"
-                ? completeFilePaths(root, input.prefix)
-                : input.action === "read"
-                  ? filesSnapshot(root)
-                  : input.action === "upload"
-                    ? uploadFile(root, input)
-                    : updateFiles(root, input),
+        files: (input) => fileOperation(root, input),
         git: async (input, session) => {
             if (!session.local) throw new Error("Git requires a same-origin local editor request");
             if ((workspaceSource ?? readWorkspaceSource(root)).protocol !== "git")

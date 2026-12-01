@@ -24,11 +24,23 @@ document:
         url: https://example.com
 ```
 
-The root owns `/`. Its file name never adds a URL segment to its children. A document with no `url`, an empty string, or an empty YAML value shows an automatically generated table of contents for its immediate children. This also works for an empty workspace. Opening `/` does not implicitly redirect to the first page.
+The root owns `/`. Its file name never adds a URL segment to its children. A document with no `url`, an empty string, or an empty YAML value shows an automatically generated table of contents for all of its descendants. This also works for an empty workspace. Opening `/` does not implicitly redirect to the first page.
+
+In the editor, use the pencil beside the site title to choose a table of contents, Markdown file, or URL. Markdown can start empty. Changing the root keeps the previous file. For a table of contents, choose the target page or manifest and whether to include all descendants.
+
+The same Library view can appear in Markdown. In Library, open **Table of contents**, choose the source and depth, and copy the displayed Markdown. Paths are relative to the owning manifest. A Markdown path selects that page, and a manifest path selects its root. The default includes all descendants in sidebar order. Use `recursive=false` for one level.
+
+```md
+![Handbook](dooc.yaml?library=toc)
+![Writing content](contents/md/markdown.md?library=toc&recursive=false)
+```
+
+![Writing content](contents/md/markdown.md?library=toc&recursive=false)
 
 | `document.url` | Behavior |
 | --- | --- |
 | Omitted, `""`, or `null` | Generate a table of contents |
+| `contents/md/guide.md?library=toc&recursive=false` | Show the direct children of this page |
 | `contents/md/guide.md` | Render a local Markdown file |
 | `contents/pdf/guide.pdf` | Open a local file with its usual previewer |
 | `reference/dooc.yaml` | Include that manifest's root and children |
@@ -97,6 +109,7 @@ Implementation is tracked as **Manifest step-up authorization** in **Development
 
 | Key                           | Value                                                      |
 | ----------------------------- | ---------------------------------------------------------- |
+| `system.accent_color`         | Optional six-digit hex accent, for example `"#276A85"`. Choose it in Settings or type it directly. |
 | `system.default_lang`         | Language tag of the source pages; `en` when omitted        |
 | `system.languages`            | Offered languages; must include the default                |
 | `system.themes`               | Offered themes: `light`, `dark`                            |
@@ -104,7 +117,8 @@ Implementation is tracked as **Manifest step-up authorization** in **Development
 | `system.skills`               | Project-authored `SKILL.md` paths published over [MCP](contents/md/web-mcp.md#project-skills) |
 | `system.library`              | Reference views: `urls`, `url-previews`, `skills` |
 | `system.format`               | Per-extension `codeblock`, `folders`, and `files` sources |
-| `system.files.default_layout` | Layout option of the file card                             |
+| `system.files.default_layout` | Use extension-based folders for legacy operations that generate a file without an explicit path. |
+| `system.files.upload_directory` | Default destination for new files in the editor. Use a relative folder path or `.` for the project root. |
 | `document`                    | Required root document                                    |
 | `document.sidebar.title`      | Site title per language; must include the default language |
 | `document.icon`               | Local SVG path, or `light` and `dark` SVG paths for the root |
@@ -138,7 +152,7 @@ The sidebar icon follows the sidebar's background: the document theme in readers
 
 Older `document.sidebar.icon` values remain readable for migration. Settings, YAML saves, icon uploads, and manifest serialization move that value to `document.icon`, preserving both theme paths. Defining both fields is an error; remove the old field instead of relying on an implicit priority. Legacy `left_sidebar` and flat manifests retain their existing formats.
 
-Library collects references: `urls`, `url-previews`, and `skills`. Skills lists the selected manifest's `system.skills` entries, with a dedicated icon, searchable names and descriptions, expandable instructions, and source links. Use `library: skills` for a document page. Format collects content by extension, including local files and inline code blocks. A page uses `library: urls` or `format: svg`; formats discovered in content and registered subformats appear in the Format picker. Semantic traits such as `media`, `images`, and `codes` can also be selected or used in a page, for example `format: media/images`. See [Semantic Format collections](contents/md/manifest-editor.md#semantic-format-collections).
+Library includes `toc`, `urls`, `url-previews`, and `skills`. A `library: toc` page shows the owning manifest’s hierarchy. Skills lists the selected manifest's `system.skills` entries, with a dedicated icon, searchable names and descriptions, expandable instructions, and source links. Use `library: skills` for a document page. Format collects content by extension, including local files and inline code blocks. A page uses `library: urls` or `format: svg`; formats discovered in content and registered subformats appear in the Format picker. Semantic traits such as `media`, `images`, and `codes` can also be selected or used in a page, for example `format: media/images`. See [Semantic Format collections](contents/md/manifest-editor.md#semantic-format-collections).
 
 Open **dooc.yaml** at the top of the workspace tools card to edit settings. Under `system.format`, add an extension without a leading dot. `folders` collects matching files recursively and `files` adds exact paths. Both are relative to the owning manifest, respect workspace boundaries and Git ignore rules, and are retained in source exports. `codeblock` defaults to `true`; set it to `false` to collect files without inline fences of that format. It does not change document rendering or reference extraction. Known fence aliases share their extension: `typescript` and `ts` belong to `ts`.
 

@@ -37,6 +37,8 @@ export const loggedWorkspaceOps = <Session>(ops: WorkspaceOps<Session>): Workspa
                         "read",
                         "list",
                         "complete",
+                        "hashes",
+                        "icon-preview",
                         "diff",
                         "prFiles",
                         "branches",

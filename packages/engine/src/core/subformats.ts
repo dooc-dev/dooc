@@ -16,6 +16,7 @@ export interface Subformat {
     ext: string;
     format: "yaml" | "json" | "toml";
     schema: string;
+    files?: string[];
     /** Local SVG file shown wherever the subformat is listed. */
     icon?: string;
     layouts?: {
@@ -28,7 +29,7 @@ export interface Subformat {
 }
 
 export interface SubformatEmbedOptions {
-    view?: "card" | "list" | "table" | "grid";
+    view?: "card" | "list" | "table" | "grid" | "expand";
     columns?: number;
     rows?: number;
     folder?: string;
@@ -247,7 +248,7 @@ export const parseSubformats = (input: unknown): Subformat[] => {
             typeof value !== "object" ||
             Array.isArray(value) ||
             Object.keys(value).some(
-                (key) => !["ext", "format", "schema", "icon", "layouts"].includes(key),
+                (key) => !["ext", "format", "schema", "icon", "layouts", "files"].includes(key),
             ) ||
             typeof value.ext !== "string" ||
             !/^[a-z0-9][a-z0-9_-]*$/.test(value.ext) ||
@@ -279,12 +280,24 @@ export const parseSubformats = (input: unknown): Subformat[] => {
             (!localFile(value.icon) || !value.icon.toLowerCase().endsWith(".svg"))
         )
             throw new Error("Subformat icon must be a local .svg file path");
+        if (
+            value.files !== undefined &&
+            (!Array.isArray(value.files) ||
+                value.files.some(
+                    (file: unknown) =>
+                        !localFile(file) || !file.toLowerCase().endsWith(`.${value.ext}`),
+                ))
+        )
+            throw new Error(
+                "Subformat files must be local record paths with the configured extension",
+            );
         if (seen.has(value.ext)) throw new Error(`Duplicate subformat extension: ${value.ext}`);
         seen.add(value.ext);
         return {
             ext: value.ext,
             format: value.format,
             schema: value.schema,
+            ...(value.files === undefined ? {} : { files: [...new Set<string>(value.files)] }),
             ...(value.icon === undefined ? {} : { icon: value.icon }),
             ...(value.layouts === undefined ? {} : { layouts: { ...value.layouts } }),
         };

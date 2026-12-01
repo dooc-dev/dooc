@@ -334,7 +334,7 @@ it.each([
 ] as const)("includes schemas and visible records with $format/$urlPreview", async (options) => {
     write(
         "dooc.yaml",
-        "default_subformat_folder: private\njson_subformats:\n  - ext: issue\n    format: json\n    schema: issue.schema.json\ndocument:\n  children:\n    - document:\n        subformat: issue\n",
+        "system: { format: { issue: { folders: [records] } } }\ndefault_subformat_folder: private\njson_subformats:\n  - ext: issue\n    format: json\n    schema: issue.schema.json\ndocument:\n  children:\n    - document:\n        subformat: issue\n",
     );
     write("issue.schema.json", '{"type":"object","properties":{"title":{"type":"string"}}}');
     write("records/one.issue", '{"title":"Visible record"}');

@@ -3,6 +3,7 @@ import { parseManifestText, readManifest } from "../../engine/src/compiler/manif
 import {
     compileSubformatSchema,
     isSubformatSchemaFile,
+    recordSubformat,
     validateSubformatFile,
 } from "../../engine/src/compiler/subformats.js";
 import {
@@ -74,9 +75,15 @@ export const textfileResponse = async (
                 };
             return { status: 200, body: { content } };
         }
-        const configs = isRemoteTextfile(input.file) ? [] : (readManifest(root).subformats ?? []);
-        const extension = input.file.split(".").at(-1);
-        const format = configs.find((config) => config.ext === extension);
+        const schemaDocument =
+            !isRemoteTextfile(input.file) && isSubformatSchemaFile(root, input.file, domains);
+        const manifest =
+            isRemoteTextfile(input.file) || schemaDocument ? undefined : readManifest(root);
+        const format =
+            manifest &&
+            (typeof input.recordType === "string"
+                ? manifest.subformats?.find((type) => type.ext === input.recordType)
+                : recordSubformat(root, manifest, input.file, domains));
         const compiled = format
             ? compileSubformatSchema(readTextfile(root, format.schema), {
                   root,
@@ -103,10 +110,7 @@ export const textfileResponse = async (
                           schemaContext: compiled?.context,
                       }
                     : {}),
-                ...(!isRemoteTextfile(input.file) &&
-                isSubformatSchemaFile(root, input.file, domains)
-                    ? { schemaDocument: true }
-                    : {}),
+                ...(schemaDocument ? { schemaDocument: true } : {}),
             },
         };
     } catch (error) {

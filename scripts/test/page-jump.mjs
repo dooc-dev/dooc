@@ -7,6 +7,7 @@ const tick = (page) =>
 
 export const testPageJump = async (page, url, editor = false, live = true) => {
     await page.goto(url);
+    await page.waitForFunction(() => typeof window.__docsNavOpen === "function");
     const surface = editor ? ".preview-pane.active" : "main";
     const pane = page.locator(surface);
     await pane.locator("article p").first().click();
@@ -31,7 +32,18 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
                 throw new Error(`Expected ${name}: ${JSON.stringify(state)}`, { cause: error });
             });
         assert.equal(await selected(), name === "Home" ? "Handbook" : name);
-        assert(await pane.evaluate((element) => element.contains(document.activeElement)));
+        if (editor && !(await page.locator("#preview-panes.split").count())) {
+            assert.equal(await pane.getAttribute("tabindex"), null);
+            assert.equal(await pane.evaluate((node) => node === document.activeElement), false);
+        } else {
+            const focus = await pane.evaluate((element) => ({
+                inside: element.contains(document.activeElement),
+                element: document.activeElement?.tagName,
+                control: document.activeElement?.id,
+                tabindex: element.getAttribute("tabindex"),
+            }));
+            assert(focus.inside, JSON.stringify(focus));
+        }
     };
     const move = async (arrow, name) => {
         await page.keyboard.down("Space");
@@ -155,7 +167,7 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
     assert.equal(await page.locator("#page-jump-input").inputValue(), " ");
     assert.equal(await selected(), "Handbook");
     await page.locator("#page-jump-input").evaluate((element) => element.remove());
-    await pane.focus();
+    await pane.locator("article p").first().click();
     await page.keyboard.down("Space");
     await page.evaluate(() => window.dispatchEvent(new Event("blur")));
     await page.keyboard.press("ArrowRight");
@@ -163,7 +175,7 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
     assert.equal(await selected(), "Handbook", "Blur clears a held Space");
     await page.keyboard.down("Space");
     await page.locator("#site-title").focus();
-    await pane.focus();
+    await pane.locator("article p").first().click();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.up("Space");
     assert.equal(await selected(), "Handbook", "Leaving the reading pane clears a held Space");

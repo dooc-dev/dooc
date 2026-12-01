@@ -77,10 +77,19 @@ export const toBlocks = (
                     if (!images.length) add({ type: "p", text: inlineToText(n.children) });
                     for (const image of images) {
                         try {
-                            const { file, range, tableMode, kind, embed } = parseFileEmbed(
-                                image.url,
-                                settings,
-                            );
+                            const { file, range, tableMode, kind, embed, recursive } =
+                                parseFileEmbed(image.url, settings);
+                            if (kind === "toc") {
+                                add({
+                                    type: "pageContents",
+                                    file,
+                                    recursive: recursive ?? true,
+                                    title: image.alt || undefined,
+                                });
+                                if (topLevel)
+                                    lines[lines.length - 1] = image.position?.start.line ?? 1;
+                                continue;
+                            }
                             if (kind === "external") {
                                 add({
                                     type: "external",

@@ -16,6 +16,7 @@ import {
 import { docFile, fileDocumentId, parseFileLayout } from "../core/files.js";
 import { isRemoteManifest } from "../core/remote-manifest.js";
 import { documentPathErrors } from "../core/routing.js";
+import { tocReference, tocUrl } from "../core/toc-library.js";
 import { createFileCache } from "./file-cache.js";
 import {
     basename,
@@ -35,6 +36,20 @@ const manifests = new Map<string, string>();
 const parsed = createFileCache<ParsedManifest>();
 
 export const manifestFile = (root: string): string => manifests.get(resolve(root)) ?? MANIFEST_FILE;
+
+export const hasContentsSource = (
+    manifest: ParsedManifest,
+    owner: string,
+    file: string,
+    exclude?: string,
+): boolean =>
+    file === owner ||
+    flattenTree(manifest.tree).some(
+        (entry) =>
+            entry.id !== exclude &&
+            ((entry.resolved && entry.origin === file) ||
+                (isContentPage(entry) && docFile(entry.id, manifest.files) === file)),
+    );
 
 export const sourceOrigin = (manifest: ParsedManifest, file: string): string | undefined => {
     const page = flattenTree(manifest.tree).find(
@@ -115,6 +130,8 @@ export const readManifest = (root: string, file = manifestFile(root)): ParsedMan
                 for (const node of nodes) {
                     const oldId = node.id;
                     if (imported) {
+                        const contents = node.url && tocReference(node.url);
+                        if (contents) node.url = tocUrl(qualify(contents.file), contents.recursive);
                         if (isContentPage(node))
                             node.file = qualify(node.file ?? docFile(oldId, manifest.files));
                         if (
@@ -169,6 +186,19 @@ export const readManifest = (root: string, file = manifestFile(root)): ParsedMan
                             manifest.includedSubformats ??= [];
                             manifest.subformats.push(format);
                             manifest.includedSubformats.push(format.ext);
+                            manifest.includedRecordSources ??= {};
+                            manifest.includedRecordSources[format.ext] = child
+                                .includedRecordSources?.[format.ext] ?? {
+                                directory: posix.dirname(included),
+                                ...(child.defaultSubformatFolder
+                                    ? {
+                                          defaultFolder: posix.join(
+                                              posix.dirname(included),
+                                              child.defaultSubformatFolder,
+                                          ),
+                                      }
+                                    : {}),
+                            };
                         }
                     }
                 }
@@ -185,6 +215,7 @@ export const readManifest = (root: string, file = manifestFile(root)): ParsedMan
                 ].flatMap((asset) => (asset ? [qualify(asset)] : []));
                 for (const format of manifest.subformats ?? []) {
                     format.schema = qualify(format.schema);
+                    if (format.files) format.files = format.files.map(qualify);
                     if (format.icon) format.icon = qualify(format.icon);
                 }
             }
@@ -205,6 +236,13 @@ export const readManifest = (root: string, file = manifestFile(root)): ParsedMan
     try {
         const manifest = load(file);
         const pages = flattenTree(manifest.tree);
+        for (const entry of pages) {
+            const contents = entry.url && tocReference(entry.url);
+            if (contents && !hasContentsSource(manifest, file, contents.file))
+                manifest.errors.push(
+                    `Table of contents source is not in this document: ${contents.file}`,
+                );
+        }
         manifest.errors.push(...documentPathErrors(pages).map((error) => `${file}: ${error}`));
         const ids = pages.map(({ id }) => id);
         if (new Set(ids).size !== ids.length)

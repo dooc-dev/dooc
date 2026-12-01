@@ -37,6 +37,8 @@ export const searchIndex = (site: Site, files: readonly string[] = []): SearchSe
         switch (block.type) {
             case "themeVariants":
                 return text(block.default);
+            case "pageContents":
+                return `${block.title ?? ""} ${block.file}`;
             case "external":
                 return `${block.alt ?? ""} ${block.url}`;
             case "h":

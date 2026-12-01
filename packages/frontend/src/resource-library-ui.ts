@@ -1,3 +1,7 @@
+import { tocUrl } from "../../engine/src/core/toc-library.js";
+import { t } from "./i18n.js";
+import { mountRootPageEditor } from "./root-page-ui.js";
+import { mountSidebarRemoval } from "./sidebar-removal.js";
 import {
     filterSubformats,
     mountSubformatPageActions,
@@ -28,7 +32,42 @@ export const restoreResourceFilters = (previous: Element | undefined, next: Elem
 
 /** Delegation keeps controls working when the editor replaces a resource page. */
 export const mountResourceLibrary = (openSource?: (file: string, line: number) => void): void => {
-    if (document.body.classList.contains("edit")) mountSubformatPageActions();
+    if (document.body.classList.contains("edit")) {
+        mountSubformatPageActions();
+        mountSidebarRemoval();
+        mountRootPageEditor();
+    }
+    const contentsTrees = new WeakMap<HTMLElement, Element>();
+    document.addEventListener("change", (event) => {
+        const target = event.target;
+        if (
+            !(target instanceof Element) ||
+            !target.matches("[data-toc-source], [data-toc-recursive]")
+        )
+            return;
+        const library = target.closest<HTMLElement>("[data-toc-library]");
+        const source = library?.querySelector<HTMLSelectElement>("[data-toc-source]");
+        const depth = library?.querySelector<HTMLInputElement>("[data-toc-recursive]");
+        const embed = library?.querySelector("code");
+        const results = library?.querySelector("[data-toc-results]");
+        if (!library || !source || !depth || !embed || !results) return;
+        embed.textContent = `![](${tocUrl(source.value, depth.checked)})`;
+        const tree = contentsTrees.get(library) ?? results.firstElementChild;
+        if (!tree) return;
+        contentsTrees.set(library, tree);
+        const id = source.selectedOptions[0]?.dataset.page;
+        const group = id ? tree.querySelector(`li[data-toc-page="${CSS.escape(id)}"] > ul`) : tree;
+        if (group?.tagName !== "UL") {
+            results.textContent = t("No child pages");
+            return;
+        }
+        const list = group.cloneNode(true) as HTMLUListElement;
+        list.className = "idx";
+        list.dataset.library = "toc";
+        if (!depth.checked)
+            for (const nested of list.querySelectorAll(":scope > li > ul")) nested.remove();
+        results.replaceChildren(list);
+    });
     document.addEventListener("change", (event) => {
         const select = event.target;
         if (!(select instanceof HTMLSelectElement) || !select.matches("[data-format-path]")) return;

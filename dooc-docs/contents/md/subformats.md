@@ -91,7 +91,7 @@ List parameters stay on one horizontal row. Scroll the parameter area to reach m
 
 Card borders and list dividers follow Git status: green for new files, orange for modified ones. Moves keep YAML and TOML comments.
 
-The Create form suggests a path under `default_subformat_folder`, or an existing record's folder when no default is set. You can change the path before saving; keep the registered file extension.
+The Create form suggests the first folder configured for the record type, then its default Subformat folder, then the project’s upload directory. If none is configured, it uses an existing record’s folder or the project root. You can change the path before saving. Keep the registered file extension.
 
 ## Records in a page
 
@@ -167,3 +167,9 @@ The copy icon on a card resolves in this order:
 The accepted [plugin architecture](contents/md/plugin-architecture.md) defines `sandbox` and `host` execution, with `kit` as the display API. Runtime renderers are not implemented yet; current `layouts` settings select only the documented board behavior.
 
 Record parsing, schema validation and reference checks remain dooc responsibilities. The [migration design](contents/md/plugin-architecture.md#subformats-and-publishing) covers `callouth`, `termth`, `graphth` and `schemath`, retaining their existing extensions, fences and semantics.
+
+## Record sources and drafts
+
+Set `system.format.<ext>.folders` or `.files` to select records. The shared `default_subformat_folder` also supplies records. Schema files and dooc manifests are excluded. Without configured sources, dedicated record extensions are discovered across the project. Common formats such as JSON and YAML use `files/<ext>/` or explicit paths. **Create** registers a chosen path outside the configured sources.
+
+A record being created keeps its path, form values and source in the current browser tab. Switch boards or reload, then return to the type to continue. An unfinished type definition reopens from **Add subformat**. **Create** or **Cancel** clears that draft.

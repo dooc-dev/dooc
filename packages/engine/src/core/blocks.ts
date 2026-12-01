@@ -57,6 +57,7 @@ export type Block = { sourceFile?: string } & (
     | { type: "term"; entry: TermEntry }
     // Listing of all figures in the render context.
     | { type: "figures" }
+    | { type: "pageContents"; file: string; recursive: boolean; title?: string }
     // Parsed schemath model. Keep the original source for the interactive source reader.
     | { type: "schemaGraph"; alt?: string; caption?: string; graph: SchemaModel; source?: string }
     // Parsed graphth model, with the original source preserving notes and ordering.

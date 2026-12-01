@@ -1,7 +1,7 @@
 // dooc.yaml owns document hierarchy and display settings. Nested manifests identify documents
 // by complete source paths; legacy manifests retain their authored IDs during migration.
 
-import { type Document, stringify } from "yaml";
+import { type Document, parse, stringify } from "yaml";
 import { parseVersionConfig, type VersionConfig } from "./document-version.js";
 import {
     docFile,
@@ -21,6 +21,7 @@ import {
 import { contentLanguageCode, DEFAULT_LANG, isLangTag } from "./language.js";
 import { isRemoteManifest, remoteManifestSource } from "./remote-manifest.js";
 import { parseSubformats, type Subformat } from "./subformats.js";
+import { tocReference } from "./toc-library.js";
 
 export const MANIFEST_FILE = "dooc.yaml";
 
@@ -62,19 +63,22 @@ export interface ParsedManifest {
     languages?: string[];
     /** Color themes offered by the site, with authored variants for embedded files. */
     themes?: ("light" | "dark")[];
+    accentColor?: string;
     subformats?: Subformat[];
     defaultSubformatFolder?: string;
     includedManifests?: string[];
     includedAssets?: string[];
     includedSubformats?: string[];
+    includedRecordSources?: Record<string, { directory: string; defaultFolder?: string }>;
     errors: string[];
 }
 
 export const pageUrlKind = (
     url: string,
-): "index" | "content" | "file" | "manifest" | "link" | "redirect" => {
+): "index" | "content" | "file" | "manifest" | "link" | "redirect" | "toc" => {
     if (!url) return "index";
     if (url === "redirect:first") return "redirect";
+    if (tocReference(url)) return "toc";
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Reject control characters before URL normalization.
     if (/[\\\u0000-\u001f\u007f]/.test(url)) throw new Error("Invalid document URL");
     if (/^https?:\/\//i.test(url)) {
@@ -139,6 +143,37 @@ export const docIdOfFile = (name: string): string | undefined => {
  * Validates id shape and duplicates.
  */
 export const parseManifest = (value: unknown): ParsedManifest => {
+    if (value && typeof value === "object" && !Array.isArray(value) && "root_url" in value) {
+        const { root_url: url, ...settings } = value;
+        const manifest = parseManifest(settings);
+        try {
+            if (manifest.format === "document" || typeof url !== "string")
+                throw new Error("Use document.url in a document manifest");
+            const kind = pageUrlKind(url);
+            if (kind === "manifest")
+                throw new Error("A legacy root cannot include another manifest");
+            const entries = flattenTree(manifest.tree);
+            let id = "document-root";
+            while (entries.some((entry) => entry.id === id)) id += "-root";
+            if (kind === "content") {
+                if (
+                    entries.some(
+                        (entry) =>
+                            isContentPage(entry) && docFile(entry.id, manifest.files) === url,
+                    )
+                )
+                    throw new Error("This Markdown file already has a sidebar entry");
+                manifest.files ??= { defaultLayout: true, documents: {} };
+                manifest.files.documents[id] = url;
+            }
+            manifest.tree = [
+                { id, root: true, url, title: manifest.title, children: manifest.tree },
+            ];
+        } catch (error) {
+            manifest.errors.push(String(error));
+        }
+        return manifest;
+    }
     if (
         value &&
         typeof value === "object" &&
@@ -281,6 +316,7 @@ export const parseManifest = (value: unknown): ParsedManifest => {
             const at = `${path}[${i}]`;
             let id: unknown;
             let children: unknown;
+            let label: string | undefined;
             if (
                 item &&
                 typeof item === "object" &&
@@ -353,6 +389,17 @@ export const parseManifest = (value: unknown): ParsedManifest => {
             if (typeof item === "string") {
                 id = item;
             } else if (
+                item &&
+                typeof item === "object" &&
+                typeof item.id === "string" &&
+                typeof item.title === "string" &&
+                item.title.trim() &&
+                Object.keys(item).every((key) => ["id", "title", "children"].includes(key))
+            ) {
+                id = item.id;
+                label = item.title.trim();
+                children = item.children;
+            } else if (
                 typeof item === "object" &&
                 item != null &&
                 !Array.isArray(item) &&
@@ -374,7 +421,11 @@ export const parseManifest = (value: unknown): ParsedManifest => {
                 continue;
             }
             seen.add(id);
-            nodes.push({ id, children: walk(children, `${at}.${id}`) });
+            nodes.push({
+                id,
+                ...(label ? { title: label } : {}),
+                children: walk(children, `${at}.${id}`),
+            });
         }
         return nodes;
     };
@@ -446,6 +497,7 @@ const parseNestedManifest = (input: object): ParsedManifest => {
                 "default_lang",
                 "themes",
                 "licence",
+                "accent_color",
                 "skills",
                 "files",
                 "library",
@@ -454,6 +506,12 @@ const parseNestedManifest = (input: object): ParsedManifest => {
             "system",
         );
         const collections = parseCollections(system);
+        const accentColor = system.accent_color;
+        if (
+            accentColor !== undefined &&
+            (typeof accentColor !== "string" || !/^#[0-9a-f]{6}$/i.test(accentColor))
+        )
+            throw new Error("system.accent_color must be a six-digit hex color, such as #2367b2");
         const licence = system.licence;
         if (licence !== undefined && (!localFile(licence) || !licence.trim()))
             throw new Error("system.licence must be a local file path");
@@ -472,7 +530,11 @@ const parseNestedManifest = (input: object): ParsedManifest => {
             ["title", "icon"],
             "sidebar",
         );
-        const layout = object(system.files ?? {}, ["default_layout", "order"], "system.files");
+        const layout = object(
+            system.files ?? {},
+            ["default_layout", "upload_directory", "order"],
+            "system.files",
+        );
         const titles: Record<string, string> = {};
         if (sidebar.title !== undefined) {
             if (!sidebar.title || typeof sidebar.title !== "object" || Array.isArray(sidebar.title))
@@ -678,6 +740,7 @@ const parseNestedManifest = (input: object): ParsedManifest => {
             ...(icon === undefined ? {} : { icon }),
             files: {
                 defaultLayout: layout.default_layout,
+                uploadDirectory: layout.upload_directory,
                 documents,
                 ...(Object.keys(icons).length ? { icons } : {}),
             },
@@ -693,6 +756,7 @@ const parseNestedManifest = (input: object): ParsedManifest => {
             ...(licence === undefined ? {} : { licence }),
             ...(skills === undefined ? {} : { skills: skills as string[] }),
             ...collections,
+            ...(accentColor === undefined ? {} : { accentColor }),
             ...(sidebar.title === undefined ? {} : { titles }),
             ...(rootIcon !== undefined && scalarIcon === undefined ? { themeIcons } : {}),
         };
@@ -719,6 +783,28 @@ export const migrateDocumentIcon = (document: Document): boolean => {
 /** Serialize the authored format; legacy manifests remain readable during migration. */
 export const serializeManifest = (
     tree: readonly DocNode[],
+    settings: Omit<ParsedManifest, "tree" | "errors"> = {},
+): string => {
+    const root = tree[0];
+    if (!root?.root || settings.format === "document") return serializeManifestBody(tree, settings);
+    const files = settings.files && {
+        ...settings.files,
+        documents: { ...settings.files.documents },
+    };
+    if (files) delete files.documents[root.id];
+    const raw = serializeManifestBody(root.children, { ...settings, files });
+    const contents = raw.startsWith("# Doc hierarchy")
+        ? stringify({ docs: parse(raw) ?? [] })
+        : raw;
+    return (
+        stringify({
+            root_url: isContentPage(root) ? docFile(root.id, settings.files) : (root.url ?? ""),
+        }) + contents
+    );
+};
+
+const serializeManifestBody = (
+    tree: readonly DocNode[],
     {
         format,
         version,
@@ -737,6 +823,7 @@ export const serializeManifest = (
         subformats,
         defaultSubformatFolder,
         includedSubformats,
+        accentColor,
     }: Omit<ParsedManifest, "tree" | "errors"> = {},
 ): string => {
     if (format) {
@@ -784,6 +871,7 @@ export const serializeManifest = (
                     ...(languages ? { languages } : {}),
                     default_lang: defaultLang ?? DEFAULT_LANG,
                     ...(licence === undefined ? {} : { licence }),
+                    ...(accentColor === undefined ? {} : { accent_color: accentColor }),
                     ...(skills === undefined ? {} : { skills }),
                     ...(libraries === undefined ? {} : { library: libraries }),
                     ...(formats === undefined ? {} : { format: formats }),
@@ -792,6 +880,9 @@ export const serializeManifest = (
                         ? {
                               files: {
                                   default_layout: files.defaultLayout,
+                                  ...(files.uploadDirectory
+                                      ? { upload_directory: files.uploadDirectory }
+                                      : {}),
                               },
                           }
                         : {}),
@@ -821,7 +912,11 @@ export const serializeManifest = (
             { lineWidth: 0 },
         );
     }
-    if (flattenTree(tree).some((node) => node.subformat || node.library || node.format)) {
+    if (
+        flattenTree(tree).some(
+            (node) => node.subformat || node.library || node.format || node.title,
+        )
+    ) {
         const contents = (nodes: readonly DocNode[]): unknown[] =>
             nodes.map((node) =>
                 node.library || node.format
@@ -836,9 +931,17 @@ export const serializeManifest = (
                             title: node.title,
                             ...(node.children.length ? { children: contents(node.children) } : {}),
                         }
-                      : node.children.length
-                        ? { [node.id]: contents(node.children) }
-                        : node.id,
+                      : node.title
+                        ? {
+                              id: node.id,
+                              title: node.title,
+                              ...(node.children.length
+                                  ? { children: contents(node.children) }
+                                  : {}),
+                          }
+                        : node.children.length
+                          ? { [node.id]: contents(node.children) }
+                          : node.id,
             );
         return stringify({
             ...(version === undefined ? {} : { version }),
@@ -919,7 +1022,7 @@ export const flattenTree = (
 const clone = (tree: readonly DocNode[]): DocNode[] =>
     tree.map((n) => ({ ...n, children: clone(n.children) }));
 
-const findNode = (tree: readonly DocNode[], id: string): DocNode | undefined => {
+export const findNode = (tree: readonly DocNode[], id: string): DocNode | undefined => {
     for (const n of tree) {
         if (n.id === id) {
             return n;
@@ -933,13 +1036,15 @@ const findNode = (tree: readonly DocNode[], id: string): DocNode | undefined => 
 };
 
 /** Detach the node with this id (along with its children). Returns the detached node. */
-const detach = (tree: DocNode[], id: string): DocNode | undefined => {
+const detach = (tree: DocNode[], id: string, promote = false): DocNode | undefined => {
     const i = tree.findIndex((n) => n.id === id);
     if (i !== -1) {
-        return tree.splice(i, 1)[0];
+        const node = tree[i] as DocNode;
+        tree.splice(i, 1, ...(promote ? node.children : []));
+        return node;
     }
     for (const n of tree) {
-        const hit = detach(n.children, id);
+        const hit = detach(n.children, id, promote);
         if (hit) {
             return hit;
         }
@@ -998,14 +1103,17 @@ export const moveDoc = (
     return next;
 };
 
-/** Remove a doc. Docs with children are not removed (we don't decide where the children go). */
-export const removeDoc = (tree: readonly DocNode[], id: string): DocNode[] | undefined => {
+export const removeDoc = (
+    tree: readonly DocNode[],
+    id: string,
+    children?: "promote" | "remove",
+): DocNode[] | undefined => {
     const node = findNode(tree, id);
-    if (!node || node.root || node.children.length > 0) {
+    if (!node || node.root || (node.children.length > 0 && !children)) {
         return undefined;
     }
     const next = clone(tree);
-    detach(next, id);
+    detach(next, id, children === "promote");
     return next;
 };
 

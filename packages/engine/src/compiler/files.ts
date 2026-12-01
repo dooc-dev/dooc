@@ -28,6 +28,7 @@ import { docPath } from "../core/routing.js";
 import { termFileUrl } from "../core/term-reference.js";
 import { isRemoteTextfile, parseFileReference } from "../core/textfile.js";
 import { themeVariantFile } from "../core/theme-variants.js";
+import { tocReference, tocUrl } from "../core/toc-library.js";
 import { assetReferences } from "./asset-references.js";
 import { fileSig } from "./file-cache.js";
 import {
@@ -41,13 +42,14 @@ import {
     randomUUID,
     readdirSync,
     readFileSync,
+    realpathSync,
     rmdirSync,
     rmSync,
     statSync,
     unlinkSync,
     writeFileSync,
 } from "./host.js";
-import { ignoredFiles, withinRead } from "./ignored-files.js";
+import { assertNotIgnored, ignoredFiles, withinRead } from "./ignored-files.js";
 import { translationFile, translationFiles, translationLanguages } from "./locales.js";
 import { manifestFile, parseManifestText, readManifest, sourceOrigin } from "./manifest.js";
 import { isRemoteSourceFile } from "./remote-manifests.js";
@@ -61,6 +63,23 @@ export const managedFile = (file: string): boolean =>
     localFile(file) &&
     !isManifestFile(file.split("/")[0] ?? "") &&
     !reserved.has(file.split("/")[0] ?? "");
+
+export const projectFilePath = (root: string, file: string): string => {
+    if (!managedFile(file)) throw new Error("Expected a relative project path");
+    const path = textfilePath(root, file);
+    if (path !== join(realpathSync(root), file)) throw new Error("Choose a path without symlinks");
+    assertNotIgnored(root, file);
+    return path;
+};
+
+const checkedDirectory = (root: string, directory: unknown): string => {
+    if (directory === "." || directory === "") return "";
+    if (typeof directory !== "string") throw new Error("Expected a relative project directory");
+    const path = projectFilePath(root, directory);
+    assertNotIgnored(root, `${directory}/`);
+    if (existsSync(path) && !statSync(path).isDirectory()) throw new Error("Expected a directory");
+    return directory;
+};
 
 export interface ProjectFile {
     path: string;
@@ -174,23 +193,39 @@ export const uploadFile = (root: string, input: Record<string, unknown>): { file
     if (data.toString("base64") !== input.data) throw new Error("Invalid file content");
     const manifest = readManifest(root);
     if (manifest.errors.length) throw new Error(manifest.errors.join("\n"));
-    const initial =
-        manifest.files?.defaultLayout !== false ? defaultFilePath(input.name) : input.name;
+    const directory = checkedDirectory(
+        root,
+        input.directory ?? manifest.files?.uploadDirectory ?? "",
+    );
+    const initial = posix.join(directory, input.name);
     const extension = posix.extname(initial);
     const stem = initial.slice(0, initial.length - extension.length);
-    let file = initial;
-    for (let index = 2; existsSync(textfilePath(root, file)); index++)
-        file = `${stem}-${index}${extension}`;
-    const path = textfilePath(root, file);
-    mkdirSync(dirname(path), { recursive: true });
-    const temp = join(dirname(path), `.upload-${randomUUID()}.tmp`);
+    let temp: string | undefined;
     try {
-        writeFileSync(temp, data, { flag: "wx" });
-        linkSync(temp, path);
+        for (let index = 1; ; index++) {
+            const file = index === 1 ? initial : `${stem}-${index}${extension}`;
+            const path = projectFilePath(root, file);
+            if (!existsSync(path)) {
+                if (!temp) {
+                    mkdirSync(dirname(path), { recursive: true });
+                    temp = join(dirname(path), `.upload-${randomUUID()}.tmp`);
+                    writeFileSync(temp, data, { flag: "wx" });
+                }
+                try {
+                    linkSync(temp, path);
+                    return { file };
+                } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+                }
+            }
+            const existing = projectFilePath(root, file);
+            const stat = statSync(existing);
+            if (stat.isFile() && stat.size === data.length && readFileSync(existing).equals(data))
+                return { file };
+        }
     } finally {
-        rmSync(temp, { force: true });
+        if (temp) rmSync(temp, { force: true });
     }
-    return { file };
 };
 
 const imageDestination = (source: string): number => {
@@ -321,6 +356,8 @@ const rewriteManifestPaths = (
     };
     for (const record of [manifest.files?.documents, manifest.files?.icons, manifest.themeIcons])
         if (record) for (const [id, file] of Object.entries(record)) record[id] = rewrite(file);
+    if (manifest.files?.uploadDirectory && manifest.files.uploadDirectory !== ".")
+        manifest.files.uploadDirectory = rewrite(manifest.files.uploadDirectory);
     if (manifest.icon) manifest.icon = rewrite(manifest.icon);
     if (manifest.licence) manifest.licence = rewrite(manifest.licence);
     const settings = manifest.formats ?? {};
@@ -342,11 +379,14 @@ const rewriteManifestPaths = (
     }
     for (const format of manifest.subformats ?? []) {
         format.schema = rewrite(format.schema);
+        if (format.files) format.files = format.files.map(rewrite);
         if (format.icon) format.icon = rewrite(format.icon);
     }
     const visit = (nodes: DocNode[]) => {
         for (const node of nodes) {
-            if (node.url && ["manifest", "file"].includes(pageUrlKind(node.url)))
+            const contents = node.url && tocReference(node.url);
+            if (contents) node.url = tocUrl(rewrite(contents.file), contents.recursive);
+            else if (node.url && ["manifest", "file"].includes(pageUrlKind(node.url)))
                 node.url = rewrite(node.url);
             visit(node.children);
         }
@@ -360,6 +400,20 @@ export const updateFiles = (root: string, input: Record<string, unknown>) => {
     if (input.revision !== snapshot.revision)
         throw new Error("Files changed. Reload before retrying.");
     const manifest = readManifest(root);
+    if (input.action === "directory") {
+        const directory = checkedDirectory(root, input.directory);
+        const file = manifestFile(root);
+        const raw = existsSync(join(root, file)) ? readTextfile(root, file) : null;
+        const parsed = parseDocument(raw ?? "docs: []\n");
+        const yaml = isSeq(parsed.contents) ? new Document({ docs: parsed.toJS() }) : parsed;
+        const key = manifest.format
+            ? ["system", "files", "upload_directory"]
+            : ["files", "uploadDirectory"];
+        yaml.setIn(key, directory || ".");
+        if (!writeTextfile(root, file, yaml.toString(), raw))
+            throw new Error("Manifest changed. Reload before retrying.");
+        return filesSnapshot(root);
+    }
     const layout = snapshot.layout;
     const paths = snapshot.files.map((file) => file.path);
     const skillManifests = new Map([
@@ -548,6 +602,8 @@ export const updateFiles = (root: string, input: Record<string, unknown>) => {
     );
     for (const subformat of manifest.subformats ?? []) {
         subformat.schema = moves.get(subformat.schema) ?? subformat.schema;
+        if (subformat.files)
+            subformat.files = subformat.files.map((file) => moves.get(file) ?? file);
         if (subformat.icon) subformat.icon = moves.get(subformat.icon) ?? subformat.icon;
     }
     if (manifest.format === undefined) {

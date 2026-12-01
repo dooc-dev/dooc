@@ -1,4 +1,6 @@
 import type { CompletionContext, CompletionResult } from "@codemirror/autocomplete";
+import { EditorState } from "@codemirror/state";
+import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { isScalar, parseDocument } from "yaml";
 import {
     flattenTree,
@@ -8,6 +10,56 @@ import {
 import { migrateCollections } from "../../engine/src/core/formats.js";
 import { documentPathErrors } from "../../engine/src/core/routing.js";
 import { pageWorkspace } from "../../workspace/src/client.js";
+import { t } from "./i18n.js";
+
+class AccentPicker extends WidgetType {
+    constructor(
+        readonly from: number,
+        readonly token: string,
+        readonly color: string,
+    ) {
+        super();
+    }
+    override eq(other: AccentPicker): boolean {
+        return this.from === other.from && this.token === other.token && this.color === other.color;
+    }
+    toDOM(view: EditorView): HTMLElement {
+        const picker = document.createElement("input");
+        picker.type = "color";
+        picker.className = "cm-accent-picker";
+        picker.setAttribute("aria-label", t("Choose accent color"));
+        picker.title = t("Choose accent color");
+        picker.dataset.i18nAriaLabel = picker.dataset.i18nTitle = "Choose accent color";
+        if (/^#[\da-f]{6}$/i.test(this.color)) picker.value = this.color;
+        picker.onchange = () => {
+            if (!picker.isConnected || view.state.facet(EditorState.readOnly)) return;
+            const from = this.from,
+                to = from + this.token.length;
+            const doc = view.state.doc;
+            if (doc.sliceString(from, to) !== this.token) return;
+            const before = doc.sliceString(Math.max(0, from - 1), from) === ":" ? " " : "";
+            const after = doc.sliceString(to, to + 1) === "#" ? " " : "";
+            const quote = this.token.startsWith("'") ? "'" : '"';
+            view.dispatch({
+                changes: { from, to, insert: before + quote + picker.value + quote + after },
+                userEvent: "input",
+            });
+        };
+        return picker;
+    }
+}
+
+export const manifestAccentPicker = () =>
+    EditorView.decorations.compute(["doc", EditorState.readOnly], (state) => {
+        const raw = state.doc.toString();
+        if (state.facet(EditorState.readOnly) || !raw.includes("accent_color"))
+            return Decoration.none;
+        const value = parseDocument(raw).getIn(["system", "accent_color"], true);
+        if (!isScalar(value) || !value.range) return Decoration.none;
+        const [from, to] = value.range;
+        const widget = new AccentPicker(from, raw.slice(from, to), String(value.value ?? ""));
+        return Decoration.set([Decoration.widget({ widget, side: 1 }).range(to)]);
+    });
 
 export const manifestErrors = (raw: string): string[] => {
     const document = parseDocument(raw);
@@ -51,7 +103,10 @@ export const manifestPathCompletion = async (
 ): Promise<CompletionResult | null> => {
     const line = context.state.doc.lineAt(context.pos);
     const before = line.text.slice(0, context.pos - line.from);
-    let match = /^\s*(?:url|schema|licence|icon|light|dark):\s*(["']?)([^"'\n]*)$/.exec(before);
+    let match =
+        /^\s*(?:url|schema|licence|icon|light|dark|upload_directory):\s*(["']?)([^"'\n]*)$/.exec(
+            before,
+        );
     if (!match && /^\s*-\s/.test(before)) {
         const indent = before.search(/\S/);
         for (let n = line.number - 1; n > 0; n--) {

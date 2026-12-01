@@ -1,6 +1,6 @@
 name: Document comparison and portable reviews
 area: Runtime
-status: Planned
+status: Shipped
 priority: Normal
 summary: |
-  The diff design proposes comparing saved files, document versions and Git snapshots through one comparison result. Text, JSON, HTML and PDF outputs and contextual reader/editor views remain unimplemented. Portable reviews would include only changed content and its dependencies.
+  The dooc diff CLI compares saved document inputs, Git commits and retained versions. It outputs text, JSON, offline HTML or printable PDF, with optional CI exit codes. Contextual comparison inside the reader and editor remains planned.
