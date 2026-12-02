@@ -63,6 +63,7 @@ export const figureUploadName = (raw: string): string | undefined => {
 };
 
 export type { FigureEntry } from "../core/content-types.js";
+
 type ParsedFigure = Omit<FigureEntry, "name" | "file"> & { styles?: string };
 
 const LIGHT_VARS =
