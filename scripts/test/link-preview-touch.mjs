@@ -38,6 +38,11 @@ export const testTouchLinkPreviews = async (page, url) => {
         assert.equal(await dialog.count(), 0, "A short tap follows the original link");
         await home();
         await hold();
+        await dialog.getByRole("button", { name: "Open link", exact: true }).tap();
+        await page.waitForURL(/\/guide(?:\?|$)/);
+        assert.equal(await dialog.count(), 0, "Open link uses normal document navigation");
+        await home();
+        await hold();
         assert.equal(page.url(), url, "Releasing a long press does not navigate");
         assert.equal(await dialog.evaluate((node) => node.matches(":modal")), true);
         assert.equal(await dialog.getAttribute("aria-labelledby"), "dooc-link-preview-title");
@@ -119,6 +124,7 @@ export const testTouchLinkPreviews = async (page, url) => {
         await page.waitForTimeout(700);
         assert.equal(await dialog.count(), 0, "A second finger cancels the pending preview");
         await touch("touchEnd");
+        // A native swipe can keep scrolling past touchEnd and consume the next press.
         await home();
         const origin = await point();
         const initial = await scroll();
@@ -135,11 +141,6 @@ export const testTouchLinkPreviews = async (page, url) => {
             Object.keys(after).some((key) => after[key] > initial[key]),
             "The same gesture scrolls the document",
         );
-        await home();
-        await hold();
-        await dialog.getByRole("button", { name: "Open link", exact: true }).tap();
-        await page.waitForURL(/\/guide(?:\?|$)/);
-        assert.equal(await dialog.count(), 0, "Open link uses normal document navigation");
     } finally {
         await session.detach();
     }
