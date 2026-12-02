@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 
 export const testTouchLinkPreviews = async (page, url) => {
-    const session = await page.context().newCDPSession(page);
-    const dialog = page.locator("dialog.link-preview");
-    const link = page.locator("main article a").filter({ hasText: /^Read the guide$/ });
+    let session;
+    let dialog;
+    let link;
+    const errors = [];
     const touch = (type, points = []) =>
         session.send("Input.dispatchTouchEvent", { type, touchPoints: points });
     const point = async () => {
@@ -14,6 +15,17 @@ export const testTouchLinkPreviews = async (page, url) => {
         });
     };
     const home = async () => {
+        // A new touch surface avoids browser gestures and pending navigation from the prior case.
+        if (session) {
+            await session.detach();
+            const previous = page;
+            page = await previous.context().newPage();
+            page.on("pageerror", (error) => errors.push(error.message));
+            await previous.close();
+        }
+        session = await page.context().newCDPSession(page);
+        dialog = page.locator("dialog.link-preview");
+        link = page.locator("main article a").filter({ hasText: /^Read the guide$/ });
         await page.goto(url);
         await page.waitForFunction(() => document.body.dataset.linkPreviews !== undefined);
         await link.waitFor();
@@ -141,7 +153,8 @@ export const testTouchLinkPreviews = async (page, url) => {
             Object.keys(after).some((key) => after[key] > initial[key]),
             "The same gesture scrolls the document",
         );
+        assert.deepEqual(errors, [], "Browser scripts must not raise uncaught errors");
     } finally {
-        await session.detach();
+        await session?.detach();
     }
 };
