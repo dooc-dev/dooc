@@ -1,5 +1,10 @@
 import type { ProjectFont } from "../../engine/src/compiler/fonts.js";
 
+export const defaultFontFile = "udev-gothic-regular.woff2";
+export const readerFontFace = (url: string, license?: string): string =>
+    (license ? `/* ${license.replaceAll("*/", "* /")} */\n` : "") +
+    `@font-face { font-family:'UDEV Gothic'; font-style:normal; font-weight:400; font-display:swap; src:url(${url}) format('woff2'); }`;
+
 /** Self-contained because published readers embed this function directly. */
 export const createFontSettings = (registered: readonly ProjectFont[]) => {
     type Target = "editor" | "reader";

@@ -71,7 +71,7 @@ describe("blocksHtml", () => {
         expect(rendered).not.toContain('download="missing.txt"');
         expect(blocksHtml(blocks, CTX)).not.toContain('class="resource-download"');
     });
-    it("puts the expand button left of the download on overlay blocks only", () => {
+    it("offers expansion in the image overlay and in code headers with or without a file", () => {
         const downloads = new Map([
             ["https://example.com/a.png", "https://example.com/a.png"],
             ["a.txt", "data:,a"],
@@ -80,10 +80,11 @@ describe("blocksHtml", () => {
             [
                 { type: "external", url: "https://example.com/a.png" } as Block,
                 { type: "code", filename: "a.txt", lines: ["a"] },
+                { type: "code", lines: ["inline"] },
             ],
             { ...CTX, downloads },
         );
-        expect(rendered.match(/data-resource-expand/g)).toHaveLength(1);
+        expect(rendered.match(/data-resource-expand/g)).toHaveLength(3);
         expect(rendered).toMatch(
             /class="resource-download-tools"><button [^>]*data-resource-expand[^>]*>.*?<\/button><a class="resource-download"/,
         );

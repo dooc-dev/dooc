@@ -12,6 +12,7 @@ export {
     mkdirSync,
     readdirSync,
     readFileSync,
+    readlinkSync,
     realpathSync,
     renameSync,
     rmdirSync,

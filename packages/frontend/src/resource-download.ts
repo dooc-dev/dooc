@@ -1,3 +1,5 @@
+import type { ProjectFont } from "../../engine/src/compiler/fonts.js";
+
 // shortcut: browser-owned PDF and remote frame controls need host policy for stronger restrictions.
 export function mountDownloadBlock(): void {
     const style = document.createElement("style");
@@ -79,10 +81,139 @@ export function mountDownloadBlock(): void {
     restrictMedia();
 }
 
-/** Self-contained for standalone HTML; data URLs use the browser's native download behavior. */
+/** Self-contained because published readers embed this handler. */
 export const mountResourceDownloads = (
     request: (url: string, init?: RequestInit, workspace?: string) => Promise<Response> = fetch,
-): void => {
+    fonts: readonly ProjectFont[] = [],
+): ((link: HTMLAnchorElement) => (() => void) | undefined) => {
+    const shared = document.getElementById("reader-style") as
+        | HTMLStyleElement
+        | HTMLLinkElement
+        | null;
+    const pageArticle = (link: HTMLAnchorElement) =>
+        link.closest(".preview-pane, main")?.querySelector("article");
+    const unfinishedDiagrams = '[data-mermaid="pending"], [data-mermaid="rendering"]';
+    const finishDiagrams = async (link: HTMLAnchorElement) => {
+        const article = pageArticle(link);
+        const diagrams = article?.querySelectorAll<HTMLElement>(unfinishedDiagrams);
+        if (!article || !diagrams?.length) return;
+        const host = window as Window & {
+            __doocClientBase?: string;
+            docsSchemaGraph?: {
+                renderMermaid(root: HTMLElement, diagram: HTMLElement): Promise<void> | undefined;
+            };
+        };
+        if (!host.docsSchemaGraph) {
+            const graph = document.querySelector<HTMLScriptElement>(
+                'script[type="module"][src$="/schema-graph-global.js"]',
+            );
+            if (graph || !shared)
+                await import(graph?.src ?? `${host.__doocClientBase ?? ""}/assets/graph.js`);
+        }
+        await Promise.all(
+            Array.from(diagrams, (diagram) =>
+                host.docsSchemaGraph?.renderMermaid(article, diagram),
+            ),
+        );
+    };
+    const dataHtml = (link: HTMLAnchorElement): string => {
+        const data = Uint8Array.from(atob(link.href.slice(link.href.indexOf(",") + 1)), (c) =>
+            c.charCodeAt(0),
+        );
+        return new TextDecoder().decode(data);
+    };
+    const currentFont = (link: HTMLAnchorElement) => {
+        const reader = getComputedStyle(link).getPropertyValue("--reader-font").trim();
+        return fonts.find(({ family }) => reader.startsWith(`"${family}"`));
+    };
+    const pageFile = (
+        link: HTMLAnchorElement,
+        html: string,
+        sharedCss = shared?.textContent,
+        fontSource?: string,
+    ): Blob => {
+        const saved = new DOMParser().parseFromString(html, "text/html");
+        const style = saved.getElementById("reader-style");
+        if (!style) throw new Error("Missing reader stylesheet");
+        // Easy-download builds share one stylesheet across every page.
+        if (!style.textContent) {
+            if (!sharedCss) throw new Error("Missing reader stylesheet");
+            style.textContent = sharedCss;
+        }
+        const theme = link.closest<HTMLElement>("[data-theme]")?.dataset.theme;
+        if (theme === "light" || theme === "dark" || theme === "auto")
+            saved.documentElement.dataset.theme = theme;
+        const font = currentFont(link);
+        if (font) {
+            saved.documentElement.style.setProperty(
+                "--reader-font",
+                getComputedStyle(link).getPropertyValue("--reader-font").trim(),
+            );
+            style.append(
+                `\n@font-face {font-family:"${font.family}";src:${fontSource ?? font.source}}`,
+            );
+        }
+        const article = pageArticle(link);
+        const code = article?.querySelectorAll(".codeblk pre code");
+        saved.querySelectorAll(".codeblk pre code").forEach((block, index) => {
+            const live = code?.[index];
+            if (!live?.querySelector(".code-line") || live.textContent !== block.textContent)
+                return;
+            const copy = live.cloneNode(true) as HTMLElement;
+            for (const button of copy.querySelectorAll("button")) button.remove();
+            for (const line of copy.querySelectorAll<HTMLElement>(".code-line")) {
+                line.hidden = false;
+                line.classList.remove("code-line-folded");
+            }
+            block.replaceWith(copy);
+        });
+        const diagrams = article?.querySelectorAll("[data-mermaid]");
+        saved.querySelectorAll("[data-mermaid]").forEach((block, index) => {
+            const svg = diagrams?.[index]?.querySelector("svg");
+            if (!svg) return;
+            const image = saved.createElement("img");
+            image.alt = block.getAttribute("aria-label") ?? "";
+            image.src = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+            image.style.maxWidth = "100%";
+            block.replaceChildren(image);
+        });
+        return new Blob(["<!doctype html>\n", saved.documentElement.outerHTML], {
+            type: "text/html;charset=utf-8",
+        });
+    };
+    // Split output rewrites binary CSS resources to content-addressed siblings.
+    const inlineAssets = async (css: string, base: string): Promise<string> => {
+        const urls = new Set(
+            Array.from(
+                css.matchAll(/url\(["']?((?:\.\/dooc-assets\/)?[a-f0-9]{64}\.\w+)["']?\)/g),
+                ([, path]) => path,
+            ),
+        );
+        for (const path of urls) {
+            if (!path) continue;
+            const response = await fetch(new URL(path, base));
+            if (!response.ok) throw new Error("Could not load a reader asset.");
+            const blob = await response.blob();
+            const data = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result));
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(blob);
+            });
+            css = css.replaceAll(path, data);
+        }
+        return css;
+    };
+    const splitPageFile = async (link: HTMLAnchorElement, html: string, sheet: HTMLLinkElement) => {
+        const response = await fetch(sheet.href);
+        if (!response.ok) throw new Error("Could not load the reader stylesheet.");
+        const font = currentFont(link);
+        const [css, source] = await Promise.all([
+            inlineAssets(await response.text(), sheet.href),
+            font && inlineAssets(font.source, document.baseURI),
+        ]);
+        return pageFile(link, html, css, source);
+    };
     document.addEventListener("click", async (event) => {
         const link =
             event.target instanceof Element
@@ -91,8 +222,12 @@ export const mountResourceDownloads = (
         if (!link) return;
         const closeFormats = () =>
             link.closest(".page-download")?.dispatchEvent(new Event("docs:downloaded"));
-        if (!/^https?:/.test(link.href)) {
-            closeFormats();
+        const pageHtml = link.hasAttribute("data-page-html");
+        const splitSheet = pageHtml && shared instanceof HTMLLinkElement ? shared : null;
+        if (!/^https?:/.test(link.href) && !(pageHtml && link.protocol === "data:")) {
+            // Keep the prepared URL on the link until the native download has started.
+            if (pageHtml) setTimeout(closeFormats, 0);
+            else closeFormats();
             return;
         }
         event.preventDefault();
@@ -110,15 +245,18 @@ export const mountResourceDownloads = (
         link.after(status);
         link.setAttribute("aria-busy", "true");
         try {
-            const response = await request(
-                link.href,
-                {
-                    credentials: "omit",
-                    referrerPolicy: "no-referrer",
-                    signal: AbortSignal.timeout(30000),
-                },
-                link.closest<HTMLElement>("[data-workspace]")?.dataset.workspace,
-            );
+            const response =
+                link.protocol === "data:"
+                    ? new Response(dataHtml(link))
+                    : await request(
+                          link.href,
+                          {
+                              credentials: "omit",
+                              referrerPolicy: "no-referrer",
+                              signal: AbortSignal.timeout(30000),
+                          },
+                          link.closest<HTMLElement>("[data-workspace]")?.dataset.workspace,
+                      );
             if (!response.ok) {
                 status.textContent = translate(
                     response.status === 401 || response.status === 403
@@ -129,7 +267,13 @@ export const mountResourceDownloads = (
                 );
                 return;
             }
-            const url = URL.createObjectURL(await response.blob());
+            if (pageHtml) await finishDiagrams(link);
+            const blob = splitSheet
+                ? await splitPageFile(link, await response.text(), splitSheet)
+                : pageHtml
+                  ? pageFile(link, await response.text())
+                  : await response.blob();
+            const url = URL.createObjectURL(blob);
             const download = document.createElement("a");
             download.href = url;
             download.download = link.download;
@@ -145,6 +289,21 @@ export const mountResourceDownloads = (
             link.removeAttribute("aria-busy");
         }
     });
+    return (link) => {
+        if (
+            link.protocol !== "data:" ||
+            shared instanceof HTMLLinkElement ||
+            pageArticle(link)?.querySelector(unfinishedDiagrams)
+        )
+            return;
+        const source = link.href;
+        const url = URL.createObjectURL(pageFile(link, dataHtml(link)));
+        link.href = url;
+        return () => {
+            link.href = source;
+            setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        };
+    };
 };
 
 /**
@@ -152,19 +311,102 @@ export const mountResourceDownloads = (
  * Self-contained (stringified with toString and embedded in the page).
  */
 export const mountResourceExpand = (): void => {
-    document.addEventListener("click", (event) => {
+    const zoomButtons =
+        '<button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="reset" aria-label="Reset zoom">100%</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button>';
+    const zoomStep = (current: number, direction?: string) =>
+        direction === "reset"
+            ? 1
+            : Math.min(16, Math.max(0.25, current * (direction === "in" ? 1.25 : 0.8)));
+    document.addEventListener("click", async (event) => {
+        const translate = (key: string): string =>
+            (window as Window & { __docsTranslate?: (key: string) => string }).__docsTranslate?.(
+                key,
+            ) ?? key;
         const trigger =
             event.target instanceof Element
                 ? event.target.closest<HTMLElement>("[data-resource-expand]")
                 : null;
+        const block = trigger?.closest<HTMLElement>(".codeblk-head")?.parentElement;
+        if (trigger && block?.classList.contains("codeblk")) {
+            if (block.matches(":popover-open")) {
+                block.hidePopover();
+                return;
+            }
+            block.querySelector<HTMLButtonElement>(".codefold[aria-expanded=false]")?.click();
+            const api = block.querySelector<HTMLIFrameElement>(
+                ":scope > .openapi-frame:not([hidden])",
+            )?.contentWindow;
+            if (api) {
+                // The opaque frame remembers its scroll before resizing can clamp it.
+                await new Promise<void>((resolve) => {
+                    const { port1, port2 } = new MessageChannel();
+                    const finish = () => {
+                        clearTimeout(timer);
+                        port1.close();
+                        resolve();
+                    };
+                    const timer = setTimeout(finish, 200);
+                    port1.onmessage = finish;
+                    api.postMessage("dooc:remember-scroll", "*", [port2]);
+                });
+                if (!block.isConnected || block.hasAttribute("popover")) return;
+            }
+            const pre = block.querySelector(":scope > pre");
+            const sourcePosition = [pre?.scrollLeft ?? 0, pre?.scrollTop ?? 0] as const;
+            const spacer = document.createElement("div");
+            spacer.style.height = `${block.getBoundingClientRect().height}px`;
+            spacer.style.marginBlock = getComputedStyle(block).marginBlock;
+            block.before(spacer);
+            const controls = document.createElement("span");
+            controls.className = "code-zoom";
+            controls.innerHTML = zoomButtons;
+            let zoom = 1;
+            for (const button of controls.querySelectorAll("button")) {
+                button.title = translate(button.getAttribute("aria-label") ?? "");
+                button.setAttribute("aria-label", button.title);
+                button.onclick = () => {
+                    zoom = zoomStep(zoom, button.dataset.zoom);
+                    block.style.setProperty("--code-zoom", String(zoom));
+                    const reset = controls.querySelector<HTMLButtonElement>('[data-zoom="reset"]');
+                    if (reset) {
+                        reset.textContent = `${Math.round(zoom * 100)}%`;
+                        reset.setAttribute("aria-label", `${reset.title} (${reset.textContent})`);
+                    }
+                };
+            }
+            trigger.before(controls);
+            const original = trigger.getAttribute("aria-label") ?? "Expand";
+            const close = translate("Close");
+            trigger.title = close;
+            trigger.setAttribute("aria-label", close);
+            trigger.setAttribute("aria-expanded", "true");
+            const restore = () => {
+                if (block.matches(":popover-open")) return;
+                block.removeEventListener("toggle", restore);
+                block.removeAttribute("popover");
+                block.style.removeProperty("--code-zoom");
+                controls.remove();
+                spacer.remove();
+                pre?.scrollTo(...sourcePosition);
+                api?.postMessage("dooc:restore-scroll", "*");
+                trigger.title = original;
+                trigger.setAttribute("aria-label", original);
+                trigger.setAttribute("aria-expanded", "false");
+                trigger.focus({ preventScroll: true });
+            };
+            block.popover = "auto";
+            block.addEventListener("toggle", restore);
+            block.showPopover();
+            trigger.focus({ preventScroll: true });
+            return;
+        }
         const source = trigger?.dataset.resourceExpand
             ? document.getElementById(trigger.dataset.resourceExpand)
             : trigger?.closest<HTMLElement>(".downloadable-resource");
         if (!source) return;
         const dialog = document.createElement("dialog");
         dialog.className = "resource-modal";
-        dialog.innerHTML =
-            '<div class="resource-stage"></div><div class="resource-surface" tabindex="0" role="region" aria-label="Image preview"></div><div class="resource-modal-bar"><output>100%</output><button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="reset" aria-label="Reset zoom">100%</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button><button data-close type="button" class="resource-download resource-expand" title="Close" aria-label="Close"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>';
+        dialog.innerHTML = `<div class="resource-stage"></div><div class="resource-surface" tabindex="0" role="region" aria-label="Image preview"></div><div class="resource-modal-bar"><output>100%</output>${zoomButtons}<button data-close type="button" class="resource-download resource-expand" title="Close" aria-label="Close"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>`;
         const [stage, surface, bar] = dialog.children as unknown as HTMLElement[];
         if (!stage || !surface || !bar) return;
         surface.hidden = !!source.querySelector("video, audio");
@@ -177,10 +419,6 @@ export const mountResourceExpand = (): void => {
         let x = 0;
         let y = 0;
         const points = new Map<number, { x: number; y: number }>();
-        const translate = (key: string): string =>
-            (window as Window & { __docsTranslate?: (key: string) => string }).__docsTranslate?.(
-                key,
-            ) ?? key;
         for (const control of dialog.querySelectorAll<HTMLElement>("[aria-label]")) {
             const label = translate(control.getAttribute("aria-label") ?? "");
             control.setAttribute("aria-label", label);
@@ -290,11 +528,7 @@ export const mountResourceExpand = (): void => {
                 return;
             }
             stop();
-            setZoom(
-                button.dataset.zoom === "reset"
-                    ? 1
-                    : zoom * (button.dataset.zoom === "in" ? 1.25 : 0.8),
-            );
+            setZoom(zoomStep(zoom, button.dataset.zoom));
             apply();
         });
         dialog.addEventListener("keydown", (event) => {

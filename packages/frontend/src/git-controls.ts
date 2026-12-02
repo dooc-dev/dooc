@@ -21,6 +21,8 @@ const paths: Record<string, string> = {
     Stash: "M3 8h14l-1 9H4ZM2.5 4h15v4h-15ZM8 11h4",
     "Search files": SEARCH_ICON_PATH,
     Stage: "M10 4v12M4 10h12",
+    "Download HTML": "M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4",
+    Close: "M5 5l10 10M15 5 5 15",
     Unstage: "M4 10h12",
     "Pull (fast-forward)": "M10 3v10m-4-4 4 4 4-4M3 13v4h14v-4",
     Push: "M10 14V4m-4 4 4-4 4 4M3 13v4h14v-4",

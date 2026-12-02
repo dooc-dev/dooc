@@ -1,12 +1,22 @@
-Run `dooc diff` to compare committed HEAD with the saved document. Text and JSON go to stdout by default. HTML produces a self-contained review of the changed files. PDF prints the review using an installed Chrome or Chromium. Set `DOOC_CHROMIUM` to the browser executable if it is outside your PATH. The CLI works with the npm package and standalone binary.
+Run `dooc diff` to compare committed HEAD with the saved document. Text and JSON go to stdout by default. HTML produces a self-contained review of the titles declared in the selected manifest. PDF prints the review using an installed Chrome or Chromium. Set `DOOC_CHROMIUM` to the browser executable if it is outside your PATH. The CLI works with the npm package and standalone binary.
 
 ## Command
+
+In the editor, open the **Git** card, select **Diff only** or **Diff in all**, then choose **Generate diff viewer**. The preview compares the current commit with the saved document. The frame shows your branch name. Use its download icon to save the review on screen for offline use, or close it with **Escape**. Both views let you switch between the rendered page and its source. Both Node and browser Git workspaces support this after the first commit.
+
+| View | How to read it |
+| --- | --- |
+| **Diff in all** | Navigate the document sidebar, including muted unchanged titles. Green marks additions, orange marks edits, and red marks deletions. A moved reference has a gray row at its old location and a green row at its new location. Both rows open the page and link to the other location. |
+| **Diff only** | Read the changed sidebar titles in order. Each title shows the changed blocks under their enclosing headings, with the old text on the left and the new text on the right. Switch **Preview** to **Native** to compare the saved source. A missing side is labeled for additions and deletions. |
+
+The views follow the manifest’s `document` hierarchy and its included sections. Each page is compared with its declared reference, title, icon, and directly referenced content. The text and JSON formats also cover the wider source dependency graph.
 
 ```text
 dooc diff [<to> | <from> <to>] [options]
 
 --format text|json|html|pdf  Output format; default: text
 --project <path>            Workspace folder or manifest; default: ./dooc.yaml
+--view only|all             Document view for HTML and PDF; default: only
 --out <file>               Output file; relative to the invocation directory
 --exit-code                Return 1 when differences exist; errors return 2
 --help, -h                 Show usage and selector examples
@@ -29,6 +39,7 @@ dooc diff git:main git:feature
 # Automatically package only changes for a file attachment.
 dooc diff --format html --out review.html
 dooc diff latest --format html --out release-review.html
+dooc diff --format html --view all --out whole-document.html
 
 # Reuse the comparison for automation or a printable review.
 dooc diff latest --format json --out review.json
@@ -96,7 +107,7 @@ Selected versions -> frozen source snapshots -> ChangeSet
                          +---------------------+------------------+
                          |                                        |
                 Reader/editor                            Review artifact
-                Full document + markers                  Changed files + excerpts
+                Full document + markers                  File patches or title-based views
                                                          text / JSON / HTML / PDF
 ```
 
@@ -122,19 +133,11 @@ Match identical paths first. A unique equal-content deletion/addition pair may b
 
 ### Automatic review selection
 
-The default artifact contains only files whose source, relevant file metadata, or membership in the document graph differs. Relevant metadata means file type, executable mode, or symlink target, not modification timestamps. Do not require a manually selected chapter or include every file under a changed file's directory. An unchanged page that embeds a modified image is an affected document, not another changed source file.
+Text and JSON select changed files across the source graphs for both endpoints. They include additions, deletions, renames and changed references. Text hunks carry three lines of context on either side. JSON declares `coverage: "changes"`.
 
-1. Compute differences over the union of the two complete source graphs.
-2. Select changed files automatically, including additions, deletions, renames, and changed manifest references.
-3. Include each file's changed hunks with three lines of unchanged source context on each side; merge overlapping context.
-4. Add minimal labels and rendered excerpts needed to understand the change. Render complete changed Markdown blocks when necessary, without copying unrelated blocks or pages.
-5. Include only viewer resources and document assets actually required by those excerpts, deduplicated by content hash. Prefer a clearly labeled metadata card for binary changes over embedding original large images, videos, PDFs, or fonts. A binary card states when original content is not included.
+HTML and PDF follow sidebar titles. Adding a sibling leaves the existing titles in place. When an identical reference, title and content have a new position, the full sidebar retains a link at the previous position. Ambiguous cross-branch references stay separate. A shared dependency gets its own viewer entry only when a sidebar title directly declares it.
 
-An added or deleted file can legitimately make the artifact large because its complete textual content changed. Do not silently truncate that content to meet a guessed Slack upload limit. Show output size and explicit omitted-preview notices. Large or unsupported semantic rendering falls back to exact source hunks, not an empty difference. Reuse existing export bounds and fail before replacing an artifact if required content exceeds them.
-
-The serialized artifact declares `coverage: "changes"`. Absence from the artifact means omitted unchanged or out-of-scope content, not deletion. File removal and removal from the document graph are distinguished in the change entry. Full-file expansion is unavailable when those bytes were not included; a local attachment must not make hidden network requests to fetch the rest.
-
-For a change to one paragraph in `contents/md/setup.md`, the HTML contains that file's changed excerpt, its context, pair metadata, and small viewer assets. Other chapters and unchanged source files are absent from the payload, not just hidden by the UI. If a schema or shared image also changed, it receives its own change entry and affected-document links.
+**Diff only** includes the two versions of each changed title. Unchanged chapters are omitted from the file. **Diff in all** includes unchanged pages so they can be opened offline. Deleted titles open their earlier content. The selected view determines what a recipient can read after downloading the HTML.
 
 ## Reader and editor
 
@@ -150,9 +153,9 @@ Reader publication rules apply to both endpoints before any snapshot or diff dat
 
 ## Portable HTML and PDF
 
-The standalone HTML report lists changed files and links to each difference. For Markdown it displays the affected blocks before and after the change. Each text change includes a collapsible unified diff. Binary changes show file sizes, and the comparison identity contains the endpoint revisions and hashes. The report’s content security policy allows its embedded stylesheet and blocks scripts and remote resources. It opens directly from disk.
+The standalone HTML uses the reader’s sidebar links, typography, theme palette, and Markdown renderer. In **Diff only**, edited blocks and native source lines are marked on their respective sides. Supported images open inline. Other binary files show their size and content hash. The comparison header expands to show the revision identities. Sidebar navigation and source switching work directly from disk with scripts disabled.
 
-PDF prints the same report with source diffs expanded and navigation omitted. The CLI uses Chrome or Chromium installed on the machine. Set `DOOC_CHROMIUM` to an executable path when needed. A missing browser or failed print returns status 2 and preserves an existing output file.
+PDF prints every page in the selected review using the Preview presentation. The CLI uses Chrome or Chromium installed on the machine. Set `DOOC_CHROMIUM` to an executable path when needed. A missing browser or failed print returns status 2 and preserves an existing output file.
 
 ## Future connected comments
 
@@ -189,7 +192,7 @@ Implement in coherent steps: shared comparison and text/JSON; compact standalone
 - No operands compare HEAD with final saved working content, including staged edits and referenced untracked additions; unsaved editor drafts require the explicitly labeled overlay.
 - Document offsets skip unrelated commits, preserve existing numeric ordering, and differ correctly from first-parent Git offsets. Initial versions, unavailable predecessors, detached HEAD, reused labels, and reversed endpoints have defined results.
 - Added/deleted files, reference removal, identical-content renames, changed dependencies, binary files, whitespace, missing final newlines, and malformed renderable content remain visible.
-- A one-paragraph change produces a compact artifact containing that file's hunks; an unrelated unchanged chapter with a sentinel string is absent from serialized JSON and HTML, not merely collapsed. Unchanged media bytes are absent unless actually needed by an included excerpt.
+- A one-paragraph change produces a file-level patch in JSON and a title-level comparison in Diff only. An unrelated unchanged chapter is absent from both artifacts and remains navigable in Diff in all.
 - Original files, drafts, index, HEAD, branches, and retained version state are unchanged after both successful and failed comparisons.
 - A reader cannot compare or export a hidden old version, unpublished dirty content, or an arbitrary SHA. Node and browser workspaces enforce the same endpoint restrictions.
 - Text and JSON stdout remain clean; exit codes distinguish differences from errors. Failed writes retain the prior artifact, and source destinations are rejected.

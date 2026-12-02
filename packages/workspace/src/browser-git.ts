@@ -31,6 +31,7 @@ export const createBrowserGit = (
     root: string,
     options: BrowserGitOptions,
     label = root.split("/").at(-1) || "Repository",
+    renderDiff?: (head: string, input: Record<string, unknown>) => Promise<string>,
 ) => {
     const args = gitOptions(root, options);
     const remote = async () =>
@@ -89,7 +90,7 @@ export const createBrowserGit = (
             behind = [...upstream].filter((oid) => !local.has(oid)).length;
         }
         return {
-            localCapabilities: [],
+            localCapabilities: renderDiff ? ["diffReport"] : [],
             scopedDiff: true,
             repo: label,
             branch,
@@ -171,6 +172,7 @@ export const createBrowserGit = (
         }
         if (input.version !== current.version)
             throw new Error("Repository changed. Reload before continuing.");
+        if (input.action === "diffReport" && renderDiff) return renderDiff(current.head, input);
         if (input.action === "prFiles" || input.action === "reviewPr")
             return runGitReview(
                 origin,

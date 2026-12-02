@@ -229,6 +229,151 @@ browserTest("Split publications preserve navigation, media, fonts and diagram ch
     testSplitBuild(page, root),
 );
 
+browserTest(
+    "OpenAPI code and file previews switch to Scalar in the editor and offline HTML",
+    async (page) => {
+        const project = join(root, "openapi");
+        mkdirSync(project);
+        const yaml = readFileSync(
+            new URL("../../dooc-docs/contents/yaml/notes-api.yaml", import.meta.url),
+            "utf8",
+        );
+        const inline = JSON.stringify({
+            ...parse(yaml),
+            info: { title: "Inline API", version: "1.0" },
+        });
+        writeFileSync(join(project, "dooc.yaml"), "document: {title: Guide, url: guide.md}\n");
+        writeFileSync(join(project, "notes.yaml"), yaml);
+        writeFileSync(
+            join(project, "guide.md"),
+            [
+                "# Guide",
+                "",
+                "~~~json",
+                inline,
+                "~~~",
+                "",
+                "![Notes](notes.yaml)",
+                "",
+                "~~~yaml",
+                "project: notes",
+                "~~~",
+            ].join("\n"),
+        );
+        const url = await start("editor", "node", project);
+        const external = [];
+        let loads = 0;
+        await page.route(/^https?:/, (route) => {
+            const request = new URL(route.request().url());
+            if (request.origin !== new URL(url).origin) {
+                external.push(request.href);
+                return route.abort();
+            }
+            if (request.pathname.endsWith("/scalar.js")) loads++;
+            return route.continue();
+        });
+        await open(page, url);
+        const blocks = page.locator("article .codeblk");
+        const toggle = (block) => block.getByRole("button", { name: "OpenAPI viewer" });
+        const show = async (block, title) => {
+            await toggle(block).click();
+            const frame = block.frameLocator("iframe.openapi-frame");
+            await frame.getByText(title, { exact: true }).first().waitFor();
+            await frame.getByRole("button", { name: /List notes/ }).click();
+            await frame.getByText("A list of notes", { exact: true }).first().waitFor();
+            assert.equal(await block.locator("pre").isVisible(), false);
+        };
+        assert.equal(await blocks.count(), 3);
+        assert.equal(await toggle(blocks.last()).count(), 0);
+        assert.equal(loads, 0);
+        await show(blocks.nth(1), "Notes API");
+        assert.equal(await toggle(blocks.first()).getAttribute("aria-pressed"), "false");
+        const file = blocks.nth(1);
+        assert.equal(await toggle(file).innerText(), "");
+        assert.equal(await toggle(file).locator("svg").count(), 1);
+        const api = file.frameLocator(".openapi-frame");
+        const thumb = (element) =>
+            getComputedStyle(element, "::-webkit-scrollbar-thumb").backgroundColor;
+        assert.equal(await api.locator("html").evaluate(thumb), await file.evaluate(thumb));
+        const position = await api.locator("html").evaluate((root) => {
+            root.scrollTop = 100;
+            return root.scrollTop;
+        });
+        assert.ok(position > 0);
+        const expanded = file.getByRole("button", { name: "Expand code block", exact: true });
+        await expanded.click();
+        await file.getByRole("button", { name: "Close", exact: true }).waitFor();
+        assert.ok(await file.evaluate((block) => block.matches(":popover-open")));
+        const viewport = await file.locator("iframe").boundingBox();
+        await file.getByRole("button", { name: "Zoom in" }).click();
+        const zoomed = await file.locator("iframe").boundingBox();
+        assert.ok(
+            Math.abs(viewport.width - zoomed.width) < 2 &&
+                Math.abs(viewport.height - zoomed.height) < 2,
+        );
+        assert.equal(
+            await file.locator("iframe").evaluate((el) => getComputedStyle(el).zoom),
+            "1.25",
+        );
+        await file.getByRole("button", { name: /Reset zoom/ }).click();
+        await api.getByText("A list of notes", { exact: true }).first().waitFor();
+        assert.equal(
+            await api
+                .locator("html")
+                .evaluate((el) => getComputedStyle(el, "::-webkit-scrollbar-thumb").borderRadius),
+            "8px",
+        );
+        await page.keyboard.press("Escape");
+        assert.equal(await file.evaluate((block) => block.matches(":popover-open")), false);
+        const apiFrame = await (await file.locator("iframe").elementHandle()).contentFrame();
+        await apiFrame.waitForFunction((top) => scrollY === top, position);
+        await api.getByText("A list of notes", { exact: true }).first().waitFor();
+        await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
+            origin: new URL(url).origin,
+        });
+        await file.locator(".codecopy").click();
+        assert.equal(
+            (await page.evaluate(() => navigator.clipboard.readText())).trimEnd(),
+            yaml.trimEnd(),
+        );
+        const [download] = await Promise.all([
+            page.waitForEvent("download"),
+            file.locator("a.resource-download").click(),
+        ]);
+        assert.equal(readFileSync(await download.path(), "utf8"), yaml);
+        await file.locator(".codefold").click();
+        assert.equal(await file.locator("iframe").isVisible(), false);
+        await file.locator(".codefold").click();
+        await toggle(file).click();
+        assert.equal(await file.locator("pre").isVisible(), true);
+        await expanded.click();
+        await file.locator("pre:visible").waitFor();
+        await file.getByRole("button", { name: "Zoom out" }).click();
+        assert.equal(await file.locator("pre").evaluate((el) => getComputedStyle(el).zoom), "0.8");
+        await file.getByRole("button", { name: "Close", exact: true }).click();
+        await show(blocks.first(), "Inline API");
+        assert.equal(loads, 1);
+
+        const header = page.locator(".pane-actions");
+        await header.getByRole("button", { name: "Download page" }).click();
+        const [saved] = await Promise.all([
+            page.waitForEvent("download"),
+            header.getByRole("link", { name: "HTML (.html)" }).click(),
+        ]);
+        const singlePage = join(root, "openapi-page.html");
+        await saved.saveAs(singlePage);
+        const publication = join(root, "openapi-publication.html");
+        writeFileSync(publication, (await buildBundle(project, { format: "html" })).data);
+        await page.context().setOffline(true);
+        for (const path of [singlePage, publication]) {
+            await page.goto(pathToFileURL(path).href);
+            await show(blocks.nth(1), "Notes API");
+        }
+        assert.deepEqual(external, []);
+        assert.equal(loads, 1);
+    },
+);
+
 for (const product of ["editor", "reader"])
     for (const theme of ["light", "dark"])
         browserTest(`Progressive viewer startup (${product}, ${theme})`, async (page) => {
@@ -993,7 +1138,7 @@ for (const product of ["editor", "reader", "static"]) {
         mkdirSync(project);
         writeFileSync(
             join(project, "dooc.yaml"),
-            "system:\n  default_lang: eng\ndocument:\n  title: Guide\n  url: guide.md\n  children:\n    - document: { title: Plain, url: plain.md }\n",
+            "system:\n  default_lang: eng\n  accent_color: '#19746b'\ndocument:\n  title: Guide\n  url: guide.md\n  children:\n    - document: { title: Plain, url: plain.md }\n",
         );
         const source = join(project, "guide.md");
         const translation = "# ガイド\r\n\r\n日本語の本文。\r\n";
@@ -1002,7 +1147,7 @@ for (const product of ["editor", "reader", "static"]) {
             writeFileSync(join(project, "locales/jpn/guide.md"), translation);
         }
         const markdown =
-            "# Parent\n\nParent body.\n\n## Child\n\nChild body.\n\n### Grandchild\n\nGrandchild body.\n\n## Sibling\n\nSibling body.\n\n# Next\n\n[Jump to grandchild](#grandchild) · [次のページ](plain.md)\n\n![Pixel](pixel.png)\n";
+            "# Parent\n\nParent body.\n\n## Child\n\nChild body.\n\n### Grandchild\n\nGrandchild body.\n\n## Sibling\n\nSibling body.\n\n# Next\n\n[Jump to grandchild](#grandchild) · [次のページ](plain.md)\n\n![Pixel](pixel.png)\n\n| Color | Value |\n| --- | --- |\n| Accent | green |\n\n```js\nconst color = 1;\n```\n";
         writeFileSync(source, markdown);
         writeFileSync(
             join(project, "pixel.png"),
@@ -1026,6 +1171,12 @@ for (const product of ["editor", "reader", "static"]) {
         await header.locator(".toc-current").waitFor();
         const downloadPage = async (toolbar, format) => {
             await toolbar.getByRole("button", { name: "Download page" }).click();
+            if (product === "static" && format === "HTML (.html)") {
+                assert.match(
+                    await toolbar.getByRole("link", { name: format }).getAttribute("href"),
+                    /^blob:/,
+                );
+            }
             const [download] = await Promise.all([
                 page.waitForEvent("download"),
                 toolbar.getByRole("link", { name: format }).click(),
@@ -1071,12 +1222,52 @@ for (const product of ["editor", "reader", "static"]) {
             const download = await downloadPage(header, "Markdown (.md)");
             assert.equal(download.suggestedFilename(), "guide.md");
             assert.equal(readFileSync(await download.path(), "utf8"), markdown);
+            await page.emulateMedia({ colorScheme: "light" });
+            await header.evaluate((bar) => {
+                (bar.closest(".preview-pane") ?? document.documentElement).dataset.theme = "dark";
+            });
+            const appearance = (doc) =>
+                doc
+                    .locator("main article")
+                    .first()
+                    .evaluate((el) => {
+                        const value = (selector, keys) => {
+                            const style = getComputedStyle(el.querySelector(selector));
+                            return keys.map((key) => style.getPropertyValue(key));
+                        };
+                        return [
+                            getComputedStyle(el).maxWidth,
+                            getComputedStyle(el).fontFamily,
+                            value("h1", [
+                                "font-size",
+                                "font-weight",
+                                "border-left-color",
+                                "border-left-width",
+                            ]),
+                            value("h2", ["margin-top", "border-bottom-width"]),
+                            value("p", ["line-height", "color"]),
+                            value("th", ["background-color", "padding", "font-size"]),
+                            value(".codeblk", ["border-left-color", "border-left-width"]),
+                            value("pre", ["font-family", "background-color"]),
+                        ];
+                    });
+            const shown = await appearance(page);
             const html = await downloadPage(header, "HTML (.html)");
             assert.equal(html.suggestedFilename(), "guide.html");
             const saved = join(root, `download-${product}.html`);
             await html.saveAs(saved);
             const copy = await page.context().newPage();
+            const network = [];
+            await copy.route(/^https?:/, (route) => {
+                network.push(route.request().url());
+                return route.abort();
+            });
             await copy.goto(pathToFileURL(saved).href);
+            assert.ok(
+                await copy.evaluate(
+                    async () => (await document.fonts.load('12px "UDEV Gothic"')).length > 0,
+                ),
+            );
             assert.equal(await copy.title(), "Guide");
             assert.equal(await copy.locator("h1#parent").innerText(), "Parent");
             assert.equal(
@@ -1087,7 +1278,33 @@ for (const product of ["editor", "reader", "static"]) {
                 await copy.locator("img").evaluate((el) => el.complete && el.naturalWidth),
                 1,
             );
-            assert.equal(await copy.locator("#sidebar, #cm, .page-download").count(), 0);
+            assert.equal(
+                await copy
+                    .locator("#sidebar, #panel, #sidebar-resize, #resize, #cm, .page-download")
+                    .count(),
+                0,
+            );
+            assert.equal(await copy.locator("html").getAttribute("data-theme"), "dark");
+            for (const width of [1280, 375]) {
+                await copy.setViewportSize({ width, height: 860 });
+                assert.deepEqual(await appearance(copy), shown);
+                const space = await copy.locator("main article").evaluate((el) => {
+                    const rect = el.getBoundingClientRect();
+                    return {
+                        left: rect.left,
+                        right: document.documentElement.clientWidth - rect.right,
+                        width: rect.width,
+                        overflow: document.documentElement.scrollWidth - innerWidth,
+                    };
+                });
+                assert.ok(
+                    Math.abs(space.left - space.right) <= 1 &&
+                        space.width > 300 &&
+                        space.overflow <= 1,
+                    JSON.stringify(space),
+                );
+            }
+            assert.deepEqual(network, []);
             await copy.close();
         }
         for (const width of [1440, 820, 390, 320, 740]) {

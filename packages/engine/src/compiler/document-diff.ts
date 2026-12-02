@@ -1,7 +1,20 @@
 import { type StructuredPatchHunk, structuredPatch } from "diff";
+import type { ParsedManifest } from "../core/content-metadata.js";
 import { fileExtension } from "../core/files.js";
 import { FORMAT_TRAITS } from "../core/format-collections.js";
-import { createHash } from "./host.js";
+import { exportEntries } from "./export.js";
+import {
+    createHash,
+    isAbsolute,
+    join,
+    lstatSync,
+    readlinkSync,
+    realpathSync,
+    relative,
+    sep,
+} from "./host.js";
+import { withIgnoredFilesCache } from "./ignored-files.js";
+import { manifestFile, readManifest } from "./manifest.js";
 
 export const diffHash = (value: string | Buffer): string =>
     createHash("sha256").update(value).digest("hex");
@@ -14,6 +27,7 @@ export interface DiffFile {
 }
 
 export interface DiffSnapshot {
+    manifest: ParsedManifest;
     files: Map<string, DiffFile>;
     contentHash: string;
 }
@@ -24,7 +38,7 @@ export interface DiffEndpoint {
     version?: string;
 }
 
-const text = (file: DiffFile | undefined, path: string): string | null => {
+export const diffFileText = (file: DiffFile | undefined, path: string): string | null => {
     if (!file) return "";
     const ext = fileExtension(path);
     if (
@@ -78,8 +92,8 @@ export const compareDocuments = (
         const fromPath = old ? path : null;
         const toPath = rename || (next ? path : null);
         const kind = rename ? "renamed" : !old ? "added" : !next ? "deleted" : "modified";
-        const left = text(old, path);
-        const right = text(next, toPath ?? path);
+        const left = diffFileText(old, path);
+        const right = diffFileText(next, toPath ?? path);
         const binary = left === null || right === null;
         let hunks: StructuredPatchHunk[] = [];
         if (!binary && old?.hash !== next?.hash) {
@@ -132,3 +146,49 @@ export const compareDocuments = (
 };
 
 export type DocumentDiff = ReturnType<typeof compareDocuments>;
+
+const capture = (root: string): DiffSnapshot => {
+    const files = new Map<string, DiffFile>();
+    const identity = [];
+    let bytes = 0;
+    const name = manifestFile(root);
+    const manifest = readManifest(root, name);
+    const entries = withIgnoredFilesCache(() => exportEntries(root, name, manifest));
+    for (const { name, data } of entries.sort((a, b) =>
+        a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    )) {
+        bytes += data.length;
+        if (bytes > 256 * 1024 * 1024)
+            throw new Error("Document comparison exceeds 256 MiB per snapshot");
+        const path = join(root, name);
+        const stat = lstatSync(path);
+        const mode = stat.isSymbolicLink() ? "120000" : stat.mode & 0o100 ? "100755" : "100644";
+        let link = stat.isSymbolicLink() ? readlinkSync(path) : undefined;
+        if (link && isAbsolute(link))
+            link = `<project>/${relative(realpathSync(root), link).split(sep).join("/")}`;
+        const hash = diffHash(data);
+        files.set(name, { data, hash, mode, link });
+        identity.push([name, hash, mode, link]);
+    }
+    return { files, manifest, contentHash: diffHash(JSON.stringify(identity)) };
+};
+
+export const readDocumentComparison = async (
+    root: string,
+    from: DiffEndpoint,
+    to: DiffEndpoint,
+    openRevision: (revision: string) => Promise<string>,
+) => {
+    const read = async ({ revision }: DiffEndpoint) => {
+        if (revision === "current") {
+            const snapshot = capture(root);
+            if (capture(root).contentHash !== snapshot.contentHash)
+                throw new Error("Working files changed during capture. Run dooc diff again.");
+            return snapshot;
+        }
+        return capture(await openRevision(revision));
+    };
+    const before = await read(from);
+    const after = from.revision === to.revision ? before : await read(to);
+    return { report: compareDocuments(manifestFile(root), from, before, to, after), before, after };
+};

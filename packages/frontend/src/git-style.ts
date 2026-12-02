@@ -19,6 +19,16 @@ body.edit:has(#preview-panes:not(.split) .preview-pane.active .git-page) #panel 
 .git-identity > .git-icon { width: 34px; height: 34px; border-radius: 7px; background: var(--c-bg1); color: var(--c-fg-muted); }
 .git-identity > .git-icon svg { width: 22px; height: 22px; }
 .git-toolbar, .git-actions { flex-wrap: wrap; gap: 6px; }
+.app-dialog[open]:has(.git-report-preview) { display: block; box-sizing: border-box; width: min(84rem,calc(100vw - 24px)); max-height: 98dvh; padding: 16px 1px 1px; border: 0; background: transparent; box-shadow: none; }
+.app-dialog:has(.git-report-preview) > :is(h2,.dialog-actions) { display: none; }
+.git-report-preview { position: relative; border: 1px solid var(--c-line); border-radius: 9px; padding: 20px 0 0; background: var(--c-bg0); }
+.git-report-preview iframe { display: block; width: 100%; height: min(84dvh,64rem); border: 0; border-radius: 0 0 9px 9px; background: var(--c-bg0); }
+.git-report-branch,.git-report-actions { position: absolute; top: 0; transform: translateY(-50%); display: flex; align-items: center; background: var(--c-bg0); color: var(--c-fg-muted); }
+.git-report-branch { inset-inline-start: 14px; max-width: calc(100% - 108px); gap: 7px; padding-inline: 6px; font: 500 13px/22px var(--font-sans); }
+.git-report-branch > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-report-actions { inset-inline-end: 12px; padding-inline: 3px; }
+.git-report-actions :is(a,button) { display: grid; place-items: center; width: 30px; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
+.git-report-actions :is(a,button):is(:hover,:focus-visible) { background: var(--c-raised); color: var(--c-fg); }
 .git-page .git-button, .git-new-branch > summary { display: inline-flex; box-sizing: border-box; align-items: center; justify-content: center; gap: 5px;
   min-height: 32px; padding: 4px 10px; border: 1px solid var(--c-line); border-radius: 5px; color: var(--c-fg); background: var(--c-bg0); font: 500 12px/1.4 var(--font-sans); cursor: pointer; }
 .git-page .git-button:not(:disabled):hover, .git-new-branch > summary:hover { background: var(--c-raised); }

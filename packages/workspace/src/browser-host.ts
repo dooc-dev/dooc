@@ -11,6 +11,7 @@ export const {
     lstatSync,
     mkdirSync,
     readdirSync,
+    readlinkSync,
     readFileSync,
     realpathSync,
     renameSync,

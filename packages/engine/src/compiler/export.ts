@@ -35,8 +35,11 @@ import { siteThemes, themeVariants } from "./theme-variants.js";
 import { type ZipEntry, zip } from "./zip.js";
 
 /** Collect source dependencies without executing configuration, plugins or remote requests. */
-export const exportEntries = (root: string, file = manifestFile(root)): ZipEntry[] => {
-    const manifest = readManifest(root, file);
+export const exportEntries = (
+    root: string,
+    file = manifestFile(root),
+    manifest = readManifest(root, file),
+): ZipEntry[] => {
     if (manifest.errors.length) throw new Error(manifest.errors.join("\n"));
     const themes = siteThemes(root, manifest);
     const entries = new Map<string, ZipEntry>();

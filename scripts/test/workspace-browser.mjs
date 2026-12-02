@@ -62,6 +62,15 @@ export async function testWorkerModes(page, url, readOnly, mcp) {
                         base: null,
                     }),
                 });
+                const download =
+                    !readOnly &&
+                    (await request("http", {
+                        method: "GET",
+                        url: "/api/download?page=/&format=html",
+                        headers: {},
+                        body: "",
+                    }));
+                const html = download?.value?.body;
                 const hashes = readOnly
                     ? undefined
                     : await request("files", { action: "hashes", paths: ["guide.md"] });
@@ -78,6 +87,11 @@ export async function testWorkerModes(page, url, readOnly, mcp) {
                     initialized,
                     save,
                     hashes,
+                    embeddedReader:
+                        typeof html === "string" &&
+                        html.includes("data:font/woff2;base64,") &&
+                        html.includes("SIL OPEN FONT LICENSE") &&
+                        !html.includes("/assets/fonts/"),
                     read,
                     write,
                     saved: await saved("saved.txt"),
@@ -94,6 +108,10 @@ export async function testWorkerModes(page, url, readOnly, mcp) {
     if (readOnly) assert.match(result.save.error, /read-only/);
     else {
         assert.equal(result.save.value.status, 200);
+        assert.ok(
+            result.embeddedReader,
+            "HTML from the browser workspace embeds the reader font and license",
+        );
         assert.equal(
             result.hashes.value["guide.md"],
             createHash("sha256").update("# Original\n").digest("hex"),

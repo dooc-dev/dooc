@@ -44,6 +44,7 @@ import { loadReaderPlugins, type ReaderRuntime } from "./plugin-config.js";
 import { createLocalPluginStorage } from "./plugins/local-storage.js";
 import { createPluginHandler } from "./plugins.js";
 import { prepareDocumentSources } from "./remote-manifests.js";
+import { scalarJs } from "./scalar.js";
 import { terminal } from "./terminal.js";
 import { readWorkspaceSource, sourceFileBase } from "./workspace.js";
 import { nodeWorkspaceOperations } from "./workspace-server.js";
@@ -66,6 +67,7 @@ const frontendRoot = join(pkgRoot, "packages/frontend/src");
 const root = resolve(process.env.DOCS_ROOT ?? process.cwd());
 
 const application = createDocumentApplication(root, {
+    scalarJs,
     prepareSources: prepareDocumentSources,
     frameBlocked,
     fontCss,
@@ -388,6 +390,11 @@ export const startServer = async (
             return;
         }
         const path = new URL(req.url ?? "/", "http://localhost").pathname;
+        if (req.method === "GET" && path === "/assets/scalar.js") {
+            res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
+            res.end(scalarJs());
+            return;
+        }
         if (req.method === "GET" && path.startsWith("/assets/fonts/")) {
             const font = readFont(path.slice("/assets/fonts/".length));
             if (!font) {
@@ -395,7 +402,9 @@ export const startServer = async (
                 return;
             }
             res.writeHead(200, {
-                "content-type": "font/woff2",
+                "content-type": path.endsWith("/LICENSE.txt")
+                    ? "text/plain; charset=utf-8"
+                    : "font/woff2",
                 "cache-control": "public, max-age=86400",
             });
             res.end(font);

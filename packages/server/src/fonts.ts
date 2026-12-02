@@ -1,17 +1,18 @@
+import { defaultFontFile, readerFontFace } from "../../frontend/src/font-settings.js";
 import { readReaderAsset } from "./assets.js";
 
-const fontName = "udev-gothic-regular.woff2";
-const font = readReaderAsset(`fonts/${fontName}`);
-const license = readReaderAsset("fonts/LICENSE.txt").toString("utf8").replaceAll("*/", "* /");
-const face = (url: string): string =>
-    `@font-face { font-family:'UDEV Gothic'; font-style:normal; font-weight:400; font-display:swap; src:url(${url}) format('woff2'); }`;
+const font = readReaderAsset(`fonts/${defaultFontFile}`);
+const license = readReaderAsset("fonts/LICENSE.txt");
 let embedded: string | undefined;
 
 export const readFont = (name: string): Buffer | undefined =>
-    name === fontName ? font : undefined;
+    name === defaultFontFile ? font : name === "LICENSE.txt" ? license : undefined;
 
 export function fontCss(inline: boolean): string {
-    if (!inline) return face(`/assets/fonts/${fontName}`);
-    embedded ??= `/* ${license} */\n${face(`data:font/woff2;base64,${font.toString("base64")}`)}`;
+    if (!inline) return readerFontFace(`/assets/fonts/${defaultFontFile}`);
+    embedded ??= readerFontFace(
+        `data:font/woff2;base64,${font.toString("base64")}`,
+        license.toString("utf8"),
+    );
     return embedded;
 }

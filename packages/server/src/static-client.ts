@@ -1,6 +1,7 @@
 import type { RequestListener } from "node:http";
 import { validateRelayUrl } from "../../workspace/src/mcp-relay.js";
 import { prebuilt, readReaderAsset } from "./assets.js";
+import { scalarJs } from "./scalar.js";
 import { bundleClient, bundleWorkspace, clientShell } from "./serve.js";
 
 export const validateServerUrl = (value: string): string => {
@@ -90,6 +91,7 @@ export const clientAssets = async (
             "assets/workspace-worker.js",
             await bundleWorkspace(options.readOnly, !!(options.mcp || options.relayUrl)),
         );
+    files.set("assets/scalar.js", Buffer.from(scalarJs()));
     if (prebuilt) {
         if (options.client !== false && (options.mcp || options.relayUrl))
             files.set("assets/mcp.js", readReaderAsset("mcp-client.js"));

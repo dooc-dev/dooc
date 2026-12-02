@@ -22,7 +22,7 @@ afterEach(() => vi.clearAllMocks());
 it("emits only selected assets and configures the shared Worker", async () => {
     expect([...(await clientAssets(undefined, { client: false, worker: false }))]).toEqual([]);
     const worker = await clientAssets(undefined, { client: false, worker: true, readOnly: true });
-    expect([...worker.keys()]).toEqual(["assets/workspace-worker.js"]);
+    expect([...worker.keys()]).toEqual(["assets/workspace-worker.js", "assets/scalar.js"]);
     expect(runInNewContext(worker.get("assets/workspace-worker.js")?.toString() ?? "")).toEqual({
         readOnly: true,
         mcp: false,
@@ -36,6 +36,7 @@ it("emits only selected assets and configures the shared Worker", async () => {
     expect(reader.has("assets/manifest.js")).toBe(false);
     expect(reader.has("assets/workspace-worker.js")).toBe(false);
     expect(reader.has("assets/client.js")).toBe(true);
+    expect(reader.has("assets/scalar.js")).toBe(true);
     expect(JSON.parse(reader.get("dooc-client.json")?.toString() ?? "{}")).toEqual({
         server: "ws://localhost:4001/server",
         runtime: "node",

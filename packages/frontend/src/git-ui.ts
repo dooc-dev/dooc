@@ -1,6 +1,7 @@
 import { pageWorkspace, type WorkspaceClient } from "../../workspace/src/client.js";
 import { workspaceId } from "../../workspace/src/connection.js";
 import type { GitState } from "../../workspace/src/git-types.js";
+import { showDialog } from "./edit-dialog.js";
 import { openWorkspaceBranch, updateWorkspaceLocation } from "./git-branches.js";
 import { type GitFileView, gitFiles, groupChanges } from "./git-changes.js";
 import { actionButton, button, disclosure, element, gitIcon } from "./git-controls.js";
@@ -55,6 +56,7 @@ export const mountGit = (
     const viewId = `git-${++viewSequence}`;
     host.dataset.mounted = "true";
     let state: GitState | undefined;
+    let reportView = "only";
     let busy = false;
     let disposed = false;
     let refreshing = false;
@@ -216,6 +218,60 @@ export const mountGit = (
         busy = controls.disabled = false;
         controls.removeAttribute("aria-busy");
         if (refreshPending) void refresh();
+    };
+    const previewDiff = async (version: string) => {
+        if (busy || disposed) return;
+        lock();
+        try {
+            const html = await request<string>({
+                action: "diffReport",
+                version,
+                view: reportView,
+                language: document.documentElement.lang,
+                theme:
+                    host.closest<HTMLElement>(".preview-pane")?.dataset.previewTheme ??
+                    document.documentElement.dataset.theme,
+            });
+            if (disposed) return;
+            // An opaque sandbox can follow fragments in a data URL, including when opened offline.
+            const url = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result));
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+            });
+            if (disposed) return;
+            const preview = element("div", "git-report-preview");
+            const frame = element("iframe");
+            frame.title = t("Diff viewer");
+            frame.setAttribute("sandbox", "");
+            frame.src = url;
+            const branch = element("span", "git-report-branch");
+            const branchName =
+                state?.branch || `${t("Detached HEAD")} · ${state?.head.slice(0, 8) ?? ""}`;
+            branch.title = branchName;
+            branch.append(gitIcon("Branch"), element("span", "", branchName));
+            const actions = element("div", "git-report-actions");
+            const download = element("a");
+            download.title = t("Download HTML");
+            download.setAttribute("aria-label", download.title);
+            download.append(gitIcon("Download HTML"));
+            download.href = url;
+            download.download = "diff.html";
+            const close = actionButton("Close", true);
+            close.autofocus = true;
+            close.onclick = () => close.closest("dialog")?.close();
+            actions.append(download, close);
+            preview.append(branch, actions, frame);
+            report("success", "");
+            await showDialog(frame.title, preview, []);
+        } catch (error) {
+            report("error", error instanceof Error ? error.message : String(error));
+        } finally {
+            unlock();
+            returnFocus?.focus({ preventScroll: true });
+            returnFocus = null;
+        }
     };
     const startPullRequest = (forPush = false) => {
         if (busy || disposed || !state) return;
@@ -390,6 +446,32 @@ export const mountGit = (
             const identity = element("div", "git-identity");
             identity.append(gitIcon("Repository"), element("h1", "", current.repo));
             const toolbar = element("div", "git-toolbar");
+            if (current.localCapabilities?.includes("diffReport")) {
+                const generate = button(
+                    "Generate diff viewer",
+                    () => void previewDiff(current.version),
+                    !current.head,
+                );
+                generate.title = current.head
+                    ? t("Compare HEAD with saved document files")
+                    : t("Create the first commit to compare saved files.");
+                const mode = element("select");
+                mode.setAttribute("aria-label", t("Diff viewer layout"));
+                mode.dataset.gitFocus = "Diff viewer layout";
+                for (const [value, name] of [
+                    ["only", "Diff only"],
+                    ["all", "Diff in all"],
+                ] as const) {
+                    const option = element("option", "", t(name));
+                    option.value = value;
+                    mode.append(option);
+                }
+                mode.value = reportView;
+                mode.onchange = () => {
+                    reportView = mode.value;
+                };
+                toolbar.append(mode, generate);
+            }
             if (origin?.capabilities.includes("createPr") && !current.originError)
                 toolbar.append(button("Create pull request", () => startPullRequest()));
             header.append(identity);

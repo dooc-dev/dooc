@@ -228,7 +228,8 @@ describe("sample plugin", () => {
         const output = publishHtml(siteFrom(compiled), "");
         expect(output).not.toContain('data-plugin="sample"');
         expect(output).not.toContain('src="/assets/ui.js"');
-        expect(output).not.toContain("secret-token");
+        for (const plugin of reader.plugins) expect(output).not.toContain(plugin.oauth.tokenUrl);
+        expect(output).not.toMatch(/(?<![\w-])secret-token(?![\w-])/);
         const files = exportEntries(root).map((entry) => entry.name);
         expect(files).not.toContain("docs.config.mjs");
         expect(

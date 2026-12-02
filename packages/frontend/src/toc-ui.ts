@@ -1,5 +1,8 @@
 /** Self-contained so live previews and standalone HTML share the same navigation. */
-export function mountToc(doc: Document): () => void {
+export function mountToc(
+    doc: Document,
+    preparePage?: (link: HTMLAnchorElement) => (() => void) | undefined,
+): () => void {
     const owner = doc as Document & { __docsTocDispose?: () => void };
     owner.__docsTocDispose?.();
     const controller = new AbortController();
@@ -60,7 +63,16 @@ export function mountToc(doc: Document): () => void {
             if (download && trigger && formats) {
                 formats.id = `page-formats-${++sequence}`;
                 trigger.setAttribute("aria-controls", formats.id);
+                const htmlLink = formats.querySelector<HTMLAnchorElement>("a[data-page-html]");
+                let releasePage: (() => void) | undefined;
+                const release = () => {
+                    releasePage?.();
+                    releasePage = undefined;
+                };
+                listeners.signal.addEventListener("abort", release, { once: true });
                 const show = (open: boolean) => {
+                    if (open && formats.inert && htmlLink) releasePage = preparePage?.(htmlLink);
+                    if (!open) release();
                     formats.inert = !open;
                     trigger.setAttribute("aria-expanded", String(open));
                 };

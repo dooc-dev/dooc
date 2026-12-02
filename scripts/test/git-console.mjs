@@ -14,7 +14,11 @@ export async function testGitConsole(page, root, start) {
     git("config", "user.email", "author@example.invalid");
     git("config", "commit.gpgSign", "false");
     git("config", "core.hooksPath", "/dev/null");
-    writeFileSync(join(repo, "dooc.yaml"), "document: {title: Guide, url: guide.md}\n");
+    writeFileSync(
+        join(repo, "dooc.yaml"),
+        "document: {title: Guide, url: guide.md, children: [{document: {title: Reference, url: reference.md}}]}\n",
+    );
+    writeFileSync(join(repo, "reference.md"), "Reference chapter.\n");
     const guide = join(repo, "guide.md");
     writeFileSync(guide, "# Guide\n\nOriginal.\n");
     const checklist = join(repo, "checklist.md");
@@ -128,6 +132,57 @@ export async function testGitConsole(page, root, start) {
                 exact: true,
             })
             .waitFor();
+        const generate = host.getByRole("button", { name: "Generate diff viewer" });
+        await generate.click();
+        const viewer = page.getByRole("dialog", { name: "Diff viewer" });
+        const frame = viewer.frameLocator("iframe");
+        await viewer
+            .locator(".git-report-branch")
+            .getByText("docs/release", { exact: true })
+            .waitFor();
+        await frame.locator("body.only").waitFor();
+        const preview = await frame.locator("main").innerText();
+        assert.match(preview, /Original\./);
+        assert.match(preview, /Unfinished text\./);
+        assert.doesNotMatch(preview, /Reviewed text|Personal notes/);
+        assert.equal(await frame.locator(".before .changed-block").innerText(), "Original.");
+        assert.equal(await frame.locator(".after .changed-block").innerText(), "Unfinished text.");
+        await frame.getByText("Native", { exact: true }).click();
+        assert.match(await frame.locator(".before pre.native:visible").innerText(), /# Guide/);
+        assert.equal(await frame.locator(".preview:visible").count(), 0);
+        const download = viewer.getByRole("link", { name: "Download HTML" });
+        assert.equal(
+            await download.getAttribute("href"),
+            await viewer.locator("iframe").getAttribute("src"),
+        );
+        const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
+        assert.equal(file.suggestedFilename(), "diff.html");
+        assert.match(readFileSync(await file.path(), "utf8"), /Unfinished text\./);
+        await viewer.getByRole("button", { name: "Close" }).click();
+        assert.ok(await generate.evaluate((button) => button === document.activeElement));
+        await host.getByRole("combobox", { name: "Diff viewer layout" }).selectOption("all");
+        await generate.click();
+        await frame.locator("body.all").waitFor();
+        await frame.getByText("Native", { exact: true }).click();
+        assert.match(
+            await frame.locator(".initial pre.native:visible").innerText(),
+            /Unfinished text/,
+        );
+        await frame.getByText("Preview", { exact: true }).click();
+        const reference = frame.getByRole("link", { name: "Reference", exact: true });
+        assert.equal(await reference.locator("..").getAttribute("data-state"), "unchanged");
+        await reference.click();
+        await frame
+            .locator("article.preview:visible")
+            .getByText("Reference chapter.", { exact: true })
+            .waitFor();
+        assert.equal(await frame.locator(".page:visible").count(), 1);
+        await frame.getByRole("link", { name: "Guide", exact: true }).click();
+        await frame
+            .locator("article.preview:visible")
+            .getByText("Unfinished text.", { exact: true })
+            .waitFor();
+        await viewer.getByRole("button", { name: "Close" }).click();
         const show = (group) => group.getByRole("button", { name: "View diff for guide.md" });
         await show(staged).click();
         const patch = host.locator(".git-diff:visible");

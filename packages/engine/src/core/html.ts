@@ -16,9 +16,10 @@ import {
     graphUid,
     layoutGraph,
 } from "./graph.js";
-import { CHECK_ICON, SEARCH_ICON_PATH } from "./icons.js";
+import { CHECK_ICON, OPENAPI_ICON, SEARCH_ICON_PATH } from "./icons.js";
 import { type InlineSegment, inlineSegmenter, termMap } from "./inline.js";
 import { type LanguageAdapter, termComparator } from "./language.js";
+import { isOpenApiSource } from "./openapi.js";
 import { isReferenceUrl, parseDocLink } from "./routing.js";
 import {
     layoutSchemaGraph,
@@ -35,6 +36,8 @@ import { parseFileReference, textfileName } from "./textfile.js";
 export { escapeHtml } from "./escape-html.js";
 
 export interface RenderCtx {
+    /** Maps links into a standalone document with a limited set of pages. */
+    linkHref?: (source: string) => string | undefined;
     pageContents?: (file: string, recursive: boolean, title?: string) => string;
     downloads?: ReadonlyMap<string, string>;
     /** Source file to published document route. */
@@ -83,6 +86,10 @@ const inlineHtml = (segments: InlineSegment[], ctx: RenderCtx): string =>
                 case "link": {
                     const label = s.children ? inlineHtml(s.children, ctx) : escapeHtml(s.text);
                     if (!isReferenceUrl(s.url)) return label;
+                    if (ctx.linkHref) {
+                        const href = ctx.linkHref(s.url);
+                        return href ? `<a href="${escapeHtml(href)}">${label}</a>` : label;
+                    }
                     let href = s.url;
                     try {
                         const ref = parseDocLink(s.url);
@@ -480,15 +487,15 @@ const pageDownloadPicker = ({
     htmlHref,
 }: NonNullable<RenderCtx["pageDownload"]>): string =>
     `<div class="page-download"><button class="pbtn" type="button" title="Download page" aria-label="Download page" aria-expanded="false" data-i18n-title="Download page" data-i18n-aria-label="Download page">${DOWNLOAD_ICON}</button><div class="page-download-options" inert>
-<a class="pbtn" href="${escapeHtml(htmlHref)}" download="${escapeHtml(pageHtmlFilename(file))}" data-resource-download aria-label="HTML (.html)" title="HTML (.html)">${HTML5_BADGE}</a>
+<a class="pbtn" href="${escapeHtml(htmlHref)}" download="${escapeHtml(pageHtmlFilename(file))}" data-resource-download data-page-html aria-label="HTML (.html)" title="HTML (.html)">${HTML5_BADGE}</a>
 <a class="pbtn" href="${escapeHtml(href)}" download="${escapeHtml(textfileName(file))}" data-resource-download aria-label="Markdown (.md)" title="Markdown (.md)">${MARKDOWN_MARK}</a>
 </div></div>`;
 
 export const subformatTableHtml = (collection: SubformatCollection, label: string): string =>
     `<div class="subformat-table" tabindex="0" role="region" aria-label="${escapeHtml(label)}"><table><thead><tr><th scope="col" data-i18n="File name">File name</th>${collection.fields.map((field) => `<th scope="col">${escapeHtml(field.title)}</th>`).join("")}</tr></thead><tbody>${collection.records.map((record, index) => `<tr data-record-file="${escapeHtml(record.file)}"><th scope="row"><button type="button" data-subformat-record="${index}" aria-haspopup="dialog" title="${escapeHtml(record.file)}">${escapeHtml(textfileName(record.file))}</button></th>${collection.fields.map((field) => `<td><span>${Object.hasOwn(record.data, field.name) ? escapeHtml(typeof record.data[field.name] === "object" ? JSON.stringify(record.data[field.name]) : String(record.data[field.name])) : ""}</span></td>`).join("")}</tr>`).join("")}</tbody></table></div>${collection.records.length ? "" : '<p data-i18n="No results">No results</p>'}`;
 
-const RESOURCE_EXPAND =
-    '<button class="resource-download resource-expand" type="button" data-resource-expand title="Expand" aria-label="Expand"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/></svg></button>';
+const resourceExpand = (label = "Expand"): string =>
+    `<button class="resource-download resource-expand" type="button" data-resource-expand title="${label}" aria-label="${label}" data-i18n-title="${label}" data-i18n-aria-label="${label}"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/><path display="none" d="M5 5l10 10M15 5 5 15"/></svg></button>`;
 
 const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
     const html = blockContentHtml(b, ctx, seg);
@@ -514,7 +521,7 @@ const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
     // Code blocks carry the download beside their copy button; other blocks get a corner overlay.
     const copy = '<button class="codecopy"';
     if (b.type === "code" && html.includes(copy)) return html.replace(copy, link + copy);
-    return `<div class="downloadable-resource"><div class="resource-download-tools">${RESOURCE_EXPAND}${link}</div>${html}</div>`;
+    return `<div class="downloadable-resource"><div class="resource-download-tools">${resourceExpand()}${link}</div>${html}</div>`;
 };
 
 const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
@@ -577,8 +584,12 @@ const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
                     b.unavailable === "missing" ? "File not found" : "File could not be loaded";
                 return `<div class="codeblk textfile unavailable"${title}><span class="codeblk-head">${langLabel}${filenameLabel}</span><p class="textfile-unavailable" role="status">${b.alt ? `${escapeHtml(b.alt)} — ` : ""}<span data-i18n="${message}">${message}</span></p></div>`;
             }
+            const source = b.lines.join("\n");
+            const viewer = isOpenApiSource(source, b.lang)
+                ? `<button class="code-openapi" type="button" aria-pressed="false" aria-label="OpenAPI viewer" title="OpenAPI viewer" data-i18n-title="OpenAPI viewer" data-i18n-aria-label="OpenAPI viewer">${OPENAPI_ICON}</button>`
+                : "";
             // Copy/fold behavior and border-label styling are shared by the page shell.
-            return `<div class="codeblk${b.filename ? " textfile" : ""}" data-lang="${escapeHtml(b.lang ?? "text")}"${title}><span class="codeblk-head">${langLabel}${filenameLabel}<button class="codecopy" type="button" title="copy" aria-label="copy code"><svg class="ic-copy" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>${CHECK_ICON}</button><button class="codefold" type="button" aria-expanded="true" aria-label="Collapse code" title="Collapse code" data-i18n-aria-label="Collapse code" data-i18n-title="Collapse code"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7.5 5 5 5-5"/></svg></button></span><pre><code>${escapeHtml(b.lines.join("\n"))}</code></pre></div>`;
+            return `<div class="codeblk${b.filename ? " textfile" : ""}" data-lang="${escapeHtml(b.lang ?? "text")}"${title}><span class="codeblk-head">${langLabel}${filenameLabel}${viewer}${resourceExpand("Expand code block")}<button class="codecopy" type="button" title="copy" aria-label="copy code"><svg class="ic-copy" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>${CHECK_ICON}</button><button class="codefold" type="button" aria-expanded="true" aria-label="Collapse code" title="Collapse code" data-i18n-aria-label="Collapse code" data-i18n-title="Collapse code"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7.5 5 5 5-5"/></svg></button></span><pre><code>${escapeHtml(source)}</code></pre></div>`;
         }
         case "table":
             return tableHtml(b, ctx, seg);

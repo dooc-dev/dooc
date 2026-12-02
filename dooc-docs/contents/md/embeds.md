@@ -67,6 +67,14 @@ JSON, YAML, TOML, and XML use the code previewer.
 
 ![](contents/xml/feed.xml)
 
+## OpenAPI
+
+Select the OpenAPI icon on a JSON or YAML block to browse operations and schemas in Scalar API Reference. It appears for OpenAPI 3 and Swagger 2 descriptions, including linked files. Select it again to return to the source. Copy and download use the original text in either view. Internal schema references work offline. Bundle external schemas into the description to include them.
+
+Use the corner arrows on any code block to expand the source or its open API reference. Adjust the zoom with **+** and **−**, or select the percentage to reset it. Press Escape or select the close icon to return to the document.
+
+![Notes API description](contents/yaml/notes-api.yaml)
+
 ## URLs
 
 | Source                             | Result                                     |

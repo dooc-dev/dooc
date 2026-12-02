@@ -99,6 +99,7 @@
         "@lezer/common": "^1.5.4",
         "@lezer/highlight": "^1.2.5",
         "@noble/hashes": "^2.4.0",
+        "@scalar/api-reference": "1.86.1",
         "@shikijs/themes": "^4.5.0",
         "@types/dxf": "4.6.10",
         "@types/mdast": "^4.0.4",

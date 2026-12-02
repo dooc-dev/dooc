@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { buildBundle, writeBuildOutput } from "../../dist/server/build.js";
 
 export async function testSplitBuild(page, root) {
     const project = join(root, "split-build");
     mkdirSync(join(project, "content"), { recursive: true });
     mkdirSync(join(project, "figures"));
+    mkdirSync(join(project, ".dooc/fonts"), { recursive: true });
+    copyFileSync(
+        new URL("../../packages/server/src/fonts/udev-gothic-regular.woff2", import.meta.url),
+        join(project, ".dooc/fonts/Project.woff2"),
+    );
     writeFileSync(
         join(project, "dooc.yaml"),
         "title: Split publication\ndefaultLang: eng\ndocs: [guide, next, third]\n",
@@ -21,7 +27,9 @@ export async function testSplitBuild(page, root) {
     );
     writeFileSync(
         join(project, "content/guide.md"),
-        "# First page\n\n![Picture](figures/pixel.png)\n\n![Frame](figures/frame.html)\n\n```mermaid\ngraph TD\n A[First] --> B[Second]\n```\n\n```ts\nconst value = 1;\n```\n",
+        "# First page\n\n" +
+            "A paragraph before the diagram.\n\n".repeat(40) +
+            "![Picture](figures/pixel.png)\n\n![Frame](figures/frame.html)\n\n```mermaid\ngraph TD\n A[First] --> B[Second]\n```\n\n```ts\nconst value = 1;\n```\n",
     );
     writeFileSync(join(project, "content/next.md"), "# Second page\n\nSecond document content.\n");
     writeFileSync(join(project, "content/third.md"), "# Third page\n\nThird document content.\n");
@@ -78,6 +86,14 @@ export async function testSplitBuild(page, root) {
         const url = `http://127.0.0.1:${server.address().port}/published/v1/index.html#/guide`;
         await page.goto(url);
         await page.locator("main article").waitFor();
+        await page.locator('.page-actions [data-font-picker="reader"]').click();
+        const font = page.getByRole("menuitemradio", { name: "Project.woff2" });
+        const family = await font.getAttribute("data-font-value");
+        await font.click();
+        assert.equal(
+            await page.locator("article [data-mermaid]").getAttribute("data-mermaid"),
+            "pending",
+        );
         for (const [label, filename] of [
             ["HTML (.html)", "guide.html"],
             ["Markdown (.md)", "guide.md"],
@@ -89,9 +105,45 @@ export async function testSplitBuild(page, root) {
             ]);
             assert.equal(download.suggestedFilename(), filename);
             const saved = readFileSync(await download.path(), "utf8");
-            if (filename.endsWith(".html"))
+            if (filename.endsWith(".html")) {
                 assert.ok(saved.includes(`data:image/png;base64,${png}`));
-            else assert.equal(saved, readFileSync(join(project, "content/guide.md"), "utf8"));
+                assert.ok(saved.includes("data:font/woff2;base64,"));
+                assert.ok(saved.includes("SIL OPEN FONT LICENSE"));
+                const file = join(project, "downloaded.html");
+                await download.saveAs(file);
+                const copy = await page.context().newPage();
+                await copy.goto(pathToFileURL(file).href);
+                assert.equal(await copy.locator("#sidebar, #panel").count(), 0);
+                assert.ok(
+                    await copy
+                        .locator("article [data-mermaid] img")
+                        .evaluate((img) => img.complete && img.naturalWidth > 0),
+                );
+                assert.ok(
+                    await copy
+                        .locator("article")
+                        .evaluate(
+                            (article, family) =>
+                                getComputedStyle(article).fontFamily.includes(family),
+                            family,
+                        ),
+                );
+                assert.equal(
+                    await copy.evaluate(
+                        async (family) => (await document.fonts.load(`12px "${family}"`)).length,
+                        family,
+                    ),
+                    1,
+                );
+                assert.equal(await copy.locator("article h1").first().innerText(), "First page");
+                assert.equal(
+                    await copy.evaluate(
+                        async () => (await document.fonts.load('12px "UDEV Gothic"')).length,
+                    ),
+                    1,
+                );
+                await copy.close();
+            } else assert.equal(saved, readFileSync(join(project, "content/guide.md"), "utf8"));
         }
         await page.waitForFunction(() =>
             [...document.querySelectorAll("main img")].some((img) => img.naturalWidth === 1),

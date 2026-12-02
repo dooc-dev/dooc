@@ -17,8 +17,8 @@ import { exportEntries } from "../../engine/src/compiler/export.js";
 import { withIgnoredFilesCache } from "../../engine/src/compiler/ignored-files.js";
 import { projectRoot } from "../../engine/src/compiler/manifest.js";
 import { isManifestFile, MANIFEST_FILE } from "../../engine/src/core/content-metadata.js";
+import { diffHtml, diffText, diffView } from "../../frontend/src/document-diff-report.js";
 import { outputFile, writeBuildOutput } from "./build-output.js";
-import { diffHtml, diffText } from "./document-diff-report.js";
 import { documentComparison } from "./document-diff-sources.js";
 import { git } from "./git.js";
 import { gitHeadFile } from "./workspace.js";
@@ -36,6 +36,7 @@ Outside Git, the default compares the latest retained snapshot with saved files.
 
   --project <path>              project folder or manifest (default: ./dooc.yaml)
   --format text|json|html|pdf   output format (default: text)
+  --view only|all               HTML/PDF document view (default: only)
   --out <file>                  output path (text/JSON default to stdout;
                                 HTML/PDF default to build/diff.html or diff.pdf)
   --exit-code                   exit 1 for changes, 0 for no changes, 2 for errors
@@ -165,6 +166,7 @@ export const diffCommand = async (args: string[]): Promise<number> => {
             help: { type: "boolean", short: "h" },
             project: { type: "string" },
             format: { type: "string", default: "text" },
+            view: { type: "string" },
             out: { type: "string" },
             "exit-code": { type: "boolean" },
         },
@@ -178,6 +180,9 @@ export const diffCommand = async (args: string[]): Promise<number> => {
     const format = values.format ?? "text";
     if (!["text", "json", "html", "pdf"].includes(format))
         throw new Error("Expected --format text, json, html or pdf");
+    const view = diffView(values.view);
+    if (values.view && format !== "html" && format !== "pdf")
+        throw new Error("--view requires --format html or pdf");
     if (values.out === "" || values.project === "") throw new Error("Expected a non-empty path");
     let project = values.project ?? MANIFEST_FILE;
     if (/^file:/i.test(project)) {
@@ -210,7 +215,7 @@ export const diffCommand = async (args: string[]): Promise<number> => {
         );
     else if (format === "json") data = `${JSON.stringify(report, null, 2)}\n`;
     else {
-        const html = diffHtml(report, before, after);
+        const html = diffHtml(report, before, after, view);
         data = format === "pdf" ? await pdf(html) : html;
     }
     if (output) {

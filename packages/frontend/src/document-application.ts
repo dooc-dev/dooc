@@ -167,8 +167,20 @@ import { mountLinkPreviews } from "./link-preview.js";
 import { focusNavTree } from "./nav-focus.js";
 import { readNavigationText, startNavLoading } from "./nav-loading.js";
 import { updateNav } from "./nav-update.js";
+import { OPENAPI_BUTTON, OPENAPI_CSS, openApiScript } from "./openapi-viewer.js";
 import { mountPageJump } from "./page-jump.js";
 import { PLUGIN_BLOCK_CSS } from "./plugin-style.js";
+import {
+    DOC_FROM_C,
+    DOCS_ICON,
+    readerIcon as icon,
+    READER_CODE_FRAME_CSS,
+    READER_NAV_CSS,
+    READER_PROSE_CSS,
+    READER_QUOTE_CSS,
+    READER_TABLE_CSS,
+    readerNavLink,
+} from "./reader-parts.js";
 import { mountPanelResize } from "./resize.js";
 import {
     mountDownloadBlock,
@@ -323,6 +335,7 @@ interface PageOpts {
     publish?: {
         graphJs: string;
         codeJs: string;
+        openApiJs?: string;
         pages: string;
         first: string;
         network: boolean;
@@ -384,9 +397,11 @@ export interface EditorBoot {
     spellcheckLang: string;
 }
 export interface ApplicationHost {
+    scalarJs?(): string | Promise<string>;
     prepareSources?(root: string): Promise<void>;
     frameBlocked?(source: string, parent: string): Promise<boolean | undefined>;
     fontCss(inline: boolean): string;
+    downloadFontCss?(): Promise<string>;
     readWorkspaceSource(root: string): WorkspaceSource;
     sourceFileBase(root: string): string | undefined;
     gitBaseBody: typeof GitDiff.gitBaseBody;
@@ -793,7 +808,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
         return `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${self}'unsafe-inline'; style-src ${self}'unsafe-inline' data:; img-src ${self}data: blob:; media-src ${self}data: blob:; object-src ${self}data:; font-src ${self}data: blob:; frame-src ${self}data: blob:; connect-src ${split ? "'self'" : "'none'"}; base-uri 'none'; form-action 'none'">`;
     };
 
-    const standalonePageHtml = (site: Site, entry: Entry): string => {
+    const standalonePageHtml = (site: Site, entry: Entry, fontStyle?: string): string => {
         const ctx = pageContext(site, entry);
         const body =
             blocksHtml(entry.blocks, { ...ctx, downloads: undefined, figurePreview: undefined }) ||
@@ -816,28 +831,39 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                 return original;
             },
         );
-        const frames = content.includes("data-doc-figure-frame=")
-            ? `<script>var __name = (f) => f; (${inlineScript(mountFigureFrames.toString())})(document);</script>`
+        const theme = site.themes?.length === 1 ? site.themes[0] : "auto";
+        const accent = site.accentColor
+            ? ` style="--project-accent:${escapeHtml(site.accentColor)}"`
             : "";
-        return `<!doctype html><html lang="${escapeHtml(ctx.lang ?? "en")}"><head><meta charset="utf-8">${offlinePolicy()}<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(docDisplayName(entry.frontmatter, entry.id))}</title>
-<style>
-:root { ${LIGHT_C} ${DOC_FROM_C} }
-@media (prefers-color-scheme: dark) { :root { ${DARK_C} } }
-body { max-width: 75ch; margin: auto; padding: 1.5rem; color: var(--doc-fg); background: var(--doc-bg);
-  font: 1rem/1.6 system-ui, sans-serif; overflow-wrap: anywhere; }
-a { color: var(--doc-accent-2); }
-img, video, iframe, object, svg { max-width: 100%; }
-iframe { border: 0; }
-pre, .data-table-scroll { overflow: auto; }
-table { border-collapse: collapse; }
-th, td { padding: .3em .6em; border: 1px solid var(--doc-border); }
-figure { margin: 1em 0; }
-.cap { white-space: pre-line; }
-.codecopy, .codefold, .figpop, .dictpop, .dict-toolbar, .data-table-resize, .subformat-embed-toolbar { display: none; }
-.codeblk-head { display: flex; gap: .5em; }
-.doc-icon { width: 1em; height: 1em; margin-right: .4em; }
-</style>${frames}</head><body><article>${content}</article></body></html>`;
+        const lang = escapeHtml(ctx.lang ?? "en");
+        const scripts = [
+            content.includes("data-resource-expand") ? mountResourceExpand : undefined,
+            content.includes("data-doc-figure-frame=") ? mountFigureFrames : undefined,
+            content.includes("data-theme-variants") ? mountThemeVariants : undefined,
+        ]
+            .filter((mount) => mount !== undefined)
+            .map((mount) => `(${mount.toString()})(document);`)
+            .join("\n");
+        return `<!doctype html><html lang="${lang}" data-theme="${theme}"${accent}><head><meta charset="utf-8">${offlinePolicy()}<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(docDisplayName(entry.frontmatter, entry.id))}</title>
+<style id="reader-style">${fontStyle === undefined ? "" : fontStyle + CSS}</style>
+<style>.codeblk :is(.codecopy, .codefold), .figpop, .dictpop, .dict-toolbar, .data-table-resize, .subformat-embed-toolbar { display: none; }
+@media print { main:not(.editor-workspace) { height: auto; overflow: visible; padding-bottom: 0; } }</style>
+</head><body><main><article lang="${lang}">${content}</article></main>${scripts ? `<script>var __name = (f) => f; ${inlineScript(scripts)}</script>` : ""}</body></html>`;
     };
+
+    const publicationScalar = (): string => {
+        const js = host.scalarJs?.();
+        if (typeof js !== "string")
+            throw new Error("HTML publication requires a local Scalar bundle");
+        return js;
+    };
+
+    const embedOpenApiViewer = (html: string, js: string): string =>
+        html.replace(
+            "</body></html>",
+            () =>
+                `<script>var __name = (f) => f; ${inlineScript(openApiScript({ js }))}</script></body></html>`,
+        );
 
     const pageDownload = (site: Site, entry: Entry): Pick<RenderCtx, "pageDownload"> => {
         const file = entry.sourceFile ?? CONTENT_PREFIX + entry.file;
@@ -847,10 +873,12 @@ figure { margin: 1em 0; }
         const locale = site.contentLanguage ?? language;
         const url = `/api/download?page=${encodeURIComponent(docPath(site.entries, entry.id))}&lang=${encodeURIComponent(locale)}`;
         const href = site.download !== "easy" && locale !== language ? `${url}&format=md` : source;
-        const htmlHref =
-            site.download === "easy"
-                ? `data:application/octet-stream;base64,${Buffer.from(standalonePageHtml(site, entry)).toString("base64")}`
-                : `${url}&format=html`;
+        let htmlHref = `${url}&format=html`;
+        if (site.download === "easy") {
+            let html = standalonePageHtml(site, entry);
+            if (html.includes(OPENAPI_BUTTON)) html = embedOpenApiViewer(html, publicationScalar());
+            htmlHref = `data:application/octet-stream;base64,${Buffer.from(html).toString("base64")}`;
+        }
         return { pageDownload: { file, href, htmlHref } };
     };
 
@@ -1166,27 +1194,13 @@ figure { margin: 1em 0; }
               };
     };
 
-    // Maps the reader's --c-* palette onto the body's --doc-* tokens. Unmapped tokens use defaults.
-    const DOC_FROM_C = `
-  --doc-bg:var(--c-bg0); --doc-bg-2:var(--c-bg1); --doc-bg-3:var(--c-surface);
-  --doc-panel:var(--c-surface); --doc-panel-2:var(--c-raised); --doc-rail:var(--c-bg1);
-  --doc-border:var(--c-line-soft); --doc-border-2:var(--c-line);
-  --doc-fg:var(--c-fg); --doc-fg-2:var(--c-fg-muted); --doc-fg-3:var(--c-fg-faint);
-  --doc-accent:var(--c-accent); --doc-ok:var(--c-ok); --doc-warn:var(--c-warn);
-  --doc-danger:var(--c-danger); --doc-info:var(--c-info);`;
-
     // Default for code and editing; browser display settings can override each independently.
     const MONO_FONT = `"UDEV Gothic", monospace`;
     const SANS_FONT = `"IBM Plex Sans JP", -apple-system, "Segoe UI", "Noto Sans JP", sans-serif`;
 
     // Reader icons (20x20 stroke glyphs).
-    const icon = (paths: string, size = 18): string =>
-        `<svg class="nav-icon" viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
     const SIDEBAR_ICON = icon(
         '<rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M8 4v12"/>',
-    );
-    const DOCS_ICON = icon(
-        '<path d="M10 5.2c-1.2-1-2.9-1.5-4.7-1.5-.7 0-1.3.6-1.3 1.3v9c0 .7.6 1.3 1.3 1.3 1.8 0 3.5.5 4.7 1.5"/><path d="M10 5.2c1.2-1 2.9-1.5 4.7-1.5.7 0 1.3.6 1.3 1.3v9c0 .7-.6 1.3-1.3 1.3-1.8 0-3.5.5-4.7 1.5Z"/><path d="M10 5.2v11.6"/>',
     );
     const CHEVRON_ICON = icon('<path d="M8 5.5 12.5 10 8 14.5"/>', 14);
     const DISCLOSURE_ICON = icon(
@@ -1494,113 +1508,7 @@ body.sidebar-closed #document-versions :is(.subformat-control-label, .version-se
 body.sidebar-closed #document-versions .version-select .language-select-input { display: block; height: 36px; padding: 3px 2px 13px; font-size: 11px; text-align: center; }
 body.sidebar-closed .version-select::after { top: 26px; right: calc(50% - 2px); width: 4px; height: 4px; }
 body[data-version-read-only="true"] :is(.nav-doc-actions, .nav-icon-clear, #site-icon-slot .nav-icon-pick, #save, #validate, .cm-textfile-validate) { display: none; }
-.nav-link { position: relative; display: flex; align-items: center; gap: 14px; padding: 10px 16px;
-  color: var(--c-fg-muted); text-decoration: none; background: transparent; border: none;
-  font: inherit; text-align: left; cursor: pointer; min-width: 0; }
-.nav-link::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px;
-  background: transparent; transition: background 120ms ease-out; }
-.nav-link:hover { color: var(--c-fg); }
-.nav-link:hover::before { background: var(--c-line); }
-.nav-link.cur { color: var(--c-fg); }
-.nav-link.cur::before { background: var(--c-accent); }
-.nav-icon { flex: none; }
-.nav-row :is(svg.nav-icon, .doc-icon-frame) { translate: 0 1px; }
-.workspace-icon { width: 18px; height: 18px; object-fit: contain; }
-.nav-label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@property --nav-progress { syntax: "<length>"; inherits: false; initial-value: 0px; }
-#sidebar [data-nav-loading], #sidebar #site-title[data-nav-loading] { color: var(--c-fg); text-decoration: none; }
-@supports (background-clip: text) {
-  #sidebar [data-nav-loading], #sidebar #site-title[data-nav-loading] { color: transparent; background-color: var(--c-fg); background-clip: text; }
-  #sidebar :is([data-nav-loading="pending"], [data-nav-loading="bytes"], [data-nav-loading="finishing"]) { background-image: linear-gradient(to right, var(--c-accent) var(--nav-progress), var(--c-fg) var(--nav-progress)); }
-}
-#sidebar [data-nav-loading="complete"], #sidebar #site-title[data-nav-loading="complete"] { color: var(--c-accent); background: none; }
-#sidebar a:not(.cur) [data-nav-loading="complete"], #sidebar #site-title:not(.cur)[data-nav-loading="complete"] { color: inherit; }
-@media (prefers-reduced-motion: reduce) {
-  #sidebar [data-nav-loading] { animation: none; transition: none; }
-}
-@media (forced-colors: active) {
-  #sidebar [data-nav-loading], #sidebar #site-title[data-nav-loading] { color: LinkText; background: none; animation: none; transition: none; }
-}
-/* The doc tree. Top-level docs are .nav-link with an icon,
-   descendants are .nav-tree. --nav-depth is set on the children list (top level's children = 2),
-   --nav-pad = where that level's label starts, --nav-line = x of that level's guide line. Each
-   item draws a vertical line (the vertical of ├), and only the last item stops it at the row's
-   middle to form └. The path down to the current doc is accented.
-   The data has no root / child distinction (any doc can have children) — only the look changes
-   per level. */
-.nav-row { position: relative; display: flex; align-items: center; min-width: 0; }
-.nav-row > .nav-link { flex: 1; min-width: 0; padding: 9px 16px; }
-.nav-row:has(> a):hover, .nav-row:has(> a.cur, > :focus-visible) { background: var(--c-raised); }
-.nav-list > .nav-item { display: grid; grid-template-rows: auto 0fr; transition: grid-template-rows var(--nav-motion); }
-.nav-list > .nav-item.open { grid-template-rows: auto 1fr; }
-.nav-item > .nav-list { min-height: 0; overflow: hidden; visibility: hidden; transition: visibility 0s 260ms; }
-.nav-item.open > .nav-list { visibility: visible; transition-delay: 0s; }
-.nav-tree-toggle, [data-root-source] { flex: none; display: flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; margin-right: 6px; padding: 0; background: transparent; border: none;
-  border-radius: 4px; color: var(--c-fg-faint); cursor: pointer; }
-.nav-tree-toggle:hover, [data-root-source]:hover { color: var(--c-fg); }
-.nav-tree-toggle svg { transition: transform var(--nav-motion); }
-.nav-tree-toggle[aria-expanded="true"]:not([data-expansion="all"]) svg { transform: rotate(90deg); }
-.nav-tree-toggle .nav-chevron-double, .nav-tree-toggle[data-expansion="all"] .nav-chevron-single, .nav-tree-toggle[hidden], #nav-docs[hidden] { display: none; }
-.nav-tree-toggle[data-expansion="all"] .nav-chevron-double { display: block; }
-body.sidebar-closed [data-nav-root-toggle] { display: none; }
-.nav-tree { --nav-pad: calc(48px + (var(--nav-depth, 2) - 2) * 29px);
-  --nav-line: calc(var(--nav-pad) - 23px); margin: 0; }
-.nav-tree > .nav-item { position: relative; }
-.nav-tree > .nav-item:not(:last-child)::before, .nav-tree > .nav-item > .nav-row::before,
-.nav-tree > .nav-item:last-child > .nav-row::after, .nav-tree > .nav-item:has(.cur) > .nav-row::after {
-  content: ""; position: absolute; z-index: 1; pointer-events: none; left: var(--nav-line);
-  background: var(--c-line); }
-/* vertical of ├ / └ */
-.nav-tree > .nav-item:not(:last-child)::before { top: 0; bottom: 0; width: 1px; z-index: 2; }
-.nav-tree > .nav-item:last-child > .nav-row::after, .nav-tree > .nav-item:has(.cur) > .nav-row::after {
-  top: 0; height: calc(50% + 1px); width: 1px; z-index: 3; }
-/* ─ (up to 6px before the label) */
-.nav-tree > .nav-item > .nav-row::before { top: 50%; width: 17px; height: 1px; }
-.nav-tree > .nav-item:has(~ .nav-item .cur)::before, .nav-tree > .nav-item:has(.cur) > .nav-row::before,
-.nav-tree > .nav-item:has(.cur) > .nav-row::after { background: var(--c-accent); }
-.nav-ancestor { --nav-pad: 12px; --nav-line: var(--nav-rail, 21px); }
-.nav-list:has(> .nav-ancestor) > .nav-item:not(.nav-ancestor, .nav-placeholder, .nav-new-item) { height: 0; opacity: 0; overflow: hidden; visibility: hidden; }
-#nav-groups { --nav-motion: 260ms cubic-bezier(.2, .8, .2, 1); }
-body.sidebar-toggling #nav-groups { --nav-motion: 0s; }
-#nav-groups :is(.nav-tree-link, .nav-doc-row) { transition: padding-left var(--nav-motion); }
-#nav-groups :is(.nav-create, .nav-new) { transition: margin-left var(--nav-motion); }
-#nav-groups .nav-item::before, #nav-groups .nav-row::before, #nav-groups .nav-row::after {
-  transition: left var(--nav-motion), width var(--nav-motion), height var(--nav-motion), top var(--nav-motion); }
-/* A connector changing orientation must stay 1px thick instead of morphing into a rectangle. */
-#nav-groups .nav-row::before { transition-property: left, top; }
-@media (prefers-reduced-motion: reduce) {
-  #nav-groups { --nav-motion: 0s; }
-  #sidebar, .nav-item > .nav-list { transition: none; }
-}
-.nav-ancestor > .nav-tree > .nav-item::before,
-.nav-ancestor > .nav-tree > .nav-item > .nav-row::before,
-.nav-ancestor > .nav-tree > .nav-item > .nav-row::after { display: none; }
-/* One rail reaches the next ancestor, then stops at the selected row. */
-.nav-ancestor > .nav-tree > .nav-item:has(~ .nav-item .cur)::before {
-  display: block; left: var(--nav-rail, 21px); background: var(--c-accent); }
-.nav-root > .nav-ancestor.open > .nav-row::after,
-.nav-ancestor > .nav-tree > .nav-ancestor.open > .nav-row::after {
-  content: ""; display: block; position: absolute; left: var(--nav-rail, 21px); top: calc(50% + var(--nav-icon-half, 10px)); bottom: 0;
-  width: 1px; height: auto; background: var(--c-accent); pointer-events: none; }
-.nav-ancestor > .nav-tree > .nav-ancestor > .nav-row::before {
-  display: block; left: var(--nav-rail, 21px); top: 0; width: 1px; height: calc(50% - var(--nav-icon-half, 10px)); background: var(--c-accent); }
-.nav-ancestor > .nav-tree > .nav-item:has(> .nav-row > a.cur) { --nav-line: var(--nav-rail, 21px); }
-.nav-ancestor > .nav-tree > .nav-item:has(> .nav-row > a.cur) > .nav-row::before { display: block; width: calc(42px - var(--nav-rail, 21px)); }
-.nav-ancestor > .nav-tree > .nav-item:has(> .nav-row > a.cur) > .nav-row::after { display: block; }
-.nav-tree-link { position: relative; flex: 1; min-width: 0; display: flex; align-items: center;
-  padding: 6px 8px 6px var(--nav-pad); color: var(--c-fg-muted); font-size: 13px; text-decoration: none; }
-.nav-tree-link:hover:not(.cur) { color: var(--c-fg); }
-/* The accented guide line marks the current doc, so no left-edge vertical bar (the top-level
-   marker). */
-.nav-tree-link.cur { color: var(--c-fg); }
-/* Doc-specific icon (icons/<id>.svg, 1:1). Top level: in place of the book icon; descendants:
-   before the label */
-img.doc-icon { flex: none; width: 18px; height: 18px; object-fit: contain; }
-.doc-icon-frame { position: relative; display: inline-flex; flex: none; width: 18px; height: 18px; }
-.doc-icon-frame > img { width: 100%; height: 100%; }
-.nav-tree-link > .doc-icon-frame, .nav-tree-link > .nav-icon { width: 15px; height: 15px; margin-right: 7px; }
-.nav-row > a.cur :is(.nav-icon, .doc-icon-frame), .nav-doc-row:has(> a.cur) > .nav-doc-icon { color: var(--c-accent); }
+${READER_NAV_CSS}
 body.sidebar-closed :is(#sidebar-content, #nav-groups > .nav-root) { scrollbar-width: none; scrollbar-gutter: auto; }
 body.sidebar-closed #nav-groups { --nav-rail: 8px; }
 body.sidebar-closed #nav-groups .nav-label, body.sidebar-closed #nav-status { opacity: 0; pointer-events: none; }
@@ -1683,6 +1591,18 @@ body[data-download="normal"] a[download], body[data-download="block"] a[download
 .resource-expand { padding: 0; border: 0; background: none; cursor: pointer; }
 .resource-modal { width: 94vw; height: 92dvh; max-width: none; max-height: none; padding: 0; overflow: hidden; border: 1px solid var(--doc-border); border-radius: 10px; color: var(--doc-fg); background: var(--doc-panel); }
 .resource-modal::backdrop { background: #0008; }
+.codeblk:popover-open { position: fixed; inset: 0; box-sizing: border-box; width: 94vw; height: 92dvh; max-width: none; max-height: none; margin: auto; padding: 20px 12px 12px; overflow: visible; border: 1px solid var(--doc-border); border-radius: 10px; color: var(--doc-fg); background: var(--doc-bg); }
+.codeblk:popover-open::backdrop { background: #0008; }
+.codeblk:popover-open > pre { box-sizing: border-box; height: 100%; max-height: none; overflow: auto; }
+.codeblk:popover-open > .openapi-frame { height: 100%; max-height: none; padding: 0; }
+.codeblk:popover-open > :is(pre, .openapi-frame) { zoom: var(--code-zoom, 1); width: 100%; height: 100%; }
+.codeblk:popover-open .codefold { display: none; }
+.code-zoom { display: inline-flex; align-items: center; flex: none; background: var(--doc-bg); border-radius: 4px; }
+.code-zoom button { font: 12px/22px var(--doc-mono); padding: 0 4px; min-width: 22px; border: 0; border-radius: 3px; color: var(--doc-fg-2); background: transparent; cursor: pointer; }
+.code-zoom button:is(:hover,:focus-visible) { background: var(--doc-panel); color: var(--doc-accent); }
+.codeblk:popover-open .resource-expand svg path:first-child { display: none; }
+.codeblk:popover-open .resource-expand svg path:last-child { display: block; }
+.codeblk:popover-open .codeblk-head { background: var(--doc-bg); inset-inline: 0; border-radius: inherit; }
 .resource-stage { position: absolute; top: 50%; left: 50%; }
 .resource-stage > * { margin: 0; }
 .resource-surface { position: absolute; inset: 0; touch-action: none; }
@@ -1749,41 +1669,7 @@ body:has(.plugin-resize.drag) iframe { pointer-events: none; }
 .plugin-heading button { font: inherit; color: var(--doc-fg-2); background: transparent; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
 ${PLUGIN_BLOCK_CSS}
 
-article, article * { font-weight: 400; }
-h1, h2, h3, h4, h5, h6 { font-weight: 400; }
-article h1 { font-size: 26px; margin: 0 0 2px; }
-article h1[id] { margin: 40px 0 12px; border-left: 3px solid var(--doc-accent); padding-left: 12px; }
-article :is(h1, h2, h3, h4, h5, h6):has(> .section-copy) { position: relative; padding-right: 64px; }
-.section-copy, .section-fold { position: absolute; right: 0; top: 0; display: flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent;
-  color: var(--c-fg-faint); cursor: pointer; }
-.section-copy:hover, .section-copy:focus-visible, .section-fold:hover, .section-fold:focus-visible { background: var(--c-raised); color: var(--c-fg); }
-.section-copy svg, .section-fold svg { flex: none; width: 16px; height: 16px; }
-.section-fold { right: 32px; }
-.section-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
-[data-section-hidden] { display: none !important; }
-.section-copy .ic-ok, .section-copy.ok svg:not(.ic-ok), .section-copy.error svg { display: none; }
-.section-copy.ok .ic-ok { display: block; color: var(--doc-ok); }
-.section-copy.error::after { content: "!"; color: var(--c-danger); }
-article h2 { font-size: 20px; margin-top: 32px; margin-bottom: 8px; border-bottom: 1px solid
-  color-mix(in srgb, currentColor 20%, transparent); padding-bottom: 3px; }
-article h3 { font-size: 16px; margin-top: 24px; margin-bottom: 4px; }
-article h4 { font-size: 15px; margin-top: 20px; margin-bottom: 4px; }
-article h5 { font-size: 14px; margin-top: 16px; margin-bottom: 4px; }
-article h6 { font-size: 13px; margin-top: 12px; margin-bottom: 4px; color: var(--doc-fg-2); }
-article > :is(h1, h2, h3, h4, h5, h6)[id]:first-child, .doc-title + :is(h1, h2, h3, h4, h5, h6)[id] { margin-top: 0; }
-:is(h2, h3, h4, h5, h6)[id] { scroll-margin-top: 12px; }
-p { margin: 8px 0; }
-ul, ol { margin: 4px 0; }
-li { margin: 0; }
-li > ul, li > ol { margin: 0; }
-.fullname { opacity: .7; margin-bottom: 8px; }
-code { background: color-mix(in srgb, currentColor 10%, transparent);
-  padding: 1px 5px; border-radius: 4px; font-size: .9em; font-family: var(--doc-mono); }
-:not(pre) > code { white-space: break-spaces; }
-pre { background: color-mix(in srgb, currentColor 6%, transparent);
-  padding: 10px 14px; overflow-x: auto; line-height: 1.5; font-family: var(--doc-mono); }
-pre code { background: none; padding: 0; font-size: 13.5px; }
+${READER_PROSE_CSS}
 pre code.code-foldable { display: block; padding-left: 18px; }
 .code-line { position: relative; }
 .code-line[hidden] { display: none; }
@@ -1832,19 +1718,8 @@ pre code.code-foldable { display: block; padding-left: 18px; }
 .figure-placeholder button:focus-visible { outline: 2px solid var(--doc-accent); outline-offset: 2px; }
 .figure-placeholder button:disabled { cursor: wait; }
 /* Code and file blocks share a border label; clicking it collapses the content. */
-.codeblk { position: relative; margin: 12px 0; border: 2px solid var(--doc-border); border-top: 0; }
-.codeblk > pre { margin: 0; background: transparent; padding: 8px 12px 6px; }
-.codeblk-head { position: absolute; top: 0; left: -2px; right: -2px; transform: translateY(-50%);
-  display: flex; align-items: center; gap: 4px; cursor: pointer; }
-.codeblk-head::before, .codeblk-head::after, .codeblk-lang::before { content: ""; border-top: 2px solid var(--doc-border); }
-.codeblk-head::before { flex: 1; min-width: 12px; }
-.codeblk-head::after { order: 2; flex: 0 0 8px; }
-.codeblk-lang { order: -1; display: flex; align-items: center; gap: 4px;
-  font-family: var(--doc-mono); font-size: 11px; color: var(--doc-fg-2); }
-.codeblk-lang::before { flex: 0 0 8px; }
-.codeblk-filename { margin: 0; min-width: 0; max-width: 70%;
-  font-family: var(--doc-mono); font-size: 11px; color: var(--doc-fg-2);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+${OPENAPI_CSS}
+${READER_CODE_FRAME_CSS}
 .codefold svg { transition: transform 150ms ease; }
 .codeblk.collapsed .codefold svg { transform: rotate(-90deg); }
 @media (prefers-reduced-motion: reduce) { .codefold svg { transition: none; } }
@@ -1861,10 +1736,7 @@ pre code.code-foldable { display: block; padding-left: 18px; }
 .textfile-unavailable { margin: 0; padding: 12px; color: var(--doc-fg-2); font-size: 12px; }
 .textfile.unavailable .codeblk-head { cursor: default; }
 .codeblk .codecopy.ok .ic-ok { display: block; color: var(--doc-ok); }
-table { border-collapse: collapse; }
-th, td { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); padding: 4px 10px; }
-th { text-align: start; }
-article thead th { background: var(--doc-bg-2); color: var(--doc-fg-2); font-weight: 500; }
+${READER_TABLE_CSS}
 .data-table { position: relative; min-width: 0; width: 100%; margin: 12px 0; }
 .data-table button { color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .data-table button:focus-visible, .data-table-scroll:focus-visible { outline: 2px solid var(--doc-accent); outline-offset: -2px; }
@@ -1928,11 +1800,7 @@ article a { color: var(--doc-accent); }
 .in-toc .lvl6 a { padding-left: 60px; }
 .in-toc a:hover, .in-toc a[aria-current] { color: var(--doc-accent); background: color-mix(in srgb, var(--doc-accent) 8%, transparent); }
 main :is(h1, h2, h3, h4, h5, h6)[id] { scroll-margin-top: 52px; }
-article strong { font-weight: 700; }
-article em { font-style: italic; }
-article blockquote { margin: 16px 0; padding: 4px 16px; border-left: 3px solid var(--doc-border-2); color: var(--doc-fg-2); }
-article blockquote > :first-child { margin-top: 0; }
-article blockquote > :last-child { margin-bottom: 0; }
+${READER_QUOTE_CSS}
 ul.idx { list-style: none; padding: 0; }
 ul.idx li { margin: 10px 0; }
 ul.idx ul { list-style: none; padding-inline-start: 16px; margin-inline-start: 20px; border-inline-start: 1px solid var(--doc-border); }
@@ -3170,10 +3038,13 @@ body.edit .nav-row { cursor: grab; }
                     // Top level = nav-link with an icon, descendants = nav-tree-link with guide lines.
                     // A doc-specific icon (icons/<id>.svg), if any, replaces the book icon at top
                     // level and goes before the label below that.
-                    let link =
-                        depth === 0
-                            ? `<a class="nav-link${cur}" href="/${e.id}" title="${label}">${entryIcon(e, "nav-icon doc-icon")}<span class="nav-label">${label}</span></a>`
-                            : `<a class="nav-tree-link${cur}" href="/${e.id}" title="${label}">${entryIcon(e, "doc-icon")}<span class="nav-label">${label}</span></a>`;
+                    let link = readerNavLink(
+                        docDisplayName(e.frontmatter, e.id),
+                        `/${e.id}`,
+                        entryIcon(e, depth === 0 ? "nav-icon doc-icon" : "doc-icon"),
+                        depth,
+                        e.id === currentId,
+                    );
                     let actions = "";
                     let editableIcon = "";
                     // shortcut: Edit included tree structure in its manifest until cross-manifest transactions are supported.
@@ -3810,9 +3681,10 @@ body.edit .nav-row { cursor: grab; }
                 ? `<script src="${escapeHtml(output.asset(js, "js"))}"></script>`
                 : `<script>${inlineScript(js)}</script>`;
         const css = `${fontCss(Boolean(opts.publish))}${CSS}${mode === "edit" ? EDIT_CSS : ""}`;
+        const readerStyleId = opts.publish && site.download === "easy" ? ' id="reader-style"' : "";
         const stylesheet = output
-            ? `<link rel="stylesheet" href="${escapeHtml(output.asset(css, "css"))}">`
-            : `<style>${css}</style>`;
+            ? `<link${readerStyleId} rel="stylesheet" href="${escapeHtml(output.asset(css, "css"))}">`
+            : `<style${readerStyleId}>${css}</style>`;
         const bootScripts =
             opts.boot != null
                 ? `<script id="boot" type="application/json">${JSON.stringify(opts.boot).replace(/</g, "\\u003c")}</script>
@@ -3866,9 +3738,10 @@ toggle.title = open ? "Close sidebar" : "Open sidebar";
 (${mountThemePickers.toString()})(${JSON.stringify(THEME_ICONS)}, ${JSON.stringify(site.themes)});
 (${mountThemeVariants.toString()})(document);
 ${site.download === "block" ? `(${inlineScript(mountDownloadBlock.toString())})();` : ""}
-${site.ctx.downloads ? `(${mountResourceDownloads.toString()})(${workspaceFetch.toString()});(${mountResourceExpand.toString()})();` : ""}
+(${mountResourceExpand.toString()})();
 `)}
 ${bootScripts}${graphScript}
+${opts.publish ? (opts.publish.openApiJs ? script(opts.publish.openApiJs) : "") : script(openApiScript({ url: "/assets/scalar.js" }))}
 <script id="code-grammars" type="application/json"${opts.publish ? "" : ' data-src="/assets/code-grammars.json"'}>${opts.publish ? JSON.stringify(site.codeGrammars ?? []).replace(/</g, "\\u003c") : "[]"}</script>
 ${opts.publish ? script(opts.publish.codeJs) : `<script>(${loadPreviewScript.toString()})("/assets/code.js", ".codeblk");</script>`}
 ${script(`
@@ -3879,11 +3752,13 @@ const contentLanguage = () => JSON.parse(document.getElementById("boot")?.textCo
 const localeFetch = (url, init = {}) => (${workspaceFetch.toString()})(url, { ...init, headers: { ...init.headers, "x-docs-language": contentLanguage() } });
 (${mountTerms.toString()})(document);
 (${mountTables.toString()})(document);
-(${mountToc.toString()})(document);
+const projectFonts = ${JSON.stringify(site.fonts ?? []).replace(/</g, "\\u003c")};
+const preparePage = ${site.ctx.downloads ? `(${mountResourceDownloads.toString()})(${workspaceFetch.toString()}, projectFonts)` : "undefined"};
+(${mountToc.toString()})(document, preparePage);
 (${mountSectionFolds.toString()})(document);
 (${mountVideos.toString()})(document);
 ${opts.publish ? "" : `(${mountFigurePreviews.toString()})(${workspaceFetch.toString()});`}
-void (${mountFontPickers.toString()})(${createFontSettings.toString()}, ${JSON.stringify(site.fonts ?? []).replace(/</g, "\\u003c")});
+void (${mountFontPickers.toString()})(${createFontSettings.toString()}, projectFonts);
 (() => {
   const KEY = "docs:sidebar-open";
   const toggle = document.getElementById("sidebar-toggle");
@@ -4502,7 +4377,7 @@ document.addEventListener("click", (ev) => {
 // Code blocks toggle from their border label.
 document.addEventListener("click", (ev) => {
   const head = ev.target instanceof Element ? ev.target.closest(".codeblk-head") : null;
-  if (!head || (ev.target instanceof Element && ev.target.closest("button.codecopy, a.resource-download"))) return;
+  if (!head || (ev.target instanceof Element && ev.target.closest("button:not(.codefold), a"))) return;
   const wrap = head.closest(".codeblk");
   if (!wrap) return;
   const collapsed = wrap.classList.toggle("collapsed");
@@ -4652,6 +4527,9 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
                 );
                 if (linked) pages.push({ route: encoded, ...linked });
             }
+        const scalar = pages.some((p) => p.main.includes(OPENAPI_BUTTON))
+            ? publicationScalar()
+            : undefined;
         const templates = pages
             .map((p) => {
                 const content = toHashLinks(p.main, p.route);
@@ -4666,6 +4544,11 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
                 publish: {
                     graphJs,
                     codeJs,
+                    openApiJs: scalar
+                        ? openApiScript(
+                              output ? { url: output.asset(scalar, "js") } : { js: scalar },
+                          )
+                        : undefined,
                     pages: templates,
                     first,
                     network: mode !== "static",
@@ -5478,7 +5361,18 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
                         return;
                     }
                     filename = format === "html" ? pageHtmlFilename(file) : textfileName(file);
-                    data = format === "html" ? standalonePageHtml(site, entry) : entry.raw;
+                    data =
+                        format === "html"
+                            ? standalonePageHtml(
+                                  site,
+                                  entry,
+                                  host.downloadFontCss
+                                      ? await host.downloadFontCss()
+                                      : fontCss(true),
+                              )
+                            : entry.raw;
+                    if (format === "html" && host.scalarJs && data.includes(OPENAPI_BUTTON))
+                        data = embedOpenApiViewer(data, await host.scalarJs());
                     contentType =
                         format === "html"
                             ? "text/html; charset=utf-8"

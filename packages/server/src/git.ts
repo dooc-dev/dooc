@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { lstat, readFile, readlink, stat } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 import { manifestFile } from "../../engine/src/compiler/manifest.js";
+import { gitDiffHtml } from "../../frontend/src/document-diff-report.js";
 import { readGitOrigin, runGitReview } from "../../workspace/src/git-review.js";
 import type {
     GitChange,
@@ -12,6 +13,7 @@ import type {
     GitState,
 } from "../../workspace/src/git-types.js";
 import { gitDiffSide } from "../../workspace/src/git-types.js";
+import { createDocumentVersions } from "./document-versions.js";
 import { nativeGitOrigin } from "./git-origin.js";
 import { readWorkspaceSource } from "./workspace.js";
 
@@ -225,6 +227,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 branches: branches.trim().split("\n").filter(Boolean),
                 changes,
                 scopedDiff: true,
+                localCapabilities: ["stash", "restoreStash", "diffReport"],
                 ...(stash
                     ? {
                           stash: {
@@ -279,6 +282,13 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
             }
             if (input.version !== state.version)
                 throw new Error("Repository changed. Reload before continuing.");
+            if (input.action === "diffReport")
+                return await gitDiffHtml(
+                    documentRoot,
+                    context.head,
+                    createDocumentVersions(documentRoot, manifestFile(documentRoot), null),
+                    input,
+                );
             if (input.action === "prFiles" || input.action === "reviewPr") {
                 if (getOrigin() !== configuredOrigin)
                     throw new Error("Origin changed. Reload before continuing.");

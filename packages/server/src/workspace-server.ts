@@ -57,6 +57,7 @@ import { loadReaderPlugins, type ReaderRuntime } from "./plugin-config.js";
 import { createLocalPluginStorage } from "./plugins/local-storage.js";
 import { createPluginHandler } from "./plugins.js";
 import { prepareDocumentSources } from "./remote-manifests.js";
+import { scalarJs } from "./scalar.js";
 import { terminal } from "./terminal.js";
 import { readWorkspaceSource, sourceFileBase } from "./workspace.js";
 
@@ -167,6 +168,7 @@ export const nodeWorkspaceOperations = async (
         if (existing) return existing;
         const source = workspace ?? readWorkspaceSource(root);
         const app = createDocumentApplication(root, {
+            scalarJs,
             prepareSources: prepareDocumentSources,
             frameBlocked,
             fontCss,
@@ -507,7 +509,9 @@ export const nodeWorkspaceOperations = async (
                             String(input.action),
                         )) ||
                     (name === "git" &&
-                        ["read", "branches", "diff", "prFiles"].includes(String(input.action)));
+                        ["read", "branches", "diff", "diffReport", "prFiles"].includes(
+                            String(input.action),
+                        ));
                 const active = reads.get(id) ?? new Set<Promise<unknown>>();
                 reads.set(id, active);
                 // Reads share a snapshot between writes; slow remote Git reads do not hold up navigation.

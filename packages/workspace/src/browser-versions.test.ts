@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 vi.mock("../../engine/src/compiler/host.js", () => import("./browser-host.js"));
 
 import { manifestFile, projectRoot } from "../../engine/src/compiler/manifest.js";
+import { gitDiffHtml } from "../../frontend/src/document-diff-report.js";
+import { createBrowserGit } from "./browser-git.js";
 import { fs } from "./browser-host.js";
 import { createBrowserVersions } from "./browser-versions.js";
 
@@ -70,4 +72,42 @@ it("keeps same-folder manifests and manual snapshots independent in browser stor
     } finally {
         versions.close();
     }
+});
+
+it("generates a Git card review of saved files in the selected browser document", async () => {
+    fs.mkdirSync(`${root}/docs`, { recursive: true });
+    await git.init({ fs, dir: root, defaultBranch: "main" });
+    fs.writeFileSync(`${root}/docs/team.dooc.yaml`, "document: {url: guide.md}\n");
+    fs.writeFileSync(`${root}/docs/guide.md`, "Original\n");
+    const doc = projectRoot(`${root}/docs/team.dooc.yaml`);
+    const driver = createBrowserGit(root, {}, "Team", (head, input) =>
+        gitDiffHtml(doc, head, createBrowserVersions(root, doc), input),
+    );
+    const report = async (view?: string) =>
+        driver.execute({ action: "diffReport", view, version: (await driver.state()).version });
+    await expect(report()).rejects.toThrow("first commit");
+    await git.add({ fs, dir: root, filepath: "." });
+    const head = await git.commit({
+        fs,
+        dir: root,
+        message: "Initial",
+        author: { name: "Test", email: "test@example.com" },
+    });
+    expect(await report()).toContain("No changes.");
+    fs.writeFileSync(`${root}/docs/guide.md`, "Staged\n");
+    await git.add({ fs, dir: root, filepath: "docs/guide.md" });
+    fs.writeFileSync(`${root}/docs/guide.md`, "Saved working file\n");
+    fs.writeFileSync(`${root}/outside.md`, "Outside the document\n");
+    const state = await driver.state();
+    const html = await report();
+    expect(html).toContain('class="only"');
+    expect(html).toContain("<mark>Original</mark>");
+    expect(html).toContain("<mark>Saved working file</mark>");
+    expect(html).not.toMatch(/Staged|Outside the document/);
+    const full = await report("all");
+    expect(full).toContain('id="sidebar"');
+    expect(full).toContain("Saved working file");
+    expect(full).not.toContain("Outside the document");
+    await expect(report("invalid")).rejects.toThrow("Expected diff view");
+    expect(await driver.state()).toMatchObject({ head, version: state.version });
 });

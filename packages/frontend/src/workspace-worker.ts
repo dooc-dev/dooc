@@ -40,6 +40,8 @@ import { assertReadOnlyOperation } from "../../workspace/src/read-only.js";
 import { createWorkspaceServer } from "../../workspace/src/server.js";
 import { type ApplicationRequest, applicationRequest } from "./application-request.js";
 import { createDocumentApplication } from "./document-application.js";
+import { gitDiffHtml } from "./document-diff-report.js";
+import { defaultFontFile, readerFontFace } from "./font-settings.js";
 import { createMcpOperations } from "./mcp-operations.js";
 
 const repository = "/workspace";
@@ -67,8 +69,22 @@ const sectionCatalogs = new Map<string, ReturnType<typeof createBrowserVersions>
 const makeApp = (path: string) =>
     createDocumentApplication(path, {
         prepareSources: (root) => prepareBrowserSources(root, options.corsProxy),
-        fontCss: () =>
-            "@font-face{font-family:'UDEV Gothic';font-style:normal;font-weight:400;font-display:swap;src:url(/assets/fonts/udev-gothic-regular.woff2) format('woff2')}",
+        scalarJs: async () => {
+            const response = await fetch(new URL("scalar.js", self.location.href));
+            if (!response.ok) throw new Error("Could not load the OpenAPI viewer.");
+            return response.text();
+        },
+        fontCss: () => readerFontFace(`/assets/fonts/${defaultFontFile}`),
+        downloadFontCss: async () => {
+            const [font, license] = await Promise.all(
+                [defaultFontFile, "LICENSE.txt"].map((name) =>
+                    fetch(new URL(`fonts/${name}`, self.location.href)),
+                ),
+            );
+            if (!font?.ok || !license?.ok) throw new Error("Could not load the reader font.");
+            const data = Buffer.from(await font.arrayBuffer()).toString("base64");
+            return readerFontFace(`data:font/woff2;base64,${data}`, await license.text());
+        },
         readWorkspaceSource: () => source,
         sourceFileBase: () => undefined,
         gitBaseText: (_root, file) =>
@@ -217,7 +233,9 @@ const initialize = async (input: Record<string, unknown>) => {
             );
         root = projectRoot(`${repository}/${manifest}`);
         driver = fs.existsSync(`${repository}/.git`)
-            ? createBrowserGit(repository, options, label)
+            ? createBrowserGit(repository, options, label, (head, input) =>
+                  gitDiffHtml(root, head, createBrowserVersions(repository, root), input),
+              )
             : undefined;
         app = makeApp(root);
         catalog = createBrowserVersions(repository, root, manifest.split("/").at(-1), (root) =>
@@ -419,7 +437,7 @@ const server = createWorkspaceServer(
                         if (
                             changed.length > 0 ||
                             (name === "git" &&
-                                !["read", "branches", "diff", "prFiles"].includes(
+                                !["read", "branches", "diff", "diffReport", "prFiles"].includes(
                                     String(input.action),
                                 )) ||
                             (name === "files" &&

@@ -1,14 +1,7 @@
-import { lstatSync, readlinkSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
 import {
-    compareDocuments,
     type DiffEndpoint,
-    type DiffFile,
-    type DiffSnapshot,
-    diffHash,
+    readDocumentComparison,
 } from "../../engine/src/compiler/document-diff.js";
-import { exportEntries } from "../../engine/src/compiler/export.js";
-import { withIgnoredFilesCache } from "../../engine/src/compiler/ignored-files.js";
 import { manifestFile } from "../../engine/src/compiler/manifest.js";
 import {
     storedDocumentVersions,
@@ -23,30 +16,6 @@ import {
 import { createDocumentVersions } from "./document-versions.js";
 import { git } from "./git.js";
 import { gitHeadFile } from "./workspace.js";
-
-const capture = (root: string): DiffSnapshot => {
-    const files = new Map<string, DiffFile>();
-    const identity = [];
-    let bytes = 0;
-    const entries = withIgnoredFilesCache(() => exportEntries(root));
-    for (const { name, data } of entries.sort((a, b) =>
-        a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-    )) {
-        bytes += data.length;
-        if (bytes > 256 * 1024 * 1024)
-            throw new Error("Document comparison exceeds 256 MiB per snapshot");
-        const path = join(root, name);
-        const stat = lstatSync(path);
-        const mode = stat.isSymbolicLink() ? "120000" : stat.mode & 0o100 ? "100755" : "100644";
-        let link = stat.isSymbolicLink() ? readlinkSync(path) : undefined;
-        if (link && isAbsolute(link))
-            link = `<project>/${relative(realpathSync(root), link).split(sep).join("/")}`;
-        const hash = diffHash(data);
-        files.set(name, { data, hash, mode, link });
-        identity.push([name, hash, mode, link]);
-    }
-    return { files, contentHash: diffHash(JSON.stringify(identity)) };
-};
 
 export const documentComparison = async (root: string, operands: string[]) => {
     const manifest = manifestFile(root);
@@ -131,22 +100,11 @@ export const documentComparison = async (root: string, operands: string[]) => {
                 };
             } else from = await endpoint(first, true);
         }
-        const read = async ({ revision }: DiffEndpoint) => {
-            if (revision === "current") {
-                const snapshot = capture(root);
-                if (capture(root).contentHash !== snapshot.contentHash)
-                    throw new Error("Working files changed during capture. Run dooc diff again.");
-                return snapshot;
-            }
-            return capture(
-                revision.startsWith("hash-")
-                    ? storedVersionRoot(root, revision, manifest)
-                    : await catalog.openCommit(revision),
-            );
-        };
-        const before = await read(from);
-        const after = from.revision === to.revision ? before : await read(to);
-        return { report: compareDocuments(manifest, from, before, to, after), before, after };
+        return await readDocumentComparison(root, from, to, async (revision) =>
+            revision.startsWith("hash-")
+                ? storedVersionRoot(root, revision, manifest)
+                : catalog.openCommit(revision),
+        );
     } finally {
         catalog.close();
     }

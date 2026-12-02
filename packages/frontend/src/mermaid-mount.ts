@@ -64,6 +64,37 @@ const applyTheme = (diagram: HTMLElement): void => {
 let nextId = 0;
 const sources = new WeakMap<HTMLElement, string>();
 
+const rendering = new WeakMap<HTMLElement, Promise<void>>();
+
+export const renderMermaid = (
+    root: ParentNode & Node,
+    diagram: HTMLElement,
+): Promise<void> | undefined => {
+    if (!root.contains(diagram)) return;
+    if (diagram.dataset.mermaid === "rendering") return rendering.get(diagram);
+    if (diagram.dataset.mermaid !== "pending") return;
+    diagram.dataset.mermaid = "rendering";
+    // A themed re-render still shows the old SVG, so its source comes from the cache.
+    const source = (diagram.firstElementChild && sources.get(diagram)) ?? diagram.textContent ?? "";
+    applyTheme(diagram);
+    const result = mermaid.render(`dooc-mermaid-${++nextId}`, source).then(
+        ({ svg }) => {
+            if (!root.contains(diagram)) return;
+            diagram.innerHTML = svg;
+            sources.set(diagram, source);
+            diagram.dataset.mermaid = "ready";
+        },
+        (error: unknown) => {
+            if (!root.contains(diagram)) return;
+            diagram.dataset.mermaid = "error";
+            diagram.textContent = `${source}\n\n${error instanceof Error ? error.message : String(error)}`;
+            diagram.setAttribute("role", "status");
+        },
+    );
+    rendering.set(diagram, result);
+    return result;
+};
+
 /** Render newly inserted diagrams, including live previews and offline page navigation. */
 export const watchMermaid = (root: ParentNode & Node): (() => void) => {
     const pending = new Set<HTMLElement>();
@@ -74,28 +105,7 @@ export const watchMermaid = (root: ParentNode & Node): (() => void) => {
                 const diagram = entry.target as HTMLElement;
                 visibility.unobserve(diagram);
                 pending.delete(diagram);
-                if (!root.contains(diagram) || diagram.dataset.mermaid !== "pending") continue;
-                diagram.dataset.mermaid = "rendering";
-                // A themed re-render still shows the old SVG, so its source comes from the cache.
-                const source =
-                    (diagram.firstElementChild && sources.get(diagram)) ??
-                    diagram.textContent ??
-                    "";
-                applyTheme(diagram);
-                void mermaid.render(`dooc-mermaid-${++nextId}`, source).then(
-                    ({ svg }) => {
-                        if (!root.contains(diagram)) return;
-                        diagram.innerHTML = svg;
-                        sources.set(diagram, source);
-                        diagram.dataset.mermaid = "ready";
-                    },
-                    (error: unknown) => {
-                        if (!root.contains(diagram)) return;
-                        diagram.dataset.mermaid = "error";
-                        diagram.textContent = `${source}\n\n${error instanceof Error ? error.message : String(error)}`;
-                        diagram.setAttribute("role", "status");
-                    },
-                );
+                void renderMermaid(root, diagram);
             }
         },
         { rootMargin: "200px" },

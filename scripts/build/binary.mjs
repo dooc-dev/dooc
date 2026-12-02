@@ -29,6 +29,7 @@ const assets = [
     "code-worker.global.js",
     "plugins.global.js",
     "subformats.global.js",
+    "scalar.js",
 ];
 const files = [
     ...assets.map((name) => resolve("dist", name.startsWith("fonts/") ? `server/${name}` : name)),

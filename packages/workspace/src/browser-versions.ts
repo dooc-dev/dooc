@@ -29,6 +29,7 @@ export const createBrowserVersions = (
     let cached: DocumentRevision[] = [];
     const revisionVersions = new Map<string, string>();
     const snapshot = async (revision: string): Promise<string> => {
+        if (!/^[a-f\d]{40}$/.test(revision)) throw new Error("Invalid document revision");
         const destination = `${temporary}/${revision}`;
         if (fs.existsSync(`${destination}/${name}`)) return projectRoot(`${destination}/${name}`);
         const files: FileSnapshot = new Map();
@@ -148,6 +149,7 @@ export const createBrowserVersions = (
             fs.existsSync(`${repository}/.git`) ||
             (fs.existsSync(`${root}/${name}`) && !!readManifest(root, name).version),
         list,
+        openCommit: snapshot,
         async versionAt(revision: string): Promise<string | undefined> {
             const rows = await list();
             return (

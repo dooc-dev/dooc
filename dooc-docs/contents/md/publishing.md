@@ -53,6 +53,8 @@ Reader HTML accepts `--download easy|normal|block`. This replaces `--easy-downlo
 | `easy` | Offer HTML and Markdown downloads for each Markdown page and original files for resources and records |
 | `block` | Hide download links, suppress context menus, save/print shortcuts and media dragging, hide printed content and request media controls without a download button |
 
+A page saved as HTML opens offline with the reader’s typography, layout, colors and embedded local figures. The file contains the selected article and leaves out both sidebars. The download keeps the active preview theme and reader font.
+
 `block` also restricts embedded HTML frames, prevents pointer interaction inside script-free SVG frames and requests a hidden PDF toolbar. Reading navigation and code-copy controls remain available. Browser menus, native PDF viewers, external destinations and developer tools can still save content. The HTML already contains the material required to display it. For managed Chrome, [DownloadRestrictions](https://support.google.com/chrome/a/answer/7579271?hl=en) and [AllowFileSelectionDialogs](https://chromeenterprise.google/policies/allow-file-selection-dialogs/) are administrator policies; a dooc build cannot set them. ZIP output rejects `--download` because it does not run the reader's controls.
 
 ## Integrate a service or agent

@@ -824,7 +824,16 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
                 return url;
             },
         });
-        for (const url of assets.keys()) expect(output).toContain(`"${url}"`);
+        const entryScripts = [...assets].filter(
+            ([url]) => url.endsWith(".js") && output.includes(`"${url}"`),
+        );
+        for (const url of assets.keys()) {
+            const reference = `"${url}"`;
+            expect(
+                output.includes(reference) || entryScripts.some(([, js]) => js.includes(reference)),
+                url,
+            ).toBe(true);
+        }
         expect([...assets.values()]).toContain(graph);
         expect(
             [...assets].some(
