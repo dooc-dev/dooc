@@ -1035,33 +1035,39 @@ for (const product of ["editor", "reader", "static"]) {
         };
         if (product !== "reader") {
             const trigger = header.getByRole("button", { name: "Download page" });
-            await trigger.focus();
-            await page.keyboard.press("Enter");
-            await header.getByRole("link", { name: "HTML (.html)" }).waitFor();
-            const tiles = await header
-                .locator(".page-download-options a[download]")
-                .evaluateAll((links) =>
-                    links.map((link) => {
-                        const { width, height, left, top } = link.getBoundingClientRect();
-                        return {
-                            width,
-                            height,
-                            left,
-                            top,
-                            mark: !!link.querySelector("svg[aria-hidden=true]"),
-                        };
-                    }),
-                );
-            assert.equal(tiles.length, 2);
-            for (const tile of tiles)
-                assert.ok(tile.mark && tile.width >= 44 && tile.width === tile.height);
-            assert.ok(
-                tiles[0].width === tiles[1].width &&
-                    tiles[0].top === tiles[1].top &&
-                    tiles[0].left < tiles[1].left,
+            const formats = header.locator(".page-download-options");
+            const htmlLink = header.getByRole("link", { name: "HTML (.html)" });
+            await trigger.hover();
+            await htmlLink.waitFor();
+            await formats.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+            const origin = await trigger.boundingBox();
+            const tiles = await formats.locator("a[download]").evaluateAll((links) =>
+                links.map((link) => {
+                    const { width, height, left, top } = link.getBoundingClientRect();
+                    const icon = link.querySelector("svg").getBoundingClientRect();
+                    return { width, height, left, top, icon: icon.width };
+                }),
             );
+            assert.equal(tiles.length, 2);
+            for (const [index, tile] of tiles.entries()) {
+                assert.equal(tile.width, origin.width);
+                assert.equal(tile.height, origin.height);
+                assert.equal(tile.top, origin.y);
+                assert.equal(tile.left, origin.x + origin.width * (index + 1));
+                assert.equal(tile.icon, 16);
+            }
+            await header.getByRole("link", { name: "Markdown (.md)" }).hover();
+            assert.equal(await trigger.getAttribute("aria-expanded"), "true");
+            await page.mouse.move(origin.x, origin.y + origin.height + 32);
+            await formats.waitFor({ state: "hidden" });
+            await header.locator(".toc-current").focus();
+            await page.keyboard.press("Tab");
+            await htmlLink.waitFor();
+            await page.keyboard.press("Tab");
+            assert.equal(await htmlLink.evaluate((el) => el === document.activeElement), true);
             await page.keyboard.press("Escape");
             assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
+            await formats.waitFor({ state: "hidden" });
             const download = await downloadPage(header, "Markdown (.md)");
             assert.equal(download.suggestedFilename(), "guide.md");
             assert.equal(readFileSync(await download.path(), "utf8"), markdown);

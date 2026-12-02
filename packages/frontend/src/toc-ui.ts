@@ -56,19 +56,76 @@ export function mountToc(doc: Document): () => void {
             mounted.set(toolbar, state);
             const download = controls.querySelector<HTMLElement>(".page-download");
             const trigger = download?.querySelector("button");
-            const formats = download?.querySelector<HTMLElement>("[popover]");
-            if (trigger && formats) {
-                trigger.popoverTargetElement = formats;
-                formats.addEventListener(
-                    "beforetoggle",
+            const formats = download?.querySelector<HTMLElement>(".page-download-options");
+            if (download && trigger && formats) {
+                formats.id = `page-formats-${++sequence}`;
+                trigger.setAttribute("aria-controls", formats.id);
+                const show = (open: boolean) => {
+                    formats.inert = !open;
+                    trigger.setAttribute("aria-expanded", String(open));
+                };
+                const dismiss = () => {
+                    if (formats.contains(doc.activeElement)) trigger.focus({ preventScroll: true });
+                    show(false);
+                };
+                trigger.addEventListener(
+                    "pointerenter",
                     (event) => {
-                        if ((event as ToggleEvent).newState !== "open") return;
-                        const rect = trigger.getBoundingClientRect();
-                        formats.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - 156))}px`;
-                        formats.style.top = `${rect.bottom + 4}px`;
+                        if (event.pointerType === "mouse") show(true);
                     },
                     options,
                 );
+                trigger.addEventListener(
+                    "focus",
+                    () => {
+                        if (trigger.matches(":focus-visible")) show(true);
+                    },
+                    options,
+                );
+                trigger.addEventListener(
+                    "click",
+                    (event) => {
+                        show(
+                            event instanceof PointerEvent && event.pointerType === "touch"
+                                ? formats.inert
+                                : true,
+                        );
+                    },
+                    options,
+                );
+                download.addEventListener(
+                    "pointerleave",
+                    (event) => {
+                        if (
+                            event.pointerType === "mouse" &&
+                            !download.querySelector(":focus-visible")
+                        )
+                            show(false);
+                    },
+                    options,
+                );
+                download.addEventListener(
+                    "focusout",
+                    (event) => {
+                        if (!download.contains(event.relatedTarget as Node | null)) show(false);
+                    },
+                    options,
+                );
+                doc.addEventListener(
+                    "keydown",
+                    (event) => {
+                        if (event.key === "Escape" && !formats.inert) dismiss();
+                    },
+                    options,
+                );
+                doc.addEventListener(
+                    "pointerdown",
+                    (event) => {
+                        if (!formats.inert && !download.contains(event.target as Node)) show(false);
+                    },
+                    options,
+                );
+                download.addEventListener("docs:downloaded", dismiss, options);
             }
             const nav = controls.querySelector<HTMLElement>(".in-toc");
             const button = nav?.querySelector<HTMLButtonElement>(".toc-current");

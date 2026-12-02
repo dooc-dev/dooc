@@ -78,7 +78,7 @@ Keep search, file sizes, path copying, file opening, selection, drag moves, hist
 
 Use **Preview theme** in a preview pane to choose Auto, Light or Dark for that pane. **Reader font** changes the reading font; **Editor font** in the editor header's settings changes the source font. Font choices stay with the browser tab.
 
-Use **Download page** in that row, then choose the **HTML** shield or the **Markdown** mark to save the current page. HTML opens as a standalone reading copy with local embeds. Markdown preserves the saved source. Save edits first to include them in either download.
+Hover, focus or tap **Download page** in that row. The **HTML** shield and **Markdown** mark appear to its right. Choose one to save the current page. HTML opens as a standalone reading copy with local embeds. Markdown preserves the saved source. Save edits first to include them in either download.
 
 The outline stays compact in narrow and split panes. Use the arrow beside a heading to fold its section, including lower-level headings and their content, up to the next heading at the same or a higher level. Source-editor heading arrows use the same hierarchy. Selecting a folded heading in the outline reveals it.
 

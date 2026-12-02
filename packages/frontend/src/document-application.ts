@@ -1275,15 +1275,9 @@ body.edit :is(#sidebar, #panel, .resources-pane, .subformat-toast, .app-dialog, 
 .preview-pane { background: var(--c-bg0); color: var(--c-fg); }
 .theme-picker { position: fixed; margin: 0; padding: 5px; width: 148px; border: 1px solid var(--c-line);
   border-radius: 6px; background: var(--c-bg1); color: var(--c-fg); box-shadow: 0 8px 24px var(--c-shadow); }
-.theme-picker :is(button, a[download]) { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px;
+.theme-picker button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px;
   border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 12px; text-align: left; text-decoration: none; cursor: pointer; }
-.theme-picker :is(button, a[download]):is(:hover, :focus-visible) { background: var(--c-raised); }
-.page-download-options:popover-open { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-.page-download-options a[download] { grid-row: 1; aspect-ratio: 1; flex-direction: column; justify-content: center;
-  gap: 4px; padding: 0; border: 1px solid var(--c-line); font: 500 11px/1.2 var(--font-sans); }
-.page-download-options a[download]:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
-.page-download-options > .resource-download-status { grid-column: 1 / -1; }
-.page-download-options > .resource-download-status:empty { display: none; }
+.theme-picker button:is(:hover, :focus-visible) { background: var(--c-raised); }
 .theme-picker [aria-checked="true"]::after { content: "✓"; margin-left: auto; color: var(--c-accent); }
 .font-control:focus:not(:focus-visible), .font-picker button:focus:not(:focus-visible) { outline: none; }
 .font-control:focus-visible, .font-picker button:focus-visible { outline: 1px solid var(--c-accent); outline-offset: 1px; }
@@ -1308,6 +1302,15 @@ main:has(> .subformat-page [data-subformat-page]) > .page-actions { float: right
   padding: 0; color: var(--c-fg-faint); background: none; border: none; border-radius: 5px; cursor: pointer;
   transition: color 120ms ease, background 120ms ease; }
 .pbtn:hover, .pbtn:focus-visible, #gear.open > .pbtn { color: var(--c-fg); background: var(--c-raised); }
+.page-download, .page-download-options { display: flex; align-items: center; flex: none; }
+.page-download-options { position: relative; }
+.page-download-options[inert] { visibility: hidden; opacity: 0; transform: translateX(-12px); }
+@media (prefers-reduced-motion: no-preference) {
+  .page-download-options { transition: opacity 130ms ease-out, transform 160ms cubic-bezier(.2,.8,.2,1), visibility 160ms; }
+}
+.page-download .pbtn:focus-visible { outline: 1px solid var(--c-accent); outline-offset: -2px; }
+.page-download-options > .resource-download-status { position: absolute; top: 100%; left: 0; width: max-content; padding: 2px 4px; background: var(--c-bg0); }
+.page-download-options > .resource-download-status:empty { display: none; }
 * { box-sizing: border-box; }
 ${SCROLLBAR_CSS}
 input[type="checkbox"] { appearance: none; position: relative; display: inline-block; flex: none; width: 15px; height: 15px; margin: 0; vertical-align: middle; border: 1px solid var(--c-fg-muted); border-radius: 4px; background: transparent; cursor: pointer; }

@@ -89,9 +89,10 @@ export const mountResourceDownloads = (
                 ? event.target.closest<HTMLAnchorElement>("a[data-resource-download]")
                 : null;
         if (!link) return;
-        const formats = link.closest<HTMLElement>(".page-download-options");
+        const closeFormats = () =>
+            link.closest(".page-download")?.dispatchEvent(new Event("docs:downloaded"));
         if (!/^https?:/.test(link.href)) {
-            formats?.hidePopover();
+            closeFormats();
             return;
         }
         event.preventDefault();
@@ -137,7 +138,7 @@ export const mountResourceDownloads = (
             download.remove();
             setTimeout(() => URL.revokeObjectURL(url), 60000);
             status.textContent = "";
-            formats?.hidePopover();
+            closeFormats();
         } catch {
             status.textContent = translate("Download failed. Retry.");
         } finally {
