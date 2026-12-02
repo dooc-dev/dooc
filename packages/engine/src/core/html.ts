@@ -462,6 +462,11 @@ export const termsHtml = (
 
 const DOWNLOAD_ICON =
     '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>';
+const HTML5_BADGE =
+    '<svg viewBox="0 0 512 512" width="32" height="28" aria-hidden="true"><metadata>HTML5 Logo by W3C (https://www.w3.org/html/logo/), CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/).</metadata><path fill="#e34f26" d="M71 460 30 0h451l-41 460-185 52z"/><path fill="#ef652a" d="m256 472 149-41 35-394H256z"/><path fill="#ebebeb" d="M256 208h-75l-5-58h80V94H114l15 171h127zm0 147-64-17-4-45h-56l7 89 116 32h1z"/><path fill="#fff" d="M255 208v57h70l-7 73-63 17v59l116-32 16-174zm0-114v56h137l5-56z"/></svg>';
+// The Markdown Mark by Dustin Curtis, https://github.com/dcurtis/markdown-mark.
+const MARKDOWN_MARK =
+    '<svg viewBox="0 0 208 128" width="32" height="28" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="198" height="118" rx="10" fill="none" stroke="currentColor" stroke-width="10"/><path d="M30 98V30h20l20 25 20-25h20v68H90V59L70 84 50 59v39zm125 0-30-33h20V30h20v35h20z"/></svg>';
 
 export const resourceDownloadHtml = (file: string, href: string): string =>
     `<a class="resource-download" href="${escapeHtml(href)}" download="${escapeHtml(textfileName(file))}" data-resource-download title="${escapeHtml(`Download ${textfileName(file)}`)}" aria-label="${escapeHtml(`Download ${textfileName(file)}`)}">${DOWNLOAD_ICON}</a>`;
@@ -474,7 +479,10 @@ const pageDownloadPicker = ({
     href,
     htmlHref,
 }: NonNullable<RenderCtx["pageDownload"]>): string =>
-    `<div class="page-download"><button class="pbtn" type="button" title="Download page" aria-label="Download page" data-i18n-title="Download page" data-i18n-aria-label="Download page">${DOWNLOAD_ICON}</button><div class="page-download-options theme-picker" popover><a href="${escapeHtml(htmlHref)}" download="${escapeHtml(pageHtmlFilename(file))}" data-resource-download>HTML (.html)</a><a href="${escapeHtml(href)}" download="${escapeHtml(textfileName(file))}" data-resource-download>Markdown (.md)</a></div></div>`;
+    `<div class="page-download"><button class="pbtn" type="button" title="Download page" aria-label="Download page" data-i18n-title="Download page" data-i18n-aria-label="Download page">${DOWNLOAD_ICON}</button><div class="page-download-options theme-picker" popover>
+<a href="${escapeHtml(htmlHref)}" download="${escapeHtml(pageHtmlFilename(file))}" data-resource-download aria-label="HTML (.html)" title="HTML (.html)">${HTML5_BADGE}HTML</a>
+<a href="${escapeHtml(href)}" download="${escapeHtml(textfileName(file))}" data-resource-download aria-label="Markdown (.md)" title="Markdown (.md)">${MARKDOWN_MARK}Markdown</a>
+</div></div>`;
 
 export const subformatTableHtml = (collection: SubformatCollection, label: string): string =>
     `<div class="subformat-table" tabindex="0" role="region" aria-label="${escapeHtml(label)}"><table><thead><tr><th scope="col" data-i18n="File name">File name</th>${collection.fields.map((field) => `<th scope="col">${escapeHtml(field.title)}</th>`).join("")}</tr></thead><tbody>${collection.records.map((record, index) => `<tr data-record-file="${escapeHtml(record.file)}"><th scope="row"><button type="button" data-subformat-record="${index}" aria-haspopup="dialog" title="${escapeHtml(record.file)}">${escapeHtml(textfileName(record.file))}</button></th>${collection.fields.map((field) => `<td><span>${Object.hasOwn(record.data, field.name) ? escapeHtml(typeof record.data[field.name] === "object" ? JSON.stringify(record.data[field.name]) : String(record.data[field.name])) : ""}</span></td>`).join("")}</tr>`).join("")}</tbody></table></div>${collection.records.length ? "" : '<p data-i18n="No results">No results</p>'}`;

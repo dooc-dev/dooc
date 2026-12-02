@@ -262,6 +262,27 @@ export async function testLlmChat(page, url, browserFiles) {
         .locator("#sidebar, main")
         .locator('.llm-trigger, [aria-controls="llm-chat"], a[href$="/_llm"]');
     assert.equal(await outsideLaunchers.count(), 0);
+    const lines = page.locator("#panel #cm .cm-line");
+    const sectionLines = lines.filter({ has: page.locator(".llm-trigger") });
+    await sectionLines.filter({ hasText: "Appendix" }).waitFor();
+    assert.deepEqual(
+        (await sectionLines.allTextContents()).map((text) => text.trim()),
+        ["# Guide", "## Section", "## Next", "Appendix"],
+    );
+    for (const text of ["### Child", "- Parent item", "```md"]) {
+        const line = lines.filter({ hasText: text });
+        await line.locator(".cm-inline-fold").click();
+        assert.equal(await line.locator(".llm-trigger").count(), 0);
+        await line.locator('.cm-inline-fold[aria-expanded="false"]').click();
+    }
+    const guide = lines.filter({ hasText: /^# Guide$/ });
+    const appendix = lines.filter({ hasText: /^Appendix$/ });
+    await appendix.locator(".cm-inline-fold").click();
+    await guide.locator(".cm-inline-fold").click();
+    assert.deepEqual(await sectionLines.allTextContents(), ["# Guide"]);
+    assert.equal(await guide.locator(".llm-trigger").count(), 1);
+    await guide.locator(".cm-inline-fold").click();
+    await appendix.locator('.cm-inline-fold[aria-expanded="false"]').click();
     await page.locator("#split-preview").click();
     await page.waitForSelector("#preview-panes.split");
     assert.equal(await outsideLaunchers.count(), 0);
@@ -648,7 +669,7 @@ export async function testLlmChat(page, url, browserFiles) {
 
     await panel.locator("[data-new]").click();
     await page.locator("#cm .cm-inline-fold").first().click();
-    await page.locator("#cm .llm-fold-tools .llm-trigger").first().click();
+    await guide.locator(".llm-trigger").click();
     await message.fill("Explain the folded source");
     await send.click();
     await page.waitForFunction(() => document.querySelectorAll(".llm-message").length === 2);

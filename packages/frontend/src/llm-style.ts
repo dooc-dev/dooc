@@ -70,8 +70,6 @@ body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min
 .llm-trigger svg { width: 16px; height: 16px; }
 .llm-trigger:hover { color: var(--doc-accent, var(--c-accent)); background: var(--c-raised); }
 .llm-trigger:focus-visible { outline: 1px solid var(--c-fg-muted); outline-offset: 1px; }
-.llm-fold-tools { display: inline-flex; align-items: center; }
-.llm-fold-tools .llm-trigger { margin-left: 0; }
 @media (hover: hover) {
   .llm-trigger { opacity: 0; }
   .cm-line:is(:hover, :focus-within) .llm-trigger, .llm-trigger:focus-visible { opacity: 1; }

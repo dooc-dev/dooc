@@ -181,7 +181,7 @@ for (const runtime of ["node", "web"])
         );
         writeFileSync(
             join(project, "home.md"),
-            "# Guide\n\nOriginal paragraph.\n\n## Section\nSection body.\n### Child\nChild body.\n## Next\nExcluded sibling.\n",
+            "# Guide\n\nOriginal paragraph.\n\n## Section\nSection body.\n### Child\nChild body.\n## Next\nExcluded sibling.\n\n- Parent item\n  - Nested item\n\n```md\n# Example inside code\n```\n\nAppendix\n-------\nNotes.\n",
         );
         writeFileSync(
             join(project, "assets/info.svg"),
@@ -1038,6 +1038,28 @@ for (const product of ["editor", "reader", "static"]) {
             await trigger.focus();
             await page.keyboard.press("Enter");
             await header.getByRole("link", { name: "HTML (.html)" }).waitFor();
+            const tiles = await header
+                .locator(".page-download-options a[download]")
+                .evaluateAll((links) =>
+                    links.map((link) => {
+                        const { width, height, left, top } = link.getBoundingClientRect();
+                        return {
+                            width,
+                            height,
+                            left,
+                            top,
+                            mark: !!link.querySelector("svg[aria-hidden=true]"),
+                        };
+                    }),
+                );
+            assert.equal(tiles.length, 2);
+            for (const tile of tiles)
+                assert.ok(tile.mark && tile.width >= 44 && tile.width === tile.height);
+            assert.ok(
+                tiles[0].width === tiles[1].width &&
+                    tiles[0].top === tiles[1].top &&
+                    tiles[0].left < tiles[1].left,
+            );
             await page.keyboard.press("Escape");
             assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
             const download = await downloadPage(header, "Markdown (.md)");

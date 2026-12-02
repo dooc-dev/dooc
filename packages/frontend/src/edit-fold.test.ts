@@ -50,11 +50,15 @@ describe("inline fold buttons", () => {
                 extensions: [markdown(), editorSetup],
             }),
         );
-        expect(buttons(state)).toEqual([state.doc.line(1).to, state.doc.line(5).to]);
+        expect(buttons(state)).toEqual([
+            state.doc.line(1).to,
+            state.doc.line(1).to,
+            state.doc.line(5).to,
+        ]);
         const range = foldable(state, 0, state.doc.line(1).to);
         if (!range) throw new Error("Expected heading fold range");
         state = state.update({ effects: foldEffect.of(range) }).state;
-        expect(buttons(state)).not.toContain(state.doc.line(1).to);
+        expect(buttons(state).filter((pos) => pos === state.doc.line(1).to)).toHaveLength(1);
     });
     it("does not add controls to plain paragraphs", () => {
         const state = EditorState.create({

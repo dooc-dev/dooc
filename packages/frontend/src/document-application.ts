@@ -1278,6 +1278,12 @@ body.edit :is(#sidebar, #panel, .resources-pane, .subformat-toast, .app-dialog, 
 .theme-picker :is(button, a[download]) { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px;
   border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 12px; text-align: left; text-decoration: none; cursor: pointer; }
 .theme-picker :is(button, a[download]):is(:hover, :focus-visible) { background: var(--c-raised); }
+.page-download-options:popover-open { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.page-download-options a[download] { grid-row: 1; aspect-ratio: 1; flex-direction: column; justify-content: center;
+  gap: 4px; padding: 0; border: 1px solid var(--c-line); font: 500 11px/1.2 var(--font-sans); }
+.page-download-options a[download]:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+.page-download-options > .resource-download-status { grid-column: 1 / -1; }
+.page-download-options > .resource-download-status:empty { display: none; }
 .theme-picker [aria-checked="true"]::after { content: "✓"; margin-left: auto; color: var(--c-accent); }
 .font-control:focus:not(:focus-visible), .font-picker button:focus:not(:focus-visible) { outline: none; }
 .font-control:focus-visible, .font-picker button:focus-visible { outline: 1px solid var(--c-accent); outline-offset: 1px; }

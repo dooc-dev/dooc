@@ -10,40 +10,30 @@ import {
 import { t } from "./i18n.js";
 import { llmButton } from "./llm-ui.js";
 
-const foldTools = (
-    view: EditorView,
-    fold: HTMLButtonElement,
-    range?: { from: number; to: number },
-): HTMLElement => {
-    const tools = document.createElement("span");
-    tools.className = "llm-fold-tools";
-    const ask = llmButton();
-    ask.addEventListener("mousedown", (event) => event.preventDefault());
-    ask.onclick = (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        let selected = range;
-        if (!selected) {
-            const pos = view.posAtDOM(tools);
-            foldedRanges(view.state).between(pos, pos, (from, to) => {
-                selected = { from, to };
-            });
-        }
-        if (selected)
+class SectionAgentButton extends WidgetType {
+    constructor(
+        readonly from: number,
+        readonly to: number,
+    ) {
+        super();
+    }
+    override eq(other: SectionAgentButton): boolean {
+        return this.from === other.from && this.to === other.to;
+    }
+    toDOM(view: EditorView): HTMLElement {
+        const ask = llmButton();
+        ask.addEventListener("mousedown", (event) => event.preventDefault());
+        ask.onclick = (event) => {
+            event.stopPropagation();
             document.dispatchEvent(
                 new CustomEvent("docs:llm-fold", {
-                    detail: {
-                        view,
-                        from: view.state.doc.lineAt(selected.from).from,
-                        to: selected.to,
-                        anchor: ask,
-                    },
+                    detail: { view, from: this.from, to: this.to, anchor: ask },
                 }),
             );
-    };
-    tools.append(fold, ask);
-    return tools;
-};
+        };
+        return ask;
+    }
+}
 
 export const createFoldButton = (folded: boolean): HTMLButtonElement => {
     const button = document.createElement("button");
@@ -61,12 +51,12 @@ export const createFoldButton = (folded: boolean): HTMLButtonElement => {
 };
 
 export const foldPlaceholder = (
-    view: EditorView,
+    _view: EditorView,
     onclick: (event: MouseEvent) => void,
 ): HTMLElement => {
     const button = createFoldButton(true);
     button.addEventListener("click", onclick);
-    return foldTools(view, button);
+    return button;
 };
 
 class FoldButton extends WidgetType {
@@ -90,7 +80,7 @@ class FoldButton extends WidgetType {
             });
             view.focus();
         });
-        return foldTools(view, button, { from: this.from, to: this.to });
+        return button;
     }
     override ignoreEvent(): boolean {
         return true;
@@ -101,6 +91,7 @@ export const inlineFoldMarkers = (
     view: Pick<EditorView, "state" | "visibleRanges">,
 ): DecorationSet => {
     const decorations = [];
+    const documentNode = syntaxTree(view.state).topNode;
     let lastLine = -1;
     for (const visible of view.visibleRanges) {
         for (let pos = visible.from; pos <= visible.to; ) {
@@ -116,9 +107,23 @@ export const inlineFoldMarkers = (
                     decorations.push(
                         Decoration.widget({
                             widget: new FoldButton(range.from, range.to),
-                            side: 1,
+                            side: 2,
                         }).range(line.to),
                     );
+                if (range?.from === line.to) {
+                    const block = documentNode.childAfter(line.from);
+                    if (
+                        block &&
+                        view.state.doc.lineAt(block.from).number === line.number &&
+                        /^(?:ATX|Setext)Heading[12]$/.test(block.name)
+                    )
+                        decorations.push(
+                            Decoration.widget({
+                                widget: new SectionAgentButton(line.from, range.to),
+                                side: 1,
+                            }).range(line.to),
+                        );
+                }
                 lastLine = line.from;
             }
             pos = line.to + 1;

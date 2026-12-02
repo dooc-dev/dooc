@@ -20,7 +20,7 @@ Existing enabled built-in connections from the old tab cache migrate once, prese
 
 Use `/file` and `$skill` in the message to include files and project skills. Use `@L` references for lines from the open editor, including unsaved changes. Expand a context item to inspect its text; remove its reference from the message to exclude it.
 
-In the right source editor, hover a foldable heading or code block, or tab to its **Open section agent** button. It opens a floating conversation for that section, even when the source is folded. A heading includes its descendants through the next heading of the same or higher level. An SVG or icon resource supplies its source text. Binary files cannot be attached as text.
+In the right source sidebar, hover a top-level Markdown H1 or H2 with content, or tab to its **Open section agent** button. The conversation includes that heading, its text and its subsections up to the next heading of the same or higher level. The button also works when the heading is folded. Use **Open chat** in the sidebar header for the current document. An SVG or icon resource supplies its source text. Binary files cannot be attached as text.
 
 The conversation's top bar shows its file path and line range. Drag this bar to move it, including on touch screens. With the bar focused, arrow keys move it; Shift moves it further. The card stays inside the visible viewport. There is no dimmed or blurred backdrop, and the rest of the page remains usable. **Move to sidebar** in the upper-right corner moves the same conversation to the right sidebar, preserving messages and the draft. **Send** stays in the lower-right corner. **Close** or Escape hides the conversation without clearing it.
 
