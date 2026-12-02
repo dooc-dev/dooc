@@ -144,7 +144,13 @@ export const embedBundleUrls = async (
             const { data, type } = source;
             let output = data;
             if (type === "text/html" || type === "image/svg+xml")
-                output = Buffer.from(await markup(decode(data), key));
+                output = Buffer.from(
+                    await markup(
+                        decode(data),
+                        key,
+                        url.protocol === "bundle:" && type === "text/html",
+                    ),
+                );
             else if (type === "text/css" && stylesheet)
                 output = Buffer.from(await css(decode(data), key));
             const asset = { data: output, type };
@@ -238,7 +244,11 @@ export const embedBundleUrls = async (
         }
         return candidates.join(", ");
     };
-    const markup = async (source: string, base: string): Promise<string> => {
+    const markup = async (
+        source: string,
+        base: string,
+        allowInlineScripts = false,
+    ): Promise<string> => {
         const tree = parseFragment(source);
         const walk = async (parent: Html.ParentNode): Promise<void> => {
             for (const node of [...parent.childNodes]) {
@@ -247,7 +257,9 @@ export const embedBundleUrls = async (
                 const href = attr("href");
                 if (node.tagName === "base" && href) base = keyOf(href, base).href;
                 if (
-                    ["script", "base"].includes(node.tagName) ||
+                    (node.tagName === "script" &&
+                        (!allowInlineScripts || attr("src") !== undefined)) ||
+                    node.tagName === "base" ||
                     (node.tagName === "meta" && attr("http-equiv"))
                 ) {
                     parent.childNodes.splice(parent.childNodes.indexOf(node), 1);
@@ -255,7 +267,7 @@ export const embedBundleUrls = async (
                 }
                 node.attrs = node.attrs.filter(
                     (item) =>
-                        !/^on/i.test(item.name) &&
+                        (allowInlineScripts || !/^on/i.test(item.name)) &&
                         ![
                             "ping",
                             "integrity",
@@ -271,7 +283,8 @@ export const embedBundleUrls = async (
                 }
                 for (const item of node.attrs) {
                     if (item.name === "style") item.value = await css(item.value, base);
-                    else if (item.name === "srcdoc") item.value = await markup(item.value, base);
+                    else if (item.name === "srcdoc")
+                        item.value = await markup(item.value, base, allowInlineScripts);
                     else if (item.name === "srcset" || item.name === "imagesrcset")
                         item.value = await srcset(item.value, base);
                     else if (
@@ -289,7 +302,10 @@ export const embedBundleUrls = async (
                     for (const child of node.childNodes)
                         if ("value" in child) child.value = await css(child.value, base);
                 }
-                if (node.tagName === "iframe") node.attrs.push({ name: "sandbox", value: "" });
+                if (node.tagName === "iframe" && !allowInlineScripts) {
+                    node.attrs = node.attrs.filter((item) => item.name !== "sandbox");
+                    node.attrs.push({ name: "sandbox", value: "" });
+                }
                 await walk("content" in node ? (node as Html.Template).content : node);
             }
         };

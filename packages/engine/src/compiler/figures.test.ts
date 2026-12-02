@@ -34,16 +34,21 @@ describe("loadFigures", () => {
         }
     });
 
-    it("rejects html fragments with a missing meta comment / a script", () => {
+    it("requires HTML figure metadata and preserves authored JavaScript during theming", () => {
         const dir = mkdtempSync(join(tmpdir(), "docs-figs-html-"));
         writeFileSync(join(dir, "nometa.html"), "<div>x</div>");
+        const script =
+            '<script>document.querySelector("output").textContent = "background:#fff; var(--doc-fg)";</script>';
         writeFileSync(
             join(dir, "scripted.html"),
-            "<!--fig\ntitle: Fig.scripted\n-->\n<div><script>alert(1)</script></div>",
+            `<!--fig\ntitle: Fig.scripted\n-->\n<output style="background:#fff;" onclick="this.value = 'background:#fff;'"></output>${script}`,
         );
-        const { errors } = loadFigures(dir);
-        expect(errors.some((e) => e.includes("meta comment is required"))).toBe(true);
-        expect(errors.some((e) => e.includes("<script> is not allowed"))).toBe(true);
+        const { figures, errors } = loadFigures(dir);
+        expect(errors).toEqual([expect.stringContaining("nometa.html: a <!--fig")]);
+        const markup = figures.find((figure) => figure.name === "scripted")?.markup;
+        expect(markup).toContain(script);
+        expect(markup).toContain(`onclick="this.value = 'background:#fff;'"`);
+        expect(markup).toContain('style="background:var(--doc-panel, #ffffff);"');
     });
 
     it("rejects missing xmlns / viewBox and var without a fallback", () => {

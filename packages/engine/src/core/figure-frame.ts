@@ -1,16 +1,5 @@
-// Body-text figures (svg / html in figures/) are rendered confined in a sandboxed iframe
-// (srcdoc): the figure's <style> doesn't leak into the page and the page's CSS doesn't reach the
-// figure (full isolation). Rasters are fine as plain <img>.
-//   - Theme: the parent's CSS variables don't reach the iframe, so the theme is passed via the
-//     srcdoc's <html data-doc-theme> (the FIGURE_THEME_STYLE already embedded in the figure looks
-//     at `[data-doc-theme] [data-doc-figure]`). mountFigureFrames follows the parent's theme
-//     switches by rewriting the srcdoc. "auto" = left to prefers-color-scheme inside the figure
-//     (so it still follows the OS even in consumers without scripts).
-//   - Height: svg height is determined by the viewBox ratio (aspect-ratio), so no script is
-//     needed (sandbox="" = everything forbidden). html depends on its content, so a script that
-//     only postMessages the height to the parent is added (sandbox="allow-scripts" only; no
-//     allow-same-origin = treated as a separate origin, so it can't reach the parent's DOM /
-//     cookies. The figure's own <script> is forbidden by the compiler).
+// HTML figures run authored scripts in an opaque-origin iframe and exchange height and theme
+// messages with the reader. Script-free SVG frames use their viewBox ratio for sizing.
 import type { FigureEntry } from "./content-types.js";
 
 const esc = (s: string): string =>
@@ -21,17 +10,16 @@ const BASE_STYLE =
     'html{color-scheme:light dark}html[data-doc-theme="light"]{color-scheme:light}html[data-doc-theme="dark"]{color-scheme:dark}' +
     'body{font:14px/1.6 system-ui,-apple-system,"Segoe UI","Noto Sans JP",sans-serif}' +
     "body>svg{display:block;width:100%;height:100%}</style>";
-// html figures only: report the content height to the parent (the parent finds its own iframe
-// via event.source).
-const HEIGHT_SCRIPT =
+const FRAME_SCRIPT =
     '<script>(()=>{const s=()=>parent.postMessage({docFigureHeight:Math.ceil(document.body.scrollHeight)},"*");' +
+    'addEventListener("message",e=>{const t=e.data?.docFigureTheme;if(e.source===parent&&(t==="light"||t==="dark"))document.documentElement.dataset.docTheme=t});' +
     'document.documentElement.style.height="auto";document.body.style.height="auto";' +
     "new ResizeObserver(s).observe(document.body);s();})()</script>";
 
 export type FigureTheme = "auto" | "light" | "dark";
 
 export const figureSrcdoc = (fig: FigureEntry, theme: FigureTheme = "auto"): string =>
-    `<!doctype html><html data-doc-theme="${theme}"><head><meta charset="utf-8">${BASE_STYLE}</head><body>${fig.markup}${fig.kind === "html" ? HEIGHT_SCRIPT : ""}</body></html>`;
+    `<!doctype html><html data-doc-theme="${theme}"><head><meta charset="utf-8">${BASE_STYLE}</head><body>${fig.markup}${fig.kind === "html" ? FRAME_SCRIPT : ""}</body></html>`;
 
 /**
  * Display width of the svg root (width attribute, or the viewBox width if absent) and its aspect
@@ -77,10 +65,8 @@ export const figureFrameHtml = (fig: FigureEntry, cls = "fig-frame", label?: str
 };
 
 /**
- * Parent side of figure iframes: theme following (rewrites the srcdoc's data-doc-theme when
- * <html data-theme> or the OS setting changes) and applying html figure heights. Also works for
- * iframes inserted later (e.g. when edit swaps out the main content). Self-contained (it is
- * stringified with toString and embedded in the page) — do not reference outside identifiers.
+ * Synchronize the theme and height of current and newly inserted figures.
+ * This function is embedded in standalone pages via toString and must be self-contained.
  */
 export function mountFigureFrames(doc: Document): void {
     const SEL = "iframe[data-doc-figure-frame]";
@@ -93,7 +79,7 @@ export function mountFigureFrames(doc: Document): void {
             doc.documentElement.dataset.theme;
         return t === "light" || t === "dark" ? t : media.matches ? "dark" : "light";
     };
-    const apply = (f: Element): void => {
+    const apply = (f: HTMLIFrameElement): void => {
         if (!watched.has(f)) {
             watched.add(f);
             f.removeAttribute("data-theme-ready");
@@ -104,6 +90,11 @@ export function mountFigureFrames(doc: Document): void {
         }
         // Rewriting srcdoc during its initial load can leave the frame without layout.
         if (!loaded.has(f)) return;
+        if (f.dataset.docFigureFrame === "html") {
+            f.contentWindow?.postMessage({ docFigureTheme: theme(f) }, "*");
+            f.setAttribute("data-theme-ready", "true");
+            return;
+        }
         const src = f.getAttribute("srcdoc") ?? "";
         const next = src.replace(
             /^(<!doctype html><html data-doc-theme=")[a-z]+"/,
@@ -116,7 +107,7 @@ export function mountFigureFrames(doc: Document): void {
         } else f.setAttribute("data-theme-ready", "true");
     };
     const all = (): void => {
-        for (const f of doc.querySelectorAll(SEL)) apply(f);
+        for (const f of doc.querySelectorAll<HTMLIFrameElement>(SEL)) apply(f);
     };
     new MutationObserver((records) => {
         for (const r of records) {
@@ -126,8 +117,8 @@ export function mountFigureFrames(doc: Document): void {
             }
             for (const n of r.addedNodes) {
                 if (!(n instanceof Element)) continue;
-                if (n.matches(SEL)) apply(n);
-                for (const f of n.querySelectorAll(SEL)) apply(f);
+                if (n instanceof HTMLIFrameElement && n.matches(SEL)) apply(n);
+                for (const f of n.querySelectorAll<HTMLIFrameElement>(SEL)) apply(f);
             }
         }
     }).observe(doc.documentElement, {

@@ -498,14 +498,14 @@ it("captures HTML, CSS imports, responsive images, fonts and local asset depende
     );
     write(
         "files/html/local.html",
-        '<!--fig\ntitle: Local\n-->\n<img src="../../assets/local.png">',
+        '<!--fig\ntitle: Local\n-->\n<img src="../../assets/local.png"><output onclick="this.value++"></output><script>document.querySelector("output").value = 0</script>',
     );
     write("assets/local.png", Buffer.from([1, 2, 3]));
     write("files/example.css", '@import "https://example.com/code-example-only.css";');
     const files: Record<string, [string, string]> = {
         "https://example.com/page": [
             "text/html",
-            '<!doctype html><html><head><base href="https://assets.example/root/"><link rel="stylesheet" href="main.css"></head><body><h1>Captured page</h1><img src="picture.png" srcset="picture.png 1x, big.png 2x"><script src="app.js"></script><a href="details">Details</a></body></html>',
+            '<!doctype html><html><head><base href="https://assets.example/root/"><link rel="stylesheet" href="main.css"></head><body><h1 onclick="this.hidden=true">Captured page</h1><img src="picture.png" srcset="picture.png 1x, big.png 2x"><script src="app.js"></script><a href="details">Details</a></body></html>',
         ],
         "https://assets.example/root/main.css": [
             "text/css",
@@ -538,9 +538,11 @@ it("captures HTML, CSS imports, responsive images, fonts and local asset depende
     expect(page).toContain("data:image/png;base64,");
     expect(page).toContain('href="https://assets.example/root/details"');
     expect(page).not.toContain("<script");
-    expect(
-        entries.find((entry) => entry.name === "files/html/local.html")?.data.toString(),
-    ).toContain("data:image/png;base64,AQID");
+    expect(page).not.toContain("onclick");
+    const local = entries.find((entry) => entry.name === "files/html/local.html")?.data.toString();
+    expect(local).toContain("data:image/png;base64,AQID");
+    expect(local).toContain('onclick="this.value++"');
+    expect(local).toContain('<script>document.querySelector("output").value = 0</script>');
     for (const entry of entries) write(`rebuilt/${entry.name}`, entry.data);
     expect(compileSite(join(root, "rebuilt")).errors).toEqual([]);
 });

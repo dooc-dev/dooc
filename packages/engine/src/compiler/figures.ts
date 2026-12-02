@@ -1,3 +1,4 @@
+import { type DefaultTreeAdapterTypes as Html, parseFragment } from "parse5";
 import type { FigureEntry } from "../core/content-types.js";
 import { escapeHtml } from "../core/escape-html.js";
 import { extractMxfile, isDrawioSvg, normalizeDrawioSvg } from "./drawio.js";
@@ -6,7 +7,7 @@ import { dxfSvg } from "./dxf.js";
 //   - <name>.svg  : self-contained SVG (xmlns + viewBox + <title>Fig.<name></title> +
 //                   optional <desc>description</desc>)
 //   - <name>.html : self-contained HTML fragment (leading <!--fig title/desc --> meta comment,
-//                   styles such as CSS animations bundled in <style>, no scripts)
+//                   with its own styles and scripts)
 // Both use var(--doc-*, fallback) for colors (follows the theme + works standalone). Content
 // references them via `![alt text](figures/<file>)` (png / webp / jpeg become
 // data-URI <img>s).
@@ -62,6 +63,7 @@ export const figureUploadName = (raw: string): string | undefined => {
 };
 
 export type { FigureEntry } from "../core/content-types.js";
+type ParsedFigure = Omit<FigureEntry, "name" | "file"> & { styles?: string };
 
 const LIGHT_VARS =
     "--doc-bg:#ffffff;--doc-bg-2:#f6f8fb;--doc-bg-3:#eef2f7;--doc-panel:#ffffff;--doc-panel-2:#f1f5fa;--doc-rail:#f3f6fa;--doc-border:#dde3eb;--doc-border-2:#c4ccd8;--doc-fg:#000000;--doc-fg-2:#2a3140;--doc-fg-3:#5b6271;--doc-fg-4:#9099a8;--doc-accent:#1b4994;--doc-accent-2:#0277bd;--doc-accent-fg:#ffffff;--doc-ok:#1f7a32;--doc-ok-2:#2ea043;--doc-warn:#b97600;--doc-warn-2:#f59f00;--doc-danger:#b53030;--doc-danger-2:#f04848;--doc-info:#0277bd;--doc-info-2:#4a8bff;";
@@ -94,20 +96,44 @@ export const withSvgTheme = (markup: string): string => {
     return `${taggedHead}>${FIGURE_THEME_STYLE}${markup.slice(headEnd + 1)}`;
 };
 
-const withHtmlTheme = (markup: string): string => {
-    const themed = normalizeHardcodedSurfaces(markup);
-    if (themed.includes("data-doc-figure") || !themed.startsWith("<")) {
-        return themed;
+const withHtmlTheme = (markup: string): { markup: string; styles: string } => {
+    const scripts: { startOffset: number; endOffset: number }[] = [];
+    let themed = false;
+    const walk = (parent: Html.ParentNode): void => {
+        for (const node of parent.childNodes) {
+            if (!("tagName" in node)) continue;
+            if (node.attrs.some((attr) => attr.name === "data-doc-figure")) themed = true;
+            const location = node.sourceCodeLocation;
+            if (node.tagName === "script" && location) {
+                scripts.push(location);
+                continue;
+            }
+            for (const [name, range] of Object.entries(location?.attrs ?? {}))
+                if (name.startsWith("on") || name === "srcdoc") scripts.push(range);
+            walk("content" in node ? (node as Html.Template).content : node);
+        }
+    };
+    walk(parseFragment(markup, { sourceCodeLocationInfo: true }));
+    const styles: string[] = [];
+    const parts: string[] = [];
+    let offset = 0;
+    for (const { startOffset, endOffset } of scripts.sort(
+        (a, b) => a.startOffset - b.startOffset,
+    )) {
+        const content = normalizeHardcodedSurfaces(markup.slice(offset, startOffset));
+        styles.push(content);
+        parts.push(content, markup.slice(startOffset, endOffset));
+        offset = endOffset;
     }
-    // A fragment can start with <style>; keep the theme outside authored elements.
-    return `<div data-doc-figure="">${FIGURE_THEME_STYLE}${themed}</div>`;
+    const tail = normalizeHardcodedSurfaces(markup.slice(offset));
+    styles.push(tail);
+    markup = parts.join("") + tail;
+    if (!themed && markup.startsWith("<"))
+        markup = `<div data-doc-figure="">${FIGURE_THEME_STYLE}${markup}</div>`;
+    return { markup, styles: styles.join("\n") };
 };
 
-const parseSvg = (
-    file: string,
-    raw: string,
-    errors: string[],
-): Omit<FigureEntry, "name" | "file"> => {
+const parseSvg = (file: string, raw: string, errors: string[]): ParsedFigure => {
     const markup = withSvgTheme(normalizeHardcodedSurfaces(raw.trim()));
     if (!markup.startsWith("<svg") || !markup.endsWith("</svg>")) {
         errors.push(`${file}: a single root <svg>…</svg> is required`);
@@ -127,11 +153,7 @@ const parseSvg = (
     };
 };
 
-const parseHtml = (
-    file: string,
-    raw: string,
-    errors: string[],
-): Omit<FigureEntry, "name" | "file"> => {
+const parseHtml = (file: string, raw: string, errors: string[]): ParsedFigure => {
     const m = HTML_META_RE.exec(raw);
     if (!m) {
         errors.push(`${file}: a <!--fig\\ntitle: ...\\n--> meta comment is required at the top`);
@@ -143,17 +165,14 @@ const parseHtml = (
             .filter((l) => l.includes(":"))
             .map((l) => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]),
     );
-    const markup = withHtmlTheme(raw.slice(m[0].length).trim());
+    const { markup, styles } = withHtmlTheme(raw.slice(m[0].length).trim());
     if (!meta.get("title")) {
         errors.push(`${file}: the meta comment requires title:`);
     }
     if (!markup.startsWith("<")) {
         errors.push(`${file}: the meta comment must be followed by an HTML fragment`);
     }
-    if (/<script/i.test(markup)) {
-        errors.push(`${file}: <script> is not allowed (self-contained static fragments only)`);
-    }
-    return { kind: "html", markup, title: meta.get("title"), desc: meta.get("desc") };
+    return { kind: "html", markup, styles, title: meta.get("title"), desc: meta.get("desc") };
 };
 
 export const loadFigures = (
@@ -259,14 +278,15 @@ export const loadFigures = (
                 `${file}: .drawio.svg doubles as the editable source, so it requires a copy of the mxfile (content=) (save it as .drawio.svg via File > Save as in draw.io)`,
             );
         }
-        const parsed = file.toLowerCase().endsWith(".svg")
+        const { styles, ...parsed } = file.toLowerCase().endsWith(".svg")
             ? parseSvg(
                   file,
                   editable || isDrawioSvg(raw) ? normalizeDrawioSvg(name, raw).markup : raw,
                   errors,
               )
             : parseHtml(file, raw, errors);
-        if (/var\(--doc-[a-z0-9-]+\)/.test(parsed.markup)) {
+        const css = styles ?? parsed.markup;
+        if (/var\(--doc-[a-z0-9-]+\)/.test(css)) {
             errors.push(
                 `${file}: contains var(--doc-*) without a fallback (use the var(--doc-x, #hex) form)`,
             );
@@ -274,16 +294,16 @@ export const loadFigures = (
         // @keyframes names must not collide when several figures are inlined on one page.
         // The same name with an identical body is harmless (e.g. xyflow's dashdraw, present in
         // every capture figure), so that's allowed.
-        for (const km of parsed.markup.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)\s*\{/g)) {
+        for (const km of css.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)\s*\{/g)) {
             const kname = km[1] ?? "";
             let depth = 1;
             let i = (km.index ?? 0) + km[0].length;
-            while (i < parsed.markup.length && depth > 0) {
-                const ch = parsed.markup[i];
+            while (i < css.length && depth > 0) {
+                const ch = css[i];
                 depth += ch === "{" ? 1 : ch === "}" ? -1 : 0;
                 i += 1;
             }
-            const body = parsed.markup.slice((km.index ?? 0) + km[0].length, i).replace(/\s+/g, "");
+            const body = css.slice((km.index ?? 0) + km[0].length, i).replace(/\s+/g, "");
             const key = `${kname}`;
             const owner = keyframeOwner.get(key);
             if (owner && owner.file !== file && owner.body !== body) {

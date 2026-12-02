@@ -11,18 +11,21 @@ const html = {
     name: "b",
     file: "figures/b.html",
     kind: "html" as const,
-    markup: "<div>x</div>",
+    markup: '<output></output><script>document.querySelector("output").value = "ready"</script>',
     title: "Fig.b",
 };
 
 describe("figureFrameHtml (figure isolation)", () => {
-    it("waits for loading before applying the theme and ignores invalid frame heights", () => {
+    it("updates loaded HTML frames without restarting scripts and ignores invalid heights", () => {
         let message: (event: Partial<MessageEvent>) => void = () => {};
         let onLoad = () => {};
+        let onTheme = () => {};
+        const dataset = { theme: "light" };
         let srcdoc = figureSrcdoc(html);
         let ready = false;
         const frame = {
-            contentWindow: {},
+            contentWindow: { postMessage: vi.fn() },
+            dataset: { docFigureFrame: "html" },
             style: { height: "120px" },
             getAttribute: () => srcdoc,
             setAttribute: (name: string, value: string) => {
@@ -38,7 +41,12 @@ describe("figureFrameHtml (figure isolation)", () => {
             },
         };
         vi.stubGlobal("window", {
-            matchMedia: () => ({ matches: false, addEventListener() {} }),
+            matchMedia: () => ({
+                matches: false,
+                addEventListener: (_type: string, listener: typeof onTheme) => {
+                    onTheme = listener;
+                },
+            }),
             addEventListener: (_type: string, listener: typeof message) => {
                 message = listener;
             },
@@ -51,24 +59,35 @@ describe("figureFrameHtml (figure isolation)", () => {
         );
         try {
             mountFigureFrames({
-                documentElement: { dataset: {} },
+                documentElement: { dataset },
                 querySelectorAll: () => [frame],
             } as unknown as Document);
-            expect(srcdoc).toContain('data-doc-theme="auto"');
-            expect(ready).toBe(false);
-            onLoad();
-            expect(srcdoc).toContain('data-doc-theme="light"');
+            expect(frame.contentWindow.postMessage).not.toHaveBeenCalled();
             expect(ready).toBe(false);
             onLoad();
             expect(ready).toBe(true);
+            expect(frame.contentWindow.postMessage).toHaveBeenLastCalledWith(
+                { docFigureTheme: "light" },
+                "*",
+            );
+            dataset.theme = "dark";
+            onTheme();
+            expect(frame.contentWindow.postMessage).toHaveBeenLastCalledWith(
+                { docFigureTheme: "dark" },
+                "*",
+            );
+            expect(srcdoc).toBe(figureSrcdoc(html));
             for (const height of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, "20"])
                 message({
                     data: { docFigureHeight: height },
-                    source: frame.contentWindow as Window,
+                    source: frame.contentWindow as unknown as Window,
                 });
             message({ data: { docFigureHeight: 300 }, source: {} as Window });
             expect(frame.style.height).toBe("120px");
-            message({ data: { docFigureHeight: 48 }, source: frame.contentWindow as Window });
+            message({
+                data: { docFigureHeight: 48 },
+                source: frame.contentWindow as unknown as Window,
+            });
             expect(frame.style.height).toBe("48px");
         } finally {
             vi.unstubAllGlobals();
@@ -82,11 +101,12 @@ describe("figureFrameHtml (figure isolation)", () => {
         expect(figureSrcdoc(svg)).not.toContain("<script");
     });
 
-    it("html allows only the height-notification script (no allow-same-origin)", () => {
+    it("runs authored HTML scripts in an opaque-origin frame", () => {
         const out = figureFrameHtml(html);
         expect(out).toContain('sandbox="allow-scripts"');
         expect(out).not.toContain("allow-same-origin");
         expect(figureSrcdoc(html, "dark")).toContain('<html data-doc-theme="dark">');
+        expect(figureSrcdoc(html)).toContain(html.markup);
         expect(figureSrcdoc(html)).toContain("docFigureHeight");
     });
 

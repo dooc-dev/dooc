@@ -34,7 +34,9 @@ An SVG's `<title>` and `<desc>` name and describe the figure. SVG files saved fr
 
 ## HTML
 
-An HTML fragment is isolated from the page layout and can carry its own styles and controls. A leading comment names it:
+When a reader opens an embedded HTML figure, its JavaScript runs automatically inside a sandboxed iframe. The figure can update its own controls. The browser isolates it from the reader page and its cookies. Put the JavaScript directly in the figure's HTML to keep its controls working in an offline export.
+
+A leading comment names the figure:
 
 ```html
 <!--fig
