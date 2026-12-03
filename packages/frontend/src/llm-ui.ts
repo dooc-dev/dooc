@@ -56,7 +56,7 @@ const REMOVE = icon("M3 5h14M8 5V3h4v2M5 5l1 12h8l1-12M8 8v6m4-6v6");
 const button = (label: string, glyph: string, attributes = "") =>
     `<button type="button" class="pbtn" title="${escapeHtml(t(label))}" aria-label="${escapeHtml(t(label))}" data-i18n-title="${label}" data-i18n-aria-label="${label}" ${attributes}>${glyph}</button>`;
 
-export const mountLlm = (editor: LlmEditor): void => {
+export const mountLlm = (toggle: HTMLInputElement, editor: LlmEditor): void => {
     if (document.getElementById("llm-chat")) return;
     const style = document.createElement("style");
     style.textContent = LLM_CSS;
@@ -170,7 +170,7 @@ export const mountLlm = (editor: LlmEditor): void => {
         }
     };
     const loadModels = () => {
-        if (modelsLoaded || loadingModels) return;
+        if (!toggle.checked || modelsLoaded || loadingModels) return;
         loadingModels = fetchLlmModels()
             .then((items) => {
                 catalog = items;
@@ -203,6 +203,7 @@ export const mountLlm = (editor: LlmEditor): void => {
                 : "Could not save. Check browser storage and try again.",
         );
     const mountProviders = () => {
+        if (!toggle.checked) return;
         for (const host of [
             ...document.querySelectorAll<HTMLElement>(".pane-resource .llm-page #llm-providers"),
             settingsOverlay,
@@ -260,6 +261,7 @@ export const mountLlm = (editor: LlmEditor): void => {
         }
     };
     const openSettings = () => {
+        if (!toggle.checked) return;
         mountProviders();
         settingsOverlay.showPopover();
         settingsOverlay
@@ -386,12 +388,26 @@ export const mountLlm = (editor: LlmEditor): void => {
         loadModels();
         message.focus();
     };
-    get("[data-close]").onclick = () => {
-        if (settingsOverlay.matches(":popover-open")) settingsOverlay.hidePopover();
+    const close = () => {
+        for (const popup of panel.querySelectorAll<HTMLElement>(":popover-open"))
+            popup.hidePopover();
         if (panel.matches(":popover-open")) panel.hidePopover();
         panel.hidden = true;
+    };
+    get("[data-close]").onclick = () => {
+        close();
         previous?.focus();
     };
+    toggle.addEventListener("change", () => {
+        if (toggle.checked) {
+            mountProviders();
+            return;
+        }
+        controller?.abort();
+        clearTimeout(timer);
+        revision++;
+        close();
+    });
     panel.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && !suggestions.childElementCount) {
             event.preventDefault();
@@ -577,7 +593,7 @@ export const mountLlm = (editor: LlmEditor): void => {
     };
     compose.onsubmit = (event) => {
         event.preventDefault();
-        if (controller) return;
+        if (!toggle.checked || controller) return;
         checkWorkspace();
         let selectedConnection = connection();
         if (!selectedConnection) {
@@ -772,6 +788,7 @@ export const mountLlm = (editor: LlmEditor): void => {
         );
     });
     const dock = () => {
+        if (!toggle.checked) return;
         stop();
         if (panel.matches(":popover-open")) panel.hidePopover();
         panel.removeAttribute("popover");
@@ -804,6 +821,7 @@ export const mountLlm = (editor: LlmEditor): void => {
         message.focus();
     };
     document.addEventListener("docs:llm-context", (event) => {
+        if (!toggle.checked) return;
         const detail = (event as CustomEvent<{ context: LlmSelection; anchor: HTMLElement }>)
             .detail;
         if (detail?.anchor && detail.context) prompt(detail.anchor, detail.context);

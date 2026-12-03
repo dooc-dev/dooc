@@ -2740,6 +2740,7 @@ body.edit #nav-groups { --nav-rail: 22px; --nav-icon-half: 9px; }
 .conflict-columns pre { max-height: 45vh; overflow: auto; font-size: 12px; padding: 10px; border: 1px solid var(--c-line); }
 @media (max-width: 600px) { .conflict-columns { grid-template-columns: 1fr; } .conflict-columns pre { max-height: 25vh; } }
 #gear { position: relative; flex: none; }
+body.edit:not(.llm-enabled) :is(#editor-llm, #panel .llm-trigger, .pane-resource .llm-page) { display: none; }
 #gearmenu { display: none; position: absolute; right: 0; top: calc(100% + 6px); z-index: 8;
   min-width: 220px; padding: 4px; flex-direction: column; gap: 1px; color: var(--c-fg);
   background: var(--c-surface); border: 1px solid var(--c-line); border-radius: 6px;
@@ -4737,6 +4738,7 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
 <label><input type="checkbox" id="opt-autovalidate"><span data-i18n="Auto validate">Auto validate</span></label>
 <label><input type="checkbox" id="opt-autosave"><span data-i18n="Auto save">Auto save</span></label>
 <label><input type="checkbox" id="opt-corr"><span data-i18n="Source mapping">Source mapping</span></label>
+<label><input type="checkbox" id="opt-llm"><span data-i18n="LLM features">LLM features</span></label>
 <label><input type="checkbox" id="opt-git-diff"><span data-i18n="Show Git changes">Show Git changes</span></label>
 <label><input type="checkbox" id="opt-line-wrap" checked><span data-i18n="Wrap lines">Wrap lines</span></label>
 <label><input type="checkbox" id="opt-page-jump" checked><span data-i18n="Space + arrow page jump">space+arrow page jump</span></label>

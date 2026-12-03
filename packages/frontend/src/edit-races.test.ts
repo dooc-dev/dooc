@@ -701,7 +701,7 @@ it.each([
         [
             extract("const confirmFileEditorLeave =", "\nconst openFileEditor ="),
             extract("let navigationTask:", "\n(window as unknown as { __docsNavigate"),
-            extract('window.addEventListener("popstate"', "\nsyncPane();"),
+            extract('window.addEventListener("popstate"', "\nconst llmEditor ="),
         ].join("\n"),
         {
             window: {

@@ -255,6 +255,14 @@ export async function testLlmChat(page, url, browserFiles) {
         }
     });
     const launch = page.locator("#panel").getByRole("button", { name: "Open chat" });
+    const gear = page.getByRole("button", { name: "View settings" });
+    const llmFeatures = page.getByRole("checkbox", { name: "LLM features" });
+    const setLlmFeatures = async (enabled) => {
+        await gear.click();
+        assert.equal(await llmFeatures.isChecked(), !enabled);
+        await llmFeatures.setChecked(enabled);
+        await llmFeatures.press("Escape");
+    };
     const panel = page.locator("#llm-chat");
     const settings = panel.locator("#llm-provider-overlay");
     const keySettings = panel.locator("[data-llm-settings]");
@@ -283,9 +291,15 @@ export async function testLlmChat(page, url, browserFiles) {
     assert.equal(await guide.locator(".llm-trigger").count(), 1);
     await guide.locator(".cm-inline-fold").click();
     await appendix.locator('.cm-inline-fold[aria-expanded="false"]').click();
+    await page.evaluate(() => window.__docsNavigate("/_llm"));
+    await page.locator("#llm-providers input").first().waitFor();
     await page.locator("#split-preview").click();
     await page.waitForSelector("#preview-panes.split");
     assert.equal(await outsideLaunchers.count(), 0);
+    await setLlmFeatures(false);
+    assert.equal(await page.locator("#llm-providers").count(), 0);
+    assert.equal(await page.locator(".preview-pane > .preview-content:visible").count(), 2);
+    await setLlmFeatures(true);
     await page.locator("#split-preview").click();
     await page.waitForSelector("#preview-panes:not(.split)");
     await launch.click();
@@ -710,8 +724,40 @@ export async function testLlmChat(page, url, browserFiles) {
     );
     await keySettings.click();
     assert.equal(await card.locator("input").inputValue(), "private-test-key");
-    await page.reload();
+    await setLlmFeatures(false);
+    assert.equal(await settings.isVisible(), false);
+    assert.equal(await panel.isVisible(), false);
+    assert.equal(await launch.isVisible(), false);
+    assert.equal(await page.locator("#cm .llm-trigger:visible").count(), 0);
+    await guide.locator(".cm-inline-fold").click();
+    await guide.locator('.cm-inline-fold[aria-expanded="false"]').click();
+    await setLlmFeatures(true);
+    assert.equal(await panel.isVisible(), false);
+    await section.locator(".llm-trigger").click();
+    assert.equal(await message.inputValue(), "Keep this draft in settings");
+    delayReply = true;
+    const pending = new Promise((resolve) => {
+        received = resolve;
+    });
+    await send.click();
+    await pending;
+    await setLlmFeatures(false);
+    await page.waitForFunction(
+        () => document.querySelector("#llm-chat [data-status]").textContent === "Cancelled",
+    );
+    assert.equal(await panel.isVisible(), false);
+    delayReply = false;
+    releaseReply();
+    await page.goto(new URL("_llm", url).href);
     if (browserFiles) await openSaved();
+    await page.locator("#cm .cm-content").waitFor();
+    assert.equal(await launch.isVisible(), false);
+    assert.equal(await panel.count(), 0);
+    assert.equal(await page.locator("#cm .llm-trigger:visible, #llm-providers").count(), 0);
+    assert.equal(await page.locator(".preview-pane.active > .preview-content").isVisible(), true);
+    assert.equal(new URL(page.url()).pathname.endsWith("/_llm"), false);
+    assert.equal(catalogRequests.length, 1, "A disabled editor does not request models");
+    await setLlmFeatures(true);
     await launch.click();
     assert.equal(
         await panel.locator("[data-model]").inputValue(),

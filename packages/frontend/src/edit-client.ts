@@ -2094,7 +2094,6 @@ bindToggle("opt-line-wrap", "docs-edit:line-wrap", true, (enabled) => {
     document.body.classList.toggle("line-wrap-off", !enabled);
     document.dispatchEvent(new Event("docs:line-wrap"));
 });
-
 const gear = $("gear");
 const gearButton = gear.querySelector<HTMLButtonElement>(":scope > button");
 const setGearOpen = (open: boolean): void => {
@@ -2464,9 +2463,20 @@ const syncPane = (): void => {
         if (!workspaceOptions.has(pane.workspace)) void refreshWorkspaceOptions(pane);
     updateLanguageControls();
 };
+const llmToggle = $<HTMLInputElement>("opt-llm");
+const dismissDisabledLlmDraft = (pane: PreviewPane): void => {
+    const draft = pane.draft;
+    if (llmToggle.checked || draft?.resource?.path !== "/_llm") return;
+    draft.resource.dispose?.();
+    draft.resource.element.remove();
+    delete draft.resource;
+    pane.element.classList.remove("resources-pane");
+    (pane.element.querySelector(":scope > .preview-content") as HTMLElement).hidden = false;
+};
 const restorePane = (pane: PreviewPane): void => {
     const draft = pane.draft;
     if (!draft) return;
+    dismissDisabledLlmDraft(pane);
     clearPreviewHi();
     activePane = pane;
     selectWorkspace(pane.workspace);
@@ -2517,6 +2527,11 @@ const closeResource = (): void => {
     mainEl.hidden = false;
     paneHost.hidden = false;
     updateNavLocation();
+};
+const returnFromLlmPage = (): void => {
+    closeResource();
+    syncPane();
+    history.replaceState(null, "", currentUrl());
 };
 interface FileEditor {
     file: string;
@@ -2842,6 +2857,10 @@ const openLibraryFile = async (file: string): Promise<void> => {
     }
 };
 const showResource = (resource: ResourcePage): void => {
+    if (resource.path === "/_llm" && !llmToggle.checked) {
+        returnFromLlmPage();
+        return;
+    }
     const previous = resource.path === resourceView?.path ? resourceView.element : undefined;
     const scrollTop = previous?.scrollTop ?? 0;
     const scrollLeft = previous?.querySelector(".subformat-columns")?.scrollLeft ?? 0;
@@ -3738,16 +3757,6 @@ window.addEventListener("popstate", () => {
     );
 });
 
-syncPane();
-mountDocumentVersions();
-if (initialResource) showResource(initialResource);
-if (location.hash) requestAnimationFrame(() => scrollToAnchor(location.hash));
-
-// Initial tagging (set data-ln even when corr is off, so turning it ON later works immediately).
-tagCorrespondence(boot.blockLines ?? []);
-markValidationPending();
-validateSoon();
-
 const llmEditor = (): EditorView | undefined => {
     if (fileEditor) {
         const element = fileEditor.element.querySelector<HTMLElement>(".cm-editor");
@@ -3812,13 +3821,22 @@ const llmRange = (source: EditorView, start = 1, end = source.state.doc.lines): 
     };
 };
 
-mountLlm({
-    current: () => {
-        const source = llmEditor();
-        return source ? { ...llmRange(source), workspace: workspaceId() } : undefined;
-    },
+bindToggle(llmToggle.id, "docs-edit:llm", true, (enabled) => {
+    document.body.classList.toggle("llm-enabled", enabled);
+    if (enabled)
+        mountLlm(llmToggle, {
+            current: () => {
+                const source = llmEditor();
+                return source ? { ...llmRange(source), workspace: workspaceId() } : undefined;
+            },
+        });
+    else {
+        for (const pane of panes) if (pane !== activePane) dismissDisabledLlmDraft(pane);
+        if (resourceView?.path === "/_llm") returnFromLlmPage();
+    }
 });
 document.addEventListener("docs:llm-fold", (event) => {
+    if (!llmToggle.checked) return;
     const {
         view: source,
         from,
@@ -3841,3 +3859,13 @@ document.addEventListener("docs:llm-fold", (event) => {
         }),
     );
 });
+
+syncPane();
+mountDocumentVersions();
+if (initialResource) showResource(initialResource);
+if (location.hash) requestAnimationFrame(() => scrollToAnchor(location.hash));
+
+// Initial tagging (set data-ln even when corr is off, so turning it ON later works immediately).
+tagCorrespondence(boot.blockLines ?? []);
+markValidationPending();
+validateSoon();
