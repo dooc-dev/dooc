@@ -2,6 +2,8 @@ The sidebar chooses what to open and which workspace tools to use. The document 
 
 Selecting a page highlights it immediately while its content loads. You can open or close branches and select another page during loading; the last selection wins. Reader navigation preserves the sidebar and its open branches. Branches and the sidebar expand and collapse smoothly, with movement disabled when reduced motion is requested.
 
+Drag the sidebar divider to change its width. Parent pages and siblings in open branches keep their rows and icon heights as indentation tightens and long titles shorten. Collapsing the sidebar aligns the same icons in one column.
+
 Hover, keyboard focus and current-page selection use one continuous row background, including the branch toggle and trailing space. The link and toggle do not paint separate backgrounds with different heights or corners. Keep the existing row spacing, indentation and theme colors in reader and edit modes, including narrow and collapsed sidebars. Links and branch toggles remain separate click targets, and keyboard focus stays visible on the active control.
 
 In the editor, a document title can extend to the branch arrow, or to the edge of a row with no children. Hovering over the row or tabbing into it reveals **Delete doc** followed by **Add doc**. Long titles end in an ellipsis to make room. Touch screens show the actions directly.
@@ -35,7 +37,7 @@ In the reader, click the page body, then hold Space and press an arrow key to fo
 | Space + Right | First child page; expand the current branch and enter its child in the same action |
 | Space + Left | Parent page; top-level pages return to the root document |
 
-The root document has no siblings or parent. At a boundary, the shortcut leaves the selection in place. Navigation follows the authored tree, including branches hidden by narrow-sidebar presentation. A collapsed sidebar does not require an extra keypress before navigation. Moving to a child opens its branch before selecting it, and preserves the existing sidebar motion and reduced-motion behavior.
+The root document has no siblings or parent. At a boundary, the shortcut leaves the selection in place. Navigation follows the authored tree at every sidebar width. A collapsed sidebar does not require an extra keypress before navigation. Moving to a child opens its branch before selecting it, and preserves the existing sidebar motion and reduced-motion behavior.
 
 The shortcut never intercepts typing, IME composition, source editing, form controls, buttons, interactive diagrams, media controls, dialogs, menus, or embedded frames. Focus stays in the reading pane through navigation so repeated commands continue to work. Standalone arrow keys retain their normal behavior. Space is held as a possible chord without scrolling; releasing Space without an arrow scrolls the reading pane down by one page. Releasing Space after a page jump does not scroll. Blur, hidden tabs, focus leaving the reading area, and disabling the setting clear the held-key state.
 

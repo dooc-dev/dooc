@@ -77,7 +77,7 @@ export const READER_NAV_CSS = `
 .nav-tree-toggle .nav-chevron-double, .nav-tree-toggle[data-expansion="all"] .nav-chevron-single, .nav-tree-toggle[hidden], #nav-docs[hidden] { display: none; }
 .nav-tree-toggle[data-expansion="all"] .nav-chevron-double { display: block; }
 body.sidebar-closed [data-nav-root-toggle] { display: none; }
-.nav-tree { --nav-pad: calc(48px + (var(--nav-depth, 2) - 2) * 29px);
+.nav-tree { --nav-pad: min(calc(48px + (var(--nav-depth, 2) - 2) * 29px), max(24px, 100% - 96px));
   --nav-line: calc(var(--nav-pad) - 23px); margin: 0; }
 .nav-tree > .nav-item { position: relative; }
 .nav-tree > .nav-item:not(:last-child)::before, .nav-tree > .nav-item > .nav-row::before,
@@ -93,7 +93,6 @@ body.sidebar-closed [data-nav-root-toggle] { display: none; }
 .nav-tree > .nav-item:has(~ .nav-item .cur)::before, .nav-tree > .nav-item:has(.cur) > .nav-row::before,
 .nav-tree > .nav-item:has(.cur) > .nav-row::after { background: var(--c-accent); }
 .nav-ancestor { --nav-pad: 12px; --nav-line: var(--nav-rail, 21px); }
-.nav-list:has(> .nav-ancestor) > .nav-item:not(.nav-ancestor, .nav-placeholder, .nav-new-item) { height: 0; opacity: 0; overflow: hidden; visibility: hidden; }
 #nav-groups { --nav-motion: 260ms cubic-bezier(.2, .8, .2, 1); }
 body.sidebar-toggling #nav-groups { --nav-motion: 0s; }
 #nav-groups :is(.nav-tree-link, .nav-doc-row) { transition: padding-left var(--nav-motion); }
@@ -106,9 +105,10 @@ body.sidebar-toggling #nav-groups { --nav-motion: 0s; }
   #nav-groups { --nav-motion: 0s; }
   #sidebar, .nav-item > .nav-list { transition: none; }
 }
-.nav-ancestor > .nav-tree > .nav-item::before,
-.nav-ancestor > .nav-tree > .nav-item > .nav-row::before,
-.nav-ancestor > .nav-tree > .nav-item > .nav-row::after { display: none; }
+.nav-ancestor > .nav-tree { --nav-line: var(--nav-rail, 21px); }
+.nav-ancestor > .nav-tree > .nav-ancestor::before,
+.nav-ancestor > .nav-tree > .nav-ancestor > .nav-row::before,
+.nav-ancestor > .nav-tree > .nav-ancestor > .nav-row::after { display: none; }
 /* One rail reaches the next ancestor, then stops at the selected row. */
 .nav-ancestor > .nav-tree > .nav-item:has(~ .nav-item .cur)::before {
   display: block; left: var(--nav-rail, 21px); background: var(--c-accent); }

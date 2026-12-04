@@ -25,7 +25,7 @@ import { testTouchLinkPreviews } from "./link-preview-touch.mjs";
 import { testLlmCardTouch, testLlmChat } from "./llm.mjs";
 import { testEmptyManifestSettings, testManifestSettings } from "./manifest-settings.mjs";
 import { testPageJump } from "./page-jump.mjs";
-import { testSidebarDisclosure } from "./sidebar-disclosure.mjs";
+import { testSidebarDisclosure, testSidebarProjection } from "./sidebar-disclosure.mjs";
 import {
     testPanelResizeFocus,
     testRemovalFileTree,
@@ -470,6 +470,7 @@ for (const mode of ["editor", "reader", "standalone"])
                 await testPageJump(page, pathToFileURL(output).href, false, false);
             } else await testPageJump(page, await start(mode, "node", project), mode === "editor");
             await testSidebarDisclosure(page);
+            await testSidebarProjection(page);
         },
     );
 
