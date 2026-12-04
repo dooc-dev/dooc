@@ -546,7 +546,11 @@ export async function testBrowserWorkspace(page, url) {
                 arrowless: arrow.display === "none" || ["none", "normal"].includes(arrow.content),
             };
         });
-        assert.equal(header.height, 36);
+        assert.equal(
+            header.height,
+            width <= 820 ? 52 : 36,
+            "The mobile header includes its drag grip",
+        );
         assert.equal(header.overflow, false);
         assert.equal(header.sameRow, true);
         assert.equal(header.ordered, true);
