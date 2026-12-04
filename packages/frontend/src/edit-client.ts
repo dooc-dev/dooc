@@ -3346,7 +3346,10 @@ $("split-preview").addEventListener("click", () => {
                     document.documentElement.dataset.theme ??
                     "auto";
                 const actions = paneActions.cloneNode(true) as HTMLElement;
-                actions.querySelector(".page-controls")?.remove();
+                for (const control of actions.querySelectorAll(
+                    ".page-controls, #editor-page-actions",
+                ))
+                    control.remove();
                 element.append(actions);
                 const content = document.createElement("div");
                 content.className = "preview-content";

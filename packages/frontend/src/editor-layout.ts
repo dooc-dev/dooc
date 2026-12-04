@@ -4,36 +4,62 @@ export const mountEditorLayout = (select: HTMLSelectElement, closeSettings: () =
     const key = "docs-edit:layout";
     const body = document.body;
     const compact = matchMedia("(max-width: 820px)");
-    const apply = (page: EditorPage): void => {
+    const toolbar = document.getElementById("editor-page-actions") as HTMLElement;
+    const header = toolbar.parentElement as HTMLElement;
+    const more = document.getElementById("compact-editor-tools") as HTMLElement;
+    const theme = toolbar.querySelector("[data-theme-picker]") as HTMLButtonElement;
+    const buttons = toolbar.querySelectorAll<HTMLElement>("[data-editor-view]");
+    const original = [...header.children];
+    const secondary = original.filter((el) =>
+        el.matches("#validate, #editor-llm, #split-preview, #editor-open-workspace"),
+    );
+    let preference: EditorPage = "split";
+    const placeToolbar = (): void => {
+        const read = body.dataset.editorPage === "read";
+        const host = read ? body.querySelector(".preview-pane.active > .pane-actions") : header;
+        theme.dataset.themePicker = read ? "document" : "editor";
+        if (host && toolbar.parentElement !== host) host.append(toolbar);
+    };
+    const apply = (): void => {
+        const page = compact.matches ? preference : "split";
         if (page === "split") delete body.dataset.editorPage;
         else body.dataset.editorPage = page;
-        select.value = page === "split" ? "split" : "pages";
-        for (const button of body.querySelectorAll<HTMLElement>("[data-editor-view]"))
+        if (page === "edit" && !more.childElementCount) more.append(...secondary);
+        else if (page !== "edit" && more.childElementCount) header.append(...original);
+        placeToolbar();
+        select.value = preference === "split" ? "split" : "pages";
+        for (const button of buttons)
             button.setAttribute("aria-pressed", String(button.dataset.editorView === page));
         document.dispatchEvent(new Event("docs:editor-layout"));
     };
     const change = (page: EditorPage): void => {
         closeSettings();
-        apply(page);
+        preference = page;
+        apply();
         try {
             localStorage.setItem(key, page);
         } catch {
             /* Layout changes still apply for this session. */
         }
-        const focus = page === "split" ? "#gear > button" : `[data-editor-view="${page}"]`;
-        [...body.querySelectorAll<HTMLElement>(focus)]
-            .find((element) => element.checkVisibility())
-            ?.focus({ preventScroll: true });
+        body.querySelector<HTMLElement>(
+            page === "split" ? "#gear > button" : `[data-editor-view="${page}"]`,
+        )?.focus({ preventScroll: true });
     };
-    let saved: string | null = null;
     try {
-        saved = localStorage.getItem(key);
+        const saved = localStorage.getItem(key);
+        if (saved === "read" || saved === "edit") preference = saved;
     } catch {
         /* Use the default split layout. */
     }
-    apply(saved === "read" || saved === "edit" ? saved : "split");
+    apply();
+    compact.addEventListener("change", () => {
+        closeSettings();
+        apply();
+    });
+    document.addEventListener("dooc:document-changed", () => queueMicrotask(placeToolbar));
+    more.addEventListener("click", closeSettings);
     select.addEventListener("change", () => change(select.value === "pages" ? "read" : "split"));
-    body.addEventListener("click", (event) => {
+    toolbar.addEventListener("click", (event) => {
         const page = (event.target as Element).closest<HTMLElement>("[data-editor-view]")?.dataset
             .editorView;
         if (page === "read" || page === "edit") change(page);

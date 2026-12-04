@@ -2773,12 +2773,10 @@ body.edit:not(.llm-enabled) :is(#editor-llm, #panel .llm-trigger, .pane-resource
 .read-edit-switch button:is(:hover, :focus-visible) { background: var(--c-raised); color: var(--c-fg); }
 .read-edit-switch button[aria-pressed="true"] { background: var(--c-raised); color: var(--c-fg); font-weight: 600; }
 .read-edit-switch button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -1px; }
-#editor-page-actions { display: none; }
+#editor-page-actions, #editor-layout-setting, #compact-editor-tools:empty { display: none; }
+#compact-editor-tools { display: flex; gap: 4px; padding: 4px; border-bottom: 1px solid var(--c-line); }
 body[data-editor-page="read"] #panel, body[data-editor-page="edit"] main.editor-workspace,
 body[data-editor-page] #resize { display: none; }
-body[data-editor-page="edit"] #panel { flex: 1; min-width: 0; }
-body[data-editor-page="edit"] #phead { grid-template-columns: minmax(0, 1fr) minmax(52px, 144px) auto auto; }
-body[data-editor-page="edit"] #editor-page-actions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
 
 .fm-language { display: flex; align-items: center; flex: 0 1 220px; min-width: 0; gap: 4px; }
 .fm-language > .language-select { flex: 1; width: 0; min-width: 0; }
@@ -2812,11 +2810,15 @@ body[data-editor-page="read"] .preview-pane .document-web { top: 38px; }
   body.edit:has(#panel) #sidebar { grid-column: 1; grid-row: 1 / -1; height: 100dvh; z-index: 10; }
   body.edit:has(#panel) main.editor-workspace { grid-column: 2; grid-row: 1; height: 100%; min-height: 0; min-width: 0; }
   body.edit:has(#panel) #panel { grid-column: 2; grid-row: 2; width: auto; height: 100%; min-width: 0; min-height: 0; border-left: 0; }
-  body.edit:has(#panel) #sidebar-resize, body.edit:not([data-editor-page]) .read-edit-switch { display: none; }
+  body.edit:has(#panel) #sidebar-resize { display: none; }
+  #editor-layout-setting { display: grid; }
   body.edit[data-editor-page]:has(#panel) { grid-template-rows: minmax(0, 1fr); overscroll-behavior-x: contain; }
   body.edit[data-editor-page]:has(#panel) #panel { grid-row: 1; }
-  body.edit[data-editor-page="edit"] #phead { height: auto; grid-template-columns: minmax(0, 1fr) 52px auto; grid-template-rows: 38px 36px; }
-  body[data-editor-page="edit"] #editor-page-actions { grid-column: 1 / -1; grid-row: 1; }
+  body[data-editor-page] #editor-page-actions { display: inline-flex; flex: none; align-items: center; gap: 2px; pointer-events: auto; }
+  body[data-editor-page] .pane-actions:has(> #editor-page-actions) { padding-inline: 6px; }
+  .pane-actions:has(> #editor-page-actions) > [data-theme-picker] { display: none; }
+  body[data-editor-page="edit"] #phead { height: 38px; grid-template-columns: minmax(0, 1fr) minmax(0, 52px) auto; }
+  body[data-editor-page="edit"] #phead .fm-language { min-width: 0; }
   .read-edit-switch button { min-height: 30px; min-width: 38px; }
   body.edit:not([data-editor-page]) #phead { height: var(--editor-head-height); padding-top: 14px; border-top: 1px solid var(--c-line); touch-action: none; cursor: row-resize; }
   body.edit:not([data-editor-page]) #resize { inset: -8px 0 auto; width: 100%; height: 24px; cursor: row-resize; }
@@ -3742,7 +3744,7 @@ body.edit .nav-row { cursor: grab; }
 
 
 <div id="preview-language-menu" role="menu" aria-label="Change language" data-i18n-aria-label="Change language" hidden></div>
-<div id="preview-panes"${opts.currentRes !== undefined ? " hidden" : ""}><section class="preview-pane active" aria-label="Active pane" data-i18n-aria-label="Active pane"><div class="pane-actions">${readEditSwitch}<button class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}<button class="pbtn pane-language" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="preview-language-menu" aria-label="Change language" data-i18n-aria-label="Change language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}</button></div><div class="preview-content">${opts.main}</div></section></div></main>`
+<div id="preview-panes"${opts.currentRes !== undefined ? " hidden" : ""}><section class="preview-pane active" aria-label="Active pane" data-i18n-aria-label="Active pane"><div class="pane-actions"><button class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}<button class="pbtn pane-language" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="preview-language-menu" aria-label="Change language" data-i18n-aria-label="Change language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}</button></div><div class="preview-content">${opts.main}</div></section></div></main>`
                 : mode === "edit" && opts.currentRes !== undefined
                   ? `<main class="resources-pane">${opts.main}</main>`
                   : `<main tabindex="-1"><div class="page-actions"><button class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}</div>${opts.main}</main>`;
@@ -4769,9 +4771,10 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
 <button id="editor-llm" class="pbtn" type="button" aria-controls="llm-chat" aria-label="Open chat" data-i18n-aria-label="Open chat" title="Open chat" data-i18n-title="Open chat">${LLM_ICON}</button>
 <button id="split-preview" class="pbtn" type="button" aria-pressed="false" aria-label="Split view" data-i18n-aria-label="Split view" title="Split view" data-i18n-title="Split view">${icon('<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M10 3v14"/>')}</button>
 <div id="gear"><button class="pbtn" type="button" aria-expanded="false" aria-controls="gearmenu" aria-label="View settings" data-i18n-aria-label="View settings" title="View settings" data-i18n-title="View settings">${GEAR_ICON}</button><div id="gearmenu">
+<div id="compact-editor-tools"></div>
 <div class="editor-setting"><span class="editor-setting-icon" data-setting-theme-icon aria-hidden="true"></span><div class="subformat-control"><span class="subformat-control-label" data-i18n="Editor theme">Editor theme</span><button class="setting-picker" type="button" data-theme-picker="editor" aria-label="Editor theme"><span data-picker-value></span>${SELECT_ICON}</button></div></div>
 <div class="editor-setting"><span class="editor-setting-icon" aria-hidden="true">${FONT_ICON}</span><div class="subformat-control"><span class="subformat-control-label" data-i18n="Editor font">Editor font</span>${fontButton("editor")}</div></div>
-<div class="editor-setting"><span class="editor-setting-icon" aria-hidden="true">${editorLayoutIcon}</span><div class="subformat-control"><span class="subformat-control-label" data-i18n="Editor layout">Editor layout</span><select id="editor-layout" class="setting-picker" aria-label="Editor layout" data-i18n-aria-label="Editor layout"><option value="split" data-i18n="Split layout">Split layout</option><option value="pages" data-i18n="Separate pages">Separate pages</option></select></div></div>
+<div id="editor-layout-setting" class="editor-setting"><span class="editor-setting-icon" aria-hidden="true">${editorLayoutIcon}</span><div class="subformat-control"><span class="subformat-control-label" data-i18n="Editor layout">Editor layout</span><select id="editor-layout" class="setting-picker" aria-label="Editor layout" data-i18n-aria-label="Editor layout"><option value="split" data-i18n="Split layout">Split layout</option><option value="pages" data-i18n="Separate pages">Separate pages</option></select></div></div>
 <div id="language-setting" class="editor-setting">${GLOBE_ICON}<div class="subformat-control"><span class="subformat-control-label" data-i18n="Language">Editor language</span><select id="ui-language" aria-label="Editor language" data-i18n-aria-label="Language"><option value="eng">English</option><option value="jpn">日本語</option><option value="zho">中文</option></select></div></div>
 <label><input type="checkbox" id="opt-autovalidate"><span data-i18n="Auto validate">Auto validate</span></label>
 <label><input type="checkbox" id="opt-autosave"><span data-i18n="Auto save">Auto save</span></label>
@@ -4782,7 +4785,7 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
 <label><input type="checkbox" id="opt-page-jump" checked><span data-i18n="Space + arrow page jump">space+arrow page jump</span></label>
 </div></div>
 <button id="editor-open-workspace" class="pbtn" type="button" aria-label="Open workspace" data-i18n-aria-label="Open workspace" title="Open workspace" data-i18n-title="Open workspace">${icon('<path d="M2 5h6l2 2h8v10H2zM2 5V3h6l2 2"/>')}</button>
-</div><div id="editor-page-actions">${readEditSwitch}<button class="pbtn" type="button" data-theme-picker="editor" aria-label="Editor theme"></button></div></div>
+<div id="editor-page-actions">${readEditSwitch}<button class="pbtn" type="button" data-theme-picker="editor" aria-label="Editor theme"></button></div></div></div>
 
 <div id="cm"></div>
 </aside>`;

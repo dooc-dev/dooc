@@ -8,12 +8,10 @@ export const mountPanelResize = (): void => {
     const closed = (): boolean => document.body.classList.contains("sidebar-closed");
     const split = (): boolean => !!document.querySelector("#preview-panes.split");
     const contentWidth = (): number =>
-        singlePage()
-            ? 240
-            : Math.min(
-                  split() ? 480 : 240,
-                  Math.max(0, window.innerWidth - (closed() ? 52 : 200) - (editor ? 320 : 0)),
-              );
+        Math.min(
+            split() ? 480 : 240,
+            Math.max(0, window.innerWidth - (closed() ? 52 : 200) - (editor ? 320 : 0)),
+        );
     const panels = [
         {
             element: sidebar,
@@ -76,7 +74,7 @@ export const mountPanelResize = (): void => {
             setRange(min, max, value);
         };
         const apply = (width: number): void => {
-            const other = options.direction === 1 ? (singlePage() ? null : editor) : sidebar;
+            const other = options.direction === 1 ? editor : sidebar;
             const max = Math.max(
                 0,
                 Math.min(
@@ -243,7 +241,7 @@ export const mountPanelResize = (): void => {
             return;
         }
         // On a smaller viewport, make room for the navigation before clamping both panels.
-        if (right && !singlePage()) {
+        if (right) {
             const available = Math.max(
                 0,
                 window.innerWidth - (closed() ? 52 : 200) - contentWidth(),
@@ -255,7 +253,6 @@ export const mountPanelResize = (): void => {
         }
         for (const panel of panels) {
             if (panel.direction === 1 && closed()) continue;
-            if (panel === right && singlePage()) continue;
             panel.apply(panel.requested());
         }
     };
@@ -264,7 +261,7 @@ export const mountPanelResize = (): void => {
     document.addEventListener("docs:editor-layout", layout);
     document.getElementById("sidebar-toggle")?.addEventListener("click", layout);
     window.addEventListener("keydown", (event) => {
-        if (editor && (compact.matches || singlePage())) return;
+        if (editor && compact.matches) return;
         if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || !event.altKey) return;
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         const right = panels.find((panel) => panel.direction === -1);

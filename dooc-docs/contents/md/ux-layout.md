@@ -4,9 +4,9 @@
 
 ## Read and edit layouts
 
-In **View settings**, choose **Editor layout**. **Split layout** shows the document and source together. On a phone, drag the grip on the editor header up to fill the screen or down to leave only the header. Drag it back to restore the preview. With the grip focused, the up and down arrows adjust the height. Home collapses the editor and End expands it.
+In a narrow window (820px or less), choose **Editor layout** in **View settings**. **Split layout** shows the document and source together. Drag the grip on the editor header up to fill the screen or down to leave only the header. Drag it back to restore the preview. With the grip focused, the up and down arrows adjust the height. Home collapses the editor and End expands it.
 
-**Separate pages** shows one view at a time. Swipe left on a phone to edit and right to read. The **Read** and **Edit** buttons beside the theme control also switch views, including on desktop. The document and unsaved edits stay open. The browser remembers the layout and the mobile split height.
+**Separate pages** shows one view at a time. Swipe left to edit and right to read, or use **Read** and **Edit** beside the theme control. The same buttons move into the active page’s header. On the editing page, **Save** and **View settings** stay on that row. Open **View settings** for validation, chat, a second preview or another workspace. A wide window shows the preview and source side by side. Returning to a narrow window restores your selected layout and keeps your draft.
 
 ## Inspect an area
 
