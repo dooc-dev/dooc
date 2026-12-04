@@ -25,6 +25,7 @@ import { testEmptyManifestSettings, testManifestSettings } from "./manifest-sett
 import { testPageJump } from "./page-jump.mjs";
 import { testSidebarDisclosure } from "./sidebar-disclosure.mjs";
 import {
+    testPanelResizeFocus,
     testRemovalFileTree,
     testRootContents,
     testSidebarEditing,
@@ -2636,6 +2637,7 @@ document: {title: Formats, url: guide.md}
 
 for (const scenario of [
     testRootContents,
+    testPanelResizeFocus,
     testSidebarEditing,
     testSubformatDrafts,
     testRemovalFileTree,

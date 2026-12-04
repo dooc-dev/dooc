@@ -113,8 +113,10 @@ export const mountPanelResize = (): void => {
         window.addEventListener("pointerup", stop, true);
         handle.addEventListener("pointercancel", stop);
         handle.addEventListener("lostpointercapture", stop);
-        window.addEventListener("blur", () => stop());
-        handle.addEventListener("blur", () => stop());
+        window.addEventListener("blur", () => {
+            // Focusing an embedded preview also blurs the parent window.
+            if (!document.hasFocus()) stop();
+        });
         document.addEventListener("visibilitychange", () => {
             if (document.hidden) stop();
         });
@@ -127,12 +129,17 @@ export const mountPanelResize = (): void => {
             }
             apply(requested());
         });
-        handle.addEventListener("keydown", (event) => {
-            if (event.key === "Escape" && drag) {
+        window.addEventListener(
+            "keydown",
+            (event) => {
+                if (event.key !== "Escape" || !drag) return;
                 event.preventDefault();
+                event.stopPropagation();
                 stop();
-                return;
-            }
+            },
+            true,
+        );
+        handle.addEventListener("keydown", (event) => {
             if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
             event.preventDefault();
             apply(

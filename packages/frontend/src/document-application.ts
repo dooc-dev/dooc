@@ -2934,9 +2934,11 @@ body.corr main article > [data-ln].corr-hi {
 /* Draft placeholders, the in-sidebar create form, and drag moves */
 .nav-row :is(.new, .nav-delete, .nav-create, .nav-rename-save, .nav-rename-cancel) { flex: none; width: 20px; height: 24px; display: flex;
   align-items: center; justify-content: center; border: none; border-radius: 4px; padding: 0;
-  background: transparent; color: var(--c-fg-muted); cursor: pointer; opacity: 0; }
-.nav-row:hover :is(.new, .nav-delete), .nav-row:focus-within :is(.new, .nav-delete),
-.nav-row.renaming :is(.nav-rename-save, .nav-rename-cancel) { opacity: 1; }
+  background: transparent; color: var(--c-fg-muted); cursor: pointer; }
+@media (hover: hover) {
+  .nav-row:not(:hover, :has(:focus-visible)) > :is(.nav-delete, .new, .nav-tree-spacer) {
+    position: absolute; opacity: 0; pointer-events: none; }
+}
 .nav-row.renaming > :is(.new, .nav-delete, .nav-tree-toggle, .nav-tree-spacer) { display: none; }
 .nav-row :is(.new, .nav-delete, .nav-create, .nav-rename-save, .nav-rename-cancel):is(:hover, :focus-visible) { background: var(--c-line); }
 .nav-row :is(.nav-rename-save, .nav-rename-cancel):disabled { opacity: .5; cursor: wait; }
@@ -2944,8 +2946,7 @@ body.corr main article > [data-ln].corr-hi {
 .nav-doc-row .nav-rename-save { margin-right: 3px; }
 .nav-doc-row .nav-tree-toggle, .nav-tree-spacer { width: 18px; margin-right: 3px; }
 .nav-tree-spacer { flex: none; height: 28px; }
-@media (hover: none) { .nav-row :is(.new, .nav-delete) { opacity: 1; } }
-.nav-row > .nav-create { margin: 7px 12px; opacity: 1; }
+.nav-row > .nav-create { margin: 7px 12px; }
 #sidebar .nav-list:has(> .nav-new-item) > .nav-placeholder { display: none; }
 .nav-page-menu { position: fixed; inset: auto; margin: 0; padding: 4px; width: 200px;
   max-width: calc(100vw - 16px); box-sizing: border-box; overflow: auto;
@@ -3052,7 +3053,7 @@ body.edit .nav-row { cursor: grab; }
                     if (mode === "edit" && !e.origin) {
                         link = `<a class="${depth === 0 ? "nav-link" : "nav-tree-link"}${cur}" href="/${e.id}" title="${label}" aria-keyshortcuts="F2"><span class="nav-doc-name"><span class="nav-label">${label}</span></span></a>`;
                         editableIcon = `<span class="nav-doc-icon" title="icon" data-i18n-title="icon">${entryIcon(e, "doc-icon")}<button class="nav-icon-pick" type="button" aria-label="Choose an icon" data-i18n-aria-label="Choose an icon" aria-haspopup="dialog"></button>${e.icon ? '<button class="nav-icon-clear" type="button" title="Remove icon" data-i18n-title="Remove icon" aria-label="Remove icon" data-i18n-aria-label="Remove icon">×</button>' : ""}</span>`;
-                        actions = `<button class="new" type="button" data-parent="${escapeHtml(e.id)}" popovertarget="nav-page-menu" aria-haspopup="menu" title="Add doc" data-i18n-title="Add doc" aria-label="Add doc" data-i18n-aria-label="Add doc">${PLUS_ICON}</button><button class="nav-delete" type="button" data-doc-action="delete" title="Delete doc" data-i18n-title="Delete doc" aria-label="Delete doc" data-i18n-aria-label="Delete doc">${DELETE_ICON}</button>`;
+                        actions = `<button class="nav-delete" type="button" data-doc-action="delete" title="Delete doc" data-i18n-title="Delete doc" aria-label="Delete doc" data-i18n-aria-label="Delete doc">${DELETE_ICON}</button><button class="new" type="button" data-parent="${escapeHtml(e.id)}" popovertarget="nav-page-menu" aria-haspopup="menu" title="Add doc" data-i18n-title="Add doc" aria-label="Add doc" data-i18n-aria-label="Add doc">${PLUS_ICON}</button>`;
                     }
                     if (
                         mode === "edit" &&

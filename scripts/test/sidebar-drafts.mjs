@@ -107,6 +107,57 @@ export async function testRootContents(page, root, start, open) {
     );
 }
 
+export async function testPanelResizeFocus(page, root, start, open) {
+    const dir = project(
+        root,
+        "panel-resize",
+        { document: { title: "Guide", url: "guide.md" } },
+        {
+            "guide.md": "![Embedded preview](figure.html)",
+            "figure.html": "<p>Embedded preview</p>",
+        },
+    );
+    await open(page, await start("editor", "node", dir));
+    const preview = page.locator('main iframe[data-doc-figure-frame="html"]');
+    await preview.waitFor();
+    const editor = page.locator("#cm .cm-content");
+    for (const [panelId, handleId, direction, key] of [
+        ["sidebar", "sidebar-resize", 1, "docs:sidebar-width"],
+        ["panel", "resize", -1, "docs-edit:panelw"],
+    ]) {
+        const panel = page.locator(`#${panelId}`);
+        const width = async () => (await panel.boundingBox()).width;
+        const initial = await width();
+        const box = await page.locator(`#${handleId}`).boundingBox();
+        const x = box.x + box.width / 2;
+        const move = (offset) => page.mouse.move(x + direction * offset, box.y + 120);
+        await move(0);
+        await page.mouse.down();
+        await move(10);
+        assert.equal(await width(), initial + 10);
+        await editor.focus();
+        await move(70);
+        assert.equal(await width(), initial + 70);
+        await preview.focus();
+        await move(30);
+        assert.equal(await width(), initial + 30);
+        await page.mouse.up();
+        assert.equal(
+            await page.evaluate((key) => Number(localStorage.getItem(key)), key),
+            initial + 30,
+        );
+
+        await page.mouse.down();
+        await move(50);
+        await editor.focus();
+        await page.keyboard.press("Escape");
+        await move(80);
+        await page.mouse.up();
+        assert.equal(await width(), initial + 50);
+        assert.equal(await page.locator("body.resizing").count(), 0);
+    }
+}
+
 export async function testSidebarEditing(page, root, start, open) {
     const dir = project(
         root,
@@ -146,6 +197,44 @@ export async function testSidebarEditing(page, root, start, open) {
         page
             .locator("#nav-docs .nav-row")
             .filter({ has: page.locator("a", { hasText: new RegExp(`^${title}$`) }) });
+    const coast = row("Coast");
+    const disclosure = coast.locator(".nav-tree-toggle");
+    const arrowX = (await disclosure.boundingBox()).x;
+    const leaveRow = () => page.locator("#sidebar-head").hover();
+    for (const item of [coast, row("Log")]) {
+        const label = item.locator(".nav-label");
+        await leaveRow();
+        const idle = await label.boundingBox();
+        if (await item.locator(".nav-tree-spacer").count()) {
+            const box = await item.boundingBox();
+            assert.ok(box.x + box.width - (idle.x + idle.width) < 4, "Leaf titles reach the edge");
+        }
+        await item.hover();
+        const actions = item.locator(":scope > .nav-delete, :scope > .new");
+        assert.deepEqual(await actions.evaluateAll((nodes) => nodes.map((el) => el.className)), [
+            "nav-delete",
+            "new",
+        ]);
+        assert.ok(
+            idle.width - (await label.boundingBox()).width >=
+                (await actions.first().boundingBox()).width * 2,
+        );
+        assert.equal((await disclosure.boundingBox()).x, arrowX);
+    }
+    await disclosure.click();
+    await leaveRow();
+    assert.equal(
+        await coast.locator(".nav-delete").evaluate((el) => getComputedStyle(el).opacity),
+        "0",
+    );
+    await coast.locator("a").press("Tab");
+    assert.equal(await coast.locator(".nav-delete:focus-visible").count(), 1);
+    assert.equal(
+        await coast.locator(".nav-delete").evaluate((el) => getComputedStyle(el).opacity),
+        "1",
+    );
+    await page.keyboard.press("Tab");
+    assert.equal(await coast.locator(".new:focus-visible").count(), 1);
     const pane = page.locator(".preview-pane");
     assert.equal(await pane.getAttribute("tabindex"), null);
     await page.locator("#split-preview").click();
