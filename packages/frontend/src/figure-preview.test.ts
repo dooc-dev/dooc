@@ -20,7 +20,8 @@ it("defers large local figures without embedding bytes, preserving offline expor
     expect(local).toContain('data-i18n="Retry" hidden');
     expect(local).not.toContain("Load preview");
     expect(local).not.toContain(figure.markup);
-    expect(local.length).toBeLessThan(600);
+    expect(local).toContain("data-resource-interactive");
+    expect(deferredFigureHtml(figure, "fig-frame", blocks[0]?.alt).length).toBeLessThan(600);
     expect(blocksHtml(blocks, ctx)).toContain(figure.markup);
     expect(deferredFigureHtml({ ...figure, markup: "small" })).toBe("small");
     expect(deferredFigureHtml(figure, "fig-frame figpop-frame")).not.toContain("button");

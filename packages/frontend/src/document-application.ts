@@ -1595,6 +1595,10 @@ body[data-download="normal"] a[download], body[data-download="block"] a[download
 .resource-expand { padding: 0; border: 0; background: none; cursor: pointer; }
 .resource-modal { width: 94vw; height: 92dvh; max-width: none; max-height: none; padding: 0; overflow: hidden; border: 1px solid var(--doc-border); border-radius: 10px; color: var(--doc-fg); background: var(--doc-panel); }
 .resource-modal::backdrop { background: #0008; }
+.downloadable-resource.resource-modal:popover-open { position: fixed; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; margin: auto; max-width: none; max-height: none; }
+.resource-modal:popover-open > .resource-download-tools { display: none; }
+.resource-modal:popover-open > .resource-modal-bar { position: static; flex: none; align-self: flex-end; margin: 8px; }
+.resource-modal:popover-open > :not(.resource-download-tools, .resource-modal-bar) { min-height: 0; margin: 0; padding: 0 12px 12px; overflow: auto; zoom: var(--resource-zoom, 1); }
 .codeblk:popover-open { position: fixed; inset: 0; box-sizing: border-box; width: 94vw; height: 92dvh; max-width: none; max-height: none; margin: auto; padding: 20px 12px 12px; overflow: visible; border: 1px solid var(--doc-border); border-radius: 10px; color: var(--doc-fg); background: var(--doc-bg); }
 .codeblk:popover-open::backdrop { background: #0008; }
 .codeblk:popover-open > pre { box-sizing: border-box; height: 100%; max-height: none; overflow: auto; }

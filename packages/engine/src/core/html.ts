@@ -499,29 +499,29 @@ const resourceExpand = (label = "Expand"): string =>
 
 const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
     const html = blockContentHtml(b, ctx, seg);
-    if (!ctx.downloads || (b.type === "code" && (b.unavailable || b.subformat))) return html;
+    const figure = b.type === "figureRef" ? ctx.figures.get(b.name) : undefined;
+    const interactive =
+        figure?.kind === "html" ||
+        figure?.kind === "pdf" ||
+        b.type === "schemaGraph" ||
+        (b.type === "table" && b.dataSource);
+    if ((!ctx.downloads && !interactive) || (b.type === "code" && (b.unavailable || b.subformat)))
+        return html;
     const file =
         b.sourceFile ??
-        (b.type === "code"
-            ? b.filename
-            : b.type === "figureRef"
-              ? ctx.figures.get(b.name)?.file
-              : b.type === "external"
-                ? b.url
-                : undefined);
-    if (!file) return html;
-    const remote = b.type === "external" ? new URL(file) : undefined;
+        (b.type === "code" ? b.filename : b.type === "external" ? b.url : figure?.file);
+    const remote = b.type === "external" && file ? new URL(file) : undefined;
     const href =
-        ctx.downloads.get(file.replace(/^(\.\/)+/, "")) ??
+        (file && ctx.downloads?.get(file.replace(/^(\.\/)+/, ""))) ??
         (remote && /^https?:$/.test(remote.protocol) && !remote.username && !remote.password
             ? file
             : undefined);
-    if (!href) return html;
-    const link = resourceDownloadHtml(file, href);
+    if (!href && !interactive) return html;
+    const link = href && file ? resourceDownloadHtml(file, href) : "";
     // Code blocks carry the download beside their copy button; other blocks get a corner overlay.
     const copy = '<button class="codecopy"';
     if (b.type === "code" && html.includes(copy)) return html.replace(copy, link + copy);
-    return `<div class="downloadable-resource"><div class="resource-download-tools">${resourceExpand()}${link}</div>${html}</div>`;
+    return `<div class="downloadable-resource"${interactive ? " data-resource-interactive" : ""}><div class="resource-download-tools">${resourceExpand()}${link}</div>${html}</div>`;
 };
 
 const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {

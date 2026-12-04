@@ -2,7 +2,7 @@ Visual files render in place. The alt text becomes the caption.
 
 Uploaded SVGs and other visual files preview automatically when they enter the visible area. Large previews load separately to keep the page responsive; a **Retry** button appears only if loading fails.
 
-Where a file offers a download button, the **Expand** button to its left opens the file in a near full-screen view. Scroll the wheel to zoom around the pointer; at any zoom other than 100%, drag with the wheel button (middle click) to move the view. **Esc** or the close button returns to the page.
+**Expand** opens a figure in a near full-screen view. In an image, scroll the wheel to zoom around the pointer and drag with the middle mouse button to pan when zoomed. **Esc** or the close button returns to the page.
 
 ## Images
 
@@ -35,6 +35,8 @@ An SVG's `<title>` and `<desc>` name and describe the figure. SVG files saved fr
 ## HTML
 
 When a reader opens an embedded HTML figure, its JavaScript runs automatically inside a sandboxed iframe. The figure can update its own controls. The browser isolates it from the reader page and its cookies. Put the JavaScript directly in the figure's HTML to keep its controls working in an offline export.
+
+Use **Expand** to work with the same figure at a larger size. You can type, tap buttons and scroll inside it. Entries and selections stay in place when you expand the figure and when you return to the page. Use the zoom buttons above the figure to change its scale.
 
 A leading comment names the figure:
 

@@ -20,6 +20,7 @@ import {
 } from "./document-versions.mjs";
 import { testEditorLayout } from "./editor-layout.mjs";
 import { testGitConsole } from "./git-console.mjs";
+import { testInteractivePreview } from "./interactive-preview.mjs";
 import { testTouchLinkPreviews } from "./link-preview-touch.mjs";
 import { testLlmCardTouch, testLlmChat } from "./llm.mjs";
 import { testEmptyManifestSettings, testManifestSettings } from "./manifest-settings.mjs";
@@ -129,6 +130,12 @@ function browserTest(name, run, options = {}) {
         assert.deepEqual(errors, [], "Browser scripts must not raise uncaught errors");
     });
 }
+
+browserTest(
+    "Expanded interactive figures retain input, focus and running scripts across reader surfaces",
+    (page) => testInteractivePreview(page, root, start, open, buildBundle),
+    { hasTouch: true },
+);
 
 browserTest(
     "Git console commits the reviewed index and takes a document PR through review and merge",

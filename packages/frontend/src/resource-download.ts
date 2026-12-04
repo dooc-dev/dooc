@@ -317,6 +317,14 @@ export const mountResourceExpand = (): void => {
         direction === "reset"
             ? 1
             : Math.min(16, Math.max(0.25, current * (direction === "in" ? 1.25 : 0.8)));
+    window.addEventListener("message", (event) => {
+        if (event.data !== "dooc:close-figure") return;
+        const preview = document.querySelector<HTMLElement>(".resource-modal:popover-open");
+        const frame = preview?.querySelector<HTMLIFrameElement>(
+            'iframe[data-doc-figure-frame="html"]',
+        );
+        if (frame && event.source === frame.contentWindow) preview?.hidePopover();
+    });
     document.addEventListener("click", async (event) => {
         const translate = (key: string): string =>
             (window as Window & { __docsTranslate?: (key: string) => string }).__docsTranslate?.(
@@ -403,27 +411,82 @@ export const mountResourceExpand = (): void => {
         const source = trigger?.dataset.resourceExpand
             ? document.getElementById(trigger.dataset.resourceExpand)
             : trigger?.closest<HTMLElement>(".downloadable-resource");
-        if (!source) return;
+        if (!source || !trigger || source.hasAttribute("popover")) return;
+        const bar = document.createElement("div");
+        bar.className = "resource-modal-bar";
+        bar.innerHTML = `<output>100%</output>${zoomButtons}<button data-close type="button" class="resource-download resource-expand" aria-label="Close"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button>`;
+        for (const control of bar.querySelectorAll<HTMLElement>("[aria-label]")) {
+            control.title = translate(control.getAttribute("aria-label") ?? "");
+            control.setAttribute("aria-label", control.title);
+        }
+        let zoom = 1;
+        const showZoom = () => {
+            (bar.firstElementChild as HTMLOutputElement).value = `${Math.round(zoom * 100)}%`;
+        };
+        if (
+            source.hasAttribute("data-resource-interactive") ||
+            source.querySelector(
+                "iframe:not([data-doc-figure-frame=svg]), object, embed, canvas, details, .external-embed :is(a, button, input, select)",
+            )
+        ) {
+            // Promoting the original resource keeps the iframe's browsing context and widget listeners alive.
+            const thumbnail = source.closest<HTMLElement>(".format-list-preview[inert]");
+            const spacer = document.createElement("div");
+            spacer.style.height = `${source.getBoundingClientRect().height}px`;
+            source.before(spacer);
+            if (thumbnail) thumbnail.inert = false;
+            source.classList.add("resource-modal");
+            source.popover = "auto";
+            source.setAttribute("role", "dialog");
+            source.setAttribute(
+                "aria-label",
+                source.querySelector("iframe")?.title || translate("Preview"),
+            );
+            source.prepend(bar);
+            bar.onclick = (click) => {
+                const button = (click.target as Element).closest<HTMLButtonElement>("button");
+                if (!button) return;
+                if (button.hasAttribute("data-close")) return source.hidePopover();
+                zoom = zoomStep(zoom, button.dataset.zoom);
+                source.style.setProperty("--resource-zoom", String(zoom));
+                showZoom();
+            };
+            const restore = () => {
+                if (source.matches(":popover-open")) return;
+                source.removeEventListener("toggle", restore);
+                source.removeAttribute("popover");
+                source.removeAttribute("role");
+                source.removeAttribute("aria-label");
+                source.classList.remove("resource-modal");
+                source.style.removeProperty("--resource-zoom");
+                spacer.remove();
+                bar.remove();
+                if (thumbnail) thumbnail.inert = true;
+                trigger.focus({ preventScroll: true });
+            };
+            source.addEventListener("toggle", restore);
+            source.showPopover();
+            bar.querySelector<HTMLElement>("[data-close]")?.focus({ preventScroll: true });
+            return;
+        }
         const dialog = document.createElement("dialog");
         dialog.className = "resource-modal";
-        dialog.innerHTML = `<div class="resource-stage"></div><div class="resource-surface" tabindex="0" role="region" aria-label="Image preview"></div><div class="resource-modal-bar"><output>100%</output>${zoomButtons}<button data-close type="button" class="resource-download resource-expand" title="Close" aria-label="Close"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>`;
-        const [stage, surface, bar] = dialog.children as unknown as HTMLElement[];
-        if (!stage || !surface || !bar) return;
+        dialog.innerHTML =
+            '<div class="resource-stage"></div><div class="resource-surface" tabindex="0" role="region"></div>';
+        const [stage, surface] = dialog.children as unknown as HTMLElement[];
+        if (!stage || !surface) return;
+        surface.title = translate("Image preview");
+        surface.setAttribute("aria-label", surface.title);
+        dialog.append(bar);
         surface.hidden = !!source.querySelector("video, audio");
         // The copy keeps the inline layout width; 100% is that layout scaled to fit the dialog.
         stage.style.width = `${surface.hidden || source.closest(".format-list-preview") ? Math.min(960, innerWidth - 96) : source.getBoundingClientRect().width}px`;
         for (const node of source.children)
             if (!node.classList.contains("resource-download-tools"))
                 stage.append(node.cloneNode(true));
-        let zoom = 1;
         let x = 0;
         let y = 0;
         const points = new Map<number, { x: number; y: number }>();
-        for (const control of dialog.querySelectorAll<HTMLElement>("[aria-label]")) {
-            const label = translate(control.getAttribute("aria-label") ?? "");
-            control.setAttribute("aria-label", label);
-            control.title = label;
-        }
         const apply = (): void => {
             const fit = Math.min(
                 (dialog.clientWidth - 48) / stage.offsetWidth,
@@ -432,7 +495,7 @@ export const mountResourceExpand = (): void => {
             );
             stage.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${fit * zoom})`;
             surface.style.cursor = points.size ? "grabbing" : zoom === 1 ? "" : "grab";
-            (bar.firstElementChild as HTMLElement).textContent = `${Math.round(zoom * 100)}%`;
+            showZoom();
         };
         const setZoom = (value: number, cx = 0, cy = 0): void => {
             const next = Math.min(16, Math.max(0.25, value));
@@ -440,7 +503,6 @@ export const mountResourceExpand = (): void => {
             y = next === 1 ? 0 : cy - ((cy - y) * next) / zoom;
             zoom = next;
         };
-        // shortcut: expanded HTML is a preview; the surface owns its zoom and pan gestures.
         surface.addEventListener(
             "wheel",
             (wheel) => {

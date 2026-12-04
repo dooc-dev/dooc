@@ -13,6 +13,7 @@ const BASE_STYLE =
 const FRAME_SCRIPT =
     '<script>(()=>{const s=()=>parent.postMessage({docFigureHeight:Math.ceil(document.body.scrollHeight)},"*");' +
     'addEventListener("message",e=>{const t=e.data?.docFigureTheme;if(e.source===parent&&(t==="light"||t==="dark"))document.documentElement.dataset.docTheme=t});' +
+    'addEventListener("keydown",e=>{if(e.key==="Escape"&&!e.defaultPrevented&&!e.isComposing)parent.postMessage("dooc:close-figure","*")});' +
     'document.documentElement.style.height="auto";document.body.style.height="auto";' +
     "new ResizeObserver(s).observe(document.body);s();})()</script>";
 
