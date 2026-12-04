@@ -81,6 +81,7 @@ import { editorSetup } from "./edit-setup.js";
 import { hasSubformatFormDraft, recordInputDrafts, subformatForm } from "./edit-subformat-form.js";
 import { createTextfileEditors } from "./edit-textfile.js";
 import { CODE_BLOCK_NODE_NAMES, isEditingCodeBlock } from "./edit-validation.js";
+import { mountEditorLayout } from "./editor-layout.js";
 import { mountExtensions } from "./extensions-ui.js";
 import { droppedFiles, hasFileItems, itemName, placeFiles } from "./file-placement.js";
 import { type FilePreview, type FilePreviewResults, fileReferences } from "./file-references.js";
@@ -2096,10 +2097,21 @@ bindToggle("opt-line-wrap", "docs-edit:line-wrap", true, (enabled) => {
 });
 const gear = $("gear");
 const gearButton = gear.querySelector<HTMLButtonElement>(":scope > button");
+const placeGearMenu = (): void => {
+    const { top, bottom } = gear.getBoundingClientRect();
+    const below = document.documentElement.clientHeight - bottom;
+    gear.classList.toggle("opens-up", top > below);
+    gear.style.setProperty("--gear-room", `${Math.max(top, below) - 12}px`);
+};
 const setGearOpen = (open: boolean): void => {
+    if (open) placeGearMenu();
     gear.classList.toggle("open", open);
     gearButton?.setAttribute("aria-expanded", String(open));
 };
+window.addEventListener("resize", () => {
+    if (gear.classList.contains("open")) placeGearMenu();
+});
+mountEditorLayout($<HTMLSelectElement>("editor-layout"), () => setGearOpen(false));
 gearButton?.addEventListener("click", () => {
     setGearOpen(!gear.classList.contains("open"));
 });

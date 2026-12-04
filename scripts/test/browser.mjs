@@ -18,6 +18,7 @@ import {
     testDocumentVersionLayout,
     testDocumentVersionReader,
 } from "./document-versions.mjs";
+import { testEditorLayout } from "./editor-layout.mjs";
 import { testGitConsole } from "./git-console.mjs";
 import { testTouchLinkPreviews } from "./link-preview-touch.mjs";
 import { testLlmCardTouch, testLlmChat } from "./llm.mjs";
@@ -132,6 +133,12 @@ function browserTest(name, run, options = {}) {
 browserTest(
     "Git console commits the reviewed index and takes a document PR through review and merge",
     (page) => testGitConsole(page, root, start),
+);
+
+browserTest(
+    "Read and edit pages preserve drafts and the mobile editor header resizes to both edges",
+    (page) => testEditorLayout(page, root, start, open),
+    { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
 );
 
 for (const product of ["editor", "reader"])

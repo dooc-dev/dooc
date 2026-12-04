@@ -2,6 +2,12 @@
 
 ![Editor screen layout](contents/html/ux-layout.html)
 
+## Read and edit layouts
+
+In **View settings**, choose **Editor layout**. **Split layout** shows the document and source together. On a phone, drag the grip on the editor header up to fill the screen or down to leave only the header. Drag it back to restore the preview. With the grip focused, the up and down arrows adjust the height. Home collapses the editor and End expands it.
+
+**Separate pages** shows one view at a time. Swipe left on a phone to edit and right to read. The **Read** and **Edit** buttons beside the theme control also switch views, including on desktop. The document and unsaved edits stay open. The browser remembers the layout and the mobile split height.
+
 ## Inspect an area
 
 - [Sidebar](contents/md/ux-sidebar.md) identifies the document tree and workspace tools.
