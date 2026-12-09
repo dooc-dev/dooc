@@ -1632,10 +1632,10 @@ browserTest("Page menu creates subformat boards from real workspace metadata", a
             .count(),
         1,
     );
+    await page.locator('#sidebar-toggle[aria-expanded="true"]').click();
     for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });
-        if (!(await page.locator("body.sidebar-closed").count()))
-            await page.locator("#sidebar-toggle").click();
+        await page.locator("body.sidebar-closed").waitFor({ state: "attached" });
         await rootAdd.click();
         assert.equal(await page.locator("body.sidebar-closed").count(), 1);
         await type.click();
