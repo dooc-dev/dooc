@@ -1,4 +1,4 @@
-Work from a source checkout to change dooc itself. Project authoring starts with [First document](contents/md/quickstart.md), and installation is covered in [Install](contents/md/install.md); plugin authors can start with [Write a plugin](contents/md/plugin-dev.md).
+Work from a source checkout to change dooc itself. To install dooc and start the editor, follow [Getting Started](contents/md/index.md#getting-started). Plugin authors can start with [Write a plugin](contents/md/plugin-dev.md).
 
 Feature records describe implemented work and open gaps. [Release](contents/md/release.md) describes publication and distribution checks.
 
@@ -7,10 +7,17 @@ Feature records describe implemented work and open gaps. [Release](contents/md/r
 ```sh
 mise install
 pnpm install --frozen-lockfile
-mise run dev
+mise run docs
 ```
 
-Use `mise run dev` to start editor and reader as separate processes, with source hot reload and their own MCP endpoints. Editor uses port 2000; reader uses port 2001. Both use the same generated development document.
+| Task | Where edits go |
+| --- | --- |
+| `mise run docs` | Saves directly to the checkout's `dooc-docs/`. Edits persist across runs. |
+| `mise run tmp` | Starts from a fresh copy of the current `dooc-docs/`, including uncommitted changes and new unignored files. Saves last for this run and the copy is deleted on exit. |
+
+Both tasks start an editor on port 2000 and a read-only reader on port 2001. The two processes share the selected document, so a save in the editor appears in the reader. Each process has its own MCP endpoint.
+
+Each `tmp` session has its own local Git repository. Restart the task to pick up later changes from `dooc-docs/`.
 
 ```text
 dooc · editor
@@ -23,29 +30,33 @@ dooc · reader
   MCP:    http://localhost:2001/mcp
 ```
 
-Use `mise run dev --port 4900` to start the editor on port 4900 and the reader on port 4901. The reader defaults to the editor port plus one; pass `--reader-port 5000` to override it. `--port` is an alias for `--editor-port`, so `mise run dev --editor-port 2100 --reader-port 2101` also works. Both ports must be available, different, and between 1 and 65535; choosing editor port 65535 requires an explicit reader port.
+Use `mise run tmp --port 4900` to start a temporary session alongside the documentation editor. Its reader defaults to port 4901. Both tasks accept `--port` (or `--editor-port`) and `--reader-port`, for example `mise run docs --editor-port 2100 --reader-port 2101`. Choose two available, distinct ports between 1 and 65535. An editor on port 65535 requires an explicit reader port.
 
-Use `mise run editor` or `mise run reader` to start either one independently, and choose its port with `--port`.
+Use `mise run editor` or `mise run reader` to start a single application with its own sample playground. Choose its port with `--port`.
 
 On each port, `/` redirects to `/client/`. Editor exposes its editable workspace at `/server`. Reader carries its read-only connection through `/client` and has no `/server` endpoint. Reader MCP lists only read tools and rejects mutation tools even when called by name. Its pages and MCP read the current working files, including saved edits that have not been committed. Published reader commands still use their document version selection.
 
 The pnpm workspace and its `packages/*` and `plugins` packages remain the development and build structure.
 
-Opening either client URL connects to the generated workspace directly. Source changes restart the server and reload the browser; unsaved editor changes defer the browser reload until they are saved.
+Opening either client URL connects to the selected workspace directly. Application source changes restart the server and reload the browser. Unsaved editor changes defer the browser reload until they are saved. A hot reload keeps the current temporary copy.
 
-The combined task first generates one shared disposable workspace under `build/dev/workspace/`. The independent editor and reader tasks use `build/dev/editor/` and `build/dev/reader/` respectively. `build/` is ignored by the source repository. The generated pages include Markdown, code, a figure, a diagram, records and a schema for feature checks. The workspace has its own Git repository with `main` and `example` branches, so Git checks stay inside the disposable documents. Starting a task again resets its generated workspace. Application source hot reload restarts only the application and preserves the current disposable edits.
+## Sample playgrounds
+
+`mise run editor` generates its playground in `build/dev/editor/`. `mise run reader` uses `build/dev/reader/`. Each playground has its own Git repository with `main` and `example` branches. Restarting either task resets its playground.
 
 While the task runs, changes in `dooc-docs`, `sample/dooc-sample-project`, and `scripts/fixtures/dev-workspace` update their generated copies and trigger document hot reload. A file changed locally in the playground is kept; the terminal lists any conflicting source update. Git history, runtime settings and unrelated local files remain in place. Other sample workspaces, including the URL gallery, are opened explicitly with `--project` and watch their own files directly.
 
 The development task loads the local demo plugins into the generated workspace. It copies tracked and unignored new documentation and sample inputs into that playground; local reports, studies and build output stay outside it.
 
-The root page is a feature directory with descriptions and links to each demonstration and guide. **Documents** contains the full documentation tree. **Features** combines editing, form, history, and iframe demonstrations with the complete feature inventory. **Project delivery** contains the linked sample records. **Formats** exposes every semantic content group and working gallery examples. **Library** provides URL references, URL previews, a sample project skill, and local plugin demos. English, Japanese, and Chinese home pages share these entry points. LLM replies and external MCP clients require a connection chosen by the user.
+The playground sidebar and home page both start with **Getting Started**, **Concept**, **Usage**, **Specification**, and **UseCases**. Getting Started opens the product introduction and startup guide. The four sections that follow the documentation contain the examples. **Features** combines editing, form, history, and iframe demonstrations with the complete feature inventory. **Project delivery** contains the linked sample records. **Formats** exposes every semantic content group and working gallery examples. **Library** provides URL references, URL previews, a sample project skill, and local plugin demos. English, Japanese, and Chinese home pages share these entry points. LLM replies and external MCP clients require a connection chosen by the user.
 
 **Features → Iframe test page** opens a local page that permits embedding. The development task serves it on an available loopback port and stops it with the task. Use it to check that reader and editor retain the sidebar while displaying a website. **dooc.dev** remains available to check framing refusal.
 
 Check the iframe page in both light and dark themes. It intentionally uses a transparent background and browser-default text colors, so it catches a white iframe background hiding white text in dark mode. Confirm that the heading and body are visible, not just that the frame request succeeds.
 
-Use the regular CLI to edit real documents, including this documentation:
+## Run the source CLI
+
+Select a document explicitly with `--project`.
 
 ```sh
 mise run dooc --help
@@ -56,7 +67,7 @@ mise run dooc build dooc-docs/dooc.yaml
 
 From inside `dooc-docs/`, `mise run dooc editor` or `mise run dooc reader` opens that directory's `dooc.yaml` with all components. These are aliases for `run node --all`; options such as `--port 4000` and `--project team.dooc.yaml` override the defaults.
 
-`mise run dooc` forwards arguments unchanged and resolves project paths from the invocation directory. Regular editor and reader commands watch document changes and update the page automatically. `mise run dev` also watches application source code. `mise run packed` takes the same CLI arguments, builds first, and runs only the npm package's published files through its `bin` entry.
+`mise run dooc` forwards arguments unchanged and resolves project paths from the invocation directory. Regular editor and reader commands watch document changes and update the page automatically. `mise run docs` and `mise run tmp` also watch application source code. `mise run packed` takes the same CLI arguments, builds first, and runs only the npm package's published files through its `bin` entry.
 
 ## Build and verify
 
@@ -91,7 +102,7 @@ Keep each sample self-contained: no links or schema references to sibling worksp
 
 ## Keep documentation organized
 
-The sidebar groups pages by reader task: getting started, writing, editing, publishing, reference and development. Put a procedure in its task guide and link to the command or configuration reference for exact options. The screen guide names visible UI areas; the editor guide explains how to use them. Keep fictional operational content in the standalone samples.
+The home page introduces dooc and includes **Getting Started** underneath, from installation through editor startup. Use **Concept** for the ideas behind dooc and **Usage** for authoring, editing, and publishing. Put exact syntax and behavior in **Specification**. Use **UseCases** to show how an existing workspace answers a concrete question. Keep fictional operational data in the standalone samples.
 
 Register new pages in `dooc-docs/dooc.yaml`, update links when a section moves, and run the document export checks after changing embedded assets.
 

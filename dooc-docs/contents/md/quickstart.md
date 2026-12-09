@@ -1,15 +1,4 @@
-Create one page, edit it, check it and share it. [Install dooc](contents/md/install.md) first, then run the commands below in a terminal.
-
-## Create a workspace
-
-```sh
-mkdir my-docs
-cd my-docs
-dooc init
-dooc editor
-```
-
-`dooc init` creates an empty `dooc.yaml` and never replaces an existing manifest. `dooc editor` is an alias for `dooc editor run node --all`: it reads that directory's manifest and starts the client, workspace server and MCP. It prints a local URL; open it and keep the command running while you work. Use `dooc reader` for read-only access. Pass `--port 4000` or `--project docs/dooc.yaml` to override the port or manifest path.
+Create a page, embed a file, and share the result. To open a new workspace in the editor, follow [Getting Started](contents/md/index.md#getting-started).
 
 ## Add your first page
 
@@ -41,7 +30,7 @@ Replace the example path with the file you actually created. Paths resolve from 
 
 ## Check and build
 
-Save the page and stop the editor with **Ctrl+C**, or open a second terminal in the same folder:
+Save the page. In a terminal, run these commands from the project folder containing `dooc.yaml`.
 
 ```sh
 dooc check

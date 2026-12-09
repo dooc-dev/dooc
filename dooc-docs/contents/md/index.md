@@ -1,40 +1,24 @@
-dooc turns a folder of Markdown, diagrams, media and structured records into one browsable document. The files remain the source; `dooc.yaml` supplies the page tree and record definitions.
+# dooc
 
-![A document workspace at a glance](contents/html/overview.html)
+### Any writer can choose the tools and file formats that fit their work. Link to each source where you need it. That one rule lets any reader use the same files with their own tools, wherever dooc runs.
 
-## Start here
+![Use your own editor and any file format. dooc.yaml references the files. Run dooc in a browser or on a server, including your own. People, AI and systems can read and write the same files.](contents/svg/concept.drawio.svg)
 
-| You want to | Start with | Then |
-| --- | --- | --- |
-| Create your first document | [Install](contents/md/install.md) | [First document](contents/md/quickstart.md) |
-| Learn from a complete workspace | [Sample workspaces](contents/md/samples.md) | Open the SaaS operations or project delivery sample |
-| Write or edit content | [Writing content](contents/md/markdown.md) | [Using the editor](contents/md/editor.md) |
-| Share a document | [Publish and integrate](contents/md/publishing.md) | [Validation pipeline](contents/md/ci.md) |
-| Look up a syntax or option | [Reference](contents/md/reference.md) | [Commands](contents/md/cli.md) or [dooc.yaml](contents/md/manifest.md) |
-| Change dooc itself | [Development](contents/md/development.md) | [Architecture](contents/md/system.md) |
+## Getting Started
 
-## The working loop
+### On macOS or Linux with glibc, install dooc once with curl.
 
-![From files to a shared document](contents/graphth/workflow.graphth)
+```sh
+curl -fsSL https://github.com/dooc-dev/dooc/releases/latest/download/install.sh | sh
+```
 
-| Step | What changes | Command |
-| --- | --- | --- |
-| Author | Pages, records and source assets | `dooc editor run node --client --server` |
-| Review | Your understanding of the current source | `dooc reader run node --client --server` |
-| Check | A report about local consistency | `dooc check` |
-| Share | An HTML document or source bundle | `dooc build`, `dooc zip` |
+[Other installation methods](contents/md/install.md#install)
 
-Start with one Markdown page. Add diagrams or records when they make the subject easier to understand. [First document](contents/md/quickstart.md) walks through a complete create, edit, check and share cycle.
+### In your project folder, run these commands to create `./dooc.yaml` and start the editor.
 
-## How these docs are arranged
+```sh
+dooc init
+dooc editor
+```
 
-| Section | Purpose |
-| --- | --- |
-| Getting started | Installation, a first document and complete samples |
-| Writing content | Markdown, blocks, file embeds, media, variants and records |
-| Using the editor | Everyday editing, the UX screen maps, workspaces and code tools |
-| Publish and integrate | Shareable artifacts, CI, plugins and MCP connections |
-| Reference | Syntax, manifest keys, command options and app runtimes |
-| Development | Source builds, package architecture, release work and product gaps |
-
-This document describes dooc. Fictional operational data belongs to the separate [sample workspaces](contents/md/samples.md). To download this documentation with an installed dooc, follow [Open the documentation](contents/md/install.md#open-the-documentation).
+### Open the **Editor** URL printed in the terminal (default `http://localhost:3000/client/`). To reopen the workspace later, run `dooc editor` from the same folder.

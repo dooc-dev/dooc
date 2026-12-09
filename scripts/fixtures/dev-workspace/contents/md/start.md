@@ -1,8 +1,17 @@
 # dooc playground
 
-Choose a page and try a feature. The editor and reader share these sample files, so saved edits appear in both views.
+Write each part of a document with the tools that suit it, then refer to the source where the reader needs it. People and connected assistants can follow the same files from different starting points. In this playground the editor and reader share saved changes.
 
-- [Documents](contents/md/index.md) — the complete guides for writing, editing, and publishing.
+## How these docs are arranged
+
+- [Getting Started](contents/md/index.md#getting-started) — install dooc and start the editor.
+- [Concept](contents/md/concept.md) — see how authors and readers work from the same sources.
+- [Usage](contents/md/usage.md) — find the steps to write, edit, and publish.
+- [Specification](contents/md/reference.md) — look up syntax, configuration, and behavior.
+- [UseCases](contents/md/samples.md) — follow an incident or design decision through a sample workspace.
+
+## Explore the playground
+
 - [Features](contents/md/features.md) — demonstrations and the full list of shipped, planned, and missing features.
 - [Project delivery](contents/md/atlas.md) — a fictional project with linked JSON, YAML, and TOML records.
 - [Formats](contents/md/collections.md) — images, video, code, diagrams, tables, and document collections.
@@ -47,12 +56,15 @@ For an embedded website, open **Features → Iframe test page** while the develo
 
 ## Guides and reference
 
-- **Getting started:** [First document](contents/md/quickstart.md), [installation](contents/md/install.md), and [sample workspaces](contents/md/samples.md).
-- **Writing:** [Markdown](contents/md/markdown.md), [blocks](contents/md/blocks.md), [embeds](contents/md/embeds.md), [media](contents/md/media.md), [themes and languages](contents/md/variants.md), [subformats](contents/md/subformats.md), and [linked records](contents/md/records.md).
-- **Editor controls:** [Editor guide](contents/md/editor.md), [screen guide](contents/md/ux.md), [layout](contents/md/ux-layout.md), [sidebar](contents/md/ux-sidebar.md), [header](contents/md/ux-header.md), [workspaces](contents/md/workspaces.md), [settings](contents/md/manifest-editor.md), [code tools](contents/md/code-tools.md), and [LLM chat](contents/md/llm.md).
-- **Integrations:** [Plugins](contents/md/plugins.md), [TaskApp](contents/md/taskapp.md), [GitApp](contents/md/gitapp.md), [ChatApp](contents/md/chatapp.md), [plugin development](contents/md/plugin-dev.md), [plugin architecture](contents/md/plugin-architecture.md), and [MCP](contents/md/web-mcp.md).
-- **Publishing:** [Build and share](contents/md/publishing.md), [validation](contents/md/ci.md), [commands](contents/md/cli.md), and [app runtimes](contents/md/runtimes.md).
-- **Reference:** [Overview](contents/md/reference.md), [configuration](contents/md/manifest.md), [document versions](contents/md/version.md), [development](contents/md/development.md), [architecture](contents/md/system.md), [diff behavior](contents/md/diff.md), [viewer loading](contents/md/viewer-loading.md), and [releases](contents/md/release.md).
+- [Concept](contents/md/concept.md) explains how authors and readers work from the same original sources.
+- [Usage](contents/md/usage.md) includes the following guides.
+  - Create and share your [first document](contents/md/quickstart.md).
+  - Write with [Markdown](contents/md/markdown.md), [blocks](contents/md/blocks.md), [embeds](contents/md/embeds.md), [media](contents/md/media.md), [themes and languages](contents/md/variants.md), [subformats](contents/md/subformats.md), and [linked records](contents/md/records.md).
+  - Use the [editor](contents/md/editor.md), [screen guide](contents/md/ux.md), [layout](contents/md/ux-layout.md), [sidebar](contents/md/ux-sidebar.md), [header](contents/md/ux-header.md), [workspaces](contents/md/workspaces.md), [settings](contents/md/manifest-editor.md), [code tools](contents/md/code-tools.md), and [LLM chat](contents/md/llm.md).
+  - [Publish](contents/md/publishing.md), [validate](contents/md/ci.md), or connect [plugins](contents/md/plugins.md), [TaskApp](contents/md/taskapp.md), [GitApp](contents/md/gitapp.md), [ChatApp](contents/md/chatapp.md), a [custom plugin](contents/md/plugin-dev.md), and [MCP](contents/md/web-mcp.md).
+  - Follow the contributor guides for [development](contents/md/development.md) and [releases](contents/md/release.md).
+- [Specification](contents/md/reference.md) covers [installation and updates](contents/md/install.md), [configuration](contents/md/manifest.md), [document versions](contents/md/version.md), [commands](contents/md/cli.md), [app runtimes](contents/md/runtimes.md), [architecture](contents/md/system.md), [plugin architecture](contents/md/plugin-architecture.md), [file viewers](contents/md/file-viewer-plugins.md), [diff behavior](contents/md/diff.md), and [viewer loading](contents/md/viewer-loading.md).
+- [UseCases](contents/md/samples.md) shows how to investigate incidents or review a rollout in a complete sample workspace.
 
 ## A short editing loop
 
@@ -63,6 +75,6 @@ For an embedded website, open **Features → Iframe test page** while the develo
 
 ## Development workspace
 
-Restarting `mise run dev` recreates this disposable workspace. Hot reload preserves local edits during the current run. Use the URLs printed by the task; defaults are editor `http://localhost:2000/client/` and reader `http://localhost:2001/client/`. With `--port 4900`, they use 4900 and 4901.
+Restarting `mise run editor` or `mise run reader` recreates that application's playground. Hot reload preserves local edits during the current run. The editor defaults to `http://localhost:2000/client/` and the reader to `http://localhost:2001/client/`. Pass `--port 4900` to change the selected application's port.
 
 All records and service identities are illustrative. Local plugin demos need no external account. LLM replies, remote Git workspaces, and external MCP clients use connections you choose. Feature records distinguish shipped behavior from planned or missing capabilities.

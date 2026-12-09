@@ -61,6 +61,7 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
         <g id="layout-theme" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M8 2v12"/></g>
         <g id="layout-language" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><ellipse cx="8" cy="8" rx="2.5" ry="6"/><path d="M2 8h12"/></g>
         <g id="layout-file" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 1h7l4 4v12H3zM10 1v4h4M6 9h5M6 12h5"/></g>
+        <text id="layout-install" fill="currentColor"><tspan x="0">curl -fsSL https://github.com/</tspan><tspan x="0" dy="16">dooc-dev/dooc/releases/latest/</tspan><tspan x="0" dy="16">download/install.sh | sh</tspan></text>
       </defs>
       <g clip-path="url(#layout-screen)">
         <rect x="24" y="144" width="1032" height="436" fill="var(--paper)"/>
@@ -70,30 +71,29 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
         <path class="ui-line" d="M24 184h1032M208 144v436M464 144v436M720 144v436"/>
 
         <g aria-hidden="true">
+          <rect x="32" y="150" width="168" height="29" rx="2" fill="var(--raised)"/>
           <g class="ui-icon" transform="translate(40 157)"><circle cx="4" cy="12" r="3"/><circle cx="12" cy="4" r="3"/><path d="m6 10 4-4m4 4 3-3"/></g>
-          <text x="66" y="168">dooc documentation</text>
-          <rect x="32" y="198" width="168" height="30" rx="2" fill="var(--raised)"/>
-          <use href="#layout-file" x="42" y="204"/><text x="66" y="218">Getting started</text>
-          <path class="ui-line" d="M49 232v51m0-36h10m-10 30h10"/>
-          <text x="70" y="252" class="muted">Install</text><text x="70" y="282" class="muted">First document</text>
-          <use href="#layout-file" x="42" y="310"/><text x="66" y="324">Writing content</text>
-          <use href="#layout-file" x="42" y="348"/><text x="66" y="362">Using the editor</text>
-          <use href="#layout-file" x="42" y="386"/><text x="66" y="400">Development</text>
+          <text x="66" y="168">dooc</text>
+          <use href="#layout-file" x="42" y="204"/><text x="66" y="218">Concept</text>
+          <use href="#layout-file" x="42" y="237"/><text x="66" y="251">Usage</text>
+          <use href="#layout-file" x="42" y="270"/><text x="66" y="284">Specification</text>
+          <use href="#layout-file" x="42" y="303"/><text x="66" y="317">UseCases</text>
           <rect x="32" y="452" width="168" height="116" rx="5" fill="none" stroke="var(--line)"/>
           <text x="42" y="446" class="muted" style="font-size:11px">project / Local</text>
           <g class="ui-icon"><path d="M44 470h5l2 3h10v11H44zM44 503v13h17M49 511v-6m5 6v-10m5 10v-8M45 536h15v15H45zM49 540h7v7h-7z"/></g>
           <text x="70" y="481">Files</text><text x="70" y="513">Library</text><text x="70" y="547">Subformats</text>
 
           <use href="#layout-theme" x="382" y="156"/><text x="408" y="169" class="muted">Aa</text><use href="#layout-language" x="436" y="156"/>
-          <text x="232" y="235" class="page-title">Overview</text>
-          <text x="232" y="269">One folder. One document.</text>
-          <text x="232" y="292" class="muted">Write files. Preview changes.</text>
-          <text x="232" y="336" class="section-title">Start in a minute</text>
-          <rect x="232" y="352" width="208" height="72" rx="3" fill="var(--raised)"/>
-          <text x="244" y="379" class="code">dooc init</text><text x="244" y="402" class="code">Editor</text>
-          <text x="232" y="456">Open the printed URL.</text>
-          <text x="232" y="481" class="accent">Read the editor guide</text>
-          <path d="M232 486h137" stroke="var(--accent)"/>
+          <text x="232" y="235" class="page-title">Getting Started</text>
+          <text x="232" y="269">Install dooc once with curl.</text>
+          <rect x="224" y="280" width="228" height="64" rx="3" fill="var(--raised)"/>
+          <use href="#layout-install" class="code" x="232" y="296"/>
+          <text x="232" y="367">In your project folder, run</text>
+          <rect x="224" y="381" width="228" height="60" rx="3" fill="var(--raised)"/>
+          <g class="code"><text x="232" y="405">dooc init</text><text x="232" y="429">dooc editor</text></g>
+          <text x="232" y="471">Open the printed Editor URL.</text>
+          <text x="232" y="509" class="accent">Other installation methods</text>
+          <path d="M232 514h168" stroke="var(--accent)"/>
 
           <use href="#layout-theme" x="638" y="156"/><text x="664" y="169" class="muted">Aa</text><use href="#layout-language" x="692" y="156"/>
           <text x="488" y="235" class="page-title">Editor</text>
@@ -110,17 +110,19 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
           <text x="834" y="169" style="font-size:11px">project</text>
           <g class="ui-icon"><path d="m928 159-4 5 4 5m6-10 4 5-4 5M950 157h12v14h-12zM953 157v5h6v-5M977 157h14v14h-14zM984 157v14M1006 159h13m-13 9h13m-9-11v4m5 5v4M1032 157h5l2 3h10v11h-17z"/></g>
           <g class="code">
-            <g class="muted" text-anchor="end"><text x="744" y="211">1</text><text x="744" y="237">2</text><text x="744" y="263">3</text><text x="744" y="289">4</text><text x="744" y="315">5</text><text x="744" y="341">6</text><text x="744" y="367">7</text><text x="744" y="393">8</text><text x="744" y="419">9</text><text x="744" y="445">10</text><text x="744" y="471">11</text></g>
-            <text x="758" y="211" class="code accent"># Overview</text>
-            <text x="758" y="263" class="code">One folder. One document.</text>
-            <text x="758" y="289" class="code">Write files. Preview changes.</text>
-            <text x="758" y="341" class="code accent">## Start in a minute</text>
-            <rect x="752" y="350" width="294" height="104" fill="var(--raised)"/>
-            <text x="758" y="367" class="code muted">```sh</text>
-            <text x="758" y="393" class="code">dooc init</text>
-            <text x="758" y="419" class="code">Editor</text>
-            <text x="758" y="445" class="code muted">```</text>
-            <text x="758" y="497" class="code">Open the printed URL.</text>
+            <g class="muted" text-anchor="end"><text x="744" y="211">1</text><text x="744" y="237">2</text><text x="744" y="263">3</text><text x="744" y="289">4</text><text x="744" y="344">5</text><text x="744" y="370">6</text><text x="744" y="396">7</text><text x="744" y="422">8</text><text x="744" y="448">9</text><text x="744" y="474">10</text><text x="744" y="500">11</text><text x="744" y="526">12</text><text x="744" y="552">13</text></g>
+            <text x="758" y="211" class="code">Install dooc once with curl.</text>
+            <rect x="752" y="244" width="294" height="112" fill="var(--raised)"/>
+            <text x="758" y="263" class="code muted">```sh</text>
+            <use href="#layout-install" class="code" x="758" y="289"/>
+            <text x="758" y="344" class="code muted">```</text>
+            <text x="758" y="396" class="code">In your project folder, run</text>
+            <rect x="752" y="403" width="294" height="109" fill="var(--raised)"/>
+            <text x="758" y="422" class="code muted">```sh</text>
+            <text x="758" y="448" class="code">dooc init</text>
+            <text x="758" y="474" class="code">dooc editor</text>
+            <text x="758" y="500" class="code muted">```</text>
+            <text x="758" y="552" class="code">Open the printed Editor URL.</text>
           </g>
         </g>
       </g>
@@ -133,7 +135,7 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
         <g><text x="852" y="60">Editor header</text><path d="M906 72v92"/><circle cx="906" cy="164" r="3"/></g>
         <g><text x="44" y="638">Resize sidebar</text><path d="M190 632h18V495"/><circle cx="208" cy="495" r="3"/></g>
         <g><text x="548" y="638">Resize editor</text><path d="M680 632h40V505"/><circle cx="720" cy="505" r="3"/></g>
-        <g><text x="792" y="638">Source editor</text><path d="M846 620v-25l-26-176"/><circle cx="820" cy="419" r="3"/></g>
+        <g><text x="792" y="638">Source editor</text><path d="M846 620v-25l-26-28"/><circle cx="820" cy="567" r="3"/></g>
         <g><text x="1016" y="682" text-anchor="end">Editor panel</text><path d="M1025 676h31V550"/><circle cx="1056" cy="550" r="3"/></g>
       </g>
     </svg>

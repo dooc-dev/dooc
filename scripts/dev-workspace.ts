@@ -1,11 +1,15 @@
 import { execFileSync } from "node:child_process";
 import {
+    copyFileSync,
     cpSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    realpathSync,
     rmSync,
+    symlinkSync,
     watch,
     writeFileSync,
 } from "node:fs";
@@ -18,6 +22,62 @@ import { textfilePath } from "../packages/engine/src/compiler/textfile.js";
 import { FORMAT_TRAITS } from "../packages/engine/src/core/format-collections.js";
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
+
+export const isolatedGitEnv = () =>
+    Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+
+const sourceInputFilter = (source: string) => {
+    const inputs = new Set([""]);
+    for (const file of execFileSync(
+        "git",
+        ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."],
+        { cwd: source, env: isolatedGitEnv(), encoding: "utf8" },
+    ).split("\0")) {
+        const parts = file.split("/");
+        for (let i = 1; i <= parts.length; i++) inputs.add(parts.slice(0, i).join("/"));
+    }
+    return (file: string) => inputs.has(relative(source, file).split(sep).join("/"));
+};
+
+const initDevRepository = (root: string) => {
+    const env = {
+        ...isolatedGitEnv(),
+        GIT_CONFIG_GLOBAL: devNull,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_TERMINAL_PROMPT: "0",
+    };
+    const git = (...args: string[]) =>
+        execFileSync("git", ["-C", root, ...args], { env, stdio: "pipe" });
+    git("init", "--initial-branch=main");
+    git("config", "user.name", "Dooc Development");
+    git("config", "user.email", "dev@dooc.invalid");
+    git("config", "commit.gpgsign", "false");
+    git("config", "core.hooksPath", devNull);
+    git("add", ".");
+    git("commit", "-m", "Generate disposable workspace");
+    return git;
+};
+
+export const copyDocsWorkspace = (source: string, root: string): void => {
+    const docs = realpathSync(source);
+    const included = sourceInputFilter(docs);
+    const links = new Map<string, string>();
+    cpSync(docs, root, {
+        recursive: true,
+        filter: (path, destination) => {
+            if (!included(path)) return false;
+            if (!lstatSync(path).isSymbolicLink()) return true;
+            // Rebase internal links so even absolute links point into the session copy.
+            const target = existsSync(path) && realpathSync(path);
+            if (target && included(target))
+                links.set(destination, relative(dirname(path), target) || ".");
+            return false;
+        },
+    });
+    for (const [path, target] of links) symlinkSync(target, path);
+    initDevRepository(root);
+    copyFileSync(join(repository, ".gitignore"), join(root, ".git/info/exclude"));
+};
 
 export const devWorkspaceSnapshot = (root: string): Map<string, Buffer> =>
     new Map(
@@ -111,17 +171,7 @@ export const watchDevWorkspace = (
 
 export const createDevWorkspace = (root: string, testPageUrl?: string): void => {
     rmSync(root, { recursive: true, force: true });
-    const inputs = new Set<string>();
-    for (const file of execFileSync(
-        "git",
-        ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-        { cwd: repository, encoding: "utf8" },
-    ).split("\0")) {
-        const parts = file.split("/");
-        for (let i = 1; i <= parts.length; i++) inputs.add(parts.slice(0, i).join("/"));
-    }
-    const sourceInput = (file: string) =>
-        inputs.has(relative(repository, file).split(sep).join("/"));
+    const sourceInput = sourceInputFilter(repository);
     const documentation = join(repository, "dooc-docs");
     const project = join(repository, "sample/dooc-sample-project");
     for (const directory of ["contents", "themes"])
@@ -163,7 +213,7 @@ export const createDevWorkspace = (root: string, testPageUrl?: string): void => 
         join(root, ".dooc/fonts/LICENSE.txt"),
     );
     const reference = parse(readFileSync(join(documentation, "dooc.yaml"), "utf8"));
-    const [introduction, ...chapters] = reference.document.children;
+    const chapters = reference.document.children;
     for (const { document } of chapters)
         if (document.children)
             document.children = document.children.filter(
@@ -183,11 +233,12 @@ export const createDevWorkspace = (root: string, testPageUrl?: string): void => 
             children: [
                 {
                     document: {
-                        ...introduction.document,
-                        title: "Documents",
-                        children: [...introduction.document.children, ...chapters],
+                        url: reference.document.url,
+                        title: "Getting Started",
+                        icon: "contents/svg/icons/overview.svg",
                     },
                 },
+                ...chapters,
                 {
                     document: {
                         url: "contents/md/features.md",
@@ -280,27 +331,7 @@ export const createDevWorkspace = (root: string, testPageUrl?: string): void => 
     };
     delete manifest.default_subformat_folder;
     writeFileSync(join(root, "dooc.yaml"), stringify(manifest));
-    // A separate repository keeps development edits and ignore rules out of dooc's own worktree.
-    const env = Object.fromEntries(
-        Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-    );
-    const git = (...args: string[]) =>
-        execFileSync("git", ["-C", root, ...args], {
-            env: {
-                ...env,
-                GIT_CONFIG_GLOBAL: devNull,
-                GIT_CONFIG_NOSYSTEM: "1",
-                GIT_TERMINAL_PROMPT: "0",
-            },
-            stdio: "pipe",
-        });
-    git("init", "--initial-branch=main");
-    git("config", "user.name", "Dooc Development");
-    git("config", "user.email", "dev@dooc.invalid");
-    git("config", "commit.gpgsign", "false");
-    git("config", "core.hooksPath", devNull);
-    git("add", ".");
-    git("commit", "-m", "Generate disposable workspace");
+    const git = initDevRepository(root);
     const taskFile = "contents/task/first.task";
     const task = JSON.parse(readFileSync(join(root, taskFile), "utf8"));
     task.status = "Doing";

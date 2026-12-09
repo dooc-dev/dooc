@@ -103,7 +103,7 @@ The target manifest defines an access boundary for its contents, including neste
 
 Browser-only workspaces and standalone HTML or ZIP files cannot enforce this server policy. Exporting protected content requires an explicit server-side policy because the resulting artifact cannot preserve the runtime access boundary. A source that is publicly accessible at its original URL also remains publicly accessible outside dooc.
 
-Implementation is tracked as **Manifest step-up authorization** in **Development → Feature gaps**.
+Implementation is tracked as **Manifest step-up authorization** in **Specification → Feature gaps**.
 
 ## Keys
 

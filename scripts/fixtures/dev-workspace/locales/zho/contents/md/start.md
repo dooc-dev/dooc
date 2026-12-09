@@ -1,8 +1,17 @@
 # dooc playground
 
-选择页面，开始体验功能。editor 和 reader 共用这些示例文件，保存后的修改会同时出现在两个视图中。
+作者可以选择适合每份资料的工具，在文档需要的地方引用源文件。读者和 AI 助手可以带着不同的问题查阅同一份资料。在这个示例工作区中，编辑器和阅读器共用同一组文件，保存后可以在两种视图中查看修改。
 
-- [Documents](contents/md/index.md) — 编写、编辑和发布的完整指南。
+## 文档章节
+
+- [Getting Started](contents/md/index.md#getting-started) — 安装 dooc 并启动编辑器。
+- [Concept](contents/md/concept.md) — 了解作者和读者如何使用同一份源文件。
+- [Usage](contents/md/usage.md) — 查阅编写、编辑和发布文档的步骤。
+- [Specification](contents/md/reference.md) — 查询语法、配置和具体行为。
+- [UseCases](contents/md/samples.md) — 在示例工作区中追踪一次故障或设计决策。
+
+## 示例工作区
+
 - [Features](contents/md/features.md) — 功能示例，以及已发布、计划中和缺失功能的完整记录。
 - [Project delivery](contents/md/atlas.md) — 使用关联 JSON、YAML 和 TOML 记录的虚构项目。
 - [Formats](contents/md/collections.md) — 图片、视频、代码、图表、表格和文档集合。
@@ -45,10 +54,10 @@
 
 ## 指南和使用方法
 
-从 [Documents](contents/md/index.md) 打开全部指南，包括 [Markdown](contents/md/markdown.md)、[记录](contents/md/records.md)、[发布](contents/md/publishing.md)、[配置](contents/md/manifest.md)、[命令](contents/md/cli.md) 和[开发](contents/md/development.md)。没有翻译的页面显示英文原文。
+可以查阅 [Markdown](contents/md/markdown.md)、[记录](contents/md/records.md)、[发布](contents/md/publishing.md)、[配置](contents/md/manifest.md)、[命令](contents/md/cli.md) 和[开发](contents/md/development.md) 指南。没有翻译的页面显示英文原文。
 
 编辑并保存[第一个任务](contents/task/first.task)，在 **Features → Form controls → Tasks** 查看结果。也可以体验 Git 和 Version 操作。
 
-重新运行 `mise run dev` 会重置这个临时工作区；运行期间的热重载会保留本地修改。请使用终端显示的 URL。指定 `--port 4900` 时，editor 使用 4900，reader 使用 4901。
+重新运行 `mise run editor` 或 `mise run reader` 会重置该应用的示例工作区。运行期间的热重载会保留本地修改。editor 的默认端口是 2000，reader 的默认端口是 2001。使用 `--port 4900` 可以更改当前应用的端口。
 
 记录和服务身份均为虚构示例。本地插件示例无需外部账户。LLM 回复、外部 Git 和 MCP 客户端使用你选择的连接。尚未实现的功能会在 Features 中标明状态。

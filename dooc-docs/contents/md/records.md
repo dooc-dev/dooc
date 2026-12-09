@@ -62,4 +62,4 @@ Schema validation checks a value's shape. A path-shaped string alone does not pr
 | `sample/dooc-sample-project` | Team → project → milestone → issue → decision |
 | `sample/dooc-sample-saas` | Network → service → datastore → log stream, with SLOs and incidents |
 
-Both workspaces have editable boards and schemas. Their data is fictional; dooc's own feature tracking remains in this document's **Development → Feature gaps** board.
+Both workspaces have editable boards and schemas. Their data is fictional. The **Specification → Feature gaps** board tracks dooc's own features.

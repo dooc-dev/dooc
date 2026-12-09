@@ -1,4 +1,6 @@
-Look up syntax and configuration here, then follow the linked guide for behavior and examples. [Commands](contents/md/cli.md) covers CLI flags and output; [dooc.yaml](contents/md/manifest.md) defines the document configuration; [App runtimes](contents/md/runtimes.md) covers application components and hosting.
+Use this section to look up what a document accepts and how dooc interprets it. The tables below cover syntax. For setup and execution, see [Install & update](contents/md/install.md), [dooc.yaml](contents/md/manifest.md), [Commands](contents/md/cli.md), and [App runtimes](contents/md/runtimes.md).
+
+For implementation behavior, see [Architecture](contents/md/system.md), [Plugin architecture](contents/md/plugin-architecture.md), [Diff design](contents/md/diff.md), and [Viewer loading](contents/md/viewer-loading.md). The **Feature gaps** board records the status of individual features.
 
 ## Writing
 
@@ -34,6 +36,7 @@ Look up syntax and configuration here, then follow the linked guide for behavior
 | DXF drawing   | `.dxf`                                                             | [Media](contents/md/media.md)            |
 | Record card   | `![](contents/feature/file.feature)`                                   | [Linked records](contents/md/records.md) |
 | Plugin card   | `![](https://service/item)` with a plugin                          | [Plugins](contents/md/plugins.md)        |
+| File viewer   | Markdown-only minimum reader and extension-based Web Components | [File viewers](contents/md/file-viewer-plugins.md) |
 
 ## Variants
 

@@ -4,6 +4,8 @@ Selecting a page highlights it immediately while its content loads. You can open
 
 Drag the sidebar divider to change its width. Parent pages and siblings in open branches keep their rows and icon heights as indentation tightens and long titles shorten. Collapsing the sidebar aligns the same icons in one column.
 
+In the collapsed sidebar, hover over an icon or focus its link with the keyboard to see the full title immediately to its right. On a touch screen, press and hold an icon to read its title, then tap elsewhere to dismiss it. A short tap on a page icon opens the sidebar.
+
 Hover, keyboard focus and current-page selection use one continuous row background, including the branch toggle and trailing space. The link and toggle do not paint separate backgrounds with different heights or corners. Keep the existing row spacing, indentation and theme colors in reader and edit modes, including narrow and collapsed sidebars. Links and branch toggles remain separate click targets, and keyboard focus stays visible on the active control.
 
 In the editor, a document title can extend to the branch arrow, or to the edge of a row with no children. Hovering over the row or tabbing into it reveals **Delete doc** followed by **Add doc**. Long titles end in an ellipsis to make room. Touch screens show the actions directly.
@@ -54,7 +56,7 @@ Navigation must respond to the user's latest selection independently of document
 | Page and pane navigation | Highlight the requested destination immediately. Share cancellation across clicks and browser history. Refresh a restored pane in the background, and never replace a newer selection with its response. Wait for short state changes without dropping the latest click. |
 | Transport | Carry `AbortSignal` through workspace HTTP, scoped clients and protocol messages. Reject canceled calls immediately, skip canceled operations before execution, and keep an already started write atomic. |
 | External changes | Apply only the latest document and navigation response. Retain the union of changed files until that update completes, so a later image change cannot hide an earlier document change. |
-| Sidebar motion | Keep the inner layout width stable during the outer width transition. Suppress per-row geometry transitions while the sidebar moves, restore branch animations when it finishes, and honor reduced motion. |
+| Sidebar motion | Keep page icons at the same height as the sidebar changes width. Center the guide on its parent icon. When icons align, show the line from the bottom of one icon to the top of the next. Keep the joins continuous while closing or reopening and honor reduced motion. |
 | Drag and drop | Accept moves before, after or inside a page, and back to the root through the site header, final add row or empty tree area. Keep markers aligned with the actual destination, open a closed parent on hover, reject cycles and read-only sources, and capture the original workspace until the move finishes. Clear drag state on cancellation and defer tree reconciliation during a drag. |
 | Focus and current page | Keep `aria-current` aligned with the visible selection. Restore the corresponding file row control after redraws. Move keyboard focus from an activated article link to the destination heading without taking focus from sidebar controls. |
 | Tool refresh | Keep each Files pane bound to its workspace during language changes. Refresh Git and open search results on content events while preserving drafts, queries, selection and focus. |

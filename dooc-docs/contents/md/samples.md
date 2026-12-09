@@ -1,12 +1,12 @@
-The repository separates product documentation from complete example workspaces. Each document has its own `dooc.yaml`; the samples can be copied out and edited independently.
+Choose a workspace by the question you want to answer. Each document has its own `dooc.yaml`, so you can open and edit the sample independently.
 
-| Directory | Audience | Contents |
+| Use case | Source in the repository | Where to start |
 | --- | --- | --- |
-| `dooc-docs/` | dooc users and contributors | Commands, authoring, formats, architecture, UX and development |
-| `sample/dooc-sample-saas/` | Engineers operating a SaaS product | System inventory, SLOs, incident response, releases and recovery |
-| `sample/dooc-sample-project/` | A team delivering a product change | Roadmap, teams, milestones, issues, decisions and acceptance criteria |
-| `sample/dooc-sample-urls/` | Authors exploring document destinations | Every URL kind, file previews, local and remote documents, and click behavior |
-| `sample/examples/` | Integration authors | Reader plugin mocks, an installable extension and a Git origin adapter |
+| Hand off a service incident | `sample/dooc-sample-saas/` | Open **Incident response** and follow **API connection saturation** to see the owner and the checks needed before lifting the release hold. |
+| Review a rollout decision | `sample/dooc-sample-project/` | Open **Decisions & reviews** and read **Migration rehearsal**. Use **Work & acceptance** to check what the team needs to verify before launch. |
+| Choose how to include an outside document | `sample/dooc-sample-urls/` | Open the URL gallery and compare a local file, an included manifest, and a website from the reader's perspective. |
+| Maintain a product handbook | `dooc-docs/` | See how this handbook embeds its [workspace overview](contents/md/concept.md#connect-the-sources) and [workflow diagram](contents/md/blocks.md#graphth). |
+| Connect an existing service | `sample/examples/` | Follow the [plugin guide](contents/md/plugin-dev.md) with the reader plugin examples, installable extension, or Git origin adapter. |
 
 The sample companies, people, operational measurements and dates are fictional. Their HTML figures are authored snapshots, not connections to monitoring or project-management services.
 
@@ -21,7 +21,7 @@ dooc editor run node --client --server --project sample/dooc-sample-project/dooc
 dooc reader run node --client --server --project sample/dooc-sample-urls/dooc.yaml
 ```
 
-From a source checkout, use `mise run dooc editor run node --client --server --project sample/dooc-sample-saas` or select the project sample. `mise run dev` opens editor and reader at `/client/` on ports 2000 and 2001 with a shared disposable development workspace; it does not open these authored samples.
+From a source checkout, use `mise run dooc editor run node --client --server --project sample/dooc-sample-saas` or select the project sample. For the product handbook, `mise run docs` edits `dooc-docs/` directly and `mise run tmp` opens a disposable copy.
 
 The URL gallery opens with generated contents. It includes omitted, empty and null URLs, Markdown, TXT/CSV/JSON/HTML/SVG/PDF previews, local `dooc.yaml` and named manifests, GitHub and explicit Git URLs, internal page/heading links, HTTP(S) websites, and `redirect:first`. The Git examples use the published `dooc-v0.0.16` tag and need network access on first opening. Open `sample/dooc-sample-urls/raw.dooc.yaml` to try the equivalent GitHub raw URL as its own document. The guide inside the gallery explains the link title styling, click behavior and section version for each destination.
 

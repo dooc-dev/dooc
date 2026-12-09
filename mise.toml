@@ -3,8 +3,8 @@ node = "22"
 pnpm = "10.28.2"
 bun = "1.4.4"
 
-[tasks.dev]
-description = "Run editor and reader on separate ports with hot reload and a shared playground"
+[tasks.docs]
+description = "Edit dooc-docs in place and preview it in the reader with hot reload"
 dir = "{{config_root}}"
 usage = '''
 flag "--editor-port <port>" default="2000" help="Editor port (also --port)" {
@@ -12,7 +12,18 @@ flag "--editor-port <port>" default="2000" help="Editor port (also --port)" {
 }
 flag "--reader-port <port>" help="Reader port (defaults to editor port + 1)"
 '''
-run = 'node --import tsx scripts/dev-live.ts all "$usage_editor_port" ${usage_reader_port+"$usage_reader_port"}'
+run = 'node --import tsx scripts/dev-live.ts docs "$usage_editor_port" ${usage_reader_port+"$usage_reader_port"}'
+
+[tasks.tmp]
+description = "Edit and preview a temporary copy of dooc-docs that is discarded on exit"
+dir = "{{config_root}}"
+usage = '''
+flag "--editor-port <port>" default="2000" help="Editor port (also --port)" {
+  alias "--port"
+}
+flag "--reader-port <port>" help="Reader port (defaults to editor port + 1)"
+'''
+run = 'node --import tsx scripts/dev-live.ts tmp "$usage_editor_port" ${usage_reader_port+"$usage_reader_port"}'
 
 [tasks.editor]
 description = "Run the development editor with its MCP and workspace server"

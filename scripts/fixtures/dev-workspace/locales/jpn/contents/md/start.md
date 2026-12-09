@@ -1,8 +1,17 @@
 # dooc playground
 
-ページを選んで、試したい機能へ進みます。editor と reader は同じサンプルを共有し、保存した変更が両方に反映されます。
+書き手は資料に合う道具を選び、必要なところで原本を参照します。人も AI も、同じ資料を自分の問いに沿ってたどれます。このプレイグラウンドでは、保存した変更をエディターとリーダーの両方で確かめられます。
 
-- [Documents](contents/md/index.md) — 作成・編集・公開のガイド一覧。
+## ドキュメントの各章
+
+- [Getting Started](contents/md/index.md#getting-started) — dooc をインストールしてエディターを起動する。
+- [Concept](contents/md/concept.md) — 書き手と読み手が同じ原本を使うという考え方を知る。
+- [Usage](contents/md/usage.md) — 執筆、編集、公開の手順を調べる。
+- [Specification](contents/md/reference.md) — 構文、設定、動作仕様を確認する。
+- [UseCases](contents/md/samples.md) — 障害対応や設計判断をサンプルでたどる。
+
+## プレイグラウンドの実例
+
 - [Features](contents/md/features.md) — 機能の実例と、実装済み・計画中・未実装の全機能レコード。
 - [Project delivery](contents/md/atlas.md) — JSON・YAML・TOML の関連レコードを持つ架空のプロジェクト。
 - [Formats](contents/md/collections.md) — 画像・動画・コード・図・表・文書のコレクション。
@@ -45,10 +54,10 @@
 
 ## ガイドと使い方
 
-[Documents](contents/md/index.md) から全ガイドを開けます。[Markdown](contents/md/markdown.md)、[レコード](contents/md/records.md)、[公開](contents/md/publishing.md)、[設定仕様](contents/md/manifest.md)、[コマンド](contents/md/cli.md)、[開発](contents/md/development.md) を参照してください。翻訳のないページは英語で表示されます。
+[Markdown](contents/md/markdown.md)、[レコード](contents/md/records.md)、[公開](contents/md/publishing.md)、[設定仕様](contents/md/manifest.md)、[コマンド](contents/md/cli.md)、[開発](contents/md/development.md) の各ガイドを参照してください。翻訳のないページは英語で表示されます。
 
 [最初のタスク](contents/task/first.task) を編集して保存し、**Features → Form controls → Tasks** で結果を確認してみてください。Git と Version の操作も試せます。
 
-`mise run dev` を起動し直すと、この一時ワークスペースは初期状態に戻ります。起動中のホットリロードでは編集内容が維持されます。接続先はターミナルに表示される URL を使います。`--port 4900` なら editor は 4900、reader は 4901 です。
+`mise run editor` または `mise run reader` を起動し直すと、そのアプリのサンプルは初期状態に戻ります。起動中のホットリロードでは編集内容が維持されます。既定のポートは editor が 2000、reader が 2001 です。`--port 4900` で起動するアプリのポートを変更できます。
 
 レコードとサービスの利用者は架空のものです。ローカルのプラグイン実例に外部アカウントは不要です。LLM の応答、外部 Git、MCP クライアントには自分で選んだ接続を使います。未実装の機能は Features の状態で確認できます。

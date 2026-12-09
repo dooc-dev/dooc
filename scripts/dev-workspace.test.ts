@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
     existsSync,
+    mkdirSync,
     mkdtempSync,
     readdirSync,
     readFileSync,
@@ -20,7 +21,48 @@ import { walkBlocks } from "../packages/engine/src/core/blocks.js";
 import { FORMAT_TRAITS } from "../packages/engine/src/core/format-collections.js";
 import { docHref } from "../packages/engine/src/core/routing.js";
 import { createDocumentVersions } from "../packages/server/src/document-versions.js";
-import { createDevWorkspace, syncDevWorkspace } from "./dev-workspace.js";
+import { copyDocsWorkspace, createDevWorkspace, syncDevWorkspace } from "./dev-workspace.js";
+
+it("copies the current documentation sources into independent editable sessions", () => {
+    const parent = mkdtempSync(join(tmpdir(), "dooc-tmp-test-"));
+    const docs = join(parent, "dooc-docs");
+    const first = join(parent, "first");
+    const second = join(parent, "second");
+    try {
+        mkdirSync(docs);
+        execFileSync("git", ["-C", parent, "init", "-q"]);
+        writeFileSync(join(parent, ".gitignore"), "local.txt\n");
+        writeFileSync(join(docs, "dooc.yaml"), "document: {}\n");
+        writeFileSync(join(docs, "deleted.md"), "Deleted from disk");
+        execFileSync("git", ["-C", parent, "add", "dooc-docs"]);
+        const manifest = "document: { title: Working copy }\n";
+        writeFileSync(join(docs, "dooc.yaml"), manifest);
+        rmSync(join(docs, "deleted.md"));
+        writeFileSync(join(docs, "new.md"), "Untracked page");
+        writeFileSync(join(docs, "local.txt"), "Ignored local state");
+        symlinkSync(join(docs, "new.md"), join(docs, "linked.md"));
+        symlinkSync(join(parent, ".gitignore"), join(docs, "outside.md"));
+        mkdirSync(join(docs, "assets"));
+        writeFileSync(join(docs, "assets", "label.txt"), "Source label");
+        symlinkSync(join(docs, "assets"), join(docs, "linked-assets"), "dir");
+
+        copyDocsWorkspace(docs, first);
+        expect(readFileSync(join(first, "dooc.yaml"), "utf8")).toBe(manifest);
+        expect(readFileSync(join(first, "new.md"), "utf8")).toBe("Untracked page");
+        for (const name of ["deleted.md", "local.txt", "outside.md"])
+            expect(existsSync(join(first, name))).toBe(false);
+        writeFileSync(join(first, "linked.md"), "Session edit");
+        writeFileSync(join(first, "linked-assets/label.txt"), "Session label");
+        writeFileSync(join(first, "dooc.yaml"), "Session manifest");
+        copyDocsWorkspace(docs, second);
+        expect(readFileSync(join(docs, "new.md"), "utf8")).toBe("Untracked page");
+        expect(readFileSync(join(second, "linked.md"), "utf8")).toBe("Untracked page");
+        expect(readFileSync(join(second, "linked-assets/label.txt"), "utf8")).toBe("Source label");
+        expect(readFileSync(join(second, "dooc.yaml"), "utf8")).toBe(manifest);
+    } finally {
+        rmSync(parent, { recursive: true, force: true });
+    }
+});
 
 it("syncs generated changes without overwriting local edits, deletions or redirected files", () => {
     const root = mkdtempSync(join(tmpdir(), "dooc-dev-sync-"));
@@ -119,7 +161,11 @@ it("generates a complete feature playground and resets only the selected workspa
         expect(home && docHref(site.docs, home.id)).toBe("/");
         const sections = site.docs.filter((doc) => doc.parent === home?.id);
         expect(sections.map((doc) => doc.title)).toEqual([
-            "Documents",
+            "Getting Started",
+            "Concept",
+            "Usage",
+            "Specification",
+            "UseCases",
             "Features",
             "Project delivery",
             "Formats",
@@ -138,10 +184,11 @@ it("generates a complete feature playground and resets only the selected workspa
                 join(root, `locales/${lang}/contents/md/start.md`),
                 "utf8",
             );
+            const links = collectDocLinks(translated);
+            expect(links).toContain("contents/md/index.md#getting-started");
+            const files = links.map((url) => url.split("#")[0]);
             for (const section of sections)
-                expect(collectDocLinks(translated), `${lang}: ${section.title}`).toContain(
-                    section.file,
-                );
+                expect(files, `${lang}: ${section.title}`).toContain(section.file);
         }
         const formats = sections.find((doc) => doc.title === "Formats");
         expect(

@@ -20,7 +20,7 @@ The source repository also serves as the Homebrew tap. Opening a Git repository 
 
 ## Start a project
 
-Continue with [First document](contents/md/quickstart.md) to create a workspace, add a page, check it and build an HTML file. A workspace is the folder holding `dooc.yaml`; [the manifest reference](contents/md/manifest.md) describes its paths and optional project files.
+To create a workspace and launch the editor, follow [Getting Started](contents/md/index.md#getting-started).
 
 ## Update
 

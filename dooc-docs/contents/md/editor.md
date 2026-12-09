@@ -15,6 +15,37 @@ The editor header sits above the source editor. Its language control is on the l
 
 Workspace tools start at the top of their preview pane, without the extra document-reading inset above their tabs or toolbar. Apply this consistently to Files, Library, Format, Subformats, manifest settings, Git and Plugins in single and split panes. Preserve each tool's internal spacing and the normal document preview inset when returning to a page.
 
+## Add buttons to an embedded editor
+
+The host application can put its own actions below the editor's workspace tools. Give each button its SVG markup, a tooltip and a callback. For example, embed the editor in an iframe with an explicit `src` and add a button that returns to the host's projects page.
+
+```html
+<iframe id="editor" src="https://docs.example.com/client/" title="Document editor"></iframe>
+```
+
+```js
+import { connectEditorButtons } from "@dooc-dev/dooc/editor-buttons";
+
+const connection = connectEditorButtons(document.getElementById("editor"), [{
+    icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" fill="none" stroke="#738499" stroke-width="2"/></svg>',
+    tooltip: "Back to projects",
+    size: "1:1",
+    action: () => location.assign("/projects"),
+}]);
+```
+
+Callbacks run in the host page. The connection also works across origins and restores the buttons when the editor reloads. Call `connection.setButtons(buttons)` to replace the row, `connection.setButtons([])` to clear it, and `connection.disconnect()` when removing the iframe.
+
+| Button size | Width in the expanded card |
+| --- | --- |
+| `1:1` (default) | One square cell |
+| `1:N`, for example `1:3` | N cells, where N is a positive integer |
+| `1:inf` | A share of the remaining width, with a one-cell minimum |
+
+The row stays one cell high. Scroll horizontally, use the mouse wheel, or tab between buttons when they overflow. In the collapsed sidebar, the first button stays visible and works directly. Hover over it or focus it with the keyboard to slide the card open. On a touch screen, opening the sidebar exposes the full row.
+
+The card is also available as a Web Component. Call `defineEditorButtons()` from the same module to register `<dooc-editor-buttons>` in another document. Assign the same array to the element's `buttons` property and toggle its `collapsed` attribute to control the compact view.
+
 ## Edit and save a page
 
 1. Select a page in the document tree. In split view, select the preview pane you want to work on first.

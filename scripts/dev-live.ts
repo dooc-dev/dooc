@@ -1,29 +1,32 @@
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createDevWorkspace, watchDevWorkspace } from "./dev-workspace.js";
+import {
+    copyDocsWorkspace,
+    createDevWorkspace,
+    isolatedGitEnv,
+    watchDevWorkspace,
+} from "./dev-workspace.js";
 
 const [
-    product = "all",
-    port = product === "reader" ? "2001" : "2000",
+    task = "docs",
+    port = task === "reader" ? "2001" : "2000",
     readerPort = String(Number(port) + 1),
 ] = process.argv.slice(2);
-if (
-    (product !== "all" && product !== "editor" && product !== "reader") ||
-    process.argv.length > (product === "all" ? 5 : 4)
-)
-    throw new Error("Expected all, editor or reader followed by its ports");
-const applications =
-    product === "all"
-        ? [
-              { product: "editor", port },
-              { product: "reader", port: readerPort },
-          ]
-        : [{ product, port }];
+const paired = task === "docs" || task === "tmp";
+if ((!paired && task !== "editor" && task !== "reader") || process.argv.length > (paired ? 5 : 4))
+    throw new Error("Expected docs, tmp, editor or reader followed by its ports");
+const applications = paired
+    ? [
+          { product: "editor", port },
+          { product: "reader", port: readerPort },
+      ]
+    : [{ product: task, port }];
 if (
     applications.some(({ port }) => !/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535)
 )
@@ -31,21 +34,44 @@ if (
 if (new Set(applications.map(({ port }) => Number(port))).size !== applications.length)
     throw new Error("Editor and reader need different ports");
 
-const root = fileURLToPath(
-    new URL(`../build/dev/${product === "all" ? "workspace" : product}/`, import.meta.url),
-);
-const testPage = readFileSync(new URL("./fixtures/iframe.html", import.meta.url));
-const testServer = createServer((_req, res) => {
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-    res.end(testPage);
-});
-await new Promise<void>((resolve, reject) => {
-    testServer.once("error", reject).listen(0, "127.0.0.1", resolve);
-});
-testServer.unref();
-const testPageUrl = `http://127.0.0.1:${(testServer.address() as AddressInfo).port}/`;
-createDevWorkspace(root, testPageUrl);
-const watcher = watchDevWorkspace(root, testPageUrl);
+const repository = fileURLToPath(new URL("../", import.meta.url));
+const docs = join(repository, "dooc-docs");
+let root = docs;
+let closePlayground: (() => void) | undefined;
+if (task === "tmp") {
+    const temporary = mkdtempSync(join(tmpdir(), "dooc-docs-"));
+    process.once("exit", () => rmSync(temporary, { recursive: true, force: true }));
+    copyDocsWorkspace(docs, temporary);
+    root = temporary;
+    console.log(`Editing a temporary copy at ${root}. Edits are discarded on exit.`);
+} else if (task === "docs") {
+    console.log(`Editing ${root} in place.`);
+} else {
+    root = join(repository, "build/dev", task);
+    const testPage = readFileSync(new URL("./fixtures/iframe.html", import.meta.url));
+    const testServer = createServer((_req, res) => {
+        res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+        });
+        res.end(testPage);
+    });
+    await new Promise<void>((resolve, reject) => {
+        testServer.once("error", reject).listen(0, "127.0.0.1", resolve);
+    });
+    testServer.unref();
+    const testPageUrl = `http://127.0.0.1:${(testServer.address() as AddressInfo).port}/`;
+    createDevWorkspace(root, testPageUrl);
+    const watcher = watchDevWorkspace(root, testPageUrl);
+    closePlayground = () => {
+        watcher.close();
+        testServer.close();
+    };
+}
+const env = {
+    ...(task === "tmp" ? isolatedGitEnv() : process.env),
+    DOOC_USER_DIR: join(root, ".dooc/user"),
+};
 const servers = applications.map(({ product, port }) =>
     spawn(
         process.execPath,
@@ -63,15 +89,14 @@ const servers = applications.map(({ product, port }) =>
             port,
         ],
         {
-            cwd: fileURLToPath(new URL("../", import.meta.url)),
+            cwd: repository,
             stdio: "inherit",
-            env: { ...process.env, DOOC_USER_DIR: join(root, ".dooc/user") },
+            env,
         },
     ),
 );
 const stop = (signal: NodeJS.Signals = "SIGTERM") => {
-    watcher.close();
-    testServer.close();
+    closePlayground?.();
     for (const server of servers) server.kill(signal);
 };
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => stop(signal));
