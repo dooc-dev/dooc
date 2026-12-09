@@ -58,8 +58,6 @@ export const codeFilePlan = (
         throw new Error(`Use the .${block.language} extension`);
     const url = termFileUrl(file);
     const previewer = resolvePreviewer(url, settings);
-    if (semantic && previewer && previewer !== "code" && previewer !== "table")
-        throw new Error("Register this extension with the Code previewer");
     const sourceOnly =
         !semantic &&
         ((previewer !== undefined && previewer !== "code") ||

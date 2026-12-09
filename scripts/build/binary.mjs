@@ -16,6 +16,9 @@ const assets = [
     "fonts/udev-gothic-regular.woff2",
     "fonts/LICENSE.txt",
     "flow.global.js",
+    ...readdirSync("dist/viewers")
+        .filter((name) => /\.(js|json|zip)$/.test(name))
+        .map((name) => `viewers/${name}`),
     ...readdirSync("dist/graph")
         .filter((name) => name.endsWith(".js"))
         .map((name) => `graph/${name}`),

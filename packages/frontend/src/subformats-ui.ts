@@ -1,4 +1,5 @@
 import { escapeHtml } from "../../engine/src/core/escape-html.js";
+import { fileViewHtml } from "../../engine/src/core/file-view.js";
 import { isDocumentFileName, localFile } from "../../engine/src/core/files.js";
 import { inFormatFolder } from "../../engine/src/core/format-collections.js";
 import { resourceDownloadHtml, subformatTableHtml } from "../../engine/src/core/html.js";
@@ -1909,9 +1910,17 @@ const render = (
                           .filter((field) => typeof record.data[field.name] !== "object")
                           .sort((a, b) => Number(!!b.format) - Number(!!a.format))
                           .slice(0, 3);
-            const summaryHtml = gallery
+            const summaryBody = gallery
                 ? ""
                 : `<dl class="subformat-card-meta">${summary.map((field) => fieldHtml(field.title, record.data[field.name])).join("")}</dl>`;
+            const summaryHtml =
+                !collection.resource && !published
+                    ? fileViewHtml(
+                          { file: record.file, source: record.content, record: true },
+                          summaryBody,
+                          document.body.hasAttribute("data-minimum"),
+                      )
+                    : summaryBody;
             const expanded = state.expanded.has(recordKey) && (!gallery || fields.length > 0);
             const detailsId = `subformat-${state.id}-details-${encodeURIComponent(recordKey)}`;
             const references = record.references ?? [];

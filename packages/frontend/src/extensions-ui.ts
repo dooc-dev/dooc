@@ -13,7 +13,15 @@ import {
 } from "../../workspace/src/connection.js";
 import type { WorkspaceHello } from "../../workspace/src/protocol.js";
 import { confirmDialog, showNotice } from "./edit-dialog.js";
-import { browserExtensionRequest, extensionBase64, extensionBytes } from "./extensions-store.js";
+import {
+    browserExtensionRequest,
+    extensionBase64,
+    extensionBytes,
+    readBrowserExtension,
+} from "./extensions-store.js";
+import { viewerScope } from "./file-viewer-host.js";
+import { fileViewerPanel } from "./file-viewer-panel.js";
+import { installFileViewer } from "./file-viewer-registry.js";
 import { t } from "./i18n.js";
 
 const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") => {
@@ -62,6 +70,7 @@ const mountWorkspaceExtensions = (workspace: string): void => {
     const scope = nav.dataset.scope ?? workspacePath(location.pathname);
     let state: ExtensionList = { scope: connection ? `${workspace}:${scope}` : scope, items: [] };
     let host: HTMLElement | null = null;
+    let viewers: ReturnType<typeof fileViewerPanel> | undefined;
     let busy = false;
     let notice = "";
     let opened: ExtensionContents | undefined;
@@ -73,6 +82,8 @@ const mountWorkspaceExtensions = (workspace: string): void => {
     input.multiple = true;
     const request = async (body: Record<string, unknown>) => {
         await ready;
+        if (document.body.dataset?.viewerReadOnly !== undefined && body.action === "list")
+            return { scope: state.scope, items: [] };
         if (!local) return browserExtensionRequest(state.scope, body);
         if (connection) return connection.client.request("extensions", body);
         const response = await workspaceFetch(
@@ -336,7 +347,9 @@ const mountWorkspaceExtensions = (workspace: string): void => {
                     ),
                 ),
             );
-        host.append(dropzone, message, list);
+        viewers ??= fileViewerPanel(viewerScope(workspace, scope));
+        viewers.render();
+        host.append(dropzone, message, list, viewers.section);
         if (loginUrl) {
             const link = element("a", "", t("Continue login"));
             link.href = loginUrl;
@@ -395,6 +408,22 @@ const mountWorkspaceExtensions = (workspace: string): void => {
                     extensionFile(file.name);
                     if (file.size > MAX_EXTENSION_BYTES)
                         throw new Error(t("Choose a ZIP smaller than 16 MiB"));
+                    const bytes = new Uint8Array(await file.arrayBuffer());
+                    const pkg = await readBrowserExtension(bytes);
+                    if (pkg.fileViewer) {
+                        if (
+                            await confirmDialog(
+                                t("Trust and install {name} in this browser?", {
+                                    name: `${pkg.name} ${pkg.version}`,
+                                }),
+                                t("Install"),
+                            )
+                        )
+                            await installFileViewer(bytes);
+                        continue;
+                    }
+                    if (document.body.dataset.viewerReadOnly !== undefined)
+                        throw new Error(t("Choose a browser file viewer ZIP"));
                     const previous = state.items.find((item) => item.file === file.name);
                     if (
                         previous &&
@@ -407,7 +436,7 @@ const mountWorkspaceExtensions = (workspace: string): void => {
                     await changed({
                         action: "install",
                         file: file.name,
-                        data: extensionBase64(new Uint8Array(await file.arrayBuffer())),
+                        data: extensionBase64(bytes),
                         base: previous?.hash ?? null,
                     });
                     if (opened?.file === file.name) await read(file.name);
@@ -452,7 +481,13 @@ const mountWorkspaceExtensions = (workspace: string): void => {
     window.addEventListener("beforeunload", (event) => {
         if (drafts.size || busy) event.preventDefault();
     });
-    document.addEventListener("docs:ui-language", render);
+    document.addEventListener("docs:ui-language", () => {
+        viewers = undefined;
+        render();
+    });
+    document.addEventListener("dooc:file-viewers", () => {
+        if (viewers?.section.isConnected) viewers.render();
+    });
     const mount = () => {
         if (workspaceId() !== workspace) return;
         const next =

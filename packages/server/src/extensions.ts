@@ -172,6 +172,8 @@ export const createExtensionManager = (
         const revision = hash(data);
         if (!save && active.get(name)?.hash === revision) return;
         const pkg = await unpack(data);
+        if (pkg.fileViewer)
+            throw new Error("Install this browser file viewer in the Plugins tool.");
         const folder = mkdtempSync(join(tmpdir(), "dooc-extension-"));
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {

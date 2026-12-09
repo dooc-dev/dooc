@@ -12,6 +12,7 @@ import {
     defaultPreviewSettings,
     type PreviewSettings,
     parsePreviewSettings,
+    resolvePreviewer,
 } from "../core/previewers.js";
 import { type DocRef, docPath, parseDocLink } from "../core/routing.js";
 import { subformatReferences } from "../core/subformat-references.js";
@@ -177,7 +178,7 @@ const parseFile = (
     const source = rebaseFileLinks(raw, origin);
     const parsed = parseDoc(source, previews, file);
     parsed.body = raw;
-    const { blocks, toc, lines } = toBlocks(parsed.root, parsed.source, previews, file);
+    const { blocks, toc, lines } = toBlocks(parsed.root, parsed.source, previews, file, true);
     const refs = collectRefs(parsed.root, previews);
     const figureFiles = refs.figures;
     return {
@@ -367,6 +368,7 @@ const resolveFiles = (
                     const block = {
                         ...parsed.blocks[0],
                         sourceFile: b.filename,
+                        ...(textfiles?.has(file) ? { viewerDraft: textfiles.get(file) } : {}),
                         ...(b.alt ? { alt: b.alt } : {}),
                     };
                     return block.type === "table" && b.tableMode
@@ -374,7 +376,11 @@ const resolveFiles = (
                         : block;
                 }
             }
-            return { ...b, lines: source.split("\n") };
+            return {
+                ...b,
+                lines: source.split("\n"),
+                ...(textfiles?.has(file) ? { viewerDraft: textfiles.get(file) } : {}),
+            };
         } catch (error) {
             if (
                 error instanceof TextfileUnavailable ||
@@ -384,6 +390,15 @@ const resolveFiles = (
                     ...b,
                     unavailable: error instanceof TextfileUnavailable ? error.reason : "missing",
                 };
+            if (
+                !b.range &&
+                !isRemoteTextfile(b.filename) &&
+                !resolvePreviewer(b.filename) &&
+                error instanceof Error &&
+                (error.message === "expected a UTF-8 text file, not binary data" ||
+                    (error as NodeJS.ErrnoException).code === "ERR_ENCODING_INVALID_ENCODED_DATA")
+            )
+                return b;
             errors.push(
                 `${b.filename}${b.range ?? ""}: ${error instanceof Error ? error.message : error}`,
             );

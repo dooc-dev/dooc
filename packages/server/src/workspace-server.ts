@@ -91,6 +91,7 @@ export const nodeWorkspaceOperations = async (
     readOnly = false,
     shared?: string,
     versions = "latest",
+    viewers?: "standard" | "minimum",
 ) => {
     const primary = projectRoot(manifest);
     const selection = parseVersionSelection(readOnly ? versions : "*");
@@ -119,7 +120,7 @@ export const nodeWorkspaceOperations = async (
     const plugins = await loadReaderPlugins(pluginModule);
     let workspace = plugins.workspace;
     let gitOrigin = plugins.gitOrigin;
-    let previews = parsePreviewSettings({ domains: plugins.allowedDomains ?? [] });
+    let previews = parsePreviewSettings({ domains: plugins.allowedDomains ?? [], viewers });
     const personal = createLocalPluginStorage();
     const handlePlugins = createPluginHandler(
         plugins.plugins,
@@ -151,7 +152,7 @@ export const nodeWorkspaceOperations = async (
         },
         setAllowedDomains(domains) {
             if (!Array.isArray(domains)) throw new Error("Allowed domains must be a list");
-            previews = parsePreviewSettings({ domains });
+            previews = parsePreviewSettings({ domains, viewers });
             configure();
         },
     };
@@ -577,6 +578,7 @@ export const attachWorkspaceServer = async (
     shared?: string,
     versions = "latest",
     workingCopy = false,
+    viewers?: "standard" | "minimum",
 ) => {
     const allowed = clientOrigin(origin);
     let channel: ReturnType<typeof createWorkspaceServer<{ local: boolean }>> | undefined;
@@ -588,6 +590,7 @@ export const attachWorkspaceServer = async (
         readOnly && !workingCopy,
         shared,
         versions,
+        viewers,
     );
     const activeChannel = createWorkspaceServer(loggedWorkspaceOps(manager.ops), {
         boot: crypto.randomUUID(),

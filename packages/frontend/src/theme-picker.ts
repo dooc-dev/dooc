@@ -11,7 +11,7 @@ export const LIGHT_C = `
   color-scheme: light;
   --c-bg0:#ffffff; --c-bg1:#f5f7f9; --c-surface:#fbfcfd; --c-raised:#e9edf2;
   --c-line:#d5dae0; --c-line-soft:#e4e8ec;
-  --c-fg:#1a1e23; --c-fg-muted:#5a636c; --c-fg-faint:#687079; --fw-body:300;
+  --c-fg:#1a1e23; --c-fg-muted:#5a636c; --c-fg-faint:#687079; --fw-body:400;
   --c-accent:var(--project-accent,#c24800); --c-ok:#2f7d4f; --c-danger:#b23c31; --c-warn:#8a6516; --c-info:#3a6ea5;
   --c-shadow:rgba(15,23,32,.14);
   --doc-fg-4:#9099a8; --doc-accent-2:#0277bd; --doc-accent-fg:#ffffff;

@@ -1,3 +1,4 @@
+import { fileExtension } from "./files.js";
 import { parseFileReference } from "./textfile.js";
 
 export const PREVIEWERS = [
@@ -10,6 +11,11 @@ export const PREVIEWERS = [
         label: "Code",
         extensions: [
             "txt",
+            "text",
+            "diff",
+            "patch",
+            "graphql",
+            "tf",
             "log",
             "json",
             "yaml",
@@ -43,14 +49,28 @@ export const PREVIEWERS = [
             "tdl",
         ],
     },
-    { id: "video", label: "Video", extensions: ["mp4", "webm"] },
+    { id: "video", label: "Video", extensions: ["mp4", "webm", "ogg"] },
     { id: "pdf", label: "PDF", extensions: ["pdf"] },
+    { id: "mermaid", label: "Mermaid", extensions: ["mermaid", "mmd"] },
+    { id: "graphth", label: "Graph", extensions: ["graphth"] },
+    { id: "schemath", label: "Schema graph", extensions: ["schemath"] },
+    { id: "callouth", label: "Callout", extensions: ["callouth"] },
+    { id: "termth", label: "Term", extensions: ["termth"] },
+    { id: "record", label: "Subformat record", extensions: [] },
     { id: "dxf", label: "DXF", extensions: ["dxf"] },
 ] as const;
 
 export type PreviewerId = (typeof PREVIEWERS)[number]["id"];
 
+export const defaultViewerMap = new Map<string, PreviewerId>(
+    PREVIEWERS.flatMap(({ id, extensions }) => extensions.map((ext) => [ext, id] as const)),
+);
+const figureViewers = new Set<PreviewerId | undefined>(["image", "html", "video", "pdf", "dxf"]);
+export const isFigureFile = (file: string): boolean =>
+    figureViewers.has(defaultViewerMap.get(fileExtension(file)));
+
 export interface PreviewSettings {
+    viewers?: "standard" | "minimum";
     domains: string[];
 }
 
@@ -78,8 +98,14 @@ export const parsePreviewSettings = (input: unknown): PreviewSettings => {
         throw new Error("previews must be an object");
     const value = input as Record<string, unknown>;
     for (const key of Object.keys(value))
-        if (key !== "domains") throw new Error(`Unknown previews field: ${key}`);
+        if (key !== "domains" && key !== "viewers")
+            throw new Error(`Unknown previews field: ${key}`);
     const settings = defaultPreviewSettings();
+    if (value.viewers !== undefined) {
+        if (value.viewers !== "standard" && value.viewers !== "minimum")
+            throw new Error("viewers must be standard or minimum");
+        settings.viewers = value.viewers;
+    }
     if (value.domains !== undefined) {
         if (!Array.isArray(value.domains) || value.domains.some((d) => typeof d !== "string"))
             throw new Error("previews.domains must be a list of domains");
@@ -120,8 +146,5 @@ export const resolvePreviewer = (
     } catch {
         return undefined;
     }
-    const name = path.split("/").at(-1)?.toLowerCase() ?? "";
-    return PREVIEWERS.find((previewer) =>
-        previewer.extensions.some((extension) => name.endsWith(`.${extension}`)),
-    )?.id;
+    return defaultViewerMap.get(fileExtension(path));
 };

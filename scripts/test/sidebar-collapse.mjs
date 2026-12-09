@@ -29,11 +29,14 @@ window.testSidebarCollapse = async () => {
             .flatMap((element) =>
                 ["::before", "::after"].flatMap((pseudo) => {
                     const style = getComputedStyle(element, pseudo);
+                    const color = parseFloat(style.borderLeftWidth)
+                        ? style.borderLeftColor
+                        : style.backgroundColor;
                     return style.content !== "none" &&
                         style.display !== "none" &&
                         parseFloat(style.width) > 0 &&
                         parseFloat(style.height) > 0
-                        ? [{ element, pseudo, color: style.backgroundColor }]
+                        ? [{ element, pseudo, color }]
                         : [];
                 }),
             );

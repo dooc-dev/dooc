@@ -1,4 +1,5 @@
 import { MAX_FILE_UPLOAD_BYTES } from "../../engine/src/core/files.js";
+import { PREVIEWERS } from "../../engine/src/core/previewers.js";
 import { fileOperation } from "../../workspace/src/file-operation.js";
 // Combined Node reader: serves frontend assets and the shared document application.
 // Workspace requests and change notifications travel over a same-origin WebSocket.
@@ -11,6 +12,7 @@ import { createServer as createSecureServer } from "node:https";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
+import type { FileViewerRelease } from "../../../plugins/src/index.js";
 import { manifestFile } from "../../engine/src/compiler/manifest.js";
 import { assembleDoc } from "../../engine/src/compiler/ops.js";
 import { MAX_EXTENSION_BYTES } from "../../engine/src/core/extension-package.js";
@@ -23,7 +25,12 @@ import {
 import { createHistoryOp, type Person, parsePerson } from "../../workspace/src/history.js";
 import { WORKSPACE_PATH } from "../../workspace/src/protocol.js";
 import { createWorkspaceServer, type WorkspaceOps } from "../../workspace/src/server.js";
-import { readGraphAssets, readReaderAsset, prebuilt as usePrebuiltAssets } from "./assets.js";
+import {
+    packageVersion,
+    readGraphAssets,
+    readReaderAsset,
+    prebuilt as usePrebuiltAssets,
+} from "./assets.js";
 import {
     isLocalHost,
     isLocalToolRequest,
@@ -32,6 +39,7 @@ import {
     validateTextfileCode,
 } from "./editor-tools.js";
 import { createExtensionManager } from "./extensions.js";
+import { packFileViewer } from "./file-viewer-package.js";
 import { fontCss, readFont } from "./fonts.js";
 import { frameBlocked } from "./frame-policy.js";
 import { createGitHandler, validateGitOrigin } from "./git.js";
@@ -145,11 +153,17 @@ const PREBUILT: Record<string, string> = {
     "published-subformats.ts": "subformats.global.js",
 };
 
-export const bundleWorkspace = async (readOnly = false, mcp = false): Promise<Buffer> => {
+export const bundleWorkspace = async (
+    readOnly = false,
+    mcp = false,
+    minimum = false,
+): Promise<Buffer> => {
     if (usePrebuiltAssets) {
         // Fix capabilities in the generated script, never in client initialization messages.
         return Buffer.concat([
-            Buffer.from(`const DOOC_READ_ONLY=${readOnly === true},DOOC_MCP=${mcp === true};\n`),
+            Buffer.from(
+                `const DOOC_READ_ONLY=${readOnly === true},DOOC_MCP=${mcp === true},DOOC_MINIMUM_VIEWERS=${minimum};\n`,
+            ),
             readReaderAsset("workspace-worker.global.js"),
         ]);
     }
@@ -157,7 +171,11 @@ export const bundleWorkspace = async (readOnly = false, mcp = false): Promise<Bu
     const { buildBrowserWorkspace } = await import(script);
     const result = await buildBrowserWorkspace({
         write: false,
-        define: { DOOC_READ_ONLY: String(readOnly === true), DOOC_MCP: String(mcp === true) },
+        define: {
+            DOOC_READ_ONLY: String(readOnly === true),
+            DOOC_MCP: String(mcp === true),
+            DOOC_MINIMUM_VIEWERS: String(minimum),
+        },
     });
     return Buffer.from(result.outputFiles[0].contents);
 };
@@ -165,7 +183,8 @@ export const bundleWorkspace = async (readOnly = false, mcp = false): Promise<Bu
 /** Minified client bundle shared by local viewing and published HTML. */
 export const bundleClient = async (entry: string): Promise<string> => {
     if (entry === "workspace-worker.ts") return (await bundleWorkspace()).toString("utf8");
-    const prebuilt = PREBUILT[entry];
+    const viewer = PREVIEWERS.find(({ id }) => entry === `file-viewers/${id}.ts`);
+    const prebuilt = viewer ? `viewers/${viewer.id}.js` : PREBUILT[entry];
     if (usePrebuiltAssets && prebuilt) {
         return readReaderAsset(prebuilt).toString("utf8");
     }
@@ -173,12 +192,33 @@ export const bundleClient = async (entry: string): Promise<string> => {
     const out = await esbuild.build({
         entryPoints: [join(frontendRoot, entry)],
         bundle: true,
-        format: "iife",
+        format: viewer ? "esm" : "iife",
         target: "es2022",
         write: false,
         minify: true,
     });
     return out.outputFiles?.[0]?.text ?? "";
+};
+
+export const bundledViewerAssets = async (minimum = false): Promise<Map<string, Buffer>> => {
+    const files = new Map<string, Buffer>();
+    const catalog: FileViewerRelease[] = [];
+    const bundled: FileViewerRelease[] = usePrebuiltAssets
+        ? JSON.parse(readReaderAsset("viewers/catalog.json").toString("utf8"))
+        : [];
+    for (const { id } of PREVIEWERS) {
+        if (minimum && id !== "markdown") continue;
+        const js = Buffer.from(await bundleClient(`file-viewers/${id}.ts`));
+        files.set(`assets/viewers/${id}.js`, js);
+        const entry = bundled.find(({ name }) => name === id);
+        const { bytes, release } = entry
+            ? { bytes: readReaderAsset(`viewers/${id}.zip`), release: entry }
+            : packFileViewer(id, packageVersion, js);
+        files.set(`assets/viewers/${id}.zip`, bytes);
+        catalog.push(release);
+    }
+    files.set("assets/viewers/catalog.json", Buffer.from(JSON.stringify(catalog)));
+    return files;
 };
 
 /** Shared ESM diagram chunks for local readers and split publications. */
@@ -304,6 +344,7 @@ export const startServer = async (
     // invalidate explicitly on the watcher's "client" notification (changes to edit-client.ts /
     // the schema graph interaction layer's src/*.tsx).
     const bundleCache = createBundleCache();
+    let viewerAssets: Promise<Map<string, Buffer>> | undefined;
     let graphChunks: Promise<Map<string, Buffer>> | undefined;
     const graphAsset = async (name: string): Promise<string> => {
         if (usePrebuiltAssets) return readReaderAsset(`graph/${name}`).toString("utf8");
@@ -369,6 +410,7 @@ export const startServer = async (
             if (kind === "client") {
                 bundleCache.clear();
                 graphChunks = undefined;
+                viewerAssets = undefined;
             }
             workspaceServer.broadcast("change", { kind, files });
         });
@@ -410,6 +452,23 @@ export const startServer = async (
             res.end(font);
             return;
         }
+        if (
+            req.method === "GET" &&
+            (path === "/assets/viewers/catalog.json" ||
+                PREVIEWERS.some(({ id }) => path === `/assets/viewers/${id}.zip`))
+        ) {
+            viewerAssets ??= bundledViewerAssets().catch((error) => {
+                viewerAssets = undefined;
+                throw error;
+            });
+            const data = (await viewerAssets).get(path.slice(1));
+            res.writeHead(200, {
+                "content-type": path.endsWith(".zip") ? "application/zip" : "application/json",
+                "cache-control": "no-cache",
+            });
+            res.end(data);
+            return;
+        }
         // No favicon (this only silences the 404 console error from the browser's auto-request).
         if (path === "/favicon.ico") {
             res.writeHead(204);
@@ -418,22 +477,24 @@ export const startServer = async (
         }
         // Client bundles — graph.js (the schema graph interaction layer) is shared by
         // preview / edit, edit.js is for the editing UI only.
-        const clientEntry =
-            path === "/assets/client.js"
-                ? "client-entry.ts"
-                : path === "/assets/workspace-worker.js"
-                  ? "workspace-worker.ts"
-                  : path === "/assets/code.js"
-                    ? "code-highlight.ts"
-                    : path === "/assets/code-worker.js"
-                      ? "code-worker.ts"
-                      : mode === "edit" && path === "/assets/edit.js"
-                        ? "edit-client.ts"
-                        : mode === "edit" && path === "/assets/manifest.js"
-                          ? "manifest-client.ts"
-                          : path === "/assets/ui.js"
-                            ? "ui-client.ts"
-                            : undefined;
+        const viewer = PREVIEWERS.find(({ id }) => path === `/assets/viewers/${id}.js`);
+        const clientEntry = viewer
+            ? `file-viewers/${viewer.id}.ts`
+            : path === "/assets/client.js"
+              ? "client-entry.ts"
+              : path === "/assets/workspace-worker.js"
+                ? "workspace-worker.ts"
+                : path === "/assets/code.js"
+                  ? "code-highlight.ts"
+                  : path === "/assets/code-worker.js"
+                    ? "code-worker.ts"
+                    : mode === "edit" && path === "/assets/edit.js"
+                      ? "edit-client.ts"
+                      : mode === "edit" && path === "/assets/manifest.js"
+                        ? "manifest-client.ts"
+                        : path === "/assets/ui.js"
+                          ? "ui-client.ts"
+                          : undefined;
         const graphName =
             path === "/assets/graph.js"
                 ? "schema-graph-global.js"

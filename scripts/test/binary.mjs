@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
     chmodSync,
@@ -79,6 +80,18 @@ try {
     run("reader", "build", "web", "--client", "--server", "--out", "reader-web");
     assert.ok(existsSync(join(root, "reader-web/assets/workspace-worker.js")));
     assert.ok(!existsSync(join(root, "reader-web/assets/edit.js")));
+    const viewers = join(root, "reader-web/assets/viewers");
+    const catalog = JSON.parse(readFileSync(join(viewers, "catalog.json"), "utf8"));
+    assert.deepEqual(catalog, JSON.parse(readFileSync("dist/viewers/catalog.json", "utf8")));
+    for (const { name, url, sha256 } of catalog) {
+        assert.ok(existsSync(join(viewers, `${name}.js`)));
+        assert.equal(
+            createHash("sha256")
+                .update(readFileSync(join(viewers, url)))
+                .digest("hex"),
+            sha256,
+        );
+    }
     for (const product of ["editor", "reader"]) {
         const output = `${product}-web-mcp`;
         run(

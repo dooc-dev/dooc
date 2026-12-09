@@ -3,6 +3,7 @@ import { flattenTree, isContentPage, pageUrlKind } from "../core/content-metadat
 import { docFile, docIconFile, fileExtension, localFile } from "../core/files.js";
 import { formatReference, parseFormatQuery } from "../core/format-collections.js";
 import { contentLinks, parseMdast } from "../core/markdown.js";
+import { resolvePreviewer } from "../core/previewers.js";
 import { visitSchema } from "../core/schema-refs.js";
 import { isRemoteTextfile, parseFileReference } from "../core/textfile.js";
 import { tocReference } from "../core/toc-library.js";
@@ -153,14 +154,14 @@ export const exportEntries = (
     for (const entry of entries.values()) {
         if (skillFiles.has(entry.name)) continue;
         const ext = fileExtension(entry.name);
-        if (["md", "callouth"].includes(ext)) {
+        if (["md", "markdown", "callouth"].includes(ext)) {
             const origin = origins.get(entry.name);
             const tree = parseMdast(rebaseFileLinks(entry.data.toString("utf8"), origin));
             const refs = collectRefs(tree);
             for (const file of refs.figures) if (!isRemoteTextfile(file)) add(file, origin);
             for (const file of [...refs.terms, ...refs.textfiles])
                 if (!isRemoteTextfile(file)) {
-                    readTextfile(root, file);
+                    if (resolvePreviewer(file)) readTextfile(root, file);
                     add(file, origin);
                 }
             const reference = (url: string) => {

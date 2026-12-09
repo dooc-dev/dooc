@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { inflateRawSync } from "node:zlib";
+import { readExtensionZip } from "../../packages/engine/src/core/extension-package.ts";
+import { PREVIEWERS } from "../../packages/engine/src/core/previewers.ts";
 import { createPluginRuntime } from "../../packages/server/src/plugins/runtime.ts";
 import { isPluginError, PluginError } from "../../plugins/src/oauth.ts";
 
@@ -58,6 +62,8 @@ try {
         packed.files.map((file) => file.path).sort(),
         [
             "LICENSE",
+            "dist/viewers/catalog.json",
+            ...PREVIEWERS.flatMap(({ id }) => [`dist/viewers/${id}.js`, `dist/viewers/${id}.zip`]),
             "dist/plugins/actions.d.ts",
             "dist/plugins/actions.js",
             "dist/plugins/blocks.d.ts",
@@ -93,6 +99,24 @@ try {
         ],
         { cwd: consumer, stdio: "pipe" },
     );
+    const files = join(consumer, "node_modules", manifest.name, "dist/viewers");
+    const catalog = JSON.parse(readFileSync(join(files, "catalog.json"), "utf8"));
+    assert.deepEqual(catalog.map(({ name }) => name).sort(), PREVIEWERS.map(({ id }) => id).sort());
+    for (const release of catalog) {
+        const bytes = readFileSync(join(files, `${release.name}.zip`));
+        assert.equal(createHash("sha256").update(bytes).digest("hex"), release.sha256);
+        const pkg = await readExtensionZip(bytes, async (data, size) =>
+            inflateRawSync(data, { maxOutputLength: Math.max(1, size) }),
+        );
+        assert.equal(pkg.fileViewer, true);
+        assert.equal(pkg.name, release.name);
+        assert.equal(pkg.version, manifest.version);
+        assert.equal(release.url, `./${pkg.name}.zip`);
+        assert.deepEqual(
+            Buffer.from(pkg.files.find(({ name }) => name === pkg.main).data),
+            readFileSync(join(files, `${pkg.name}.js`)),
+        );
+    }
     const sdk = await import(
         pathToFileURL(join(consumer, "node_modules", manifest.name, "dist/plugins/index.js")).href
     );
@@ -107,7 +131,13 @@ try {
         join(consumer, "check.ts"),
         `
 import { parseOAuthToken, PluginError } from ${JSON.stringify(manifest.name)};
-import type { DataPlugin, PluginView } from ${JSON.stringify(manifest.name)};
+import type { DataPlugin, PluginView, FileViewerConstructor, FileViewerManifest, FileViewerModule, FileViewerRelease } from ${JSON.stringify(manifest.name)};
+const viewer: FileViewerConstructor = class extends HTMLElement { file!: File; };
+const viewerModule: FileViewerModule = { default: viewer };
+const viewerManifest: FileViewerManifest = { name: "fixture", version: "1.0.0", type: "module", main: "viewer.js", dooc: { fileViewer: true } };
+const release: FileViewerRelease = { name: viewerManifest.name, version: viewerManifest.version, url: "./fixture.zip", sha256: "0".repeat(64) };
+// @ts-expect-error A viewer needs a File property.
+const invalidViewer: FileViewerConstructor = class extends HTMLElement {};
 const card: PluginView = { header: { title: "Hello" }, blocks: [{ type: "text", text: "World" }], collapsed: { blocks: [{ type: "context", items: ["Summary"] }] } };
 const plugin: DataPlugin = {
     id: "example",
@@ -143,6 +173,30 @@ export default plugin;
         { cwd: consumer, stdio: "inherit" },
     );
     let status = 403;
+    writeFileSync(
+        join(consumer, "service.ts"),
+        `export type { DataPlugin } from ${JSON.stringify(manifest.name)};\n`,
+    );
+    execFileSync(
+        process.execPath,
+        [
+            join(root, "node_modules/typescript/bin/tsc"),
+            "--noEmit",
+            "--strict",
+            "--target",
+            "ES2022",
+            "--module",
+            "NodeNext",
+            "--lib",
+            "ES2022",
+            "--types",
+            "node",
+            "--typeRoots",
+            join(root, "node_modules/@types"),
+            "service.ts",
+        ],
+        { cwd: consumer, stdio: "inherit" },
+    );
     let calls = 0;
     const runtime = createPluginRuntime([
         {

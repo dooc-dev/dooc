@@ -17,6 +17,7 @@ import { zip } from "../../engine/src/compiler/zip.js";
 import { walkBlocks } from "../../engine/src/core/blocks.js";
 import { selectCodeGrammars } from "../../engine/src/core/code-grammars.js";
 import { parseVersionConfig } from "../../engine/src/core/document-version.js";
+import { fileViewFallback } from "../../engine/src/core/file-view.js";
 import { isSkillFile } from "../../engine/src/core/files.js";
 import { fenceFormat } from "../../engine/src/core/formats.js";
 import { type PreviewSettings, parsePreviewSettings } from "../../engine/src/core/previewers.js";
@@ -43,6 +44,7 @@ export interface BuildOptions extends SplitBuildOptions {
     /** Build-time authenticated reads; live HTML receives its transport at runtime. */
     pluginTransport?: PluginTransport;
     previews?: PreviewSettings;
+    viewers?: PreviewSettings["viewers"];
 }
 
 export interface BuildResult {
@@ -93,11 +95,13 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
         throw new Error("--url_preview must be embed | network");
     if (format === "zip" && urlPreview !== "embed")
         throw new Error("ZIP builds require embedded URL resources; use HTML for network mode");
-    const previews =
-        options.previews ??
-        parsePreviewSettings({
+    if (options.viewers && format !== "html") throw new Error("--viewers applies to HTML only");
+    const previews = parsePreviewSettings({
+        ...(options.previews ?? {
             domains: (await loadReaderPlugins(options.pluginModule)).allowedDomains ?? [],
-        });
+        }),
+        ...(options.viewers !== undefined ? { viewers: options.viewers } : {}),
+    });
     const validate = (path: string, locale?: string) => {
         const compiled = compileSite(path, { previews, locale });
         if (compiled.errors.length)
@@ -196,6 +200,10 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
                   ? entries.find((entry) => entry.name === file)?.data
                   : undefined,
     };
+    if (previews.viewers === "minimum") {
+        site.ctx.figurePreview = (fig, _cls, label) =>
+            fileViewFallback({ file: fig.file, label }, options.download !== "block");
+    }
     if (options.download === "easy")
         site.ctx.downloads = new Map(
             entries.map(({ name, data }) => [
@@ -241,11 +249,13 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
         site.codeGrammars ?? [],
         code.map((block) => block.lang ?? "text"),
     );
-    const diagrams = blocks.some(
-        (block) =>
-            block.type === "schemaGraph" ||
-            (block.type === "code" && block.lang === "mermaid" && !block.unavailable),
-    );
+    const diagrams =
+        previews.viewers !== "minimum" &&
+        blocks.some(
+            (block) =>
+                block.type === "schemaGraph" ||
+                (block.type === "code" && block.lang === "mermaid" && !block.unavailable),
+        );
     const [graphJs, codeJs, pluginJs, subformatJs] = await Promise.all([
         diagrams && !split ? bundleClient("schema-graph-global.tsx") : "",
         code.length ? bundleClient("code-highlight.ts") : "",

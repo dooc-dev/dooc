@@ -9,6 +9,26 @@ export const createPreviewUpdater = (root: ParentNode) => {
     return (target: HTMLElement, source: ParentNode): void => {
         const current = target.querySelector("article");
         const next = source.querySelector("article");
+        const previousViewer = target.querySelector<
+            HTMLElement & { ownsStaticNode?: (node: Node) => boolean }
+        >("dooc-file-view[data-page-view]");
+        const nextViewer = source.querySelector<HTMLElement>("dooc-file-view[data-page-view]");
+        if (previousViewer || nextViewer) {
+            if (
+                !previousViewer ||
+                !nextViewer ||
+                previousViewer.dataset.file !== nextViewer.dataset.file ||
+                !current ||
+                (current.parentElement !== previousViewer &&
+                    !previousViewer.ownsStaticNode?.(current))
+            ) {
+                remember(source);
+                target.replaceChildren(...source.childNodes);
+                return;
+            }
+            if (previousViewer.dataset.source !== nextViewer.dataset.source)
+                previousViewer.dataset.source = nextViewer.dataset.source;
+        }
         if (!current || !next) {
             remember(source);
             target.replaceChildren(...source.childNodes);

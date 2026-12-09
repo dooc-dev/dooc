@@ -8,6 +8,7 @@ import type { FigureEntry, TermEntry } from "./content-types.js";
 import { escapeHtml } from "./escape-html.js";
 import { figureFrameHtml } from "./figure-frame.js";
 import { parseFigureLink } from "./file-embed.js";
+import type { FileViewReference } from "./file-view.js";
 import { localFile } from "./files.js";
 import {
     GRAPH_LAYOUT_MARGIN,
@@ -36,6 +37,8 @@ import { parseFileReference, textfileName } from "./textfile.js";
 export { escapeHtml } from "./escape-html.js";
 
 export interface RenderCtx {
+    fileView?: (ref: FileViewReference, html: string) => string;
+    minimumViewers?: boolean;
     /** Maps links into a standalone document with a limited set of pages. */
     linkHref?: (source: string) => string | undefined;
     pageContents?: (file: string, recursive: boolean, title?: string) => string;
@@ -118,7 +121,11 @@ const inlineHtml = (segments: InlineSegment[], ctx: RenderCtx): string =>
                                 (figureRef.fragment
                                     ? `#${encodeURIComponent(figureRef.fragment)}`
                                     : "");
-                            const pop = `<span class="figpop">${(ctx.figurePreview ?? figureFrameHtml)(fig, "fig-frame figpop-frame")}</span>`;
+                            const preview = (ctx.figurePreview ?? figureFrameHtml)(
+                                fig,
+                                "fig-frame figpop-frame",
+                            );
+                            const pop = `<span class="figpop">${ctx.fileView?.({ file: fig.file, link: false }, preview) ?? preview}</span>`;
                             return `<a class="figref" href="${escapeHtml(href)}">${label}${pop}</a>`;
                         }
                     } catch {
@@ -498,8 +505,42 @@ const resourceExpand = (label = "Expand"): string =>
     `<button class="resource-download resource-expand" type="button" data-resource-expand title="${label}" aria-label="${label}" data-i18n-title="${label}" data-i18n-aria-label="${label}"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/><path display="none" d="M5 5l10 10M15 5 5 15"/></svg></button>`;
 
 const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
-    const html = blockContentHtml(b, ctx, seg);
+    if (
+        ctx.minimumViewers &&
+        ctx.fileView &&
+        b.type === "code" &&
+        b.subformat &&
+        b.filename &&
+        b.filename !== b.subformat.schema &&
+        !b.subformat.resource
+    ) {
+        const record = b.subformat.records.find((record) => record.file === b.filename);
+        return ctx.fileView(
+            { file: b.filename, label: b.alt, source: record?.content, record: true },
+            "",
+        );
+    }
     const figure = b.type === "figureRef" ? ctx.figures.get(b.name) : undefined;
+    let html = blockContentHtml(b, ctx, seg);
+    const file =
+        b.inlineFile?.name ?? b.sourceFile ?? (b.type === "code" ? b.filename : figure?.file);
+    if (
+        ctx.fileView &&
+        file &&
+        !/^https?:/i.test(file) &&
+        !(b.type === "code" && (b.range || b.subformat))
+    ) {
+        html = ctx.fileView(
+            {
+                file: file.replace(/^(\.\/)+/, ""),
+                label: "alt" in b ? b.alt : undefined,
+                inline: !!b.inlineFile,
+                source: b.inlineFile?.source ?? b.viewerDraft,
+                header: "tableMode" in b && b.tableMode === "header",
+            },
+            b.type === "code" && b.filename && /\.(?:md|markdown)$/i.test(b.filename) ? "" : html,
+        );
+    }
     const interactive =
         figure?.kind === "html" ||
         figure?.kind === "pdf" ||
@@ -507,17 +548,17 @@ const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
         (b.type === "table" && b.dataSource);
     if ((!ctx.downloads && !interactive) || (b.type === "code" && (b.unavailable || b.subformat)))
         return html;
-    const file =
+    const downloadFile =
         b.sourceFile ??
         (b.type === "code" ? b.filename : b.type === "external" ? b.url : figure?.file);
-    const remote = b.type === "external" && file ? new URL(file) : undefined;
+    const remote = b.type === "external" && downloadFile ? new URL(downloadFile) : undefined;
     const href =
-        (file && ctx.downloads?.get(file.replace(/^(\.\/)+/, ""))) ??
+        (downloadFile && ctx.downloads?.get(downloadFile.replace(/^(\.\/)+/, ""))) ??
         (remote && /^https?:$/.test(remote.protocol) && !remote.username && !remote.password
-            ? file
+            ? downloadFile
             : undefined);
     if (!href && !interactive) return html;
-    const link = href && file ? resourceDownloadHtml(file, href) : "";
+    const link = href && downloadFile ? resourceDownloadHtml(downloadFile, href) : "";
     // Code blocks carry the download beside their copy button; other blocks get a corner overlay.
     const copy = '<button class="codecopy"';
     if (b.type === "code" && html.includes(copy)) return html.replace(copy, link + copy);
@@ -624,10 +665,10 @@ const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
             // Figure list. The h2 doubles as the label, so captions omit it. h2 id = fig name
             // (anchor).
             return [...ctx.figures.values()]
-                .map(
-                    (f) =>
-                        `<h2 id="${escapeHtml(f.name)}">${escapeHtml(f.title ?? f.name)}</h2>${figureHtml(f, ctx, false)}`,
-                )
+                .map((f) => {
+                    const preview = figureHtml(f, ctx, false);
+                    return `<h2 id="${escapeHtml(f.name)}">${escapeHtml(f.title ?? f.name)}</h2>${ctx.fileView?.({ file: f.file }, preview) ?? preview}`;
+                })
                 .join("\n");
         case "schemaGraph":
             // table DSL → ER diagram. The parsed model is turned into SVG with a

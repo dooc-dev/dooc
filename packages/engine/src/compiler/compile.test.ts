@@ -78,6 +78,10 @@ describe("term code blocks", () => {
             {
                 type: "term",
                 entry: { id: "content/a.md#L1", name: "alpha", definition: "Definition" },
+                inlineFile: {
+                    name: "inline.termth",
+                    source: "name: alpha\ndefinition: Definition",
+                },
             },
         ]);
         writeFileSync(join(dir, "b.md"), declaration("alpha"));

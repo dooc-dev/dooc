@@ -51,7 +51,13 @@ export const updateReaderPage = (next: Document): boolean => {
         updateNav(nav, nextNav.innerHTML);
         owner.__docsNavRestore?.();
     }
-    for (const name of ["documentManifest", "documentPath", "contentLanguage"])
+    for (const name of [
+        "documentManifest",
+        "documentPath",
+        "contentLanguage",
+        "viewerRecords",
+        "viewerScope",
+    ])
         document.body.dataset[name] = next.body.dataset[name] ?? "";
     document.dispatchEvent(new Event("dooc:document-changed"));
     document.dispatchEvent(new Event("docs:page-shown"));

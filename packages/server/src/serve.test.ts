@@ -858,12 +858,18 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
         expect(html).not.toContain('class="font-select"');
     });
 
-    it("uses the compiled manifest title and root URL for the site header and browser tab", () => {
-        expect(site.title).toBe("dooc documentation");
-        expect(html).toContain("<title>dooc documentation</title>");
-        expect(html).toContain(
-            'class="site-title" href="#/" data-jump-url="https://dooc.dev" title="dooc documentation">dooc documentation</a>',
+    it("opens the dooc home with its concept figure and editor startup guide", () => {
+        expect(site.title).toBe("dooc");
+        expect(html).toContain("<title>dooc</title>");
+        expect(html).toContain('class="site-title" href="#/" title="dooc">dooc</a>');
+        const home = /<template data-route=""[^>]*>(.*?)<\/template>/s.exec(html)?.[1] ?? "";
+        expect(home).toContain('data-doc-figure-frame="svg"');
+        expect(home).toContain('id="getting-started"');
+        expect(home).toContain(
+            "<code>curl -fsSL https://github.com/dooc-dev/dooc/releases/latest/download/install.sh | sh</code>",
         );
+        expect(home).toContain("<code>dooc init\ndooc editor</code>");
+        expect(home).toContain('href="#/reference/install#install"');
     });
 
     it("lists terms under Files, with sorting only on the list page", () => {
@@ -936,7 +942,7 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
                 `<template data-route="${docPath(site.entries, e.id).slice(1)}"`,
             );
         }
-        expect(html).toContain('href="#/markdown/blocks"');
+        expect(html).toContain('href="#/usage/markdown/blocks"');
         expect(html).not.toMatch(/href="\/(?!\/)/);
     });
 
@@ -945,8 +951,8 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
             /<section><h2>Writing content<\/h2>(<ul class="idx" data-library="toc">.*?)<\/section>/s.exec(
                 html,
             )?.[1] ?? "";
-        expect(section).toContain('href="#/markdown/embeds"');
-        expect(section).not.toContain('href="#/markdown/embeds/media"');
+        expect(section).toContain('href="#/usage/markdown/embeds"');
+        expect(section).not.toContain('href="#/usage/markdown/embeds/media"');
     });
 
     it("a doc with an empty body and children shows the list of children instead of a body", () => {
@@ -960,10 +966,13 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
         };
         const output = publishHtml(emptyGuide, "");
         const guide =
-            /<template data-route="markdown\/embeds"[^>]*>(.*?)<\/template>/s.exec(output)?.[1] ??
-            "";
+            /<template data-route="usage\/markdown\/embeds"[^>]*>(.*?)<\/template>/s.exec(
+                output,
+            )?.[1] ?? "";
         expect(guide).toContain('data-library="toc"');
-        expect(guide).toContain('<a href="#/markdown/embeds/media"><span class="doc-icon-frame">');
+        expect(guide).toContain(
+            '<a href="#/usage/markdown/embeds/media"><span class="doc-icon-frame">',
+        );
         expect(guide).toContain(
             '<span class="document-card-label">Images, video &amp; HTML</span>',
         );

@@ -33,9 +33,11 @@ export function mountToc(
             if (!article) continue;
             const pane = toolbar.closest<HTMLElement>(".preview-pane");
             const scroller = pane ?? toolbar.closest("main") ?? doc.scrollingElement;
-            const header = (pane ?? article.parentElement)?.querySelector<HTMLElement>(
-                ":scope > .pane-actions, :scope > .page-actions",
-            );
+            const header = (
+                pane ??
+                toolbar.closest("main") ??
+                article.parentElement
+            )?.querySelector<HTMLElement>(":scope > .pane-actions, :scope > .page-actions");
             const listeners = new AbortController();
             const options = { signal: listeners.signal };
             const controls = header ? doc.createElement("div") : toolbar;

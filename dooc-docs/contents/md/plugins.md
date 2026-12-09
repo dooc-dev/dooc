@@ -1,6 +1,8 @@
-A plugin turns a service URL into a live card. Write the URL as an embed; a plugin that matches it fetches the data and returns structured blocks, and dooc draws them in the current theme. Pages store only the URL.
+A service plugin turns a URL into a live card. Write the URL as an embed. A plugin that matches it fetches the data and returns structured blocks, and dooc draws them in the current theme. Pages store only the URL.
 
-This guide describes the current trusted service-plugin runtime. The accepted [sandbox, host and kit architecture](contents/md/plugin-architecture.md) is not implemented yet; existing plugin packages do not have its sandbox guarantees.
+Service plugins use the trusted runtime described here. The proposed sandbox runtime has a separate execution and display contract. [Plugin architecture](contents/md/plugin-architecture.md)
+
+Open **Plugins → File viewers** to manage built-in file previews, install a trusted Web Component from a ZIP or Marketplace catalog, and assign file extensions to it. Every open preview receives the change. [File viewers](contents/md/file-viewer-plugins.md)
 
 ```text
 ![Issue DOC-42](https://sample.dooc.invalid/tickets/DOC-42)

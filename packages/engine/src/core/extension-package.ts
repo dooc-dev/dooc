@@ -8,6 +8,7 @@ export interface ExtensionPackage {
     name: string;
     version: string;
     main: string;
+    fileViewer?: true;
     icon?: { light: string; dark?: string };
     files: ExtensionFile[];
 }
@@ -75,6 +76,8 @@ export const extensionManifest = (files: ExtensionFile[]): ExtensionPackage => {
         );
     if (manifest.dependencies && Object.keys(manifest.dependencies).length)
         throw new Error("Bundle dependencies into the JavaScript entry before packaging");
+    if (manifest.dooc?.fileViewer !== undefined && manifest.dooc.fileViewer !== true)
+        throw new Error("dooc.fileViewer must be true for browser viewer packages");
     let icon: ExtensionPackage["icon"];
     if (manifest.icon !== undefined) {
         const asset = files.find((file) => file.name === manifest.icon);
@@ -91,7 +94,14 @@ export const extensionManifest = (files: ExtensionFile[]): ExtensionPackage => {
             light: `data:image/svg+xml;base64,${btoa(Array.from(asset.data, (byte) => String.fromCharCode(byte)).join(""))}`,
         };
     }
-    return { name: manifest.name, version: manifest.version, main: manifest.main, files, icon };
+    return {
+        name: manifest.name,
+        version: manifest.version,
+        main: manifest.main,
+        files,
+        icon,
+        ...(manifest.dooc?.fileViewer ? { fileViewer: true as const } : {}),
+    };
 };
 
 /** Read bounded, single-disk ZIPs without extracting paths supplied by the archive. */

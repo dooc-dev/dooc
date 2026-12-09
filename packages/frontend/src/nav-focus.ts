@@ -34,14 +34,11 @@ export const focusNavTree = (root: HTMLElement | null, href?: string): void => {
     ) {
         path.unshift(item);
     }
-    const closed = document.body.classList.contains("sidebar-closed");
-    const width = closed
-        ? Number(root.dataset.expandedWidth) ||
-          Number.parseFloat(getComputedStyle(root).getPropertyValue("--sidebar-width")) ||
-          260
-        : root.clientWidth;
+    // Keep the same ancestry while the sidebar moves between its preferred width and the icon rail.
+    const width =
+        Number.parseFloat(getComputedStyle(root).getPropertyValue("--sidebar-width")) ||
+        root.clientWidth;
     if (!width) return;
-    if (!closed) root.dataset.expandedWidth = String(width);
     const indent = 48 + Math.max(0, path.length - 2) * 29;
     const ancestors = new Set(path.length > 2 && width < indent + 150 ? path.slice(0, -1) : []);
     const items = [...root.querySelectorAll<HTMLElement>(".nav-item[data-doc-id]")];

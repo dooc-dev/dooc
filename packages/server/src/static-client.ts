@@ -2,7 +2,7 @@ import type { RequestListener } from "node:http";
 import { validateRelayUrl } from "../../workspace/src/mcp-relay.js";
 import { prebuilt, readReaderAsset } from "./assets.js";
 import { scalarJs } from "./scalar.js";
-import { bundleClient, bundleWorkspace, clientShell } from "./serve.js";
+import { bundleClient, bundledViewerAssets, bundleWorkspace, clientShell } from "./serve.js";
 
 export const validateServerUrl = (value: string): string => {
     const url = new URL(value);
@@ -24,6 +24,7 @@ export const validateServerUrl = (value: string): string => {
 
 export interface ClientOptions {
     versions?: string;
+    viewers?: "standard" | "minimum";
     runtime?: "node" | "web";
     readOnly?: boolean;
     client?: boolean;
@@ -73,6 +74,8 @@ export const clientAssets = async (
             ["assets/fonts/LICENSE.txt", readReaderAsset("fonts/LICENSE.txt")],
         ] as [string, Buffer][])
             files.set(file, data);
+        for (const [name, bytes] of await bundledViewerAssets(options.viewers === "minimum"))
+            files.set(name, bytes);
         const entries = {
             edit: "edit-client.ts",
             manifest: "manifest-client.ts",
@@ -89,7 +92,11 @@ export const clientAssets = async (
     if (options.worker !== false)
         files.set(
             "assets/workspace-worker.js",
-            await bundleWorkspace(options.readOnly, !!(options.mcp || options.relayUrl)),
+            await bundleWorkspace(
+                options.readOnly,
+                !!(options.mcp || options.relayUrl),
+                options.viewers === "minimum",
+            ),
         );
     files.set("assets/scalar.js", Buffer.from(scalarJs()));
     if (prebuilt) {
@@ -157,9 +164,11 @@ export const staticClientHandler =
               ? "text/html"
               : file.endsWith(".json")
                 ? "application/json"
-                : file.endsWith(".woff2")
-                  ? "font/woff2"
-                  : "text/plain";
+                : file.endsWith(".zip")
+                  ? "application/zip"
+                  : file.endsWith(".woff2")
+                    ? "font/woff2"
+                    : "text/plain";
         res.writeHead(200, {
             "Content-Type": `${type}${type.startsWith("text/") ? "; charset=utf-8" : ""}`,
             "X-Content-Type-Options": "nosniff",

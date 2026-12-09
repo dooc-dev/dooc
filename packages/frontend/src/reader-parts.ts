@@ -12,7 +12,7 @@ export const DOC_FROM_C = `
 export const readerIcon = (paths: string, size = 18): string =>
     `<svg class="nav-icon" viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 export const DOCS_ICON = readerIcon(
-    '<path d="M10 5.2c-1.2-1-2.9-1.5-4.7-1.5-.7 0-1.3.6-1.3 1.3v9c0 .7.6 1.3 1.3 1.3 1.8 0 3.5.5 4.7 1.5"/><path d="M10 5.2c1.2-1 2.9-1.5 4.7-1.5.7 0 1.3.6 1.3 1.3v9c0 .7-.6 1.3-1.3 1.3-1.8 0-3.5.5-4.7 1.5Z"/><path d="M10 5.2v11.6"/>',
+    '<g class="nav-book-pages"><path d="M10 5.2c-1.2-1-2.9-1.5-4.7-1.5-.7 0-1.3.6-1.3 1.3v9c0 .7.6 1.3 1.3 1.3 1.8 0 3.5.5 4.7 1.5"/><path d="M10 5.2c1.2-1 2.9-1.5 4.7-1.5.7 0 1.3.6 1.3 1.3v9c0 .7-.6 1.3-1.3 1.3-1.8 0-3.5.5-4.7 1.5Z"/></g><path d="M10 5.2v11.6"/>',
 );
 
 export const readerNavLink = (
@@ -54,16 +54,10 @@ export const READER_NAV_CSS = `
 @media (forced-colors: active) {
   #sidebar [data-nav-loading], #sidebar #site-title[data-nav-loading] { color: LinkText; background: none; animation: none; transition: none; }
 }
-/* The doc tree. Top-level docs are .nav-link with an icon,
-   descendants are .nav-tree. --nav-depth is set on the children list (top level's children = 2),
-   --nav-pad = where that level's label starts, --nav-line = x of that level's guide line. Each
-   item draws a vertical line (the vertical of ├), and only the last item stops it at the row's
-   middle to form └. The path down to the current doc is accented.
-   The data has no root / child distinction (any doc can have children) — only the look changes
-   per level. */
+/* Indent each level of the document tree and accent the path to the current page. */
 .nav-row { position: relative; display: flex; align-items: center; min-width: 0; }
 .nav-row > .nav-link { flex: 1; min-width: 0; padding: 9px 16px; }
-.nav-row:has(> a):hover, .nav-row:has(> a.cur, > :focus-visible) { background: var(--c-raised); }
+.nav-row:has(> a):hover, .nav-row:has(> a.cur, > :focus-visible) { --nav-row-surface: var(--c-raised); background: var(--nav-row-surface); }
 .nav-list > .nav-item { display: grid; grid-template-rows: auto 0fr; transition: grid-template-rows var(--nav-motion); }
 .nav-list > .nav-item.open { grid-template-rows: auto 1fr; }
 .nav-item > .nav-list { min-height: 0; overflow: hidden; visibility: hidden; transition: visibility 0s 260ms; }
@@ -77,50 +71,44 @@ export const READER_NAV_CSS = `
 .nav-tree-toggle .nav-chevron-double, .nav-tree-toggle[data-expansion="all"] .nav-chevron-single, .nav-tree-toggle[hidden], #nav-docs[hidden] { display: none; }
 .nav-tree-toggle[data-expansion="all"] .nav-chevron-double { display: block; }
 body.sidebar-closed [data-nav-root-toggle] { display: none; }
-.nav-tree { --nav-pad: min(calc(48px + (var(--nav-depth, 2) - 2) * 29px), max(24px, 100% - 96px));
+#nav-groups { --nav-motion: 260ms cubic-bezier(.2, .8, .2, 1); }
+.nav-tree { --nav-pad: min(calc(48px + (var(--nav-depth, 2) - 2) * 29px), max(24px, var(--nav-available-width, 100%) - 96px));
   --nav-line: calc(var(--nav-pad) - 23px); margin: 0; }
 .nav-tree > .nav-item { position: relative; }
-.nav-tree > .nav-item:not(:last-child)::before, .nav-tree > .nav-item > .nav-row::before,
-.nav-tree > .nav-item:last-child > .nav-row::after, .nav-tree > .nav-item:has(.cur) > .nav-row::after {
-  content: ""; position: absolute; z-index: 1; pointer-events: none; left: var(--nav-line);
-  background: var(--c-line); }
-/* vertical of ├ / └ */
-.nav-tree > .nav-item:not(:last-child)::before { top: 0; bottom: 0; width: 1px; z-index: 2; }
-.nav-tree > .nav-item:last-child > .nav-row::after, .nav-tree > .nav-item:has(.cur) > .nav-row::after {
-  top: 0; height: calc(50% + 1px); width: 1px; z-index: 3; }
-/* ─ (up to 6px before the label) */
-.nav-tree > .nav-item > .nav-row::before { top: 50%; width: 17px; height: 1px; }
-.nav-tree > .nav-item:has(~ .nav-item .cur)::before, .nav-tree > .nav-item:has(.cur) > .nav-row::before,
-.nav-tree > .nav-item:has(.cur) > .nav-row::after { background: var(--c-accent); }
-.nav-ancestor { --nav-pad: 12px; --nav-line: var(--nav-rail, 21px); }
-#nav-groups { --nav-motion: 260ms cubic-bezier(.2, .8, .2, 1); }
-body.sidebar-toggling #nav-groups { --nav-motion: 0s; }
-#nav-groups :is(.nav-tree-link, .nav-doc-row) { transition: padding-left var(--nav-motion); }
+.nav-tree > .nav-item:not(:last-child)::before {
+  content: ""; position: absolute; pointer-events: none; z-index: 1; left: var(--nav-line); top: 0; bottom: 0;
+  width: 1px; background: var(--c-line); }
+.nav-tree > .nav-item:has(~ .nav-item .cur)::before { z-index: 3; background: var(--c-accent); }
+.nav-tree > .nav-item > .nav-row::before {
+  content: ""; position: absolute; pointer-events: none; z-index: 2; left: var(--nav-line); top: 0;
+  box-sizing: border-box; width: var(--nav-branch, 17px); height: calc(var(--nav-junction, 50%) + 1px); border: solid var(--c-line); border-width: 0 0 1px 1px; }
+.nav-tree > .nav-item:has(.cur) > .nav-row::before { z-index: 4; border-color: var(--c-accent); }
+
+/* The icon and both halves of a branch follow the same animated coordinate. */
+@property --nav-icon-x { syntax: "<length>"; inherits: true; initial-value: 25px; }
+#nav-docs { --nav-pad: 16px; --nav-icon-half: 9px; --nav-row-surface: var(--c-bg1); }
+#nav-docs .nav-item {
+  --nav-icon-x: calc(var(--nav-pad) + var(--nav-icon-half));
+  --nav-icon-start: calc(var(--nav-icon-x) - var(--nav-icon-half));
+  --nav-stem: calc(var(--nav-icon-x) - .5px);
+  transition: grid-template-rows var(--nav-motion), --nav-icon-x var(--sidebar-motion); }
+#nav-docs .nav-tree { --nav-line: var(--nav-stem); --nav-icon-half: 7.5px; }
+#nav-docs .nav-row { --nav-branch: max(1px, calc(var(--nav-icon-x) - var(--nav-line))); --nav-junction: calc(50% + .5px); }
+#nav-docs .nav-ancestor, body.sidebar-closed #nav-docs .nav-item { --nav-icon-x: 25.5px; }
+#nav-docs .nav-row:not(.nav-doc-row) > a, #nav-docs .nav-doc-row { padding-left: var(--nav-icon-start); }
+#nav-docs .open:has(> .nav-tree > .nav-item) > .nav-row::after {
+  content: ""; position: absolute; pointer-events: none; z-index: 2; left: var(--nav-stem); top: var(--nav-junction); bottom: 0;
+  width: 1px; background: var(--c-line); }
+#nav-docs .open:has(> .nav-tree .cur) > .nav-row::after { z-index: 4; background: var(--c-accent); }
+/* Let the guide touch the book outline and keep it behind transparent custom artwork. */
+#nav-docs .nav-doc-icon > *, #nav-docs .nav-row > a > :is(.nav-icon, .doc-icon-frame) { z-index: 5; }
+#nav-docs :is(.nav-doc-icon, .nav-row > a) > :is(.doc-icon-frame, .nav-icon):not(:has(> .nav-book-pages)) { background-color: var(--nav-icon-surface, var(--nav-row-surface)); }
+#nav-docs .nav-book-pages { fill: var(--nav-icon-surface, var(--nav-row-surface)); }
 #nav-groups :is(.nav-create, .nav-new) { transition: margin-left var(--nav-motion); }
-#nav-groups .nav-item::before, #nav-groups .nav-row::before, #nav-groups .nav-row::after {
-  transition: left var(--nav-motion), width var(--nav-motion), height var(--nav-motion), top var(--nav-motion); }
-/* A connector changing orientation must stay 1px thick instead of morphing into a rectangle. */
-#nav-groups .nav-row::before { transition-property: left, top; }
 @media (prefers-reduced-motion: reduce) {
   #nav-groups { --nav-motion: 0s; }
   #sidebar, .nav-item > .nav-list { transition: none; }
 }
-.nav-ancestor > .nav-tree { --nav-line: var(--nav-rail, 21px); }
-.nav-ancestor > .nav-tree > .nav-ancestor::before,
-.nav-ancestor > .nav-tree > .nav-ancestor > .nav-row::before,
-.nav-ancestor > .nav-tree > .nav-ancestor > .nav-row::after { display: none; }
-/* One rail reaches the next ancestor, then stops at the selected row. */
-.nav-ancestor > .nav-tree > .nav-item:has(~ .nav-item .cur)::before {
-  display: block; left: var(--nav-rail, 21px); background: var(--c-accent); }
-.nav-root > .nav-ancestor.open > .nav-row::after,
-.nav-ancestor > .nav-tree > .nav-ancestor.open > .nav-row::after {
-  content: ""; display: block; position: absolute; left: var(--nav-rail, 21px); top: calc(50% + var(--nav-icon-half, 10px)); bottom: 0;
-  width: 1px; height: auto; background: var(--c-accent); pointer-events: none; }
-.nav-ancestor > .nav-tree > .nav-ancestor > .nav-row::before {
-  display: block; left: var(--nav-rail, 21px); top: 0; width: 1px; height: calc(50% - var(--nav-icon-half, 10px)); background: var(--c-accent); }
-.nav-ancestor > .nav-tree > .nav-item:has(> .nav-row > a.cur) { --nav-line: var(--nav-rail, 21px); }
-.nav-ancestor > .nav-tree > .nav-item:has(> .nav-row > a.cur) > .nav-row::before { display: block; width: calc(42px - var(--nav-rail, 21px)); }
-.nav-ancestor > .nav-tree > .nav-item:has(> .nav-row > a.cur) > .nav-row::after { display: block; }
 .nav-tree-link { position: relative; flex: 1; min-width: 0; display: flex; align-items: center;
   padding: 6px 8px 6px var(--nav-pad); color: var(--c-fg-muted); font-size: 13px; text-decoration: none; }
 .nav-tree-link:hover:not(.cur) { color: var(--c-fg); }

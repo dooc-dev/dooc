@@ -1,0 +1,128 @@
+dooc selects a file viewer by extension and assigns one browser `File` to its Web Component. Standard viewers shipped with dooc and trusted viewers installed from the Marketplace use the same contract.
+
+## Minimum and standard readers
+
+Start a minimum reader with `dooc reader --viewers minimum` or build its publication with `dooc build --viewers minimum`. Its one bundled viewer handles `.md` and `.markdown`. It renders headings, paragraphs, emphasis, links, lists, quotations, Markdown tables and literal code. When it parses `![]()`, it records the target and caption as an embed reference. dooc owns the reference's manifest and source location and resolves it using the document's existing access, language, theme and draft rules.
+
+For example, open a page containing `![Floor plan](assets/floor.png)`. The minimum reader shows **Floor plan** as a source link, or as a text label when access settings prevent linking. An empty caption uses the filename. The reader can display this fallback without fetching or decoding the image for preview.
+
+The standard distribution ships additional components and a default map that preserves the existing file displays. On the same page, dooc selects the image component and gives it `floor.png`. These assignments can be changed while the document is open.
+
+Reinstalling an identical standard component from its ZIP preserves the displayed content, including the Markdown reader's headings, folds and embedded files.
+
+| Files | Standard viewer responsibility |
+| --- | --- |
+| PNG, JPEG, WebP, GIF and SVG, including `.drawio.svg` | Display the selected image and preserve SVG isolation. |
+| Video, HTML, PDF and DXF | Play media or display the document or drawing. Active HTML keeps its isolated frame. |
+| CSV and TSV | Draw a table from the file. A Markdown table written in the page is ordinary Markdown. |
+| Source code, plain text, JSON, YAML, TOML and XML | Display source and provide format-specific tools such as highlighting or the OpenAPI view. |
+| Mermaid, `.graphth`, `.schemath`, `.callouth` and `.termth` | Render the diagram, callout or term from its source. |
+| Registered Subformat record files | Draw the selected record's body. dooc owns the schema, record index, board controls and edits. |
+
+Shipped viewers work on the first open, including offline. [File embeds](contents/md/embeds.md) and [Diagrams and blocks](contents/md/blocks.md)
+
+## How dooc selects a viewer
+
+dooc owns the map from a file's final extension to a viewer name. Keys are lowercase and matching ignores case. This example maps two Markdown extensions, two image extensions and two custom extensions to three components.
+
+```json
+{
+  "md": "markdown",
+  "markdown": "markdown",
+  "png": "image",
+  "jpg": "image",
+  "note": "text-quote",
+  "quote": "text-quote"
+}
+```
+
+For each whole-file preview, dooc looks up the extension and finds the active component by name. Once the file is available, it creates the element, sets **`element.file = file`** and connects it to the page. The extension is a lookup key inside dooc. The component's sole input is the file. A missing entry, an unknown extension or an unavailable viewer uses the caption or filename fallback. Restoring a shipped viewer means mapping the extension to that component again. All locations retain the file reference so a map change takes effect on screen.
+
+## Where the viewer appears
+
+| Location | What the viewer draws | What dooc owns |
+| --- | --- | --- |
+| Markdown page or whole-file embed such as `![](notes/meeting.note)` | The selected document or embedded file | Path resolution, caption, accessible label and source link |
+| Library, file detail page or file link preview | The preview for that file | File list, search, filters and navigation |
+| Subformat | The body of an individual record card when the extension is a registered Subformat | Record parsing, schema validation, references, collection layout, editing and saving |
+
+Nested Markdown embeds use the same lookup. The host resolves each target against its owning manifest. A reference that would repeat a file in the active embed chain stops at its source link.
+
+### Explicit views and inline sources
+
+- A line range such as `#L1-L3` requests a literal source excerpt. dooc selects the requested lines and retains the link to the original file. Whole-file components receive the complete file bytes.
+- For CSV and TSV mapped to the standard table viewer, `#H` selects its header-row component. That component receives the original file. For a custom mapping, the selected viewer receives the same whole file as it would without the fragment. An absent mapping leaves the source link.
+- An ordinary fence displays literal code. For rich fences such as `mermaid`, `graphth`, `csv` or a dotted Subformat label, dooc wraps the fence body in an in-memory `File`, such as `inline.mermaid`, and uses the same map as a file embed. The enclosing page owns the caption and source location. An unmapped rich fence shows its literal source. Inline input creates no workspace file or board record.
+- A schema embed selects a collection. The host implements filtering and sorting and routes each record card body as a file. Schema checks, references and saves operate on the source even when a component is missing or replaced. Service URLs that resolve to live cards continue to use the service-plugin contract.
+
+## Package and component contract
+
+The distribution can register a shipped viewer directly from its browser module. A Marketplace viewer ZIP contains a root `package.json` and a bundled browser ES module. The package name identifies the viewer across releases. The `dooc.fileViewer` flag identifies the entry as a browser viewer. dooc keeps file type associations in its own map, independently of the package and the Marketplace catalog.
+
+```json
+{
+  "name": "text-quote",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "viewer.js",
+  "dooc": { "fileViewer": true }
+}
+```
+
+The entry module exports an unregistered `HTMLElement` subclass as its default export. Before connecting the element to the page, dooc assigns its sole input, a standard browser `File`. Its name is the basename and its contents are a snapshot of the file bytes. A text viewer can call `file.text()` and a binary viewer can call `file.arrayBuffer()`. The editor supplies the current draft when one exists.
+
+```javascript
+export default class TextQuote extends HTMLElement {
+  async connectedCallback() {
+    const quote = document.createElement("blockquote");
+    quote.textContent = await this.file.text();
+    if (this.isConnected) this.replaceChildren(quote);
+  }
+}
+```
+
+dooc owns custom element registration. It gives each package revision a distinct internal tag and reuses that definition for all files displayed with the revision. The bundle must leave registration of the exported class to dooc and avoid fixed global names for elements it needs to replace. A fresh element receives the current `File` when either the selected viewer or the file contents change. Components release their listeners, observers and timers in `disconnectedCallback`. The old tag definition lasts for the lifetime of the page.
+
+## Marketplace installation
+
+Open **Plugins → File viewers** in the Dev card, or **Plugins** in the reader's page controls. Each row lists the viewer and its assigned extensions. Enter an extension, choose a viewer or **Source link**, and select **Apply**. **Disable** affects every assignment to that viewer in this workspace. **Restore bundled viewer** removes an installed replacement and brings back the shipped version.
+
+Use **Add plugins** to install a local viewer ZIP. Open **Marketplace → Load catalog** to see the catalog included with this reader. Choose **Download ZIP** to save a plugin, or **Install** to load that release. To use another catalog, enter its HTTPS URL. The main package exports the catalog at `@dooc-dev/dooc/viewers/catalog.json` and archives such as `@dooc-dev/dooc/viewers/table.zip`. The SDK build includes the same viewer implementations at `@dooc-dev/dooc-plugin/viewers/*`. Build them from a checkout with `pnpm build` and `pnpm build:plugin`. [Build a plugin](contents/md/plugin-dev.md#package)
+
+The Marketplace catalog is a JSON array. Each release lists its package `name`, `version`, ZIP `url` and lowercase hexadecimal `sha256` digest. Relative ZIP paths resolve against the catalog URL, so the catalog and ZIPs can be hosted together. External catalogs and downloads use HTTPS. The built-in catalog also works on dooc's own local HTTP server. **Install** authorizes the selected release as trusted browser code. Before activation, dooc checks its digest, the ZIP size and paths, the package name and version, and the module export. A failure reports its reason and leaves the current release active.
+
+The reader stores the workspace's map and the installed releases separately in the user's browser. The user can assign a viewer when installing it or edit the map later. One viewer can serve several extensions. This applies to Node-backed and browser-backed readers, including read-only workspaces. Installing or updating a release requires a user action.
+
+The viewer entry executes in the reader page with the page's DOM and browser permissions. The `File` property defines the data dooc supplies. A service-plugin loader must route or reject a viewer package without importing its code in Node. Sandbox packages follow their own execution and display contract. [Plugin architecture](contents/md/plugin-architecture.md)
+
+## Hot swap
+
+| User action | Required result in the open reader |
+| --- | --- |
+| Install a viewer | Show the new viewer for every open file that already maps to it. |
+| Change a map entry | Replace matching previews in place and give each its current file. Clearing an entry shows its source link or label, even when a viewer for that format ships with dooc. |
+| Update a viewer | All entries pointing to the active viewer use the new revision together. The map continues to name the same package. A disabled viewer stays disabled. |
+| Disable or remove a viewer | Affected references show their source links or labels until the viewer is available again or the user changes the map. |
+| Reopen the workspace offline | Use the installed bytes and saved selection. Contact the Marketplace only to obtain catalog information or a release. |
+
+Import and register the candidate under its package digest before committing the new release. A failure in download, validation, import, registration or storage must leave the previous release and live display intact. Before replacing an element after asynchronous work, dooc checks the current map entry, active release and file revision. A viewer that cannot decode one file reports that error in its own preview.
+
+A successful swap replaces only the affected viewer instances and gives each one its current file again. Navigation, scroll position, Library filters and editor drafts belong to dooc and survive the swap. State private to a replaced component starts fresh.
+
+## Publication and printing
+
+The publication uses the viewers and mappings selected for its distribution. A standard export preserves the available static representations of its selected formats, including images and diagrams, for printing and reading with JavaScript disabled. Format-specific static rendering belongs with the trusted format implementation. A minimum export uses Markdown and the same caption or filename fallback. Single-file and split HTML include the assets needed for their selected views under the existing offline and download policies.
+
+Personal Marketplace installations and trust grants stay in the user's reader. Building or opening an export never downloads or executes a personal viewer on someone else's behalf.
+
+## Acceptance cases
+
+- Open the same Markdown page in the minimum and standard readers. Include a heading, a Markdown table, a literal code fence and `![Floor plan](assets/floor.png)`. Both render the Markdown structure. The minimum reader shows the accessible label or source link and loads neither the image component nor the image for preview. The standard reader displays the PNG through its mapped component.
+- Replace the standard PNG mapping with a trusted test viewer while the image is visible in an embed, Library and a file detail page. Each receives the original PNG as its sole `File`. Clear the mapping and verify that all three show the fallback. Map PNG back to the shipped image viewer and verify that the image returns without reloading.
+- Map a record extension and a second extension to the same viewer. Open the record in Markdown, Library and a Subformat card. The same module receives the current basename and bytes in all three locations. Clearing one entry affects only files with that extension. Record validation, board filters and saving still work.
+- Open a binary file in an embed and in the Library. Both viewers must recover the original bytes, including `0x00` and `0xff`, through `file.arrayBuffer()`. Give a PNG an unmapped extension while retaining its `image/png` media type. It must use the reference fallback.
+- In the standard reader, exercise an example from every format family above. A CSV with `#H` displays headers, `#L1-L3` displays the requested source lines, and a Mermaid fence and file render the same diagram from the same source. With the diagram mapping cleared, the file becomes a link and the fence becomes literal code.
+- While a viewer update is loading, edit the file or select another viewer. When the update finishes, the displayed content and viewer must match the latest file and selection.
+- Install a working release, then try an update with a corrupt ZIP or a module that fails to import. The original release must still display the file, including after reopening the workspace offline.
+- Disable the selected viewer with a Library filter and unsaved draft active. The affected files return to their source links or labels and the filter and draft survive.
+- Export the Markdown and PNG fixture in both compositions and open it offline. With JavaScript disabled, the standard publication retains its static image and the minimum publication retains its labeled reference. Neither publication contacts the Marketplace.

@@ -7,6 +7,7 @@ import {
     matchesFormat,
 } from "../core/format-collections.js";
 import { fenceFormat, fileFormat } from "../core/formats.js";
+import { isFigureFile } from "../core/previewers.js";
 import {
     matchesSubformatRecord,
     type SubformatCollection,
@@ -64,7 +65,7 @@ export const readFormatCollection = (
         };
         const record: SubformatRecord = { file, data, content: JSON.stringify(data) };
         if (!matchesSubformatRecord(record, options, FORMAT_META_FIELDS)) return;
-        if (!inline && /\.(svg|html|png|webp|gif|mp4|webm|jpe?g|pdf|dxf)$/i.test(file)) {
+        if (!inline && isFigureFile(file)) {
             record.preview = [{ type: "figureRef", name: figureName(file) }];
         } else {
             try {
@@ -78,6 +79,15 @@ export const readFormatCollection = (
                 // Binary files keep their metadata and source link when no previewer is available.
             }
         }
+        if (record.preview && record.preview[0]?.type !== "figureRef") {
+            for (const block of record.preview) {
+                if (inline) block.inlineFile = { name: `inline.${format}`, source: source ?? "" };
+                else {
+                    block.sourceFile = file;
+                    block.viewerDraft = textfiles?.get(file);
+                }
+            }
+        } else if (!record.preview) record.preview = [{ type: "code", filename: file, lines: [] }];
         records.push(record);
     };
     const files =

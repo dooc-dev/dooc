@@ -1,4 +1,4 @@
-Status: **Architecture accepted; not implemented.** The plugin kinds are `sandbox` and `host`; the declarative display API is `kit`. This page is the design reference. [Plugins](contents/md/plugins.md) and [Write a plugin](contents/md/plugin-dev.md) describe the current trusted service-plugin runtime, which has not yet acquired these isolation guarantees.
+**Architecture accepted.** Trusted host file viewers run in the reader today. The sandbox runtime and its declarative `kit` API are planned. The existing service-plugin runtime uses its own trust and execution model. [File viewers](contents/md/file-viewer-plugins.md) and [Write a plugin](contents/md/plugin-dev.md)
 
 ## Decision
 
@@ -6,8 +6,8 @@ Separate plugin execution authority from its display API:
 
 | Name | Meaning | Installation | Authority |
 | --- | --- | --- | --- |
-| `sandbox` | Untrusted JavaScript in an isolated VM; produces validated `kit` data | Runtime package installation; the user-uploaded marketplace path | Instance state and explicitly brokered I/O |
-| `host` | Trusted frontend JavaScript/TypeScript using ordinary DOM, CSS and application components | Explicit inclusion in the dooc frontend build | The same browser/application authority as dooc |
+| `sandbox` | Untrusted JavaScript in an isolated VM producing validated `kit` data | Runtime installation through the sandbox package loader | Instance state and explicitly brokered I/O |
+| `host` | Trusted frontend JavaScript/TypeScript using ordinary DOM, CSS and application components | Inclusion in the frontend build or user installation of a trusted file viewer from the Marketplace | The same browser/application authority as dooc |
 | `kit` | The component data and semantic event contract implemented by dooc | Ships with the frontend; trusted host extensions may add components | Its guest-facing operations retain the calling sandbox instance's policy |
 
 `kit` is an API, not a third plugin kind. A sandbox author can use JavaScript or compile TypeScript during packaging; Rust and Go are not required. A host plugin need not express its own UI through kit. Host means the dooc frontend application, not an OS binary or automatic access to server APIs.
@@ -60,15 +60,15 @@ Host plugins have the browser and application authority of dooc. They may use th
 
 ## Distribution and lifecycle
 
-The user-uploaded marketplace path accepts sandbox artifacts only. Reuse bounded archive validation and package revision identities, without executing installation scripts or build hooks. Publishing or installing a package does not grant its requested destinations. A package cannot switch to the host loader by changing its kind label.
+The Marketplace installs trusted host file viewers. The reader checks the prebuilt archive and its revision, and the user's install action authorizes the release. The planned sandbox loader will also validate its packages and will require an instance policy for network access.
 
-Host plugins are ordinary dependencies selected in trusted frontend build configuration. Adding or changing one requires rebuilding the dooc frontend bundle. Documents and marketplace packages cannot add host imports, module URLs or build configuration. An existing build may use lazy chunks of its selected code. Here, build means the frontend distribution build; exporting a document with `dooc build` does not make its code trusted.
+General host extensions are dependencies selected in trusted frontend build configuration. The distribution may lazy-load chunks of that code. The minimum reader includes the Markdown Web Component. The standard reader also registers image, table, code, media, diagram and record viewers. dooc uses the same extension map for shipped viewers and trusted Marketplace viewers. It assigns the selected component one `File`. A user's Install or Update action authorizes a Marketplace release in the browser. Exporting a document grants no code execution authority. [File viewers](contents/md/file-viewer-plugins.md)
 
 Instantiate sandbox logic near the viewport, retain focused or actively edited instances, and bound the number of active instances using measured limits. Keep static output and reserved dimensions for unloaded or failed instances. Disposal ends execution; cooperative suspension alone does not enforce a resource limit. Do not merge independent authority boundaries to reduce memory use. Built-in static callouts and terms should not require a VM on every repaint.
 
 ## Subformats and publishing
 
-Subformats own record parsing and schemas. A renderer selects presentation through kit or a host renderer already included in the build. Selection cannot install host code, change a plugin's trust class or take over a parsing extension. Storage parsing, schema validation, source identity, reference extraction, filtering and writes remain dooc responsibilities.
+Subformats own record parsing and schemas. The Web Component selected by the reader's map receives the source file for one record and renders the contents of that card. Collection views keep their schema-aware controls. Storage parsing, schema validation, source identity, reference extraction, collection filtering and writes remain dooc responsibilities. Sandbox instances continue to use kit for validated output.
 
 | Existing format | Structured record direction | Behavior to preserve |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ Subformats own record parsing and schemas. A renderer selects presentation throu
 
 Retain legacy parsers as adapters and preserve existing extensions and fences. New records can use YAML, JSON or TOML and dotted subformat fences. A generic form must not silently rewrite an existing DSL. Drawing the same picture is not sufficient to replace a format's compiler semantics.
 
-Keep static HTML/SVG fallbacks for failed or missing plugins, printing and JavaScript-disabled readers. Offline single/split HTML includes the required VM, sandbox assets, kit and already selected host code; service calls still require an authorized transport. Source ZIPs carry no personal grants or credentials. Static builds may evaluate sandbox logic only under the same isolation, policy and limits, and must not import untrusted build hooks. A fetched snapshot and permission to contact its service are separate.
+Offline single/split HTML includes the code and assets needed by the selected presentation. For printing and JavaScript-disabled reading, a standard publication preserves static HTML/SVG from its trusted formats. An unmapped file uses its caption or filename as a source link where permitted. Personal Marketplace viewers and their grants stay in the user's reader installation. Service calls still require an authorized transport. Source ZIPs carry no personal grants or credentials. Static builds may evaluate sandbox logic only under the same isolation, policy and limits, and must not import untrusted build hooks. A fetched snapshot and permission to contact its service are separate.
 
 ## Existing code and compatibility
 
@@ -91,7 +91,7 @@ Keep static HTML/SVG fallbacks for failed or missing plugins, printing and JavaS
 | Existing frontend builds and component mount/disposal patterns | Explicit host integration and trusted kit display |
 | Subformat parsing and compiler reference checks | Record semantics and compatibility during renderer migration |
 
-Current ZIP plugins and reader modules execute trusted server imports. Their constrained request helper does not prevent other Node I/O. They are not automatically sandbox plugins, and they are not the new host frontend API. Preserve current loading restrictions until their code is actually migrated behind the VM and broker. No current package may gain a sandbox label without that change.
+Service-plugin ZIPs and reader modules execute trusted server imports and have access to Node I/O. File-viewer ZIPs execute in the reader's browser and receive a `File`. Migrating a service plugin into the proposed sandbox requires routing its code through the VM and broker.
 
 ## Alternatives and evidence
 
@@ -109,8 +109,8 @@ The fixture used loopback receivers and Playwright with the browser's OS sandbox
 ## First implementation and open details
 
 1. Prototype one sandbox `.note` renderer using existing kit blocks, with two independent instances of the same package and different destination allowlists.
-2. Bundle one host renderer through the existing frontend build. Verify that document/package data cannot import host code, select a more privileged loader or invoke unexposed host functions.
+2. Open the same Markdown page with a PNG in the minimum and standard readers. Replace the shipped image component with a trusted Marketplace viewer in the running reader. Verify that document and package data cannot authorize host execution, select a more privileged loader or invoke unexposed host functions.
 3. Verify policy revocation, account separation, denied direct I/O, redirect/private-address rejection, private storage, oversized input/output and non-yielding code. Preserve keyboard/focus behavior, theme/data updates, static/offline output and legacy references.
 4. Measure startup, per-instance memory, serialization and interaction latency with many records and representative computation. Select the VM package/version and resource thresholds from those results.
 
-The architecture and names are settled. Exact manifest keys, renderer-to-instance binding and the versioned kit contract must be specified with the prototype. Earlier sketches such as `system.plugin_instances` and `layouts.renderer` are not supported configuration. Building a marketplace service, adding a generic DOM protocol, pooling VMs and migrating all four formats are outside the first implementation.
+The sandbox instance manifest keys, renderer-to-instance binding and versioned kit contract remain open. Earlier sketches such as `system.plugin_instances` and `layouts.renderer` are not supported configuration. The reader can download viewer releases from a static catalog. A hosted marketplace publishing service, a generic DOM protocol, pooled VMs and migration of all four formats are outside the first implementation.

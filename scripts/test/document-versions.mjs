@@ -98,6 +98,10 @@ export async function testDocumentVersionLayout(page) {
         assert.equal(compact.value, check.number);
         assert.match(compact.title, /latest/);
         await input.click();
+        assert.notEqual(
+            await input.evaluate((field) => getComputedStyle(field).userSelect),
+            "none",
+        );
         const bounds = await page.locator("#document-version-select-picker").boundingBox();
         assert(bounds && bounds.width >= 180 && bounds.x >= 0 && bounds.x + bounds.width <= width);
         assert.equal(await page.locator("body.sidebar-closed").count(), 1);

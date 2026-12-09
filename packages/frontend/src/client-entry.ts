@@ -15,6 +15,7 @@ import {
 import { type DesktopConnection, desktopConnection } from "../../workspace/src/mcp-relay.js";
 import { connectServer } from "../../workspace/src/socket-connection.js";
 import { mountClientHtml, mountClientLinks } from "./client-mount.js";
+import { mountEditorButtons } from "./editor-buttons-element.js";
 import { updateReaderPage } from "./hmr-client.js";
 import { focusNavTree } from "./nav-focus.js";
 import { readNavigationText, startNavLoading } from "./nav-loading.js";
@@ -428,6 +429,7 @@ async function chooseWorkspace(pane?: string): Promise<void> {
 }
 
 function attach(): void {
+    mountEditorButtons();
     mountClientLinks();
     if (settings.mcp || settings.relayUrl) {
         const desktop = globalThis.__doocDesktopConnection;
@@ -473,7 +475,9 @@ function attach(): void {
             if (toggle) {
                 const closed = document.body.classList.toggle("sidebar-closed");
                 toggle.setAttribute("aria-expanded", String(!closed));
-                toggle.setAttribute("title", closed ? "Open sidebar" : "Close sidebar");
+                const label = closed ? "Open sidebar" : "Close sidebar";
+                toggle.setAttribute("title", label);
+                toggle.setAttribute("aria-label", label);
                 try {
                     localStorage.setItem("docs:sidebar-open", closed ? "0" : "1");
                 } catch {}

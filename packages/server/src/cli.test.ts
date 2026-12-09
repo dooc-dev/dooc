@@ -198,7 +198,7 @@ describe("source-based CLI", () => {
             errors: [],
         });
         expect(result.stdout).toHaveBeenCalledWith(
-            expect.stringContaining("dooc editor run node --client --server --project"),
+            expect.stringContaining("Run dooc editor to add your first document."),
         );
         const { createDocOps } = await import("../../engine/src/compiler/ops.js");
         expect(createDocOps(root).addFile("guide.md", "Guide")).not.toHaveProperty("error");
@@ -227,7 +227,11 @@ describe("source-based CLI", () => {
                 tree: [{ root: true, url: "", children: [] }],
                 errors: [],
             });
-            expect(result.stdout).toHaveBeenCalledWith(expect.stringContaining(file));
+            expect(result.stdout).toHaveBeenCalledWith(
+                expect.stringContaining(
+                    `Run dooc editor --project '${file}' to add your first document.`,
+                ),
+            );
         }
         expect(existsSync(join(root, "dooc.yaml"))).toBe(false);
     });

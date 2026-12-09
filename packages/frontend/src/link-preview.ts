@@ -172,6 +172,30 @@ export function mountLinkPreviews(
             status.replaceWith(frame);
             position();
         };
+        if (customElements.get("dooc-file-view") && url.origin === location.origin) {
+            const path = /\/_files\/file\/(.+)$/.exec(url.pathname)?.[1];
+            let previewFile = file;
+            if (!previewFile && path) {
+                try {
+                    previewFile = decodeURIComponent(path);
+                } catch {}
+            }
+            if (previewFile && !/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(previewFile)) {
+                const view = document.createElement("dooc-file-view");
+                view.dataset.file = previewFile;
+                view.dataset.label = heading.textContent ?? "";
+                const record = target
+                    .closest<HTMLElement>("[data-record-file]")
+                    ?.querySelector<HTMLElement>("dooc-file-view[data-record]");
+                if (record?.dataset.source !== undefined && record.dataset.file === previewFile) {
+                    view.dataset.source = record.dataset.source;
+                    view.dataset.record = "";
+                }
+                status.replaceWith(view);
+                position();
+                return;
+            }
+        }
         const nearby =
             target.querySelector(".figpop, .dictpop") ??
             (target.matches(".subformat-card-open")

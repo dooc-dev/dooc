@@ -1,4 +1,4 @@
-A plugin is a JavaScript object that matches service URLs and returns a view. Types and OAuth helpers come from `@dooc-dev/dooc-plugin`. The demo source is `sample/examples/reader-plugins/` in the dooc repository.
+A service plugin is a JavaScript object that matches service URLs and returns a view. A file viewer is a Web Component that receives one browser `File`. Types for both and the service OAuth helpers come from `@dooc-dev/dooc-plugin`. The service demos are in `sample/examples/reader-plugins/` in the dooc repository.
 
 This is the current trusted service-plugin API. The accepted [sandbox, host and kit architecture](contents/md/plugin-architecture.md) describes the next execution model; it does not change the API or isolate existing packages yet.
 
@@ -92,3 +92,22 @@ dooc plugin add my-plugin.zip
 | Client secret | Never in a ZIP; ship a public client id                            |
 
 A reader module skips packaging: it default-exports `{ plugins: [...] }` and is passed with `--reader-plugins`.
+
+### Build a browser file viewer
+
+Use the same `dooc plugin pack ./built my-viewer.zip` command. Set `"dooc": { "fileViewer": true }` in the package manifest and bundle a browser ES module whose default export is an unregistered `HTMLElement` subclass. dooc registers the element and assigns its `file` property before connecting it. Open **Plugins → Add plugins** to install the ZIP, then assign its extensions under **File viewers**. [File viewers](contents/md/file-viewer-plugins.md#package-and-component-contract)
+
+Both `@dooc-dev/dooc/plugins` and `@dooc-dev/dooc-plugin` export the viewer contract. Use `FileViewerElement` for the instance, `FileViewerConstructor` for its class, `FileViewerModule` for the module's default export, `FileViewerManifest` for the ZIP manifest and `FileViewerRelease` for one catalog entry.
+
+```typescript
+import type { FileViewerElement } from "@dooc-dev/dooc-plugin";
+
+export default class TextViewer extends HTMLElement implements FileViewerElement {
+    file!: File;
+
+    async connectedCallback() {
+        const text = await this.file.text();
+        if (this.isConnected) this.textContent = text;
+    }
+}
+```

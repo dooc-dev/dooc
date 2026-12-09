@@ -1,6 +1,6 @@
 A subformat is a record type: one file is one record, a JSON Schema defines its fields, and the records appear as cards or a list. This documentation uses `feature` to track dooc itself. The [sample workspaces](contents/md/samples.md) contain the larger project-management and SaaS-operations models.
 
-The **Development → Feature gaps** board uses [the feature schema](contents/json/feature.schema.json). Each entry records an area, status, priority and summary. [Linked records](contents/md/records.md) explains how to connect types when a model needs more than one.
+The **Specification → Feature gaps** board uses [the feature schema](contents/json/feature.schema.json). Each entry records an area, status, priority and summary. [Linked records](contents/md/records.md) explains how to connect types when a model needs more than one.
 
 ## Declare a type
 
@@ -162,9 +162,9 @@ The copy icon on a card resolves in this order:
 2. The GitHub `origin` remote and current commit, read from local Git metadata.
 3. A local reference such as `repo/folder/file.feature`.
 
-## Planned renderer extensions
+## Record viewers
 
-The accepted [plugin architecture](contents/md/plugin-architecture.md) defines `sandbox` and `host` execution, with `kit` as the display API. Runtime renderers are not implemented yet; current `layouts` settings select only the documented board behavior.
+The reader selects the body of each record card through the same viewer map as Markdown and Library. The Web Component receives one record file. The board owns search, filtering, sorting and editing. Use **Plugins → File viewers** to change the assignment while a board is open. [File viewers](contents/md/file-viewer-plugins.md)
 
 Record parsing, schema validation and reference checks remain dooc responsibilities. The [migration design](contents/md/plugin-architecture.md#subformats-and-publishing) covers `callouth`, `termth`, `graphth` and `schemath`, retaining their existing extensions, fences and semantics.
 

@@ -46,6 +46,7 @@ export interface ApplicationOptions {
     tls?: { cert: string; key: string };
     shared?: string;
     versions?: string;
+    viewers?: "minimum" | "standard";
 }
 
 export const applicationUsage = (product: "editor" | "reader") => `usage: dooc ${product} [options]
@@ -69,6 +70,7 @@ Options:
   --server-url <ws-url>         separate Node workspace connection (requires --client)
   --relay-url <https-origin>    hosted relay for web MCP (requires --client --server --mcp)
   --client-origin <origin>      permitted browser origin (default: http://localhost:<port>)
+  --viewers standard|minimum   default file viewers (minimum includes Markdown only)
   --reader-plugins <module>     Node workspace plugin module
   --repo <git-url>              clone a repository and resolve --project inside it (run node)
 ${product === "reader" ? "  --versions <selection>       published document versions (default: latest; '*' selects all)" : "  --shared <branch>             record shared editor snapshots (run node --server; no --mcp)"}
@@ -95,7 +97,8 @@ DOOC_READER_PLUGINS supplies the Node run plugin module when --reader-plugins is
 
 Source development (repository checkout):
   mise run ${product}                  generated playground on port ${product === "editor" ? "2000" : "2001"}, with hot reload
-  mise run dev                     editor :2000 and reader :2001 as separate processes
+  mise run docs                    edit dooc-docs in place (editor :2000, reader :2001)
+  mise run tmp                     edit a disposable copy of dooc-docs on the same ports
 Development reader and MCP preview working files with read-only permissions.
 Regular reader commands use published versions; regular run defaults to port 3000.`;
 
@@ -127,10 +130,17 @@ export const parseApplicationOptions = (
             "tls-key": { type: "string" },
             shared: { type: "string" },
             versions: { type: "string" },
+            viewers: { type: "string" },
             help: { type: "boolean", short: "h" },
         },
     });
     if (values.help) return;
+    if (
+        values.viewers !== undefined &&
+        values.viewers !== "minimum" &&
+        values.viewers !== "standard"
+    )
+        throw new Error("--viewers must be standard or minimum");
     if (values.versions !== undefined && product !== "reader")
         throw new Error("--versions applies to reader publication; editor history stays available");
     if (product === "reader") parseVersionSelection(values.versions ?? "latest");
@@ -216,6 +226,7 @@ export const parseApplicationOptions = (
         ),
         pluginModule:
             values["reader-plugins"] ?? (nodeRun ? process.env.DOOC_READER_PLUGINS : undefined),
+        ...(values.viewers ? { viewers: values.viewers } : {}),
         ...(values.repo === undefined ? {} : { repo: values.repo }),
         ...(cert && key ? { tls: { cert: resolve(cert), key: resolve(key) } } : {}),
         ...(values.shared === undefined ? {} : { shared: values.shared }),
@@ -227,6 +238,7 @@ const clientOptions = (options: ApplicationOptions) => ({
     runtime: options.runtime,
     readOnly: options.product === "reader",
     client: options.client,
+    viewers: options.viewers,
     worker: options.runtime === "web" && options.server,
     basePath: options.runtime === "node" ? "/client" : "",
     ...(options.versions === undefined ? {} : { versions: options.versions }),
@@ -360,6 +372,7 @@ export const runApplication = async (options: ApplicationOptions, development = 
                     options.shared,
                     options.versions,
                     development,
+                    options.viewers,
                 );
                 dispose = workspaceServer;
                 plugins = workspaceServer.plugins;
@@ -443,6 +456,7 @@ export const buildApplication = async (options: ApplicationOptions): Promise<voi
         ];
         if (options.mcpTransport) args.push("--mcp-transport", options.mcpTransport);
         if (options.project !== MANIFEST_FILE) args.push("--project", resolve(options.project));
+        if (options.viewers) args.push("--viewers", options.viewers);
         if (options.versions !== undefined) args.push("--versions", options.versions);
         if (options.serverUrl) args.push("--server-url", options.serverUrl);
         if (options.origin !== "http://localhost:3000")

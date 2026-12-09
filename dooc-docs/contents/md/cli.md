@@ -2,7 +2,7 @@ Workspace application commands use `--project <path>` and default to `./dooc.yam
 
 `dooc editor` and `dooc reader` are aliases for `dooc editor run node --all` and `dooc reader run node --all`. They read `dooc.yaml` from the directory where the command is run and start the client, workspace server and MCP on port `3000`. Reader workspace and MCP operations remain read-only. Options are forwarded: `dooc editor --port 4000 --project docs/team.dooc.yaml` overrides the port and manifest, and `--no-mcp` disables MCP.
 
-For source development, `mise run dev` starts independent editor and reader processes on ports `2000` and `2001`, or use `mise run editor` / `mise run reader` individually. Those tasks use generated playgrounds and application hot reload; see [Development](contents/md/development.md).
+Use `mise run docs` to edit `dooc-docs/` in place, or `mise run tmp` to try edits in a copy discarded on exit. Both start the editor and reader on ports `2000` and `2001` with application hot reload. The single-application tasks `mise run editor` and `mise run reader` open sample playgrounds. See [Development](contents/md/development.md).
 
 Use the explicit `build`/`run` form to choose components and runtimes. [App runtimes](contents/md/runtimes.md) describes these options and single-port routing.
 
@@ -44,6 +44,7 @@ Explicit application commands require at least one of `--client`, `--server`, or
 | `editor run node` | `--shared <branch>` | Record shared-workspace snapshots on the named branch; requires `--server` without `--mcp` |
 | `editor/reader run node` | `--repo <url>` | Resolve `--project` inside a Git clone; requires `--server` or `--mcp` |
 | `editor/reader run node` | `--tls-cert <pem> --tls-key <pem>` | Serve HTTPS and secure WebSockets |
+| `editor/reader run`, `editor/reader build`, `build` | `--viewers standard\|minimum` | Use the standard viewer set or bundle only Markdown |
 | `editor/reader … node` | `--reader-plugins <module>` | Load an explicit workspace plugin module |
 | `editor/reader … node` | `--server-url <ws-url>` | Set the client's workspace connection |
 | `reader` | `--versions <selection>` | Select published versions; default `latest`, or quote `*` for all |

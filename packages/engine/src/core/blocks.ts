@@ -18,7 +18,11 @@ export type CalloutItem =
     | { type: "p"; text: string }
     | { type: "list"; items: ListItem[]; ordered?: boolean };
 
-export type Block = { sourceFile?: string } & (
+export type Block = {
+    sourceFile?: string;
+    inlineFile?: { name: string; source: string };
+    viewerDraft?: string;
+} & (
     | { type: "themeVariants"; default: Block; variants: Record<string, Block> }
     | { type: "external"; url: string; alt?: string }
     | { type: "p"; text: string }

@@ -18,7 +18,9 @@ import {
     testDocumentVersionLayout,
     testDocumentVersionReader,
 } from "./document-versions.mjs";
+import { testEditorButtons } from "./editor-buttons.mjs";
 import { testEditorLayout } from "./editor-layout.mjs";
+import { testFileViewers } from "./file-viewers.mjs";
 import { testGitConsole } from "./git-console.mjs";
 import { testInteractivePreview } from "./interactive-preview.mjs";
 import { testTouchLinkPreviews } from "./link-preview-touch.mjs";
@@ -131,6 +133,14 @@ function browserTest(name, run, options = {}) {
     });
 }
 
+browserTest("File viewers preserve layout, install, update, hot swap and publish offline", (page) =>
+    testFileViewers(page, root, start, open, buildBundle),
+);
+
+browserTest("Embedded editor buttons call the host and expand within one sidebar row", (page) =>
+    testEditorButtons(page, urls),
+);
+
 browserTest(
     "Expanded interactive figures retain input, focus and running scripts across reader surfaces",
     (page) => testInteractivePreview(page, root, start, open, buildBundle),
@@ -175,8 +185,24 @@ for (const mode of ["editor", "reader"])
     browserTest(`Playground home opens feature and collection pages (${mode})`, async (page) => {
         await open(page, urls[mode], mode === "editor");
         const article = page.locator("main article").first();
-        for (const name of ["Documents", "Features", "Project delivery", "Formats", "Library"])
+        const sections = [
+            "Getting Started",
+            "Concept",
+            "Usage",
+            "Specification",
+            "UseCases",
+            "Features",
+            "Project delivery",
+            "Formats",
+            "Library",
+        ];
+        const topLinks = page.locator("#nav-docs > .nav-item > .nav-row > a");
+        assert.deepEqual(await topLinks.locator(".nav-label").allTextContents(), sections);
+        for (const name of sections)
             assert.ok(await article.getByRole("link", { name, exact: true }).count(), name);
+        await topLinks.getByText("Concept", { exact: true }).click();
+        await article.getByRole("heading", { name: "Read from the question at hand" }).waitFor();
+        await page.locator("#site-title").click();
         for (const name of ["Features", "Formats", "Library"]) {
             await article.getByRole("link", { name, exact: true }).first().click();
             await article.locator("h1").filter({ hasText: name }).waitFor();
@@ -1930,6 +1956,43 @@ browserTest("Sidebar collapse", async (page) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.evaluate(() => window.testSidebarMotion());
 });
+
+browserTest(
+    "Collapsed sidebar titles distinguish a touch hold from a tap or swipe",
+    async (page) => {
+        const session = await page.context().newCDPSession(page);
+        const touch = (type, points = []) =>
+            session.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+        for (const mode of ["reader", "editor"]) {
+            await open(page, urls[mode], mode === "editor");
+            const row = page.locator("#nav-docs .nav-row").first();
+            const box = await row.boundingBox();
+            const point = { x: 26, y: box.y + box.height / 2 };
+            const title = await row.locator(".nav-label").textContent();
+            const tip = page.getByRole("tooltip");
+            const url = page.url();
+            await touch("touchStart", [point]);
+            assert.equal(await tip.isVisible(), false, "A touch begins as an ordinary tap");
+            await tip.waitFor();
+            await touch("touchEnd");
+            assert.equal(await tip.textContent(), title);
+            assert.equal(await page.locator("body.sidebar-closed").count(), 1);
+            assert.equal(page.url(), url, "Releasing the held icon does not navigate");
+            await page.touchscreen.tap(65, point.y + 60);
+            assert.equal(await tip.isVisible(), false);
+            await touch("touchStart", [point]);
+            await touch("touchMove", [{ x: point.x, y: point.y + 40 }]);
+            await page.waitForTimeout(400);
+            assert.equal(await tip.isVisible(), false, "Swiping cancels the pending title");
+            await touch("touchEnd");
+            await page.touchscreen.tap(point.x, point.y);
+            await page.waitForSelector("body:not(.sidebar-closed)");
+            assert.equal(page.url(), url, "A short tap still opens the sidebar");
+        }
+        await session.detach();
+    },
+    { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+);
 
 browserTest("Sidebar progress preserves velocity and measures each title once", async (page) => {
     await open(page, urls.reader, false);

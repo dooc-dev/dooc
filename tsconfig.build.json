@@ -12,6 +12,7 @@
     "files": [
         "packages/server/src/index.ts",
         "plugins/src/index.ts",
+        "packages/frontend/src/editor-buttons.ts",
         "packages/frontend/src/plugin-view.ts",
         "packages/frontend/src/schema-graph-mount.tsx",
         "packages/server/src/cli.ts",

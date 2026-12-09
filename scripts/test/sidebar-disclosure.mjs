@@ -1,5 +1,153 @@
 import assert from "node:assert/strict";
 
+async function testCollapsedIconPaint(page) {
+    const icons = await page
+        .locator("#nav-docs .nav-item:has(a.cur) > .nav-row")
+        .evaluateAll((rows) =>
+            rows.map((row) => {
+                const icon = row.querySelector(".nav-doc-icon > svg, .doc-icon-frame, a > svg");
+                const box = icon.getBoundingClientRect();
+                return {
+                    x: box.x + box.width / 2,
+                    top: box.top,
+                    bottom: box.bottom,
+                    color: getComputedStyle(icon).color,
+                };
+            }),
+        );
+    const top = Math.floor(icons[0].top);
+    const clip = {
+        x: Math.floor(icons[0].x),
+        y: top,
+        width: 1,
+        height: Math.ceil(icons.at(-1).bottom) - top,
+    };
+    const strip = await page.screenshot({ clip, scale: "css" });
+    const stroke = await page.evaluate(
+        async ({ png, accent }) => {
+            const img = new Image();
+            img.src = `data:image/png;base64,${png}`;
+            await img.decode();
+            const ctx = new OffscreenCanvas(1, img.height).getContext("2d");
+            ctx.drawImage(img, 0, 0);
+            const pixels = ctx.getImageData(0, 0, 1, img.height).data;
+            ctx.fillStyle = accent;
+            ctx.fillRect(0, 0, 1, 1);
+            const rgb = ctx.getImageData(0, 0, 1, 1).data.slice(0, 3);
+            return Array.from({ length: img.height }, (_, y) =>
+                rgb.every((channel, i) => Math.abs(pixels[4 * y + i] - channel) <= 2),
+            );
+        },
+        { png: strip.toString("base64"), accent: icons.at(-1).color },
+    );
+    for (const [i, icon] of icons.slice(0, -1).entries()) {
+        assert.equal(
+            stroke[Math.floor((icon.top + icon.bottom) / 2) - top],
+            false,
+            "The guide stays behind the book",
+        );
+        const gap = stroke.slice(
+            Math.ceil(icon.bottom - 1) - top,
+            Math.floor(icons[i + 1].top + 1) - top,
+        );
+        assert(
+            gap.length > 0 && gap.every(Boolean),
+            "The painted guide is continuous between books",
+        );
+    }
+}
+
+async function testConnectorMotion(page) {
+    await page.locator("#nav-docs").evaluate((tree) => {
+        const sidebar = tree.closest("#sidebar");
+        const toggle = sidebar.querySelector("#sidebar-toggle");
+        const iconSelector =
+            ".nav-doc-icon > :is(svg, .doc-icon-frame), a > :is(svg, .doc-icon-frame)";
+        const current = tree.querySelector("a.cur").parentElement.querySelector(iconSelector);
+        const accent = getComputedStyle(current).color;
+        const check = (condition, message) => {
+            if (!condition) throw new Error(message);
+        };
+        const sample = () => {
+            for (const row of tree.querySelectorAll(".nav-tree > .nav-item > .nav-row")) {
+                if (row.closest("[inert]")) continue;
+                const icon = row.querySelector(iconSelector)?.getBoundingClientRect();
+                if (!icon) continue;
+                const parent = row.parentElement.parentElement.closest(".nav-item");
+                const parentRow = parent.querySelector(":scope > .nav-row");
+                const parentIcon = parentRow.querySelector(iconSelector).getBoundingClientRect();
+                const branch = getComputedStyle(row, "::before");
+                const stem = getComputedStyle(parentRow, "::after");
+                const x = row.getBoundingClientRect().x + parseFloat(branch.left);
+                const name = row.textContent.trim();
+                check(
+                    Math.abs(x + 0.5 - (parentIcon.x + parentIcon.width / 2)) < 0.1,
+                    `Guide runs down the parent icon's center for ${name}`,
+                );
+                check(
+                    Math.abs(x + parseFloat(branch.width) - (icon.x + icon.width / 2)) <= 0.6,
+                    `Branch reaches the icon for ${name}`,
+                );
+                check(
+                    Math.abs(x - parentRow.getBoundingClientRect().x - parseFloat(stem.left)) < 0.1,
+                    `Parent and child guides meet for ${name}`,
+                );
+                check(
+                    parseFloat(stem.bottom) === 0 && parseFloat(branch.top) === 0,
+                    `The guide reaches both row boundaries for ${name}`,
+                );
+                if (row.parentElement.querySelector(".cur"))
+                    check(
+                        branch.borderBottomColor === accent && stem.backgroundColor === accent,
+                        `The active path stays connected to ${name}`,
+                    );
+            }
+            const box = current.getBoundingClientRect();
+            return { center: box.x + box.width / 2, width: sidebar.getBoundingClientRect().width };
+        };
+        const open = sample();
+        toggle.click();
+        const motion = sidebar
+            .getAnimations({ subtree: true })
+            .filter((animation) =>
+                ["width", "--nav-icon-x"].includes(animation.transitionProperty),
+            );
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            check(!motion.length, "Reduced motion applies the rail immediately");
+            sample();
+            toggle.click();
+            sample();
+            return;
+        }
+        check(motion.length, "The document tree animates with the sidebar");
+        const frames = [0.2, 0.5, 0.8, 1].map((fraction) => {
+            for (const animation of motion) {
+                animation.pause();
+                animation.currentTime = animation.effect.getTiming().duration * fraction;
+            }
+            return sample();
+        });
+        const closed = frames.pop();
+        for (const frame of frames) {
+            const progress = (frame.width - open.width) / (closed.width - open.width);
+            check(
+                Math.abs(frame.center - open.center - progress * (closed.center - open.center)) <
+                    0.1,
+                "The selected icon follows the sidebar slide",
+            );
+        }
+        for (const animation of motion)
+            animation.currentTime = animation.effect.getTiming().duration / 2;
+        const halfway = sample();
+        toggle.click();
+        const reversed = sample();
+        check(
+            Math.abs(reversed.center - halfway.center) < 0.1,
+            "Reopening mid-slide preserves the icon position",
+        );
+    });
+}
+
 export async function testSidebarProjection(page) {
     const sidebar = page.locator("#sidebar");
     const toggle = page.locator("#sidebar-toggle");
@@ -70,10 +218,17 @@ export async function testSidebarProjection(page) {
     await resize(280);
     const wide = await positions();
     assert.equal(wide.length, 6);
+    await testConnectorMotion(page);
+    await settle();
     for (const width of [240, 220, 200]) {
         await resize(width, wide);
         assert.deepEqual(await positions(), wide, `Page icons keep their rows at ${width}px`);
     }
+    await testConnectorMotion(page);
+    await settle();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await testConnectorMotion(page);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await toggle.click();
     await settle();
     assert.deepEqual(
@@ -81,8 +236,34 @@ export async function testSidebarProjection(page) {
         wide,
         "The collapsed rail keeps every icon at its original height",
     );
+    await testCollapsedIconPaint(page);
+    const nested = page.locator("#nav-docs .nav-tree-link.cur");
+    const row = await nested.locator("..").boundingBox();
+    const rail = await page.locator("#sidebar").boundingBox();
+    const title = await nested.locator(".nav-label").textContent();
+    const tip = sidebar.getByRole("tooltip");
+    await page.mouse.move(rail.x + rail.width / 2, row.y + row.height / 2);
+    assert(await tip.isVisible(), "The collapsed title appears immediately on hover");
+    assert.equal(await tip.textContent(), title, "Hovering the icon reveals its page title");
+    const box = await tip.boundingBox();
+    assert(box.x >= rail.x + rail.width && box.x < rail.x + rail.width + 12);
+    assert(Math.abs(box.y + box.height / 2 - row.y - row.height / 2) < 1);
+    assert.equal(await nested.getAttribute("title"), null, "Only one tooltip is displayed");
+    await tip.hover();
+    await page.waitForTimeout(180);
+    assert(await tip.isVisible(), "The title stays visible under the pointer");
+    await page.keyboard.press("Escape");
+    assert.equal(await tip.isVisible(), false);
+    assert.equal(await nested.getAttribute("title"), title);
+    await page.mouse.move(rail.width + 200, row.y);
+    await page.keyboard.press("Tab");
+    await nested.focus();
+    assert.equal(await tip.textContent(), title, "Keyboard focus reveals the same title");
+    assert.equal(await nested.getAttribute("aria-describedby"), "sidebar-tooltip");
     await toggle.click();
     await settle();
+    await nested.hover();
+    assert.equal(await tip.isVisible(), false, "Expanded rows use their visible labels");
     await resize(280);
     assert.deepEqual(await positions(), wide, "Widening restores the tree without moving its rows");
 }

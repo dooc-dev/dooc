@@ -9,15 +9,16 @@ export async function testWorkerModes(page, url, readOnly, mcp) {
                 "worker-modes",
                 { create: true },
             );
-            for (const [file, text] of Object.entries({
+            for (const [file, content] of Object.entries({
                 "dooc.yaml":
                     "system: { default_lang: eng }\ndocument: { title: Guide, url: guide.md }\n",
                 "guide.md": "# Original\n",
+                "preview.bin": new Uint8Array([0, 255, 13, 10]),
             })) {
                 const writer = await (
                     await directory.getFileHandle(file, { create: true })
                 ).createWritable();
-                await writer.write(text);
+                await writer.write(content);
                 await writer.close();
             }
             const worker = new Worker("/assets/workspace-worker.js");
@@ -85,6 +86,12 @@ export async function testWorkerModes(page, url, readOnly, mcp) {
                 return {
                     hello,
                     initialized,
+                    viewerFile: await request("http", {
+                        method: "GET",
+                        url: "/api/viewer-file?file=preview.bin",
+                        headers: {},
+                        body: "",
+                    }),
                     save,
                     hashes,
                     embeddedReader:
@@ -105,6 +112,8 @@ export async function testWorkerModes(page, url, readOnly, mcp) {
     );
     assert.equal(result.hello.value.ops.includes("mcp"), mcp);
     assert.equal(result.initialized.error, undefined);
+    assert.equal(result.viewerFile.value.status, 200);
+    assert.deepEqual(result.viewerFile.value.body, [0, 255, 13, 10]);
     if (readOnly) assert.match(result.save.error, /read-only/);
     else {
         assert.equal(result.save.value.status, 200);

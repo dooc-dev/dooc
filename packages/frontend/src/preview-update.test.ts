@@ -31,7 +31,8 @@ class Block {
         const siblings = this.parentElement?.children ?? [];
         return siblings[siblings.indexOf(this) + 1] ?? null;
     }
-    querySelector(): Block | null {
+    querySelector(selector: string): Block | null {
+        if (selector !== "article") return null;
         return this.children.find((block) => block.outerHTML === "article") ?? null;
     }
     remove() {

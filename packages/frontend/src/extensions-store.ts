@@ -51,7 +51,7 @@ const database = (): Promise<IDBDatabase> =>
         request.onerror = () => reject(request.error);
         request.onblocked = () => reject(new Error("Close other dooc tabs to open plugin storage"));
     });
-const records = async (scope: string): Promise<StoredExtension[]> => {
+export const storedExtensions = async (scope: string): Promise<StoredExtension[]> => {
     const db = await database();
     try {
         return await new Promise((resolve, reject) => {
@@ -66,7 +66,12 @@ const records = async (scope: string): Promise<StoredExtension[]> => {
         db.close();
     }
 };
-const commit = async (scope: string, file: string, base: unknown, next?: StoredExtension) => {
+export const commitExtension = async (
+    scope: string,
+    file: string,
+    base: unknown,
+    next?: StoredExtension,
+) => {
     const db = await database();
     try {
         await new Promise<void>((resolve, reject) => {
@@ -93,7 +98,7 @@ export const browserExtensionRequest = async (
     scope: string,
     input: Record<string, unknown>,
 ): Promise<unknown> => {
-    const stored = await records(scope);
+    const stored = await storedExtensions(scope);
     const list = (items: StoredExtension[]) => ({
         scope,
         items: items
@@ -131,7 +136,7 @@ export const browserExtensionRequest = async (
     let files: ExtensionFile[];
     if (input.action === "delete") {
         if (!current) throw new Error("Plugin not found");
-        await commit(scope, file, base);
+        await commitExtension(scope, file, base);
         return list(stored.filter((item) => item.file !== file));
     }
     if (input.action === "install") {
@@ -158,6 +163,6 @@ export const browserExtensionRequest = async (
             .map((value) => value.toString(16))
             .join("-"),
     };
-    await commit(scope, file, base, next);
+    await commitExtension(scope, file, base, next);
     return list([...stored.filter((item) => item.file !== file), next]);
 };

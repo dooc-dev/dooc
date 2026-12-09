@@ -44,7 +44,12 @@ it.each([
     const site = siteFrom(compiled, undefined, code);
     const entry = site.entries.find((entry) => !entry.root);
     if (!entry) throw new Error("Missing document");
-    expect(entry.blocks[0]).toEqual({ type: "code", lang: ".issue", lines: source.split("\n") });
+    expect(entry.blocks[0]).toEqual({
+        type: "code",
+        lang: ".issue",
+        lines: source.split("\n"),
+        inlineFile: { name: "inline.issue", source },
+    });
     expect(editorBoot(entry, site).codeLanguages).toContain(".issue");
     expect(publishHtml(site, "")).toContain('data-lang=".issue"');
     expect(code.codeGrammars[0]?.aliases ?? []).not.toContain(".issue");

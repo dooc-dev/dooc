@@ -20,7 +20,7 @@ const moduleSource = (id = "example", text = "Demo") =>
     `import { readFileSync } from "node:fs";
     const icon = readFileSync(new URL("./assets/icon.svg", import.meta.url), "utf8");
     export default { plugins: [{ id: "${id}", matches: () => true, oauth: { authorizationUrl: "https://example.com/authorize", tokenUrl: "https://example.com/token", clientId: "client", scopes: ["read"] }, apiOrigins: ["https://example.com"], identifyUser: async () => ({id:"one",name:"One"}), read: async () => ({header:{title:"${text}"},blocks:[{type:"text",text:icon}]}) }] };`;
-const archive = (source = moduleSource()) =>
+const archive = (source = moduleSource(), viewer = false) =>
     zip([
         {
             name: "package.json",
@@ -30,6 +30,7 @@ const archive = (source = moduleSource()) =>
                     version: "1.0.0",
                     type: "module",
                     main: "index.mjs",
+                    ...(viewer ? { dooc: { fileViewer: true } } : {}),
                     icon: "assets/icon.svg",
                 }),
             ),
@@ -54,6 +55,19 @@ const setup = () => {
         }) as Promise<{ items: ExtensionSummary[] }>;
     return { root, registry, request, install };
 };
+it("rejects a browser viewer before evaluating its module in Node", async () => {
+    const { request, registry } = setup();
+    const data = archive('throw new Error("Browser module was evaluated")', true);
+    await expect(
+        request({
+            action: "install",
+            file: "viewer.zip",
+            data: data.toString("base64"),
+            base: null,
+        }),
+    ).rejects.toThrow("Install this browser file viewer in the Plugins tool");
+    expect(registry.register).not.toHaveBeenCalled();
+});
 it("lists reader-provided plugins with their names and icons without reading service data", async () => {
     const { root, registry } = setup();
     const config = await loadReaderPlugins(

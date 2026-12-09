@@ -10,7 +10,8 @@
         ".": {
             "types": "./dist/plugins/index.d.ts",
             "default": "./dist/plugins/index.js"
-        }
+        },
+        "./viewers/*": "./dist/viewers/*"
     },
     "files": [
         "dist"
@@ -19,7 +20,7 @@
         "node": ">=22"
     },
     "scripts": {
-        "build": "node -e \"require('node:fs').rmSync('dist', {recursive:true, force:true})\" && tsc -p tsconfig.json",
+        "build": "node -e \"require('node:fs').rmSync('dist', {recursive:true, force:true})\" && tsc -p tsconfig.json && node --import tsx ../scripts/build/file-viewers.mjs --sdk",
         "prepack": "pnpm run build"
     },
     "repository": {

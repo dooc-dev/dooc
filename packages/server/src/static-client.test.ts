@@ -1,16 +1,29 @@
 import { createServer } from "node:http";
 import { runInNewContext } from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
+import { PREVIEWERS } from "../../engine/src/core/previewers.js";
 import { clientAssets, staticClientHandler } from "./static-client.js";
 
 vi.mock("./assets.js", () => ({
     prebuilt: true,
-    readReaderAsset: (name: string) =>
-        Buffer.from(
+    readReaderAsset: (name: string) => {
+        if (name === "viewers/catalog.json")
+            return Buffer.from(
+                JSON.stringify(
+                    PREVIEWERS.map(({ id }) => ({
+                        name: id,
+                        version: "1.0.0",
+                        url: `./${id}.zip`,
+                        sha256: "0".repeat(64),
+                    })),
+                ),
+            );
+        return Buffer.from(
             name === "workspace-worker.global.js"
                 ? "({ readOnly: DOOC_READ_ONLY, mcp: DOOC_MCP })"
                 : name,
-        ),
+        );
+    },
 }));
 vi.mock("./serve.js", async (original) => ({
     ...(await original<typeof import("./serve.js")>()),
@@ -37,6 +50,13 @@ it("emits only selected assets and configures the shared Worker", async () => {
     expect(reader.has("assets/workspace-worker.js")).toBe(false);
     expect(reader.has("assets/client.js")).toBe(true);
     expect(reader.has("assets/scalar.js")).toBe(true);
+    expect(reader.has("assets/viewers/table.zip")).toBe(true);
+    const minimum = await clientAssets(undefined, { viewers: "minimum", worker: false });
+    expect([...minimum.keys()].filter((key) => key.startsWith("assets/viewers/")).sort()).toEqual([
+        "assets/viewers/catalog.json",
+        "assets/viewers/markdown.js",
+        "assets/viewers/markdown.zip",
+    ]);
     expect(JSON.parse(reader.get("dooc-client.json")?.toString() ?? "{}")).toEqual({
         server: "ws://localhost:4001/server",
         runtime: "node",
@@ -118,6 +138,11 @@ it.each([
         ).toContain("javascript");
         for (const route of ["/api/save", "/assets/missing.js", "/dooc.yaml"])
             expect((await fetch(`${origin}${basePath}${route}`)).status).toBe(404);
+        expect(
+            (await fetch(`${origin}${basePath}/assets/viewers/table.zip`)).headers.get(
+                "content-type",
+            ),
+        ).toBe("application/zip");
         for (const route of ["/guide.pdf", "/File%20previews/checklist.txt", "/v1.0/start"]) {
             const response = await fetch(`${origin}${basePath}${route}`, {
                 headers: { Accept: "text/html,application/xhtml+xml" },

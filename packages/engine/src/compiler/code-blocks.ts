@@ -79,9 +79,9 @@ export const parseContentSource = (
             };
         }
     }
-    if (language === "mermaid")
+    if (language === "mermaid" || language === "mmd")
         return {
-            blocks: [{ type: "code", lang: language, lines: source.split("\n") }] as Block[],
+            blocks: [{ type: "code", lang: "mermaid", lines: source.split("\n") }] as Block[],
             errors: [],
         };
     if (language === "callouth") {

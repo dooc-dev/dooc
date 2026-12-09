@@ -138,7 +138,8 @@ options:
         break;
     }
     case "init": {
-        let file = resolve(MANIFEST_FILE);
+        const defaultFile = resolve(MANIFEST_FILE);
+        let file = defaultFile;
         try {
             const { positionals, values } = parseArgs({
                 args,
@@ -151,19 +152,22 @@ options:
 Create dooc.yaml in the selected directory (default: current directory), or specify
 a dooc.yaml / <name>.dooc.yaml file path. Missing directories are created.
 Creates a root document with an automatic table of contents. Existing files are never overwritten.
-Run dooc editor --project <manifest-path> to add your first document.
+Run dooc editor from the same directory to open ./dooc.yaml.
+To open another manifest, run dooc editor --project <manifest-path>.
 
 options:
   --help, -h  show this help`);
                 break;
             }
             if (positionals.length > 1) throw new Error("init accepts at most one path");
-            const target = resolve(positionals[0] ?? ".");
+            const target = resolve(positionals[0] ?? MANIFEST_FILE);
             file = isManifestFile(basename(target)) ? target : join(target, MANIFEST_FILE);
             mkdirSync(dirname(file), { recursive: true });
             writeFileSync(file, serializeManifest([], { format: "document" }), { flag: "wx" });
+            const projectOption =
+                file === defaultFile ? "" : ` --project '${file.replaceAll("'", "'\\''")}'`;
             console.log(
-                `Created ${file}\nRun dooc editor run node --client --server --project '${file.replaceAll("'", "'\\''")}' to add your first document.`,
+                `Created ${file}\nRun dooc editor${projectOption} to add your first document.`,
             );
         } catch (error) {
             fail(
@@ -444,6 +448,7 @@ Report:
                     "reader-plugins": { type: "string" },
                     "source-url": { type: "string" },
                     download: { type: "string" },
+                    viewers: { type: "string" },
                     split: { type: "boolean" },
                     compress: { type: "boolean" },
                     "max-file-size": { type: "string" },
@@ -478,6 +483,7 @@ options:
   --split                     separate pages, JS, CSS and resources; serve over HTTP(S)
   --compress                  optimize image/video previews using FFmpeg; implies --split
                                PNG: lossless WebP; JPEG/WebP/video: lossy; sources stay intact
+  --viewers standard|minimum   ship rich file displays or Markdown alone
   --max-file-size <size>       per-output-file byte limit, e.g. 25MiB; implies --split
   --max-build-size <size>      total unique output bytes, e.g. 100MiB; implies --split
                                no limits by default; includes HTML, JS, CSS and resources
@@ -574,6 +580,7 @@ URL handling:
                 auth: values.auth as "external" | undefined,
                 pluginModule: values["reader-plugins"],
                 sourceUrl: values["source-url"],
+                viewers: values.viewers as "standard" | "minimum" | undefined,
                 download: values.download as "easy" | "normal" | "block" | undefined,
                 split: values.split,
                 compress: values.compress,

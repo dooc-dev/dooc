@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,6 +14,14 @@ try {
         }),
     );
     const paths = packed.files.map((file) => file.path);
+    const catalog = JSON.parse(
+        readFileSync(new URL("../../dist/viewers/catalog.json", import.meta.url), "utf8"),
+    );
+    assert.ok(paths.includes("dist/viewers/catalog.json"));
+    for (const { name } of catalog) {
+        assert.ok(paths.includes(`dist/viewers/${name}.js`));
+        assert.ok(paths.includes(`dist/viewers/${name}.zip`));
+    }
     assert.deepEqual(
         paths.filter((path) => /^dist\/workspace-.*worker\.global\.js$/.test(path)),
         ["dist/workspace-worker.global.js"],
@@ -32,6 +40,8 @@ try {
     for (const path of [
         "dist/server/cli.js",
         "dist/server/application.js",
+        "dist/frontend/editor-buttons.js",
+        "dist/frontend/editor-buttons.d.ts",
         "dist/client.global.js",
         "dist/workspace-worker.global.js",
         "dist/install.sh",

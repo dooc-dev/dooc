@@ -2,7 +2,7 @@
 
 ## Previewers
 
-The file extension selects the previewer.
+The file extension selects the previewer. The standard distribution supplies the previews below as mapped Web Components. The minimum reader displays Markdown and source links. [File viewers](contents/md/file-viewer-plugins.md)
 
 | Previewer | Extensions                                                                                                                                                                                                               | Example                                          |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |

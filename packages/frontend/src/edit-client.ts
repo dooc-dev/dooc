@@ -86,6 +86,7 @@ import { mountExtensions } from "./extensions-ui.js";
 import { droppedFiles, hasFileItems, itemName, placeFiles } from "./file-placement.js";
 import { type FilePreview, type FilePreviewResults, fileReferences } from "./file-references.js";
 import { mountFileUpload } from "./file-upload.js";
+import { mountFileViewers } from "./file-viewer-host.js";
 import { mountFiles } from "./files-ui.js";
 import { openWorkspaceBranch } from "./git-branches.js";
 import { mountGit } from "./git-ui.js";
@@ -303,6 +304,7 @@ const updatePreview = (fragment: DocumentFragment): void => {
     patchPreview(mainEl, fragment);
 };
 mountUiLanguage();
+mountFileViewers();
 mountPlugins();
 mountResourceLibrary((file, line) => openFileEditor(file, line));
 document.addEventListener("docs:subformat-saved", (event) => {

@@ -47,6 +47,7 @@ import { createMcpOperations } from "./mcp-operations.js";
 const repository = "/workspace";
 declare const DOOC_READ_ONLY: boolean;
 declare const DOOC_MCP: boolean;
+declare const DOOC_MINIMUM_VIEWERS: boolean;
 const readOnly = typeof DOOC_READ_ONLY !== "undefined" && DOOC_READ_ONLY;
 const mcpEnabled = typeof DOOC_MCP !== "undefined" && DOOC_MCP;
 let directory: FileSystemDirectoryHandle;
@@ -66,8 +67,8 @@ let selectionText = readOnly ? "latest" : "*";
 const historicalApps = new Map<string, ReturnType<typeof createDocumentApplication>>();
 const sectionCatalogs = new Map<string, ReturnType<typeof createBrowserVersions>>();
 
-const makeApp = (path: string) =>
-    createDocumentApplication(path, {
+const makeApp = (path: string) => {
+    const documentApp = createDocumentApplication(path, {
         prepareSources: (root) => prepareBrowserSources(root, options.corsProxy),
         scalarJs: async () => {
             const response = await fetch(new URL("scalar.js", self.location.href));
@@ -105,6 +106,10 @@ const makeApp = (path: string) =>
         validateCodeTools,
         validateTextfileCode,
     });
+    if (typeof DOOC_MINIMUM_VIEWERS !== "undefined" && DOOC_MINIMUM_VIEWERS)
+        documentApp.configure({ previews: { domains: [], viewers: "minimum" } });
+    return documentApp;
+};
 const versionRows = async (selected = catalog) => {
     const all = await selected.list();
     const rows = selectVersions(all, selection);
