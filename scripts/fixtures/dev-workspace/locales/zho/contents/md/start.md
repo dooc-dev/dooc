@@ -4,11 +4,13 @@
 
 ## 文档章节
 
+- [README.md](contents/md/README.md) — 了解如何安装、运行和部署 dooc。
 - [Getting Started](contents/md/index.md#getting-started) — 安装 dooc 并启动编辑器。
 - [Concept](contents/md/concept.md) — 了解作者和读者如何使用同一份源文件。
 - [Usage](contents/md/usage.md) — 查阅编写、编辑和发布文档的步骤。
 - [Specification](contents/md/reference.md) — 查询语法、配置和具体行为。
 - [UseCases](contents/md/samples.md) — 在示例工作区中追踪一次故障或设计决策。
+- [AGENTS.md](contents/md/AGENTS.md) — 阅读本仓库对编程代理的工作要求。
 
 ## 示例工作区
 

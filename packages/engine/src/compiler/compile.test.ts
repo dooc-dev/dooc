@@ -211,7 +211,11 @@ describe("createCompiler (incremental compile for the reader)", () => {
             "[ok](content/b.md) [ng](content/zzz.md)\n\n![](figures/nope.svg)\n\n![](figures/x.png)\n\n![ok](figures/x.svg)\n",
         );
         expect(doc.id).toBe("a");
-        expect(doc.refs).toEqual({ figures: ["nope", "x", "x"], terms: [] });
+        expect(doc.refs).toEqual({
+            figures: ["nope", "x", "x"],
+            terms: [],
+            documents: ["content/b.md", "content/zzz.md"],
+        });
         // Same name but a different extension (x.png ≠ x.svg) is unresolved
         expect(source.errors).toEqual([
             '"nope.svg" is not in figures/',
@@ -228,8 +232,8 @@ describe("createCompiler (incremental compile for the reader)", () => {
     });
 });
 
-describe("sample (manifest beside contents)", () => {
-    const root = new URL("../../../../dooc-docs", import.meta.url).pathname;
+describe("repository handbook", () => {
+    const root = new URL("../../../../", import.meta.url).pathname;
     it.each([
         undefined,
         ...translationLanguages(root),

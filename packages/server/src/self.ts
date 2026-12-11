@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { prebuilt, readInstaller, standalone } from "./assets.js";
 import { downloadGitHubArchive } from "./github-archive.js";
+import { isHandbookSource } from "./handbook-sources.js";
 
 export const selfUpdate = (): void => {
     if (!standalone) {
@@ -46,11 +47,12 @@ export const prepareSelfDocs = async (): Promise<{ root: string; dispose: () => 
     try {
         const files = await downloadGitHubArchive(
             "https://codeload.github.com/dooc-dev/dooc/zip/refs/heads/main",
-            "dooc-docs",
+            "",
             "documentation",
+            (path) => isHandbookSource(path.toLowerCase()),
         );
         if (!files["dooc.yaml"]?.length)
-            throw new Error("GitHub main does not contain dooc-docs/dooc.yaml");
+            throw new Error("GitHub main does not contain a root dooc.yaml");
         root = mkdtempSync(join(tmpdir(), "dooc-docs-"));
         for (const [name, data] of Object.entries(files)) {
             const path = join(root, name);

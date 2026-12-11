@@ -5,6 +5,8 @@
 **/.dooc/versions.lock
 build/
 dist/
+dooc-editor/
+dooc-reader/
 dooc-editor-node/
 dooc-editor-web/
 dooc-reader-node/

@@ -42,6 +42,7 @@ export interface RenderCtx {
     /** Maps links into a standalone document with a limited set of pages. */
     linkHref?: (source: string) => string | undefined;
     pageContents?: (file: string, recursive: boolean, title?: string) => string;
+    linkGraph?: (file: string, title?: string) => string;
     downloads?: ReadonlyMap<string, string>;
     /** Source file to published document route. */
     docLinks?: ReadonlyMap<string, string>;
@@ -56,7 +57,7 @@ export interface RenderCtx {
     /** Localized in-page table of contents title. Default: Contents. */
     tocTitle?: string;
     /** Download URLs for the page's source and standalone HTML. */
-    pageDownload?: { file: string; href: string; htmlHref: string };
+    pageDownload?: string;
     /** Document URL for the reader's section-copy buttons. */
     sectionUrl?: string;
     /**
@@ -375,8 +376,7 @@ const graphBoxHtml = (n: GraphLayoutNode): string =>
     [
         `<g class="gr-g" data-gr-n="${n.index}">`,
         `<rect class="gr-box gr-b${n.index}" x="${n1(n.x)}" y="${n1(n.y)}" width="${n1(n.w)}" height="${n1(n.h)}" rx="${n.radius}"></rect>`,
-        `<text class="gr-nlabel" x="${n1(n.textX)}" y="${n1(n.baseline)}" text-anchor="middle">${escapeHtml(n.label)}</text>`,
-        `<rect class="gr-hit gr-h${n.index}" x="${n1(n.x)}" y="${n1(n.y)}" width="${n1(n.w)}" height="${n1(n.h)}"></rect>`,
+        `<text class="gr-nlabel" x="${n1(n.textX)}" y="${n1(n.baseline)}" text-anchor="middle">${escapeHtml(n.label)}</text><rect class="gr-hit gr-h${n.index}" x="${n1(n.x)}" y="${n1(n.y)}" width="${n1(n.w)}" height="${n1(n.h)}"></rect>`,
         "</g>",
     ].join("");
 
@@ -385,7 +385,7 @@ const graphBoxHtml = (n: GraphLayoutNode): string =>
 // figures / schema graph, and linked hover (highlighting related edges) is done entirely with CSS
 // :has() (no JS = same behavior on every consumer). Classes / marker ids are namespaced by the
 // model hash, so multiple graphs on the same page don't collide.
-const graphHtml = (b: Extract<Block, { type: "graph" }>): string => {
+export const graphHtml = (b: Extract<Block, { type: "graph" }>): string => {
     if (b.graph.nodes.length === 0) {
         return `<div class="ph">${escapeHtml(b.alt || "graph")}<span> — no nodes declared</span></div>`;
     }
@@ -407,10 +407,11 @@ const graphHtml = (b: Extract<Block, { type: "graph" }>): string => {
     ];
     // Node hover = highlight every edge connected to that node (dimming the rest).
     for (const n of layout.nodes) {
+        const active = `.${cls}:has(.gr-h${n.index}:hover)`;
         rules.push(
-            `.${cls}:has(.gr-h${n.index}:hover) .gr-e{opacity:0.12}`,
-            `.${cls}:has(.gr-h${n.index}:hover) .gr-et${n.index}{opacity:1;stroke:${accent};stroke-width:1.8}`,
-            `.${cls}:has(.gr-h${n.index}:hover) .gr-b${n.index}{stroke:${accent}}`,
+            `${active} .gr-e{opacity:0.12}`,
+            `${active} .gr-et${n.index}{opacity:1;stroke:${accent};stroke-width:1.8}`,
+            `${active} .gr-b${n.index}{stroke:${accent}}`,
         );
     }
     const frames = layout.regions
@@ -476,33 +477,46 @@ export const termsHtml = (
 
 const DOWNLOAD_ICON =
     '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>';
-const HTML5_BADGE =
-    '<svg viewBox="0 0 512 512" width="16" height="16" fill="currentColor" aria-hidden="true"><metadata>Monochrome adaptation of the HTML5 Logo by W3C (https://www.w3.org/html/logo/), CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/).</metadata><path fill-rule="evenodd" d="M71 460 30 0h451l-41 460-185 52zM114 94h283l-5 56H176l5 58h206l-16 174-116 32-116-32-7-89h56l4 45 63 17 63-17 7-73H129z"/></svg>';
-// The Markdown Mark by Dustin Curtis, https://github.com/dcurtis/markdown-mark.
-const MARKDOWN_MARK =
-    '<svg viewBox="0 0 208 128" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="198" height="118" rx="10" fill="none" stroke="currentColor" stroke-width="10"/><path d="M30 98V30h20l20 25 20-25h20v68H90V59L70 84 50 59v39zm125 0-30-33h20V30h20v35h20z"/></svg>';
-
 export const resourceDownloadHtml = (file: string, href: string): string =>
     `<a class="resource-download" href="${escapeHtml(href)}" download="${escapeHtml(textfileName(file))}" data-resource-download title="${escapeHtml(`Download ${textfileName(file)}`)}" aria-label="${escapeHtml(`Download ${textfileName(file)}`)}">${DOWNLOAD_ICON}</a>`;
 
 export const pageHtmlFilename = (file: string): string =>
     `${textfileName(file).replace(/\.(?:md|markdown)$/i, "")}.html`;
 
-const pageDownloadPicker = ({
-    file,
-    href,
-    htmlHref,
-}: NonNullable<RenderCtx["pageDownload"]>): string =>
-    `<div class="page-download"><button class="pbtn" type="button" title="Download page" aria-label="Download page" aria-expanded="false" data-i18n-title="Download page" data-i18n-aria-label="Download page">${DOWNLOAD_ICON}</button><div class="page-download-options" inert>
-<a class="pbtn" href="${escapeHtml(htmlHref)}" download="${escapeHtml(pageHtmlFilename(file))}" data-resource-download data-page-html aria-label="HTML (.html)" title="HTML (.html)">${HTML5_BADGE}</a>
-<a class="pbtn" href="${escapeHtml(href)}" download="${escapeHtml(textfileName(file))}" data-resource-download aria-label="Markdown (.md)" title="Markdown (.md)">${MARKDOWN_MARK}</a>
-</div></div>`;
+export const pageDownloadButton = (id: string): string =>
+    `<div class="page-download"><button class="pbtn" type="button" data-download-page="${escapeHtml(id)}" title="Download page" aria-label="Download page" aria-haspopup="dialog" aria-expanded="false" data-i18n-title="Download page" data-i18n-aria-label="Download page">${DOWNLOAD_ICON}</button></div>`;
 
 export const subformatTableHtml = (collection: SubformatCollection, label: string): string =>
     `<div class="subformat-table" tabindex="0" role="region" aria-label="${escapeHtml(label)}"><table><thead><tr><th scope="col" data-i18n="File name">File name</th>${collection.fields.map((field) => `<th scope="col">${escapeHtml(field.title)}</th>`).join("")}</tr></thead><tbody>${collection.records.map((record, index) => `<tr data-record-file="${escapeHtml(record.file)}"><th scope="row"><button type="button" data-subformat-record="${index}" aria-haspopup="dialog" title="${escapeHtml(record.file)}">${escapeHtml(textfileName(record.file))}</button></th>${collection.fields.map((field) => `<td><span>${Object.hasOwn(record.data, field.name) ? escapeHtml(typeof record.data[field.name] === "object" ? JSON.stringify(record.data[field.name]) : String(record.data[field.name])) : ""}</span></td>`).join("")}</tr>`).join("")}</tbody></table></div>${collection.records.length ? "" : '<p data-i18n="No results">No results</p>'}`;
 
 const resourceExpand = (label = "Expand"): string =>
     `<button class="resource-download resource-expand" type="button" data-resource-expand title="${label}" aria-label="${label}" data-i18n-title="${label}" data-i18n-aria-label="${label}"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/><path display="none" d="M5 5l10 10M15 5 5 15"/></svg></button>`;
+
+const resourceTabIcon =
+    '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3h6v6m0-6-8 8M8 5H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-4"/></svg>';
+const resourceTab = (file: string, external = false): string => {
+    const label =
+        'title="Open in new tab" aria-label="Open in new tab" data-i18n-title="Open in new tab" data-i18n-aria-label="Open in new tab"';
+    return external
+        ? `<a class="resource-download resource-open-tab" href="${escapeHtml(file)}" target="_blank" rel="noopener noreferrer" ${label}>${resourceTabIcon}</a>`
+        : `<button class="resource-download resource-open-tab" type="button" data-resource-open-tab="${escapeHtml(file)}" ${label}>${resourceTabIcon}</button>`;
+};
+
+export const resourcePreviewHtml = (
+    html: string,
+    {
+        file,
+        external,
+        interactive,
+        download = "",
+    }: {
+        file?: string;
+        external?: boolean;
+        interactive?: boolean;
+        download?: string;
+    },
+): string =>
+    `<div class="downloadable-resource"${interactive ? " data-resource-interactive" : ""}><div class="resource-download-tools">${resourceExpand()}${file ? resourceTab(file, external) : ""}${download}</div>${html}</div>`;
 
 const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
     if (
@@ -546,23 +560,28 @@ const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
         figure?.kind === "pdf" ||
         b.type === "schemaGraph" ||
         (b.type === "table" && b.dataSource);
-    if ((!ctx.downloads && !interactive) || (b.type === "code" && (b.unavailable || b.subformat)))
+    const remote = b.type === "external" ? new URL(b.url) : undefined;
+    const web = remote && /^https?:$/.test(remote.protocol) && !remote.username && !remote.password;
+    const previewable = !!figure || interactive || web;
+    if ((!ctx.downloads && !previewable) || (b.type === "code" && (b.unavailable || b.subformat)))
         return html;
     const downloadFile =
         b.sourceFile ??
         (b.type === "code" ? b.filename : b.type === "external" ? b.url : figure?.file);
-    const remote = b.type === "external" && downloadFile ? new URL(downloadFile) : undefined;
     const href =
         (downloadFile && ctx.downloads?.get(downloadFile.replace(/^(\.\/)+/, ""))) ??
-        (remote && /^https?:$/.test(remote.protocol) && !remote.username && !remote.password
-            ? downloadFile
-            : undefined);
-    if (!href && !interactive) return html;
+        (ctx.downloads && web ? downloadFile : undefined);
+    if (!href && !previewable) return html;
     const link = href && downloadFile ? resourceDownloadHtml(downloadFile, href) : "";
     // Code blocks carry the download beside their copy button; other blocks get a corner overlay.
     const copy = '<button class="codecopy"';
     if (b.type === "code" && html.includes(copy)) return html.replace(copy, link + copy);
-    return `<div class="downloadable-resource"${interactive ? " data-resource-interactive" : ""}><div class="resource-download-tools">${resourceExpand()}${link}</div>${html}</div>`;
+    return resourcePreviewHtml(html, {
+        file: web ? remote.href : !ctx.minimumViewers ? figure?.file : undefined,
+        external: web,
+        interactive: !!interactive,
+        download: link,
+    });
 };
 
 const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
@@ -661,6 +680,8 @@ const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
                 ctx.pageContents?.(b.file, b.recursive, b.title) ??
                 `<p>${escapeHtml(b.title ?? b.file)}</p>`
             );
+        case "linkGraph":
+            return ctx.linkGraph?.(b.file, b.title) ?? `<p>${escapeHtml(b.title ?? b.file)}</p>`;
         case "figures":
             // Figure list. The h2 doubles as the label, so captions omit it. h2 id = fig name
             // (anchor).
@@ -722,6 +743,6 @@ export const docHtml = (
             ? `<div class="errors">${errors.map((e) => `<div>${escapeHtml(e)}</div>`).join("")}</div>`
             : "";
     const lang = ctx.lang ? ` lang="${escapeHtml(ctx.lang)}"` : "";
-    const controls = `${inPageTocHtml(toc, ctx.tocTitle)}${ctx.pageDownload ? pageDownloadPicker(ctx.pageDownload) : ""}`;
+    const controls = `${inPageTocHtml(toc, ctx.tocTitle)}${ctx.pageDownload ? pageDownloadButton(ctx.pageDownload) : ""}`;
     return `<article${lang}>${errBox}${controls ? `<header class="doc-title">${controls}</header>` : ""}${blocksHtml(blocks, ctx)}</article>`;
 };

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import { ScriptTarget, transpileModule } from "typescript";
 import { expect, it, vi } from "vitest";
-import { clientPath, workspacePath } from "../../workspace/src/client-path.js";
+import { applicationHref, clientPath, workspacePath } from "../../workspace/src/client-path.js";
 import { readNavigationText } from "./nav-loading.js";
 
 const source = readFileSync(new URL("./edit-client.ts", import.meta.url), "utf8");
@@ -16,7 +16,9 @@ const extract = (start: string, end: string): string => {
 // Exercise the actual controller with delayed responses without booting the entire editor DOM.
 const run = (code: string, globals: Record<string, unknown>) => {
     const context = createContext({
+        applicationHref,
         clientPath,
+        workspacePage: (): URL => new URL(context.location.href),
         workspacePath,
         AbortController,
         URL,
@@ -117,7 +119,7 @@ it("keeps the active version in document, resource and anchor navigation URLs", 
         ].join("\n"),
         {
             URL,
-            location: { origin: "http://localhost:3000" },
+            location: new URL("http://localhost:3000/"),
             boot: { path: "/guide/start", docId: "start", contentLanguage: "eng" },
             workspaceConnection: () => ({ revision }),
             clientPath: (path: string) => `/client${path}`,

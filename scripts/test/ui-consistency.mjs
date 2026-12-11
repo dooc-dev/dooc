@@ -93,7 +93,7 @@ window.testUiConsistency = async () => {
         root.dataset.theme = "dark";
         root.dataset.editorTheme = "light";
         pane.dataset.theme = "dark";
-        pane.querySelector(".pane-language").click();
+        document.querySelector("#sidebar-display .pane-language").click();
         await frame();
         const language = document.querySelector("#preview-language-menu");
         assert(

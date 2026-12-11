@@ -1,16 +1,20 @@
 The sidebar chooses what to open and which workspace tools to use. The document tree follows `document.children` in `dooc.yaml`; its selected page appears in the active preview pane.
 
+The controls above **Version** change the preview theme, reader font and available page language. In a split editor, select a pane first to change its preview settings.
+
+Turn on **Continuous reading** above the editor’s **Dev** card or below **Version** in the reader. Scroll up or down to read adjacent pages in document-tree order, including pages inside collapsed branches. The editor keeps your source and draft open while you read. Select a page in the sidebar to edit it. The reading mode is remembered in this browser.
+
 Selecting a page highlights it immediately while its content loads. You can open or close branches and select another page during loading; the last selection wins. Reader navigation preserves the sidebar and its open branches. Branches and the sidebar expand and collapse smoothly, with movement disabled when reduced motion is requested.
 
 Drag the sidebar divider to change its width. Parent pages and siblings in open branches keep their rows and icon heights as indentation tightens and long titles shorten. Collapsing the sidebar aligns the same icons in one column.
 
-In the collapsed sidebar, hover over an icon or focus its link with the keyboard to see the full title immediately to its right. On a touch screen, press and hold an icon to read its title, then tap elsewhere to dismiss it. A short tap on a page icon opens the sidebar.
+In the collapsed sidebar, hovering over a row or control shows its full title immediately to the right. The title disappears as soon as the pointer leaves that item. Click a page icon once to expand the sidebar, or double-click it to open its page while the sidebar stays collapsed. Double-click the site icon to open the root page. On a touch screen, tap a page icon to expand the sidebar immediately.
 
 Hover, keyboard focus and current-page selection use one continuous row background, including the branch toggle and trailing space. The link and toggle do not paint separate backgrounds with different heights or corners. Keep the existing row spacing, indentation and theme colors in reader and edit modes, including narrow and collapsed sidebars. Links and branch toggles remain separate click targets, and keyboard focus stays visible on the active control.
 
 In the editor, a document title can extend to the branch arrow, or to the edge of a row with no children. Hovering over the row or tabbing into it reveals **Delete doc** followed by **Add doc**. Long titles end in an ellipsis to make room. Touch screens show the actions directly.
 
-The root add-page button stays visible, centered and keyboard-accessible in the collapsed sidebar and beneath a compact ancestor chain. Its first click opens the existing page-type menu without requiring another click to expand the sidebar. Choosing Markdown expands the sidebar before showing its inline title and filename form; choosing a collection keeps the existing direct creation flow. The Subformat menu always opens and lists every registered type. Types with an existing board remain visible but disabled with an "Already added" label; an empty registry shows an explanation inside the menu. Only a save in progress disables the Subformat menu trigger. Choosing an unadded type uses the selected parent, saves the page in the manifest, refreshes the choices and opens the new board. Keep the existing one-board-per-type constraint. Check this flow against real workspace data as well as menu error and retry states.
+The root add-page button stays visible, centered and keyboard-accessible in the collapsed sidebar and beneath a compact ancestor chain. Its first click opens the existing page-type menu without requiring another click to expand the sidebar. Choose **Markdown** to open its submenu. **New** expands the sidebar and opens the title and filename form. **Import** opens a device file picker and adds the chosen Markdown under that parent. While you drag Markdown over the tree, the surrounding pages make room for a temporary row at the prospective sibling or child position. The row follows the pointer and disappears when you cancel or leave the tree. The Subformat menu always opens and lists every registered type. Types with an existing board remain visible but disabled with an "Already added" label; an empty registry shows an explanation inside the menu. Only a save in progress disables the Subformat menu trigger. Choosing an unadded type uses the selected parent, saves the page in the manifest, refreshes the choices and opens the new board. Keep the existing one-board-per-type constraint. Check this flow against real workspace data as well as menu error and retry states.
 
 Subformat, Library and Format choices open beside the add-page menu, 4 px to its right and aligned with the selected row. Point their disclosure chevrons to the right. When the right side cannot fit the choices, use the left side if it fits; otherwise keep the choices within the viewport. Shift tall menus upward and retain vertical scrolling without changing focus, dismissal or creation behavior.
 
@@ -22,9 +26,9 @@ Page responses calculate and advertise the UTF-8 byte length of their final seri
 
 Select the site name at the top to open the root document. The name is highlighted while the root is open; its children appear in the tree below. In edit mode, focus the name and press F2 to rename it, or double-click it.
 
-Titles that link to another document, site page or website are underlined and use the link color. Ordinary content titles keep their normal styling, and no auxiliary destination icon is shown. Regular clicks open content inside dooc; Web URLs fill the central pane with a borderless iframe on desktop and mobile, retaining the sidebar in both reader and editor. Middle clicks and Ctrl/Cmd-clicks open another tab; Web URLs open the original website directly in that tab. Only a confirmed framing refusal shows the external-opening action. See [Clicks and link titles](contents/md/manifest.md#clicks-and-link-titles).
+Titles that link to another document, site page or website are underlined and use the link color. Ordinary content titles keep their normal styling, and no auxiliary destination icon is shown. Regular clicks open content inside dooc; Web URLs fill the central pane with a borderless iframe on desktop and mobile, retaining the sidebar in both reader and editor. Middle clicks and Ctrl/Cmd-clicks open another tab; Web URLs open the original website directly in that tab. Only a confirmed framing refusal shows the external-opening action. See [Clicks and link titles](dooc-docs/contents/md/manifest.md#clicks-and-link-titles).
 
-![Sidebar](contents/html/ux-sidebar.html)
+![Sidebar](dooc-docs/contents/html/ux-sidebar.html)
 
 ## Interaction and update model
 
@@ -57,7 +61,7 @@ Navigation must respond to the user's latest selection independently of document
 | Transport | Carry `AbortSignal` through workspace HTTP, scoped clients and protocol messages. Reject canceled calls immediately, skip canceled operations before execution, and keep an already started write atomic. |
 | External changes | Apply only the latest document and navigation response. Retain the union of changed files until that update completes, so a later image change cannot hide an earlier document change. |
 | Sidebar motion | Keep page icons at the same height as the sidebar changes width. Center the guide on its parent icon. When icons align, show the line from the bottom of one icon to the top of the next. Keep the joins continuous while closing or reopening and honor reduced motion. |
-| Drag and drop | Accept moves before, after or inside a page, and back to the root through the site header, final add row or empty tree area. Keep markers aligned with the actual destination, open a closed parent on hover, reject cycles and read-only sources, and capture the original workspace until the move finishes. Clear drag state on cancellation and defer tree reconciliation during a drag. |
+| Drag and drop | Accept moves before, after or inside a page, and back to the root through the site header, final add row or empty tree area. Insert preview rows at their destination depth, temporarily reveal a closed parent on hover, reject cycles and read-only sources, and capture the original workspace until the move finishes. Clear drag state on cancellation and defer tree reconciliation during a drag. |
 | Focus and current page | Keep `aria-current` aligned with the visible selection. Restore the corresponding file row control after redraws. Move keyboard focus from an activated article link to the destination heading without taking focus from sidebar controls. |
 | Tool refresh | Keep each Files pane bound to its workspace during language changes. Refresh Git and open search results on content events while preserving drafts, queries, selection and focus. |
 | Themes and menus | Restore each preview pane's document theme after visiting tools. Escape closes the active language picker before its parent settings menu. |
@@ -69,14 +73,14 @@ Regression checks exercise delayed pane loads, repeated Back/Forward, reversed r
 
 | Task | Guide |
 | --- | --- |
-| Add, rename or move a page | [Organize content](contents/md/editor.md#organize-content) |
-| Set the site title or define the page tree in source | [Manifest](contents/md/manifest.md) |
-| Embed a file from the workspace | [File embeds](contents/md/embeds.md) |
-| Open a record board and edit its schema | [Structured records](contents/md/subformats.md) |
-| Save or restore a checkpoint | [History](contents/md/workspaces.md#history) |
-| Connect a content service | [Plugins](contents/md/plugins.md) |
+| Add, rename or move a page | [Organize content](dooc-docs/contents/md/editor.md#organize-content) |
+| Set the site title or define the page tree in source | [Manifest](dooc-docs/contents/md/manifest.md) |
+| Embed a file from the workspace | [File embeds](dooc-docs/contents/md/embeds.md) |
+| Open a record board and edit its schema | [Structured records](dooc-docs/contents/md/subformats.md) |
+| Save or restore a checkpoint | [History](dooc-docs/contents/md/workspaces.md#history) |
+| Connect a content service | [Plugins](dooc-docs/contents/md/plugins.md) |
 
-Return to [Screen layout](contents/md/ux-layout.md) for the whole screen, or continue to [Editor header](contents/md/ux-header.md) for the editing controls.
+Return to [Screen layout](dooc-docs/contents/md/ux-layout.md) for the whole screen, or continue to [Editor header](dooc-docs/contents/md/ux-header.md) for the editing controls.
 
 ## Document tree disclosure
 

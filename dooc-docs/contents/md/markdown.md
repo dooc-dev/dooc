@@ -1,23 +1,23 @@
 A page is a Markdown file. dooc accepts a fixed subset of Markdown and reports anything else as an error instead of dropping it.
 
-A page has no front matter: a leading `---` block is an error. Its title and its position in the tree are set in [dooc.yaml](contents/md/manifest.md), and a translated page takes its language from its `locales/<language>/` path.
+A page has no front matter: a leading `---` block is an error. Its title and its position in the tree are set in [dooc.yaml](dooc-docs/contents/md/manifest.md), and a translated page takes its language from its `locales/<language>/` path.
 
 ## Choose the right source
 
 | Content | Use | Guide |
 | --- | --- | --- |
 | Explanation and navigation | Markdown pages | This page |
-| Relationships and reusable blocks | Graph, schema, term and callout blocks | [Diagrams and blocks](contents/md/blocks.md) |
-| Code, data and existing files | File embeds | [File embeds](contents/md/embeds.md) |
-| Images, HTML and other visual media | Media assets | [Images, video and HTML](contents/md/media.md) |
-| A repeatable set of fields | Schema-backed records | [Structured records](contents/md/subformats.md) |
-| Alternative language or appearance | Locale and theme files | [Themes and languages](contents/md/variants.md) |
+| Relationships and reusable blocks | Graph, schema, term and callout blocks | [Diagrams and blocks](dooc-docs/contents/md/blocks.md) |
+| Code, data and existing files | File embeds | [File embeds](dooc-docs/contents/md/embeds.md) |
+| Images, HTML and other visual media | Media assets | [Images, video and HTML](dooc-docs/contents/md/media.md) |
+| A repeatable set of fields | Schema-backed records | [Structured records](dooc-docs/contents/md/subformats.md) |
+| Alternative language or appearance | Locale and theme files | [Themes and languages](dooc-docs/contents/md/variants.md) |
 
 ## Text
 
 Larger headings have more space above them, and top-level (`#`) headings have a vertical bar. Each heading's arrow folds or expands its section, including its lower-level headings; the link button copies the section URL. Folding changes only the view, not the Markdown source.
 
-Paragraphs take **bold**, *emphasis*, `inline code`, and [links](contents/md/index.md).
+Paragraphs take **bold**, *emphasis*, `inline code`, and [links](dooc-docs/contents/md/index.md).
 
 > A quote keeps its own block, including **inline** formatting.
 
@@ -36,11 +36,11 @@ Paragraphs take **bold**, *emphasis*, `inline code`, and [links](contents/md/ind
 
 | Target   | Syntax                                               | Result                                             |
 | -------- | ---------------------------------------------------- | -------------------------------------------------- |
-| Page     | `[Blocks](contents/md/blocks.md)`                    | [Blocks](contents/md/blocks.md)                    |
-| Heading  | `[Text](contents/md/markdown.md#text)`               | [Text](contents/md/markdown.md#text)               |
-| Figure   | `[the workflow](contents/svg/workflow.svg)`          | [the workflow](contents/svg/workflow.svg)          |
-| Term     | `[workspace](contents/termth/workspace.termth)`      | [workspace](contents/termth/workspace.termth)      |
-| Record   | `[a feature](contents/feature/mcp-subformat-tools.feature)` | [a feature](contents/feature/mcp-subformat-tools.feature) |
+| Page     | `[Blocks](contents/md/blocks.md)`                    | [Blocks](dooc-docs/contents/md/blocks.md)                    |
+| Heading  | `[Text](contents/md/markdown.md#text)`               | [Text](dooc-docs/contents/md/markdown.md#text)               |
+| Figure   | `[the workflow](contents/svg/workflow.svg)`          | [the workflow](dooc-docs/contents/svg/workflow.svg)          |
+| Term     | `[workspace](contents/termth/workspace.termth)`      | [workspace](dooc-docs/contents/termth/workspace.termth)      |
+| Record   | `[a feature](contents/feature/mcp-subformat-tools.feature)` | [a feature](dooc-docs/contents/feature/mcp-subformat-tools.feature) |
 | External | `[example](https://example.org/)`                    | [example](https://example.org/)                    |
 
 Local paths are relative to `dooc.yaml`, never to the current page. Query strings are not allowed on local paths.
@@ -58,7 +58,7 @@ const formats = ["Markdown", "HTML", "SVG"];
 + new line
 ```
 
-The labels `callouth`, `graphth`, `schemath`, `termth`, `mermaid`, `csv`, and `tsv` render as [blocks](contents/md/blocks.md) and must sit at the top level of the page.
+The labels `callouth`, `graphth`, `schemath`, `termth`, `mermaid`, `csv`, and `tsv` render as [blocks](dooc-docs/contents/md/blocks.md) and must sit at the top level of the page.
 
 ## Not accepted
 

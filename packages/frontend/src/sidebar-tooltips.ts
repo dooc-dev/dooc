@@ -6,6 +6,8 @@ export function mountSidebarTooltips(): void {
     tip.id = "sidebar-tooltip";
     tip.popover = "manual";
     tip.setAttribute("role", "tooltip");
+    const content = document.createElement("span");
+    tip.append(content);
     sidebar.append(tip);
 
     const collapsed = () => document.body.classList.contains("sidebar-closed");
@@ -16,18 +18,13 @@ export function mountSidebarTooltips(): void {
         return row
             ? row.querySelector(":scope > a, :scope > .nav-create")
             : target.closest(
-                  "#sidebar-toggle, .workspace-location, .version-select > input[aria-expanded=false]",
+                  "#sidebar-toggle, #sidebar-display > .pbtn, #continuous-reading, .workspace-location, .version-select > input[aria-expanded=false]",
               );
     };
     let active: HTMLElement | null = null;
     let title: string | null = null;
     let description: string | null = null;
-    let touch: Touch | undefined;
-    let held = false;
-    let timer: number | undefined;
     const hide = () => {
-        clearTimeout(timer);
-        touch = undefined;
         if (!active) return;
         size.disconnect();
         changes.disconnect();
@@ -41,14 +38,16 @@ export function mountSidebarTooltips(): void {
         if (!active) return;
         if (!collapsed() || !active.isConnected || !active.getClientRects().length) return hide();
         const row = (active.closest(".nav-row") ?? active).getBoundingClientRect();
-        tip.style.setProperty("--tip-left", `${sidebar.getBoundingClientRect().right + 6}px`);
-        const top = row.top + (row.height - tip.offsetHeight) / 2;
-        tip.style.top = `${Math.max(4, Math.min(top, innerHeight - tip.offsetHeight - 4))}px`;
+        tip.style.setProperty("--tip-left", `${sidebar.getBoundingClientRect().right + 8}px`);
+        const center = row.top + row.height / 2;
+        const height = tip.getBoundingClientRect().height;
+        const top = Math.max(4, Math.min(center - height / 2, innerHeight - height - 4));
+        tip.style.top = `${top}px`;
+        tip.style.setProperty("--tip-anchor-y", `${center - top}px`);
     };
     const size = new ResizeObserver(position);
     const changes = new MutationObserver(hide);
     const show = (item: HTMLElement) => {
-        clearTimeout(timer);
         if (!item.isConnected || !collapsed() || item.matches("input[aria-expanded=true]"))
             return hide();
         if (active === item) return;
@@ -64,11 +63,12 @@ export function mountSidebarTooltips(): void {
         item.removeAttribute("title");
         description = item.getAttribute("aria-describedby");
         item.setAttribute("aria-describedby", [description, tip.id].filter(Boolean).join(" "));
-        tip.textContent = text;
+        content.textContent = text;
         tip.showPopover();
         position();
         size.observe(sidebar);
         size.observe(item);
+        size.observe(tip);
         changes.observe(item, {
             attributeFilter: ["title"],
             childList: true,
@@ -80,27 +80,14 @@ export function mountSidebarTooltips(): void {
     };
 
     sidebar.addEventListener("pointerover", (event) => {
-        if (event.pointerType === "touch" || event.buttons || touch) return;
-        if (event.target === tip) clearTimeout(timer);
+        if (event.pointerType === "touch" || event.buttons) return hide();
         const item = itemAt(event.target);
         if (item) show(item);
     });
     sidebar.addEventListener("pointerout", (event) => {
-        if (!active || touch || event.pointerType === "touch") return;
-        if (event.relatedTarget === tip || itemAt(event.relatedTarget) === active) return;
-        clearTimeout(timer);
-        if (!active.matches(":focus-visible")) timer = window.setTimeout(hide, 150);
+        if (active && itemAt(event.relatedTarget) !== active) hide();
     });
-    sidebar.addEventListener("focusin", (event) => {
-        if (touch || !(event.target instanceof Element) || !event.target.matches(":focus-visible"))
-            return;
-        const item = itemAt(event.target);
-        if (item) show(item);
-        else hide();
-    });
-    sidebar.addEventListener("focusout", (event) => {
-        if (active && itemAt(event.target) === active) hide();
-    });
+    sidebar.addEventListener("pointercancel", hide);
     document.addEventListener("keydown", (event) => {
         if (event.key === "Escape") hide();
     });
@@ -108,49 +95,4 @@ export function mountSidebarTooltips(): void {
     sidebar.querySelector("#sidebar-content")?.addEventListener("scroll", hide, true);
     window.addEventListener("blur", hide);
     window.addEventListener("resize", hide);
-
-    document.addEventListener(
-        "touchstart",
-        (event) => {
-            hide();
-            held = false;
-            const item = itemAt(event.target);
-            if (!item || event.touches.length !== 1) return;
-            touch = event.touches[0];
-            timer = window.setTimeout(() => {
-                show(item);
-                held = active === item;
-            }, 350);
-        },
-        { passive: true },
-    );
-    sidebar.addEventListener(
-        "touchmove",
-        (event) => {
-            const point = event.touches[0];
-            if (
-                touch &&
-                point &&
-                Math.hypot(point.clientX - touch.clientX, point.clientY - touch.clientY) > 10
-            )
-                hide();
-        },
-        { passive: true },
-    );
-    sidebar.addEventListener(
-        "touchend",
-        (event) => {
-            if (!touch && !held) return;
-            clearTimeout(timer);
-            // A refresh or scroll can dismiss the title before the held finger lifts.
-            if (held) event.preventDefault();
-            held = false;
-            touch = undefined;
-        },
-        { passive: false },
-    );
-    sidebar.addEventListener("touchcancel", hide);
-    sidebar.addEventListener("contextmenu", (event) => {
-        if (touch) event.preventDefault();
-    });
 }

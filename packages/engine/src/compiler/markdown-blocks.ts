@@ -79,13 +79,18 @@ export const markdownBlocks = (
                         try {
                             const { file, range, tableMode, kind, embed, recursive } =
                                 parseFileEmbed(image.url, settings);
-                            if (kind === "toc") {
-                                add({
-                                    type: "pageContents",
-                                    file,
-                                    recursive: recursive ?? true,
-                                    title: image.alt || undefined,
-                                });
+                            if (kind === "toc" || kind === "link-graph") {
+                                const title = image.alt || undefined;
+                                add(
+                                    kind === "toc"
+                                        ? {
+                                              type: "pageContents",
+                                              file,
+                                              recursive: recursive ?? true,
+                                              title,
+                                          }
+                                        : { type: "linkGraph", file, title },
+                                );
                                 if (topLevel)
                                     lines[lines.length - 1] = image.position?.start.line ?? 1;
                                 continue;

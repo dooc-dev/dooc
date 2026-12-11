@@ -44,7 +44,7 @@ A GitHub Actions workflow built on the script. It checks the document, validates
 | `dooc check`      | Pages, local links and embeds          | A page does not compile or a local reference is broken |
 | `records.mjs`     | `ext`, `format`, `schema` of each type | A record does not match its schema          |
 | `jq` filter       | Record data                            | Never; it selects what to deploy            |
-| `dooc build`      | The whole workspace                    | Compilation or a remote embed download fails |
+| `dooc reader embed`      | The whole workspace                    | Compilation or a remote embed download fails |
 | `deploy` matrix   | One selected record per job            | The illustrative command fails                   |
 
 `dooc check` runs offline and reports remote content as unchecked. The HTML build downloads embedded URLs by default; ordinary links stay links. See [release and recovery](contents/md/releases.md) for network mode and download limits.
@@ -69,6 +69,6 @@ With this repository's dependencies installed, run from the repository root:
 node sample/dooc-sample-saas/contents/mjs/records.mjs sample/dooc-sample-saas/dooc.yaml
 ```
 
-A copied standalone workspace needs `ajv`, `ajv-formats`, `smol-toml` and `yaml` installed to run this illustrative script. Normal `dooc reader run node --client --server`, `dooc check` and `dooc build` commands do not need these extra script dependencies installed in the workspace.
+A copied standalone workspace needs `ajv`, `ajv-formats`, `smol-toml` and `yaml` installed to run this illustrative script. Normal `dooc reader run`, `dooc check` and `dooc reader embed` commands do not need these extra script dependencies installed in the workspace.
 
 The workflow is stored under `contents/yaml/` as a document asset and does not run automatically. Its deploy job only prints the proposed image and replica count. Real deployment requires explicit environment selection and a rollout implementation; the inventory includes production, staging and on-premise workloads.

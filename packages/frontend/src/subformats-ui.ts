@@ -21,7 +21,7 @@ import {
     subformatSourcePath,
     validateSubformatOptions,
 } from "../../engine/src/core/subformats.js";
-import { clientPath } from "../../workspace/src/client-path.js";
+import { applicationHref, clientPath, workspacePage } from "../../workspace/src/client-path.js";
 import {
     workspaceConnection,
     workspaceFetch,
@@ -207,10 +207,10 @@ export const mountSubformatPageActions = (): void => {
                     name: name.value.trim(),
                     sourceFile: source,
                 });
-                if (workspaceId() === workspace && link.pathname === location.pathname) {
+                if (workspaceId() === workspace && link.pathname === workspacePage().pathname) {
                     const href = new URL(link.href);
                     href.pathname = clientPath(data.path);
-                    history.replaceState(null, "", href);
+                    history.replaceState(null, "", applicationHref(href));
                 }
             }
         } catch (error) {
@@ -723,8 +723,28 @@ export const restoreSubformatViews = (previous: Element, next: Element): void =>
     }
 };
 
+const fieldValueHtml = (value: unknown): string =>
+    escapeHtml(typeof value === "object" ? JSON.stringify(value, null, 2) : String(value));
+
 const fieldHtml = (title: string, value: unknown): string =>
-    `<div><dt>${escapeHtml(title)}</dt><dd>${escapeHtml(typeof value === "object" ? JSON.stringify(value, null, 2) : String(value))}</dd></div>`;
+    `<div><dt>${escapeHtml(title)}</dt><dd>${fieldValueHtml(value)}</dd></div>`;
+
+const recordLink = (file: string, published: boolean): string => {
+    const current = workspacePage();
+    const route = `/_files/file/${encodeURIComponent(file)}`;
+    if (published) {
+        const base = document.body.dataset.sourceBase;
+        if (base && /^https?:\/\//i.test(base)) return subformatSourcePath(file, base);
+        current.hash = route;
+        return current.href;
+    }
+    const url = new URL(clientPath(route), current);
+    for (const key of ["lang", "version", "manifest"]) {
+        const value = current.searchParams.get(key);
+        if (value !== null) url.searchParams.set(key, value);
+    }
+    return applicationHref(url);
+};
 
 const openRecord = async (
     state: State,
@@ -772,7 +792,9 @@ const render = (
     state.stopDrag?.();
     const embedded = root.hasAttribute("data-subformat-embed");
     const options: SubformatEmbedOptions = JSON.parse(root.dataset.subformatEmbedOptions ?? "{}");
-    const scrollLeft = board.querySelector(".subformat-columns")?.scrollLeft ?? 0;
+    const scrollLeft = embedded
+        ? board.scrollLeft
+        : (board.querySelector(".subformat-columns")?.scrollLeft ?? 0);
     const published = !!document.querySelector("template[data-route]");
     const enums = collection.fields.filter((field) => field.enum?.length);
     const view = state.views.get(collection.ext) ?? {
@@ -818,6 +840,8 @@ const render = (
                 .map((field) => field.name),
         );
     const displayFields = orderedFields.filter((field) => !hiddenFields.has(field.name));
+    const recordList = view.view === "list" && !collection.resource;
+    const listFields = displayFields.filter((field) => field.name !== titleField);
     const filters = state.filters.get(collection.ext) ?? [];
     const descending = view.sort_order === "desc";
     const filteredRecords = sortSubformatRecords(
@@ -1843,11 +1867,29 @@ const render = (
         column.setAttribute("aria-label", label);
         if ((!embedded || grouping) && view.view !== "list")
             column.innerHTML = `<h2>${escapeHtml(label)} <span class="subformat-count">${countHtml(matches)}</span></h2>`;
-        const cards = document.createElement("div");
+        const cards: HTMLElement = document.createElement(recordList ? "table" : "div");
         cards.className = "subformat-cards";
+        if (cards instanceof HTMLTableElement) {
+            cards.classList.add("subformat-list-table");
+            cards.setAttribute("aria-label", collection.ext);
+            const title = collection.fields.find((field) => field.name === titleField);
+            const headers = [
+                title?.title ?? t("File name"),
+                ...listFields.map((field) => field.title),
+                t("Actions"),
+            ];
+            cards.createTHead().insertRow().innerHTML = headers
+                .map((label) => `<th scope="col">${escapeHtml(label)}</th>`)
+                .join("");
+            if (!embedded) {
+                columns.tabIndex = 0;
+                columns.setAttribute("role", "region");
+                columns.setAttribute("aria-label", label);
+            }
+        }
         if (view.view === "grid" || view.view === "expand")
             cards.style.setProperty("--format-columns", String(view.columns ?? 3));
-        if (view.view === "list") cards.setAttribute("role", "list");
+        if (view.view === "list" && !recordList) cards.setAttribute("role", "list");
         column.append(cards);
         dropAreas.set(value, cards);
         if (writable && value !== undefined) {
@@ -1867,13 +1909,13 @@ const render = (
         }
         for (const record of matches) {
             const recordKey = collection.resource ? JSON.stringify(record.data) : record.file;
-            const card = document.createElement("article");
+            const card: HTMLElement = document.createElement(recordList ? "tbody" : "article");
             card.className = "subformat-card";
             const gallery = collection.resource && view.view !== "list";
             if (gallery) card.classList.add("format-card");
             if (view.view === "list") {
                 card.classList.add("subformat-list-record");
-                card.setAttribute("role", "listitem");
+                if (!recordList) card.setAttribute("role", "listitem");
             }
             card.dataset.recordFile = record.file;
             if (record.change) card.dataset.recordChange = record.change;
@@ -1910,17 +1952,23 @@ const render = (
                           .filter((field) => typeof record.data[field.name] !== "object")
                           .sort((a, b) => Number(!!b.format) - Number(!!a.format))
                           .slice(0, 3);
-            const summaryBody = gallery
-                ? ""
-                : `<dl class="subformat-card-meta">${summary.map((field) => fieldHtml(field.title, record.data[field.name])).join("")}</dl>`;
-            const summaryHtml =
+            const detailFieldsHtml = `<dl>${fields
+                .filter((field) => !pulldowns.includes(field))
+                .map((field) => fieldHtml(field.title, record.data[field.name]))
+                .join("")}</dl>`;
+            const viewerBody = recordList
+                ? detailFieldsHtml
+                : gallery
+                  ? ""
+                  : `<dl class="subformat-card-meta">${summary.map((field) => fieldHtml(field.title, record.data[field.name])).join("")}</dl>`;
+            const viewerHtml =
                 !collection.resource && !published
                     ? fileViewHtml(
                           { file: record.file, source: record.content, record: true },
-                          summaryBody,
+                          viewerBody,
                           document.body.hasAttribute("data-minimum"),
                       )
-                    : summaryBody;
+                    : viewerBody;
             const expanded = state.expanded.has(recordKey) && (!gallery || fields.length > 0);
             const detailsId = `subformat-${state.id}-details-${encodeURIComponent(recordKey)}`;
             const references = record.references ?? [];
@@ -1931,14 +1979,25 @@ const render = (
                         `<li><a href="${escapeHtml(href ? `${published ? "#" : ""}${href}` : `/_files/file/${encodeURIComponent(file)}#L${line}`)}" data-resource-source="${escapeHtml(file)}" data-resource-line="${line}" draggable="false"><span>${escapeHtml(file)}</span><span>L${line}</span></a></li>`,
                 )
                 .join("");
-            const sourcePath = subformatSourcePath(record.file, document.body.dataset.sourceBase);
-            card.innerHTML = `<div class="subformat-card-tools"><span class="subformat-card-file">${escapeHtml(record.file.split("/").at(-1) ?? record.file)}</span><button type="button" class="subformat-card-toggle" aria-expanded="${expanded}" aria-controls="${detailsId}" aria-label="${t(expanded ? "Collapse card" : "Expand card")}"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button><button type="button" class="subformat-card-references" popovertarget="${referencesId}" aria-label="${escapeHtml(`${t("references")}: ${references.length}`)}"${references.length ? "" : " disabled"}><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 2h8l4 4v12H4zM12 2v4h4M7 10h6M7 13h6"/></svg>${references.length}</button><button type="button" class="subformat-card-copy" aria-label="${t("Copy path")}"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="m8 12 4-4m-5 2L5 12a3 3 0 0 0 4 4l2-2m-2-8 2-2a3 3 0 0 1 4 4l-2 2"/></svg>${CHECK_ICON}</button></div><div id="${referencesId}" class="subformat-reference-list" popover="auto" aria-label="${t("references")}"><ul>${links}</ul></div><h3><button type="button" class="subformat-card-open"${state.openSource ? "" : ' aria-haspopup="dialog"'}>${escapeHtml(title)}</button></h3>${summaryHtml}<div class="subformat-card-details" id="${detailsId}"${expanded ? "" : " hidden"}><dl>${fields
-                .filter((field) => !pulldowns.includes(field))
-                .map((field) => fieldHtml(field.title, record.data[field.name]))
-                .join("")}</dl></div>`;
+            const actions = `<div class="subformat-card-tools"><span class="subformat-card-file">${escapeHtml(record.file.split("/").at(-1) ?? record.file)}</span><button type="button" class="subformat-card-toggle" aria-expanded="${expanded}" aria-controls="${detailsId}" aria-label="${t(expanded ? "Collapse card" : "Expand card")}"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button><button type="button" class="subformat-card-references" popovertarget="${referencesId}" aria-label="${escapeHtml(`${t("references")}: ${references.length}`)}"${references.length ? "" : " disabled"}><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 2h8l4 4v12H4zM12 2v4h4M7 10h6M7 13h6"/></svg>${references.length}</button><button type="button" class="subformat-card-copy" aria-label="${t(collection.resource ? "Copy path" : "Copy link")}"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="m8 12 4-4m-5 2L5 12a3 3 0 0 0 4 4l2-2m-2-8 2-2a3 3 0 0 1 4 4l-2 2"/></svg>${CHECK_ICON}</button></div><div id="${referencesId}" class="subformat-reference-list" popover="auto" aria-label="${t("references")}"><ul>${links}</ul></div>`;
+            const open = `<button type="button" class="subformat-card-open"${state.openSource ? "" : ' aria-haspopup="dialog"'}>${escapeHtml(title)}</button>`;
+            const detailHtml = `<div class="subformat-card-details" id="${detailsId}"${expanded ? "" : " hidden"}>${recordList ? viewerHtml : detailFieldsHtml}</div>`;
+            if (recordList) {
+                const cells = listFields
+                    .map(({ name }) => {
+                        const value = Object.hasOwn(record.data, name)
+                            ? fieldValueHtml(record.data[name])
+                            : "";
+                        return `<td class="subformat-list-value"><span>${value}</span></td>`;
+                    })
+                    .join("");
+                card.innerHTML = `<tr><th scope="row">${open}</th>${cells}<td>${actions}</td></tr><tr class="subformat-list-expanded"><td colspan="${listFields.length + 2}">${detailHtml}</td></tr>`;
+            } else {
+                card.innerHTML = `${actions}<h3>${open}</h3>${viewerHtml}${detailHtml}`;
+            }
             const copy = card.querySelector(".subformat-card-copy") as HTMLButtonElement;
             const tools = card.querySelector(".subformat-card-tools") as HTMLElement;
-            let heading = card.querySelector("h3") as HTMLElement;
+            let heading = card.querySelector("h3, th[scope=row]") as HTMLElement;
             if (gallery) {
                 const header = document.createElement("header");
                 header.className = "format-card-header";
@@ -1981,6 +2040,9 @@ const render = (
                             expand.dataset.resourceExpand = source.id;
                             expand.setAttribute("aria-controls", source.id);
                         }
+                        actions
+                            .querySelector("[data-resource-open-tab]")
+                            ?.setAttribute("aria-controls", source.id);
                         tools.append(...actions.children);
                         actions.remove();
                     }
@@ -2006,12 +2068,28 @@ const render = (
                     ),
                 );
             copy.addEventListener("click", async () => {
+                const label = t(collection.resource ? "Copy path" : "Copy link");
+                const value = collection.resource
+                    ? subformatSourcePath(record.file, document.body.dataset.sourceBase)
+                    : recordLink(record.file, published);
                 try {
-                    await navigator.clipboard.writeText(sourcePath);
+                    await navigator.clipboard.writeText(value);
                     copy.dataset.copied = "true";
-                    setTimeout(() => delete copy.dataset.copied, 1500);
+                    copy.setAttribute("aria-label", t("Copied"));
+                    setTimeout(() => {
+                        delete copy.dataset.copied;
+                        copy.setAttribute("aria-label", label);
+                    }, 1500);
                 } catch {
-                    showSubformatError(new Error(t("Copy failed")));
+                    const input = document.createElement("input");
+                    input.className = "subformat-copy-value";
+                    input.readOnly = true;
+                    input.value = value;
+                    input.setAttribute("aria-label", label);
+                    const dismissed = showDialog(label, input, [{ value: "", label: t("Close") }]);
+                    input.focus();
+                    input.select();
+                    await dismissed;
                 }
             });
             const referenceList = card.querySelector<HTMLElement>(
@@ -2039,14 +2117,18 @@ const render = (
             const details = card.querySelector<HTMLElement>(
                 ".subformat-card-details",
             ) as HTMLElement;
-            const meta = card.querySelector<HTMLElement>(".subformat-card-meta");
-            if (view.view === "list" && meta) {
+            const meta = recordList
+                ? null
+                : card.querySelector<HTMLElement>(".subformat-card-meta");
+            if (view.view === "list") {
                 const file = card.querySelector(".subformat-card-file") as HTMLElement;
                 file.textContent = record.file;
                 details.prepend(file);
-                meta.tabIndex = 0;
-                meta.setAttribute("role", "region");
-                meta.setAttribute("aria-label", `${t("Parameters")}: ${title}`);
+                if (meta) {
+                    meta.tabIndex = 0;
+                    meta.setAttribute("role", "region");
+                    meta.setAttribute("aria-label", `${t("Parameters")}: ${title}`);
+                }
             }
             if (meta) meta.hidden = expanded;
             const toggle = card.querySelector<HTMLButtonElement>(
@@ -2215,6 +2297,11 @@ const render = (
         }
         columns.append(column);
     }
-    if (embedded && !records.length) columns.innerHTML = `<p>${t("No results")}</p>`;
-    columns.scrollLeft = scrollLeft;
+    if (embedded && !records.length) {
+        if (!recordList) columns.replaceChildren();
+        const message = document.createElement("p");
+        message.textContent = t("No results");
+        columns.append(message);
+    }
+    (embedded ? board : columns).scrollLeft = scrollLeft;
 };

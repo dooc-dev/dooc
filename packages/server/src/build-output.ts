@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import {
+    linkSync,
     lstatSync,
     mkdirSync,
     mkdtempSync,
@@ -25,10 +27,19 @@ export const outputFile = (root: string, format: "html" | "zip", directory?: str
         format === "html" ? "index.html" : "bundle.zip",
     );
 
+/** Keep relative imports together under a URL that changes when any file in the group changes. */
+export const assetDirectory = (files: ReadonlyMap<string, Buffer>): string => {
+    const digest = createHash("sha256");
+    for (const [name, data] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+        digest.update(`${name}\0${data.length}\0`).update(data);
+    return `dooc-assets/${digest.digest("hex")}`;
+};
+
 /** Publish immutable assets first, then atomically switch the entry point. */
 export const writeBuildOutput = (
     path: string,
     bundle: { data: string | Buffer; files?: ReadonlyMap<string, Buffer> },
+    { exclusive = false } = {},
 ): void => {
     const directory = dirname(path);
     for (const [name] of bundle.files ?? [])
@@ -67,7 +78,8 @@ export const writeBuildOutput = (
             mkdirSync(dirname(target), { recursive: true });
             renameSync(join(stage, name), target);
         }
-        renameSync(join(stage, "artifact"), path);
+        if (exclusive) linkSync(join(stage, "artifact"), path);
+        else renameSync(join(stage, "artifact"), path);
     } finally {
         rmSync(stage, { recursive: true, force: true });
     }

@@ -29,7 +29,8 @@ export const loggedWorkspaceOps = <Session>(ops: WorkspaceOps<Session>): Workspa
     Object.fromEntries(
         Object.entries(ops).map(([name, operation]) => [
             name,
-            async (input: Record<string, unknown>, session: Session) => {
+            async (...args: Parameters<typeof operation>) => {
+                const [input] = args;
                 const action = typeof input.action === "string" ? input.action : "";
                 const visible =
                     ["files", "git", "history", "workspaces"].includes(name) &&
@@ -45,7 +46,7 @@ export const loggedWorkspaceOps = <Session>(ops: WorkspaceOps<Session>): Workspa
                         "contribute",
                     ].includes(action);
                 try {
-                    const result = await operation(input, session);
+                    const result = await operation(...args);
                     if (name === "http" && result && typeof result === "object") {
                         const status = (result as { status?: unknown }).status;
                         if (typeof status === "number")

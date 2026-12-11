@@ -11,7 +11,7 @@ const mountLink = (link: HTMLAnchorElement) => {
 };
 
 export const mountClientHtml = (html: string): string => {
-    if (!globalThis.__doocClientBase) return html;
+    if (!globalThis.__doocClientBase && !globalThis.__doocClientAssets) return html;
     const doc = new DOMParser().parseFromString(html, "text/html");
     for (const node of doc.querySelectorAll<HTMLElement>("[src], [href], [data-src]")) {
         for (const name of ["src", "href", "data-src"]) {

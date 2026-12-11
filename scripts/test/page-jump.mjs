@@ -140,6 +140,7 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
     );
     await move("ArrowLeft", "Home");
     await page.locator("#sidebar-toggle").click();
+    await page.locator("body:not(.sidebar-closed)").waitFor();
     await pane.locator("article p").first().click();
     await pane.evaluate((element) => {
         element.scrollTop = 0;

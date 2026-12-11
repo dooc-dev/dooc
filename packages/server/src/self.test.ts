@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { handbookSources } from "./handbook-sources.js";
 import { prepareSelfDocs, selfUpdate } from "./self.js";
 
 const assets = vi.hoisted(() => ({ standalone: true, prebuilt: false }));
@@ -98,7 +99,7 @@ const archive = (files: Record<string, string> = {}) =>
     zipSync(
         Object.fromEntries(
             Object.entries({
-                "dooc-main/dooc-docs/dooc.yaml": "docs: [guide]\n",
+                "dooc-main/dooc.yaml": "docs: [guide]\n",
                 "dooc-main/dooc-docs/contents/md/guide.md": "# Downloaded docs\n",
                 ...files,
             }).map(([name, content]) => [name, strToU8(content)]),
@@ -110,9 +111,9 @@ it("downloads only documentation into a disposable reader root without requiring
         new Response(
             archive({
                 "dooc-main/package.json": "{}",
-                "dooc-main/dooc-docs/.dooc/private": "Do not copy hidden files",
-                "dooc-main/dooc-docs/themes/dark/icon.svg": "dark",
-                "dooc-main/dooc-docs/themes/light/icon.svg": "light",
+                "dooc-main/dooc-docs/contents/.dooc/private": "Do not copy hidden files",
+                "dooc-main/themes/dark/icon.svg": "dark",
+                "dooc-main/themes/light/icon.svg": "light",
             }),
         ),
     );
@@ -126,13 +127,13 @@ it("downloads only documentation into a disposable reader root without requiring
             { signal: expect.any(AbortSignal) },
         );
         expect(fs.readFileSync(join(docs.root, "dooc.yaml"), "utf8")).toBe("docs: [guide]\n");
-        expect(fs.readFileSync(join(docs.root, "contents/md/guide.md"), "utf8")).toBe(
+        expect(fs.readFileSync(join(docs.root, "dooc-docs/contents/md/guide.md"), "utf8")).toBe(
             "# Downloaded docs\n",
         );
         expect(fs.readFileSync(join(docs.root, "themes/dark/icon.svg"), "utf8")).toBe("dark");
         expect(fs.readFileSync(join(docs.root, "themes/light/icon.svg"), "utf8")).toBe("light");
         expect(fs.existsSync(join(docs.root, "package.json"))).toBe(false);
-        expect(fs.existsSync(join(docs.root, ".dooc"))).toBe(false);
+        expect(fs.existsSync(join(docs.root, "dooc-docs/contents/.dooc"))).toBe(false);
         expect(execFileSync).not.toHaveBeenCalled();
     } finally {
         docs.dispose();
@@ -140,11 +141,11 @@ it("downloads only documentation into a disposable reader root without requiring
     expect(fs.existsSync(docs.root)).toBe(false);
 });
 
-it("opens the tracked documentation subtree without local study or report artifacts", async () => {
+it("opens the tracked handbook sources without local study or report artifacts", async () => {
     const { execFileSync: git } =
         await vi.importActual<typeof import("node:child_process")>("node:child_process");
     const repository = fileURLToPath(new URL("../../../", import.meta.url));
-    const files = git("git", ["ls-files", "-z", "--", "dooc-docs"], {
+    const files = git("git", ["ls-files", "-z", "--", ...handbookSources], {
         cwd: repository,
         encoding: "utf8",
     })
@@ -172,9 +173,11 @@ it("opens the tracked documentation subtree without local study or report artifa
         const { checkSite } = await import("../../engine/src/compiler/check.js");
         const report = checkSite(docs.root, { only: ["render"] });
         expect(report.diagnostics.filter((item) => item.severity === "error")).toEqual([]);
-        expect(fs.existsSync(join(docs.root, "contents/md/install.md"))).toBe(true);
-        expect(fs.existsSync(join(docs.root, "contents/html/theme-variants.html"))).toBe(false);
-        expect(fs.existsSync(join(docs.root, "contents/md/progress.md"))).toBe(false);
+        expect(fs.existsSync(join(docs.root, "dooc-docs/contents/md/install.md"))).toBe(true);
+        expect(fs.existsSync(join(docs.root, "dooc-docs/contents/html/theme-variants.html"))).toBe(
+            false,
+        );
+        expect(fs.existsSync(join(docs.root, "dooc-docs/contents/md/progress.md"))).toBe(false);
         expect(execFileSync).not.toHaveBeenCalled();
     } finally {
         docs.dispose();
@@ -197,7 +200,7 @@ it.each([
         vi
             .fn()
             .mockResolvedValue(
-                new Response(archive({ [`dooc-main/dooc-docs/${path}`]: "unsafe" })),
+                new Response(archive({ [`dooc-main/dooc-docs/contents/${path}`]: "unsafe" })),
             ),
     );
     await expect(prepareSelfDocs()).rejects.toThrow("Invalid documentation path");
@@ -214,11 +217,11 @@ it.each([
     [
         "missing docs",
         () => new Response(zipSync({ "dooc-main/package.json": strToU8("{}") })),
-        "does not contain dooc-docs/dooc.yaml",
+        "does not contain a root dooc.yaml",
     ],
     [
         "duplicate path",
-        () => new Response(archive({ "dooc-main/dooc-docs/DOOC.yaml": "duplicate" })),
+        () => new Response(archive({ "dooc-main/DOOC.yaml": "duplicate" })),
         "Duplicate documentation path",
     ],
     [
@@ -276,7 +279,7 @@ it("bounds expanded bytes before decompressing archive entries", async () => {
 
 it("rejects stored entries that understate their extracted size", async () => {
     const bytes = Buffer.from(
-        zipSync({ "dooc-main/dooc-docs/dooc.yaml": strToU8("docs: []\n") }, { level: 0 }),
+        zipSync({ "dooc-main/dooc.yaml": strToU8("docs: []\n") }, { level: 0 }),
     );
     const header = bytes.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
     bytes.writeUInt32LE(0, header + 24);

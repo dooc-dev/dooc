@@ -72,9 +72,13 @@ cp "$DOOC_TEST_RELEASES/\${url##*/}" "$dest"
                 ...env,
             },
         });
-    let result = install();
+    let result = install({ DOOC_VERSION: undefined });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(execFileSync(join(installDir, "dooc"), { encoding: "utf8" }), "fixture\n");
+    assert.match(
+        readFileSync(join(root, "downloads"), "utf8"),
+        /dooc-dev\/dooc\/releases\/latest\/download\/dooc-linux-x64\.tar\.gz/,
+    );
     result = install({ DOOC_VERSION: "1.2.3" });
     assert.equal(result.status, 0, result.stderr);
     assert.match(

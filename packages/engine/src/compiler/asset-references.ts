@@ -2,6 +2,26 @@ import { type DefaultTreeAdapterTypes as Html, parseFragment } from "parse5";
 import postcss from "postcss";
 import valueParser from "postcss-value-parser";
 
+export const assetTypes: Record<string, string> = {
+    html: "text/html",
+    htm: "text/html",
+    css: "text/css",
+    svg: "image/svg+xml",
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    gif: "image/gif",
+    webp: "image/webp",
+    mp4: "video/mp4",
+    webm: "video/webm",
+    pdf: "application/pdf",
+    dxf: "image/vnd.dxf",
+    woff: "font/woff",
+    woff2: "font/woff2",
+    ttf: "font/ttf",
+    otf: "font/otf",
+    json: "application/json",
+};
 type Replace = (url: string, embedded: boolean) => string;
 
 const cssReferences = (source: string, replace: Replace): string => {
@@ -108,3 +128,33 @@ export const assetReferences = (source: string, extension: string, replace: Repl
         source = source.slice(0, change.from) + change.text + source.slice(change.to);
     return source;
 };
+
+/** Inline local figure dependencies from the same allowlisted files as the source archive. */
+export function offlineAssetMarkup(
+    markup: string,
+    owner: string,
+    files: ReadonlyMap<string, Buffer>,
+): string {
+    const cache = new Map<string, string>();
+    const render = (source: string, file: string, extension: string): string =>
+        assetReferences(source, extension, (href, embedded) => {
+            if (!embedded || !href || /^(?:[a-z][\w+.-]*:|[/#])/i.test(href)) return href;
+            const base = `https://dooc.invalid/${file.split("/").map(encodeURIComponent).join("/")}`;
+            const url = new URL(href, base);
+            const path = decodeURIComponent(url.pathname.slice(1));
+            const data = files.get(path);
+            if (!data) return href;
+            let uri = cache.get(path);
+            if (uri === undefined) {
+                cache.set(path, "");
+                const ext = path.split(".").pop()?.toLowerCase() ?? "";
+                const bytes = ["html", "htm", "svg", "css"].includes(ext)
+                    ? Buffer.from(render(data.toString("utf8"), path, ext))
+                    : data;
+                uri = `data:${assetTypes[ext] ?? "application/octet-stream"};base64,${bytes.toString("base64")}`;
+                cache.set(path, uri);
+            }
+            return uri + url.hash;
+        });
+    return render(markup, owner, "html");
+}

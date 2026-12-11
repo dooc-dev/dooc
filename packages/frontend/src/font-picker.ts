@@ -89,12 +89,17 @@ export const mountFontPickers = async (
             (target(button) === "editor"
                 ? root.dataset.editorTheme
                 : (button.closest<HTMLElement>(".preview-pane")?.dataset.theme ??
+                  document.querySelector<HTMLElement>(".preview-pane.active:not(.resources-pane)")
+                      ?.dataset.theme ??
                   root.dataset.theme)) ?? "auto";
         render();
         const rect = button.getBoundingClientRect();
         popup.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - 248))}px`;
-        popup.style.top = `${rect.bottom + 6}px`;
-        popup.style.maxHeight = `${Math.max(60, innerHeight - rect.bottom - 14)}px`;
+        const below = innerHeight - rect.bottom;
+        const above = below < 240 && rect.top > below;
+        popup.style.top = above ? "auto" : `${rect.bottom + 6}px`;
+        popup.style.bottom = above ? `${innerHeight - rect.top + 6}px` : "auto";
+        popup.style.maxHeight = `${Math.max(60, (above ? rect.top : below) - 14)}px`;
         popup.showPopover();
         button.setAttribute("aria-expanded", "true");
         popup.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();

@@ -38,6 +38,7 @@ export const searchIndex = (site: Site, files: readonly string[] = []): SearchSe
             case "themeVariants":
                 return text(block.default);
             case "pageContents":
+            case "linkGraph":
                 return `${block.title ?? ""} ${block.file}`;
             case "external":
                 return `${block.alt ?? ""} ${block.url}`;
@@ -233,7 +234,9 @@ export const mountSearch = (
     const currentPath = (): string =>
         published
             ? location.hash.slice(1).split(/[?#]/)[0] || initial[0]?.path || ""
-            : location.pathname.slice((globalThis.__doocClientBase ?? "").length) || "/";
+            : (globalThis.__doocAppNavigation?.page ?? location).pathname.slice(
+                  (globalThis.__doocClientBase ?? "").length,
+              ) || "/";
     // Wrap query words in <mark>, comparing each character the way searchSections() does.
     const highlight = (target: HTMLElement, text: string, words: string[]): HTMLElement => {
         let folded = "";
@@ -512,7 +515,9 @@ export const mountSearch = (
         const request = ++revision;
         language =
             JSON.parse(document.getElementById("boot")?.textContent || "null")?.contentLanguage ??
-            new URL(location.href).searchParams.get("lang") ??
+            (globalThis.__doocAppNavigation?.page ?? new URL(location.href)).searchParams.get(
+                "lang",
+            ) ??
             "";
         if (!dialog.open && focus) dialog.show();
         if (dialog.style.left) position(dialog.getBoundingClientRect(), 0, 0);

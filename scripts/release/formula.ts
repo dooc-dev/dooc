@@ -22,19 +22,13 @@ export function updateFormula(formula: string, version: string, sums: string): s
         );
 }
 
-export const updateInstallExample = (page: string, version: string): string =>
-    page.replace(/DOOC_VERSION=[\d.]+/, `DOOC_VERSION=${version}`);
-
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     const version: string = JSON.parse(readFileSync("package.json", "utf8")).version;
     const url = `https://github.com/dooc-dev/dooc/releases/download/dooc-v${version}/SHA256SUMS`;
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${response.status} for ${url}; is ${version} published?`);
     const sums = await response.text();
-    for (const [file, update] of [
-        ["Formula/dooc.rb", (text: string) => updateFormula(text, version, sums)],
-        ["dooc-docs/contents/md/install.md", (text: string) => updateInstallExample(text, version)],
-    ] as const)
-        writeFileSync(file, update(readFileSync(file, "utf8")));
-    console.log(`Updated the Homebrew formula and install example for dooc ${version}`);
+    const file = "Formula/dooc.rb";
+    writeFileSync(file, updateFormula(readFileSync(file, "utf8"), version, sums));
+    console.log(`Updated the Homebrew formula for dooc ${version}`);
 }

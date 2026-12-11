@@ -20,7 +20,7 @@ Do not add manifest-specific Save, Reload or Saved text. Follow the editor's aut
 
 ## Collection sources
 
-Library contains references selected by `system.library`: `urls`, `url-previews`, and `skills`. The Skills view uses only `system.skills` and opens each entry's description, instructions, and source file. Format contains files and fenced blocks, grouped by extension. Add an extension under `system.format` and edit its `codeblock`, `folders`, and `files` controls. Folder selection accepts a directory; file selection continues into directories. Both use the existing completion menu.
+Use `system.library` to select Library views, including `urls`, `url-previews`, `skills`, `toc`, and `link-graph`. Link graph draws the links that authors write between Markdown pages. The Skills view uses only `system.skills` and opens each entry's description, instructions, and source file. Format contains files and fenced blocks, grouped by extension. Add an extension under `system.format` and edit its `codeblock`, `folders`, and `files` controls. Folder selection accepts a directory; file selection continues into directories. Both use the existing completion menu.
 
 The implementation design below defines collection and migration behavior.
 
@@ -100,7 +100,7 @@ extensions under a physical `format/` folder remain normal source files.
 | `view` | `expand`, `grid`, `card`, `list`, or `table`; the default is `grid` |
 | `columns`, `rows` | Grid dimensions from 1 to 12; defaults are 3 columns and 2 rows per page |
 | `folder` | Project-relative folder, including descendants; `.` selects all folders |
-| `fields`, `q`, `sort_by`, `sort_order`, `filter.<field>` | The same display, search, sorting, and filter syntax as [Subformat embeds](contents/md/subformats.md) |
+| `fields`, `q`, `sort_by`, `sort_order`, `filter.<field>` | The same display, search, sorting, and filter syntax as [Subformat embeds](dooc-docs/contents/md/subformats.md) |
 
 Available filter fields are `file`, `folder`, `format`, `traits`, `kind`, and
 `line`. `kind` is `file` or `codeblock`; `traits` is an array and supports the

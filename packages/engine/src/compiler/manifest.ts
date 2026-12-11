@@ -14,9 +14,9 @@ import {
     serializeManifest,
 } from "../core/content-metadata.js";
 import { docFile, fileDocumentId, parseFileLayout } from "../core/files.js";
+import { libraryReference, libraryUrl, missingLibrarySource } from "../core/library-reference.js";
 import { isRemoteManifest } from "../core/remote-manifest.js";
 import { documentPathErrors } from "../core/routing.js";
-import { tocReference, tocUrl } from "../core/toc-library.js";
 import { createFileCache } from "./file-cache.js";
 import {
     basename,
@@ -130,8 +130,9 @@ export const readManifest = (root: string, file = manifestFile(root)): ParsedMan
                 for (const node of nodes) {
                     const oldId = node.id;
                     if (imported) {
-                        const contents = node.url && tocReference(node.url);
-                        if (contents) node.url = tocUrl(qualify(contents.file), contents.recursive);
+                        const reference = node.url && libraryReference(node.url);
+                        if (reference)
+                            node.url = libraryUrl({ ...reference, file: qualify(reference.file) });
                         if (isContentPage(node))
                             node.file = qualify(node.file ?? docFile(oldId, manifest.files));
                         if (
@@ -237,11 +238,9 @@ export const readManifest = (root: string, file = manifestFile(root)): ParsedMan
         const manifest = load(file);
         const pages = flattenTree(manifest.tree);
         for (const entry of pages) {
-            const contents = entry.url && tocReference(entry.url);
-            if (contents && !hasContentsSource(manifest, file, contents.file))
-                manifest.errors.push(
-                    `Table of contents source is not in this document: ${contents.file}`,
-                );
+            const reference = entry.url && libraryReference(entry.url);
+            if (reference && !hasContentsSource(manifest, file, reference.file))
+                manifest.errors.push(missingLibrarySource(reference.view, reference.file));
         }
         manifest.errors.push(...documentPathErrors(pages).map((error) => `${file}: ${error}`));
         const ids = pages.map(({ id }) => id);

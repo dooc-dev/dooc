@@ -1,4 +1,4 @@
-GitApp is the pull-request service of the [demo plugins](contents/md/plugins.md#demo-plugins).
+GitApp is the pull-request service of the [demo plugins](dooc-docs/contents/md/plugins.md#demo-plugins).
 
 ```text
 ![Pull request 17](https://sample.dooc.invalid/pulls/17)

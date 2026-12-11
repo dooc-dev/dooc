@@ -1,6 +1,7 @@
 import { type Document, isSeq, parseDocument } from "yaml";
 import { flattenTree, isContentPage, pageUrlKind } from "../core/content-metadata.js";
 import { docFile } from "../core/files.js";
+import { libraryReference } from "../core/library-reference.js";
 import { tocReference } from "../core/toc-library.js";
 import { projectFilePath } from "./files.js";
 import { createHash, existsSync, join, statSync, unlinkSync } from "./host.js";
@@ -52,11 +53,11 @@ export function rootPageSource(
         if (
             !(input.kind === "contents" && (type === "index" || type === "toc")) &&
             !(input.kind === "markdown" && type === "content") &&
-            !(input.kind === "url" && ["link", "redirect", "file"].includes(type))
+            !(input.kind === "url" && ["link", "redirect", "file", "link-graph"].includes(type))
         )
             throw new Error("Choose a matching root page source");
-        const contents = tocReference(next);
-        if (contents && !hasContentsSource(manifest, file, contents.file, node?.id))
+        const reference = libraryReference(next);
+        if (reference && !hasContentsSource(manifest, file, reference.file, node?.id))
             throw new Error("Choose a Markdown page or a manifest in this document");
         if (
             type === "content" &&

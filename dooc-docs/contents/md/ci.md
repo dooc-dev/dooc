@@ -1,6 +1,6 @@
 A document pipeline should check the source before creating a shareable artifact. Keep document validation separate from any action that changes an external service.
 
-![Document validation pipeline](contents/graphth/pipeline.graphth)
+![Document validation pipeline](dooc-docs/contents/graphth/pipeline.graphth)
 
 ## Check and build
 
@@ -8,8 +8,8 @@ Run these commands from the folder containing `dooc.yaml`:
 
 ```sh
 dooc check dooc.yaml
-dooc build dooc.yaml
-dooc zip dooc.yaml
+dooc reader embed dooc.yaml
+dooc reader embed --format zip dooc.yaml
 ```
 
 | Stage | Input | Output | Failure means |
@@ -19,7 +19,7 @@ dooc zip dooc.yaml
 | ZIP build | Source workspace | `dist/bundle.zip` | Editable source could not be collected |
 | Review | The built artifacts | A release decision | A reviewer has not accepted the output |
 
-`dooc check` runs offline and reports remote content as unchecked. Network-mode HTML preserves supported remote references; it does not make those resources available offline. See [Build output](contents/md/cli.md#build-output) for embed mode and download limits.
+`dooc check` runs offline and reports remote content as unchecked. Network-mode HTML preserves supported remote references; it does not make those resources available offline. See [Build output](dooc-docs/contents/md/cli.md#build-output) for embed mode and download limits.
 
 ## Consume structured records
 
@@ -31,7 +31,7 @@ Each `json_subformats` declaration supplies an extension, storage format and sch
 | `format` | Choose JSON, YAML or TOML parsing |
 | `schema` | Validate the parsed record |
 
-The [SaaS operations sample](contents/md/samples.md) contains `contents/mjs/records.mjs`, which validates registered records and prints JSON, plus an illustrative workflow under `contents/yaml/records-pipeline.yaml`. The workflow is a document asset, so keeping the sample in this repository does not run it.
+The [SaaS operations sample](dooc-docs/contents/md/samples.md) contains `contents/mjs/records.mjs`, which validates registered records and prints JSON, plus an illustrative workflow under `contents/yaml/records-pipeline.yaml`. The workflow is a document asset, so keeping the sample in this repository does not run it.
 
 From a source checkout with dependencies installed:
 

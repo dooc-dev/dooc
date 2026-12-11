@@ -1,4 +1,6 @@
 import type { RequestListener } from "node:http";
+import { extname } from "node:path";
+import { presenceServerUrl } from "../../workspace/src/editor-presence.js";
 import { validateRelayUrl } from "../../workspace/src/mcp-relay.js";
 import { prebuilt, readReaderAsset } from "./assets.js";
 import { scalarJs } from "./scalar.js";
@@ -18,19 +20,17 @@ export const validateServerUrl = (value: string): string => {
         throw new Error(
             "Server must be a ws:// or wss:// URL without credentials, query or fragment",
         );
-    if (url.pathname === "/") url.pathname = "/server";
     return url.href;
 };
 
 export interface ClientOptions {
     versions?: string;
     viewers?: "standard" | "minimum";
-    runtime?: "node" | "web";
     readOnly?: boolean;
     client?: boolean;
     worker?: boolean;
-    basePath?: string;
     relayUrl?: string;
+    collabUrl?: string;
     mcp?: boolean;
 }
 
@@ -42,25 +42,19 @@ export const clientAssets = async (
     if (options.client === false && options.worker === false) return files;
     if (options.client !== false) {
         for (const [file, data] of [
-            [
-                "index.html",
-                Buffer.from(
-                    clientShell(options.readOnly).replaceAll(
-                        "/assets/",
-                        `${options.basePath ?? ""}/assets/`,
-                    ),
-                ),
-            ],
+            ["index.html", Buffer.from(clientShell(options.readOnly, server))],
             [
                 "dooc-client.json",
                 Buffer.from(
                     JSON.stringify({
                         server: server ? validateServerUrl(server) : "",
-                        runtime: options.runtime,
                         readOnly: options.readOnly,
                         worker: options.worker !== false,
                         ...(options.versions === undefined ? {} : { versions: options.versions }),
                         ...(options.mcp ? { mcp: true } : {}),
+                        ...(options.collabUrl
+                            ? { collabUrl: presenceServerUrl(options.collabUrl) }
+                            : {}),
                         ...(options.relayUrl
                             ? { relayUrl: validateRelayUrl(options.relayUrl) }
                             : {}),
@@ -78,6 +72,7 @@ export const clientAssets = async (
             files.set(name, bytes);
         const entries = {
             edit: "edit-client.ts",
+            ...(!options.readOnly ? { download: "document-download-client.ts" } : {}),
             manifest: "manifest-client.ts",
             ui: "ui-client.ts",
             code: "code-highlight.ts",
@@ -119,8 +114,20 @@ export const clientAssets = async (
     return files;
 };
 
+const contentTypes: Record<string, string> = {
+    ".css": "text/css",
+    ".js": "text/javascript",
+    ".html": "text/html",
+    ".json": "application/json",
+    ".zip": "application/zip",
+    ".woff2": "font/woff2",
+};
+
+export const clientContentType = (file: string): string =>
+    contentTypes[extname(file)] ?? "text/plain";
+
 export const staticClientHandler =
-    (files: Map<string, Buffer>, basePath = ""): RequestListener =>
+    (files: Map<string, Buffer>): RequestListener =>
     (req, res) => {
         if (req.method !== "GET" && req.method !== "HEAD") {
             res.writeHead(405, { Allow: "GET, HEAD" });
@@ -137,14 +144,6 @@ export const staticClientHandler =
             res.end();
             return;
         }
-        if (basePath) {
-            if (`/${path}` !== basePath && !`/${path}`.startsWith(`${basePath}/`)) {
-                res.writeHead(404);
-                res.end("Not found");
-                return;
-            }
-            path = path.slice(basePath.length);
-        }
         const fallback =
             !path.startsWith("assets/") &&
             !path.startsWith("api/") &&
@@ -158,17 +157,7 @@ export const staticClientHandler =
             res.end("Not found");
             return;
         }
-        const type = file.endsWith(".js")
-            ? "text/javascript"
-            : file.endsWith(".html")
-              ? "text/html"
-              : file.endsWith(".json")
-                ? "application/json"
-                : file.endsWith(".zip")
-                  ? "application/zip"
-                  : file.endsWith(".woff2")
-                    ? "font/woff2"
-                    : "text/plain";
+        const type = clientContentType(file);
         res.writeHead(200, {
             "Content-Type": `${type}${type.startsWith("text/") ? "; charset=utf-8" : ""}`,
             "X-Content-Type-Options": "nosniff",

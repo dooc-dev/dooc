@@ -25,10 +25,13 @@ import {
     applicationRequest,
 } from "../../frontend/src/application-request.js";
 import { createDocumentApplication } from "../../frontend/src/document-application.js";
+import { createMcpOperations } from "../../frontend/src/mcp-operations.js";
 import { fileOperation } from "../../workspace/src/file-operation.js";
 import { createHistoryOp, type Person, parsePerson } from "../../workspace/src/history.js";
+import { callBrowserMcpTool } from "../../workspace/src/mcp-tools.js";
 import { assertReadOnlyOperation } from "../../workspace/src/read-only.js";
 import { createWorkspaceServer, type WorkspaceOps } from "../../workspace/src/server.js";
+import { clientOrigin } from "./client-origin.js";
 import { createDocumentVersions } from "./document-versions.js";
 import {
     isLocalHost,
@@ -70,19 +73,7 @@ export interface WorkspaceDescription {
     manifest?: string;
 }
 
-export const clientOrigin = (value: string): string => {
-    const url = new URL(value);
-    if (
-        !/^https?:$/.test(url.protocol) ||
-        url.username ||
-        url.password ||
-        url.pathname !== "/" ||
-        url.search ||
-        url.hash
-    )
-        throw new Error("Client origin must be an HTTP(S) origin without a path or credentials");
-    return url.origin;
-};
+export { clientOrigin };
 
 export const nodeWorkspaceOperations = async (
     manifest: string,
@@ -92,6 +83,7 @@ export const nodeWorkspaceOperations = async (
     shared?: string,
     versions = "latest",
     viewers?: "standard" | "minimum",
+    serverWebMcp = false,
 ) => {
     const primary = projectRoot(manifest);
     const selection = parseVersionSelection(readOnly ? versions : "*");
@@ -451,6 +443,18 @@ export const nodeWorkspaceOperations = async (
             return handlePlugins.request(input, session.pluginSession, session.origin);
         },
     };
+    if (serverWebMcp && shared === undefined) {
+        ops.mcp = async (input, session, signal) => {
+            const { root, description } = entry(input);
+            await prepareDocumentSources(root);
+            signal?.throwIfAborted();
+            return callBrowserMcpTool(
+                createMcpOperations(root, { previews }),
+                input,
+                !!(readOnly || session.readOnly || description.readOnly),
+            );
+        };
+    }
     if (shared !== undefined) {
         delete ops.git;
         ops.identify = (input, session) => {
@@ -574,11 +578,11 @@ export const attachWorkspaceServer = async (
     origin = "http://localhost:3000",
     pluginModule?: string,
     readOnly = false,
-    path = "/server",
     shared?: string,
     versions = "latest",
     workingCopy = false,
     viewers?: "standard" | "minimum",
+    serverWebMcp = false,
 ) => {
     const allowed = clientOrigin(origin);
     let channel: ReturnType<typeof createWorkspaceServer<{ local: boolean }>> | undefined;
@@ -591,6 +595,7 @@ export const attachWorkspaceServer = async (
         shared,
         versions,
         viewers,
+        serverWebMcp,
     );
     const activeChannel = createWorkspaceServer(loggedWorkspaceOps(manager.ops), {
         boot: crypto.randomUUID(),
@@ -617,7 +622,7 @@ export const attachWorkspaceServer = async (
         if (
             !isLocalHost(req.headers.host ?? "") ||
             req.headers.origin !== allowed ||
-            req.url !== path
+            req.url !== "/"
         ) {
             socket.destroy();
             return;

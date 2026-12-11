@@ -9,18 +9,27 @@ The standalone executable runs on Linux (glibc) and macOS, on x64 and arm64. It 
 | Homebrew | `brew tap dooc-dev/dooc https://github.com/dooc-dev/dooc`, then `brew install dooc-dev/dooc/dooc` |
 | npm      | `npm install -g @dooc-dev/dooc` (Node.js 22 or later)                                             |
 
-The curl installer verifies SHA-256 and writes `~/.local/bin/dooc`. A failed download or checksum leaves the current executable untouched. It does not use sudo or touch shell configuration; add `~/.local/bin` to `PATH` if needed. Pick a version or a directory with environment variables:
+The curl installer downloads the latest release, verifies its SHA-256 checksum and installs it at `~/.local/bin/dooc` without sudo. A failed download or checksum leaves the current executable untouched. Add `~/.local/bin` to your shell's `PATH` if needed. To install in another directory, set `DOOC_INSTALL_DIR`.
 
 ```sh
 curl -fsSL https://github.com/dooc-dev/dooc/releases/latest/download/install.sh |
-  DOOC_VERSION=0.0.37 DOOC_INSTALL_DIR="$HOME/bin" sh
+  DOOC_INSTALL_DIR="$HOME/bin" sh
 ```
 
 The source repository also serves as the Homebrew tap. Opening a Git repository URL requires system Git, including when using the standalone executable. Configured external formatters and linters require their own tools.
 
 ## Start a project
 
-To create a workspace and launch the editor, follow [Getting Started](contents/md/index.md#getting-started).
+Run `dooc init` in the project folder to create `dooc.yaml`. Run the following commands from that folder.
+
+| Task | Command |
+| --- | --- |
+| Open the project in the editor | `dooc editor run .` |
+| Open the project in the reader | `dooc reader run .` |
+| Publish HTML to `build/index.html` | `dooc reader embed` |
+| Archive sources to `dist/bundle.zip` | `dooc reader embed --format zip` |
+
+Open the URL printed in the terminal. [Getting Started](dooc-docs/contents/md/index.md#getting-started)
 
 ## Update
 
@@ -36,18 +45,22 @@ For global npm installations, the command runs `npm install -g @dooc-dev/dooc@la
 
 ## Open the documentation
 
+Open the handbook directly from the repository.
+
 ```sh
-dooc reader run node --client --server --project dooc-docs --repo https://github.com/dooc-dev/dooc.git
+dooc reader run --repo https://github.com/dooc-dev/dooc.git
 ```
 
-This uses system Git to clone the repository's default branch and opens its `dooc-docs` folder in a local read-only reader. It requires Git and a network connection on each launch; the documentation is not bundled in the npm package or standalone executable and may describe changes newer than your installed version.
+This uses system Git to clone the repository's default branch and opens its root `dooc.yaml` in a local read-only reader. It requires Git and a network connection on each launch; the documentation is not bundled in the npm package or standalone executable and may describe changes newer than your installed version.
 
 Run it from any directory and keep the command running while you read. If the browser does not open automatically, open the printed URL. The clone lives in a temporary directory that is removed when the command exits.
 
-Use `dooc editor run node --client --server --project dooc-docs --repo https://github.com/dooc-dev/dooc.git` to keep an editable clone with Git history. Repeating the command reopens the saved clone, including offline, without fetching, pulling, or resetting it. To update its documents, use **Fetch** and **Pull** in the editor's Git tool, or run Git in the printed workspace directory. Commit pending changes before using **Pull**. `dooc self update` updates dooc itself; it does not update saved workspaces.
+Use `dooc editor run --repo https://github.com/dooc-dev/dooc.git` to keep an editable clone with Git history. Repeating the command reopens the saved clone, including offline, without fetching, pulling, or resetting it. To update its documents, use **Fetch** and **Pull** in the editor's Git tool, or run Git in the printed workspace directory. Commit pending changes before using **Pull**. `dooc self update` updates dooc itself; it does not update saved workspaces.
 
-Other Git hosts and SSH URLs are supported; see [Git repositories](contents/md/cli.md#git-repositories) for storage and execution limits. The compatibility command `dooc self docs` downloads the repository's `dooc-docs/` subtree from GitHub `main` as a ZIP, so it requires a network connection but no system Git. It opens a read-only reader on port `5179`. Files are extracted into `<os.tmpdir()>/dooc-docs-<random>/` (normally `/tmp/dooc-docs-<random>/` on Linux), independently of the invocation directory, and removed on exit. The source checkout's `dooc-docs/` directory is not a download destination.
+Other Git hosts and SSH URLs are supported. [Git repositories](dooc-docs/contents/md/cli.md#git-repositories)
+
+`dooc self docs` downloads the handbook from GitHub `main` as a ZIP and opens a read-only reader on port `5179`. It extracts the files into `<os.tmpdir()>/dooc-docs-<random>/` and removes that directory on exit. This command requires a network connection and works without system Git.
 
 ## Share the result
 
-[Publish and integrate](contents/md/publishing.md) compares HTML snapshots, editable source and live connections. [App runtimes](contents/md/runtimes.md) covers separate application hosting. Contributors should use [Development](contents/md/development.md); the dooc package release process is in [Release](contents/md/release.md).
+[Publish and integrate](dooc-docs/contents/md/publishing.md) compares HTML snapshots, editable source and live connections. [Application hosting](dooc-docs/contents/md/runtimes.md) covers separate application hosting. Contributors should use [Development](dooc-docs/contents/md/development.md); the dooc package release process is in [Release](dooc-docs/contents/md/release.md).

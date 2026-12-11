@@ -132,6 +132,11 @@ export const mountFileViewers = () => {
                     mapped.name === this.dataset.standard && usesBundledMarkup(mapped.name),
                 ]);
                 if (this.revision !== revision || !this.isConnected) return;
+                const mounted = this.firstElementChild as FileViewerElement | null;
+                if (hydrate && this.staticNodes && mounted?.localName === tag) {
+                    mounted.file = data;
+                    return;
+                }
                 const viewer = document.createElement(tag) as FileViewerElement & {
                     moveBefore?: (child: Node, before: Node | null) => void;
                 };

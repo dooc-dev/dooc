@@ -28,6 +28,7 @@ const assets = [
     "edit.global.js",
     "manifest.global.js",
     "ui.global.js",
+    "download.global.js",
     "code.global.js",
     "code-worker.global.js",
     "plugins.global.js",

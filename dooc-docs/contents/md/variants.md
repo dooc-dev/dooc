@@ -7,30 +7,30 @@ A file can have a copy per theme and a page can have a copy per language. The co
 
 ## Themes
 
-`light` and `dark` are the built-in themes. Each document pane has its own theme picker; use split view to see both at once.
+`light` and `dark` are the built-in themes. The sidebar theme picker changes the active preview pane. Select each pane in split view to compare the two themes side by side.
 
 ```text
-contents/svg/workflow.svg
-themes/dark/contents/svg/workflow.svg
+dooc-docs/contents/svg/workflow.svg
+themes/dark/dooc-docs/contents/svg/workflow.svg
 ```
 
 An image:
 
-![A theme-aware workflow](contents/svg/workflow.svg)
+![A theme-aware workflow](dooc-docs/contents/svg/workflow.svg)
 
-![A theme-aware report](contents/png/coverage.png)
+![A theme-aware report](dooc-docs/contents/png/coverage.png)
 
 A text file:
 
-![](contents/txt/palette.txt)
+![](dooc-docs/contents/txt/palette.txt)
 
 A diagram source:
 
-![](contents/mermaid/review.mermaid)
+![](dooc-docs/contents/mermaid/review.mermaid)
 
 The sidebar header and browser tab use `document.icon`, with one SVG path or separate `light` and `dark` paths.
 
-![The dooc icon](contents/svg/_site.svg)
+![The dooc icon](dooc-docs/contents/svg/_site.svg)
 
 ## Languages
 

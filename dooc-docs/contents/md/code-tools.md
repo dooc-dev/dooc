@@ -2,7 +2,7 @@ The validation button or **Shift+Alt+F** formats and checks the whole current Ma
 
 Formatting is undoable. Hover an underlined diagnostic to read it. If the edited text or target changes while a tool is running, its result is discarded. Error diagnostics prevent formatting changes; successful formatting is checked again before it is applied. Enable **Auto validate** to run validation after edits. The validation button is green after success, red for errors, muted when pending, and blue while checking.
 
-Sessions opened with `--repo` disable configured external formatters and linters, including manual requests. Editing, saving, and built-in Markdown and JSON formatting and validation remain available. See [Git repositories](contents/md/cli.md#git-repositories) for the scope of executable configuration in remote sessions.
+Sessions opened with `--repo` disable configured external formatters and linters, including manual requests. Editing, saving, and built-in Markdown and JSON formatting and validation remain available. See [Git repositories](dooc-docs/contents/md/cli.md#git-repositories) for the scope of executable configuration in remote sessions.
 
 ## Configure a language
 

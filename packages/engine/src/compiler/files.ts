@@ -23,12 +23,12 @@ import {
 } from "../core/files.js";
 import { formatReference } from "../core/format-collections.js";
 import { fileFormat } from "../core/formats.js";
+import { libraryReference, libraryUrl } from "../core/library-reference.js";
 import { codeBlockAt, contentLinks, embeddedImages, parseMdast } from "../core/markdown.js";
 import { docPath } from "../core/routing.js";
 import { termFileUrl } from "../core/term-reference.js";
 import { isRemoteTextfile, parseFileReference } from "../core/textfile.js";
 import { themeVariantFile } from "../core/theme-variants.js";
-import { tocReference, tocUrl } from "../core/toc-library.js";
 import { assetReferences } from "./asset-references.js";
 import { fileSig } from "./file-cache.js";
 import {
@@ -384,8 +384,8 @@ const rewriteManifestPaths = (
     }
     const visit = (nodes: DocNode[]) => {
         for (const node of nodes) {
-            const contents = node.url && tocReference(node.url);
-            if (contents) node.url = tocUrl(rewrite(contents.file), contents.recursive);
+            const reference = node.url && libraryReference(node.url);
+            if (reference) node.url = libraryUrl({ ...reference, file: rewrite(reference.file) });
             else if (node.url && ["manifest", "file"].includes(pageUrlKind(node.url)))
                 node.url = rewrite(node.url);
             visit(node.children);

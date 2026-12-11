@@ -130,9 +130,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # After publishing, so the tap never points at archives that do not exist yet.
-      - name: Update Homebrew formula and install example
+      - name: Update Homebrew formula
         run: |
           node --import tsx scripts/release/formula.ts
-          git add Formula/dooc.rb dooc-docs/contents/md/install.md
-          git commit -m "Update Homebrew formula and install example for $TAG"
+          git add Formula/dooc.rb
+          git commit -m "Update Homebrew formula for $TAG"
           git push origin "HEAD:refs/heads/$DEFAULT_BRANCH"

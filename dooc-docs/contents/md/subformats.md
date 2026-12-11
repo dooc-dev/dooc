@@ -1,6 +1,6 @@
-A subformat is a record type: one file is one record, a JSON Schema defines its fields, and the records appear as cards or a list. This documentation uses `feature` to track dooc itself. The [sample workspaces](contents/md/samples.md) contain the larger project-management and SaaS-operations models.
+A subformat is a record type: one file is one record, a JSON Schema defines its fields, and the records appear as cards or a list. This documentation uses `feature` to track dooc itself. The [sample workspaces](dooc-docs/contents/md/samples.md) contain the larger project-management and SaaS-operations models.
 
-The **Specification → Feature gaps** board uses [the feature schema](contents/json/feature.schema.json). Each entry records an area, status, priority and summary. [Linked records](contents/md/records.md) explains how to connect types when a model needs more than one.
+The **Specification → Feature gaps** board uses [the feature schema](dooc-docs/contents/json/feature.schema.json). Each entry records an area, status, priority and summary. [Linked records](dooc-docs/contents/md/records.md) explains how to connect types when a model needs more than one.
 
 ## Declare a type
 
@@ -32,7 +32,7 @@ default_subformat_folder: contents/feature
 | `icon`    | no       | Local SVG shown wherever the type is listed  |
 | `layouts` | no       | Board defaults                               |
 
-Files with a registered extension are collected even when no page links to them. In the editor, **Add subformat…** in the Subformats tool registers a type and creates its schema file. Because the list lives in `dooc.yaml`, a script can read it too: see [CI/CD](contents/md/ci.md).
+Files with a registered extension are collected even when no page links to them. In the editor, **Add subformat…** in the Subformats tool registers a type and creates its schema file. Because the list lives in `dooc.yaml`, a script can read it too: see [CI/CD](dooc-docs/contents/md/ci.md).
 
 The optional SVG path can be entered when registering a type, or changed later with **SVG icon**. When adding the type to **Pages**, dooc copies that path into the new page’s icon setting. Changing the type icon later does not replace existing page icons; each page can override or clear its icon independently.
 
@@ -58,9 +58,9 @@ Schemas use JSON Schema 2020-12 and are validated strictly: unknown keywords and
 | `readOnly` on an enum property      | Groups, but cards cannot be dragged                               |
 | `required`, `pattern`, `minimum`, … | Checked on every save and card move                               |
 | First entry of `examples`           | Pre-fills **Create**                                              |
-| `$ref` to another schema file       | Reuses a definition; see [Linked records](contents/md/records.md) |
+| `$ref` to another schema file       | Reuses a definition; see [Linked records](dooc-docs/contents/md/records.md) |
 
-![Feature records](contents/json/feature.schema.json)
+![Feature records](dooc-docs/contents/json/feature.schema.json)
 
 ## Board actions
 
@@ -72,22 +72,22 @@ Schemas use JSON Schema 2020-12 and are validated strictly: unknown keywords and
 | Change column field           | **group by** menu                                                              |
 | Order cards                   | **sort by** and **sort order** menus                                           |
 | Change the heading field      | **card title** menu                                                            |
-| Reorder parameters in each list row | **Parameter order**; move fields up or down                              |
+| Choose and reorder list columns | **Fields**; toggle fields or move them up or down                            |
 | Save a menu choice as default | Its **✓**, in edit mode; writes `layouts` in `dooc.yaml`                       |
 | Move a card                   | Drag it to another column; the file is rewritten                               |
 | Edit a record                 | Click the card; view mode opens a detail dialog                                |
 | New record                    | **Create**; choose the file path in the form                                   |
 | Find what links to a record   | Reference dropdown on the card                                                 |
-| Copy a source link            | Copy icon on the card                                                          |
+| Copy a record link            | Chain icon on the card or list row                                             |
 | Search                        | **Ctrl+F**                                                                     |
 
-Cards are the default when `layouts.view` is omitted. List view is a flat, sorted list: every field other than the heading appears as a parameter, including status and nested values. Grouping and dragging between columns apply only to Cards. List view keeps search, record editing, and expandable details.
+Cards are the default when `layouts.view` is omitted. List view shows one row per record. A shared header names the selected title field (or file name) and each visible top-level schema property. Missing properties leave an empty cell. Objects and arrays each occupy one cell. Grouping and dragging between columns apply only to Cards.
 
-Board actions start at the left content edge with the single type title, followed by view, title, grouping, sorting and filters. In reader and standalone board pages, theme and font controls share that row on the right. Keep the existing controls and navigation behavior; narrower screens wrap board actions without overlapping the theme and font controls or widening the page. Schema pages retain the normal content inset, without an additional empty header area.
+Board actions start at the left content edge with the single type title, followed by view, title, grouping, sorting and filters. Theme and font controls are in the sidebar. On narrow screens, board actions wrap within the content area. Schema pages retain the normal content inset, without an additional empty header area.
 
 The schema name uses the same 18px heading size as the subformat selector. Hover keeps the link background transparent; retain its underline and visible keyboard focus.
 
-List parameters stay on one horizontal row. Scroll the parameter area to reach more fields; expand the record for complete long values. **Fields** selects the visible parameters and changes their left-to-right order, independently of row sorting. Toggling visibility keeps each field in place; use the arrow buttons to reorder fields. These choices are kept while switching views, but are not saved to the schema or board defaults. **Filters** combines conditions on fields, including text, numbers, dates, and empty values.
+Scroll a wide list horizontally to move the header and rows together. Expand a record for complete values and editing controls. **Fields** selects the visible columns and changes their left-to-right order independently of row sorting. Toggling visibility keeps each field in place. Column choices last while switching views. **Filters** combines conditions on fields, including text, numbers, dates, and empty values.
 
 Card borders and list dividers follow Git status: green for new files, orange for modified ones. Moves keep YAML and TOML comments.
 
@@ -104,7 +104,7 @@ A link, an embed, and an inline fence all work with a registered extension.
 | Collection | `![](contents/json/feature.schema.json)` |
 | Fence | ` ```.feature ` with the record as its body        |
 
-![MCP subformat tools](contents/feature/mcp-subformat-tools.feature)
+![MCP subformat tools](dooc-docs/contents/feature/mcp-subformat-tools.feature)
 
 Embedding a record shows a card. Embedding its registered schema shows all records of that type as a table. Both use the current files, including unsaved record edits in the editor preview. Open a record to edit it in edit mode or inspect its details in the reader.
 
@@ -154,19 +154,15 @@ priority: Normal
 summary: Describe the intended behavior.
 ```
 
-## Copied source links
+## Copied record links
 
-The copy icon on a card resolves in this order:
-
-1. The URL given to `dooc build --source-url <url>`.
-2. The GitHub `origin` remote and current commit, read from local Git metadata.
-3. A local reference such as `repo/folder/file.feature`.
+The chain icon in the editor or reader copies a link to the record in the current dooc workspace. Published HTML uses the source URL supplied to `dooc reader embed --source-url <url>`, the GitHub source at the current commit, or the record page inside the publication, in that order. If the browser cannot write to the clipboard, the dialog selects the URL for manual copying.
 
 ## Record viewers
 
-The reader selects the body of each record card through the same viewer map as Markdown and Library. The Web Component receives one record file. The board owns search, filtering, sorting and editing. Use **Plugins → File viewers** to change the assignment while a board is open. [File viewers](contents/md/file-viewer-plugins.md)
+The reader selects the body of each record card through the same viewer map as Markdown and Library. The Web Component receives one record file. The board owns search, filtering, sorting and editing. Use **Plugins → File viewers** to change the assignment while a board is open. [File viewers](dooc-docs/contents/md/file-viewer-plugins.md)
 
-Record parsing, schema validation and reference checks remain dooc responsibilities. The [migration design](contents/md/plugin-architecture.md#subformats-and-publishing) covers `callouth`, `termth`, `graphth` and `schemath`, retaining their existing extensions, fences and semantics.
+Record parsing, schema validation and reference checks remain dooc responsibilities. The [migration design](dooc-docs/contents/md/plugin-architecture.md#subformats-and-publishing) covers `callouth`, `termth`, `graphth` and `schemath`, retaining their existing extensions, fences and semantics.
 
 ## Record sources and drafts
 

@@ -45,9 +45,11 @@ export function mountOpenApiViewer(asset: ViewerAsset, scrollbars: string): void
         button.setAttribute("aria-busy", "true");
         try {
             if ("url" in asset && !pending) {
-                const url = asset.url.startsWith("/assets/")
-                    ? (globalThis.__doocClientBase ?? "") + asset.url
-                    : asset.url;
+                const url =
+                    globalThis.__doocClientAssets?.[asset.url] ??
+                    (asset.url.startsWith("/assets/")
+                        ? (globalThis.__doocClientBase ?? "") + asset.url
+                        : asset.url);
                 pending = fetch(url)
                     .then((response) => {
                         if (!response.ok) throw new Error(String(response.status));
@@ -95,6 +97,10 @@ export function mountOpenApiViewer(asset: ViewerAsset, scrollbars: string): void
         removeItem: key => values.delete(key)
     }});
     let inlinePosition;
+    addEventListener("keydown", event => {
+        if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing)
+            parent.postMessage("dooc:close-figure", "*");
+    });
     addEventListener("message", event => {
         if (event.source !== parent) return;
         if (event.data === "dooc:remember-scroll" && event.ports[0]) {

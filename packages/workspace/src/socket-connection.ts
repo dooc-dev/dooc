@@ -13,6 +13,7 @@ import {
     workspaceConnections,
     workspaceId,
 } from "./connection.js";
+import type { WorkspaceHello } from "./protocol.js";
 
 interface ServerWorkspace {
     id: string;
@@ -36,7 +37,6 @@ const socketUrl = (value: string) => {
         url.hash
     )
         throw new Error("Enter a ws:// or wss:// workspace address without credentials");
-    if (url.pathname === "/") url.pathname = "/server";
     return url.href;
 };
 
@@ -52,7 +52,9 @@ export async function connectServer(
     value: string,
     local = false,
     readOnly = false,
+    signal?: AbortSignal,
 ): Promise<WorkspaceConnection> {
+    signal?.throwIfAborted();
     const url = socketUrl(value);
     local ||= url === localReaderUrl;
     let client = serverConnections.get(url);
@@ -60,11 +62,17 @@ export async function connectServer(
         client = local ? pageWorkspace("local") : createWorkspaceClient(webSocketPort(url));
         serverConnections.set(url, client);
     }
-    if (readOnly && !(await client.request<{ readOnly?: boolean }>("hello")).readOnly)
-        throw new Error("Connect to a read-only workspace server");
-    const all = await client.request<ServerWorkspace[]>("workspaces", {
-        action: "list",
-    });
+    const hello = await client.request<WorkspaceHello>("hello", undefined, signal);
+    if (readOnly && !hello.readOnly) throw new Error("Connect to a read-only workspace server");
+    readOnly ||= !!hello.readOnly;
+    const all = await client.request<ServerWorkspace[]>(
+        "workspaces",
+        {
+            action: "list",
+        },
+        signal,
+    );
+    signal?.throwIfAborted();
     const shared = client;
     const attached = local || workspaceConnection("local")?.family === url;
     const bind = (info: ServerWorkspace): WorkspaceConnection => {
@@ -92,6 +100,7 @@ export async function connectServer(
             family: url,
             branch: info.branch,
             readOnly: readOnly || info.readOnly,
+            serverWebMcp: hello.ops.includes("mcp"),
             revision: info.revision,
             manifest: info.manifest,
             client: id === "local" ? shared : scoped,

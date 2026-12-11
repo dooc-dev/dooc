@@ -1,154 +1,95 @@
-Build or run the editor and reader as selected components. These commands create or serve an application; [publishing a document](contents/md/publishing.md) creates an HTML or source bundle instead.
-
-For everyday local authoring, use `dooc editor`; use `dooc reader` for read-only access. These are aliases for `dooc editor run node --all` and `dooc reader run node --all`. They open `dooc.yaml` in the current directory and start all three components on port `3000`. Override defaults with options such as `dooc editor --port 4000 --project docs/dooc.yaml` or `dooc reader --no-mcp`. Use this page when you need separate hosting, a browser-only workspace or explicit component selection.
+Run `dooc editor run` or `dooc reader run` from any directory to choose a workspace in the app. To open the current folder immediately, pass `.`. The same app can open a browser folder or connect to a file workspace server. [Workspace sources and permissions](dooc-docs/contents/md/workspaces.md)
 
 ## Command structure
 
-```text
-dooc <editor|reader> <build|run> <node|web> [components] [options]
-```
-
-| Axis | Choice | Meaning |
-| ---- | ------ | ------- |
-| Product | `editor` | Edit a workspace |
-| Product | `reader` | Read a workspace; backend and MCP operations must enforce read-only access |
-| Action | `build` | Write the selected components as artifacts, then exit |
-| Action | `run` | Start the selected components |
-| Runtime | `node` | Run the workspace backend in Node |
-| Runtime | `web` | Run the workspace backend in a browser Worker |
-
-The runtime names describe where the workspace backend executes. A Node backend can run on the same computer or on another host. The frontend runs in the browser in either case and is distributed as static assets. A `run web` command may use Node to serve those assets while the workspace backend runs in the browser. There is no CSR/SSR mode switch.
-
-dooc remains one installation. Users can deploy its Node components in their own containers or host the generated frontend files independently.
-
-## Components
-
-| Flag | `node` | `web` |
-| ---- | ------ | ----- |
-| `--client` | Static frontend for a Node workspace connection | Static frontend for a browser workspace |
-| `--server` | Node workspace backend, with a WebSocket service when run | Workspace backend in a browser Worker |
-| `--mcp` | MCP interface over HTTP or stdio | Connector to a Desktop or hosted MCP relay |
-
-For `build`, these flags select the code and assets included in the output. For `run`, they select the components to activate. A build does not start listeners. In the Node runtime, MCP can use workspace operations without enabling the WebSocket service; `--mcp` does not implicitly enable `--server`.
-
-For explicit `build`/`run` commands, all components default to off. The `dooc editor [options]` and `dooc reader [options]` shortcuts supply `run node --all` when no action or runtime is given. `--all` selects all three, and `--no-client`, `--no-server`, or `--no-mcp` overrides `--all` regardless of argument order. If the effective selection is empty, report that a component is required and exit without building or starting anything.
-
-| Selection | Client | Server | MCP |
-| --------- | ------ | ------ | --- |
-| Explicit `build`/`run`, no component flags | Off | Off | Off |
-| `dooc editor` or `dooc reader` shortcut | On | On | On |
-| `--client` | On | Off | Off |
-| `--server --mcp` | Off | On | On |
-| `--all` | On | On | On |
-| `--all --no-mcp` | On | On | Off |
-
-Web MCP requires `--client` and `--server`. Without `--relay-url`, connect through a Desktop integration; add `--relay-url <https-origin>` for a hosted relay. Use `web --all --no-mcp` when no relay connection is needed. `run web --server` requires `--client` to serve the Worker; `build web --server` can emit the Worker on its own. A web client built without its Worker needs the Worker to be supplied separately before it can open a workspace.
-
-## Component options
-
-| Option | Applies to | Meaning |
-| ------ | ---------- | ------- |
-| `--mcp-transport stdio\|http` | Node `--mcp` | Connection transport; default `http`; preserved in Node builds |
-| `--project <path>` | Node backend or MCP | Workspace folder or manifest; default `./dooc.yaml` |
-| `--port <port>` | `run` | Shared port, from `1` through `65535`; default `3000` |
-| `--out <directory>` | `build` | Empty output directory; default `./dooc-<editor\|reader>-<node\|web>` |
-| `--server-url <ws-url>` | Node client | Backend address; default `ws://localhost:<port>/server` |
-| `--relay-url <https-origin>` | Web MCP | Optional hosted relay origin; omit for Desktop connections |
-| `--client-origin <origin>` | Node backend | Exact permitted browser origin; default `http://localhost:<port>` |
-| `--reader-plugins <module>` | Node backend or MCP | Workspace plugin module; MCP uses its Git origin |
-| `--repo <git-url>` | `run node` backend or MCP | Clone Git and resolve `--project` inside the repository |
-| `--tls-cert <pem> --tls-key <pem>` | `run node` | HTTPS and secure WebSockets; defaults from `DOOC_TLS_CERT` and `DOOC_TLS_KEY` |
-| `--shared <branch>` | `editor run node --server` | Shared-workspace identity and snapshots on the named branch; cannot use `--mcp` |
-
-Client-only and web commands do not read a Node workspace. Choose a folder or saved browser workspace in the web client. Editor web clients also support creating and cloning browser workspaces. Reader clients request read-only folder access and cannot create, clone, edit, or switch branches. A Node reader client requires a read-only Node backend.
-
-## Run port and paths
-
-`run --port <port>` selects one port; the default is `3000`. The Node runtime separates components by path so document routes cannot collide with backend endpoints:
-
-| Component | Path | Default URL | With `--port 4000` |
-| --------- | ---- | ----------- | ------------------ |
-| Client HTTP | `/client/` | `http://localhost:3000/client/` | `http://localhost:4000/client/` |
-| Workspace WebSocket | `/server` | `ws://localhost:3000/server` | `ws://localhost:4000/server` |
-| MCP HTTP | `/mcp` | `http://localhost:3000/mcp` | `http://localhost:4000/mcp` |
-
-Disabled components leave their routes unavailable. When the client is enabled, `/` redirects to `/client/`. A document named `mcp` or `server` remains under `/client/mcp` or `/client/server` and does not occupy an API endpoint. The client origin is the origin alone, such as `http://localhost:3000`, without `/client/`.
-
-The Node client opens its configured server workspace directly. Editor and reader servers watch document changes and update the open page automatically. `mise run docs` and `mise run tmp` also watch application source code. They start the editor on port 2000 and the reader on port 2001 as separate processes. Each serves `/client/` and `/mcp`. The editor also exposes `/server`. The reader previews working files with read-only access. See [Development](contents/md/development.md).
-
-HTTP MCP uses stateless Streamable HTTP: JSON replies to POST requests, no session ID, and no GET/SSE stream. Supported protocol versions are `2025-03-26`, `2025-06-18`, and `2025-11-25`. Select `--mcp-transport stdio` for local MCP hosts. Stdio uses stdin/stdout for protocol messages and stderr for logs, with the same editor/reader permissions and reader publication selection as HTTP.
-
-A Node run selecting only `--mcp --mcp-transport stdio` opens no port. It rejects `--port`, `--client-origin` and explicit TLS settings, and ignores HTTP TLS environment defaults. Stdio can run alongside selected client/server components; those components still use the shared HTTP port, while `/mcp` stays unavailable. Closing stdin or receiving a shutdown signal releases all selected components and temporary workspaces. Web MCP uses its relay connector and does not accept `--mcp-transport`.
-
-All listeners bind to loopback. The workspace socket requires the configured client origin; MCP accepts local requests without an Origin header or with an Origin matching its HTTP origin. Use `localhost` consistently, or set `--client-origin` explicitly. If the port cannot be opened, the command releases its workspace service and exits.
-
-The web runtime serves its static client at `/` on the selected port. Its workspace backend is a browser Worker and has no WebSocket endpoint. With `--mcp`, its browser connector receives and answers requests over HTTPS through the configured relay.
-
-## Examples
-
 ```sh
-dooc editor run node --all
-dooc editor run node --all --project ./dooc-docs --port 4000
-dooc editor run node --server --mcp --port 4000
-dooc editor run node --mcp --mcp-transport stdio --project ./dooc-docs
-dooc reader run node --mcp --mcp-transport stdio --project ./dooc-docs
-dooc editor build node --server --mcp
-dooc editor build web --client --server
-dooc editor build web --all --relay-url https://relay.example.com
-dooc editor run web --all --no-mcp --port 4000
-dooc reader run node --all
-dooc reader build web --client --server
+dooc editor run
+dooc reader run ./handbook
+dooc editor run --repo https://example.com/team/docs.git handbook
+dooc reader run --workspace-url wss://workspace.example/
+dooc editor build
+dooc reader build --split --out ./public-reader
 ```
 
-The reader's read-only restriction applies to its backend and MCP operations as well as its UI. Building a web frontend and Worker produces static files; serving them does not require a Node workspace backend.
+| Entry point | Initial workspace |
+| --- | --- |
+| `dooc editor run`, `dooc reader run --port 4000` | Workspace unselected |
+| `dooc editor run .`, `dooc reader run .` | The invocation directory's workspace |
+| `dooc editor run ./handbook`, `dooc reader run ./handbook` | The supplied folder or manifest |
+| `dooc editor run --only client` | An empty app served on loopback, ready for the user to choose a source |
+| Either built application | Workspace unselected unless built with `--workspace-url` |
+| `--workspace-url <url>` | Files on the specified server |
+
+Select **Open workspace → Folder** to work with local files or **Server** to enter a workspace address. The editor also offers **Clone repository** and **New workspace**. The reader opens folders with read permission and requires read-only access on a hosted server. Editor presence has its own URL and credentials. [Editor presence](dooc-docs/contents/md/workspaces.md#editor-presence)
 
 ## Build output
 
-`build` never starts a listener or copies the workspace's documents. Existing nonempty output directories are rejected without overwriting their files. Build the client and Worker together for a browser-only application:
+| Distribution | Editor output | Reader output | How to open |
+| --- | --- | --- | --- |
+| Portable HTML (default) | `dooc-editor.html` | `dooc-reader.html` | Open the file directly or serve it over HTTP(S). |
+| Static site (`--split`) | `dooc-editor/` | `dooc-reader/` | Serve the whole directory from a web server or CDN. |
+
+Both layouts include the browser UI, workspace Worker, fonts and selected viewers. The portable file embeds them. The split site loads them as separate assets. Upload `index.html` and the entire `dooc-assets/` directory to the same location. Each asset URL includes a hash of the release's files, so a CDN can cache it immutably. The site works under a subdirectory. Document bookmarks use URL fragments and reload directly from the static host. Use `--out` to name a fresh HTML file or choose a directory with an available `index.html` filename.
+
+Choose a workspace in the app or set `--workspace-url` at build time to connect on startup. Use `--collab-url` to prefill the editor's presence connection.
 
 ```sh
-dooc editor build web --client --server --out ./public-editor
-dooc reader build web --client --server --out ./public-reader
+dooc editor build --out editor.html
+dooc reader build --split --out public/reader
+dooc editor run ./handbook --port 4000
+dooc reader run ./handbook --port 4001
 ```
 
-Serve static output at the host root with document routes falling back to `index.html`; missing `/assets/*` and `/api/*` requests must remain 404s. When client and Worker are built separately, place the Worker at `assets/workspace-worker.js` and set `worker` to `true` in the client's `dooc-client.json`.
+To distribute a particular document, use `dooc reader embed` for HTML or `dooc reader embed --format zip` for a source archive. [Publication formats](dooc-docs/contents/md/publishing.md)
 
-Node builds that select `--server` or `--mcp` include `start.mjs` and `package.json`. The launcher runs the selected components using the same version of `@dooc-dev/dooc`; install that version's package before starting it. Client assets are included under `client/` only when selected, with document routes falling back to `client/index.html`. The launcher serves `/client/` using assets from its installed dooc dependency; the exported `client/` directory can also be hosted independently. Supply the workspace separately, for example through a container volume:
+## Component options
 
-```sh
-dooc editor build node --all --out ./editor-service
-cd editor-service
-npm install
-node start.mjs --project /path/to/documents --port 4000
-```
+| Option | Effect |
+| --- | --- |
+| `--only <components>` | Select components using commas or repeated options. HTML builds accept `client` and `web-mcp`. Run also accepts `server` and `mcp`. |
+| `--only client` | Browser UI with its workspace Worker. |
+| `--only web-mcp` | Browser UI and Worker with in-tab MCP tools. |
+| `--only server` | Native file workspace WebSocket service. |
+| `--only mcp` | Native MCP service. |
+| `--mcp-port <port>` | Start native HTTP MCP on a separate, fixed port alongside the app. |
+| `--mcp-transport stdio\|http` | Select a native MCP service and its transport. The default transport is HTTP. |
+| `--relay-url <https-origin>` | Configure a hosted relay for browser MCP and enable the client's browser tools. |
+| `--repo <git-url>` | Open a Git clone and resolve the project path inside it. |
+| `--port <port>` | Run on a loopback port from 1 through 65535. The default is 3000. |
+| `--client-origin <origin>` | Permit this exact browser origin on the file service. The default is the local HTTP or HTTPS origin. |
+| `--tls-cert <pem>`, `--tls-key <pem>` | Serve HTTPS and secure WebSockets. Defaults come from `DOOC_TLS_CERT` and `DOOC_TLS_KEY`. |
+| `--reader-plugins <module>` | Load a plugin module for the file services. Native MCP uses its Git origin. |
+| `--shared <branch>` | Record shared editing snapshots on this branch. Defaults to the client and file service. |
+| `--versions <selection>` | Select reader publications. The default is `latest`. |
+| `--viewers standard\|minimum` | Select the standard file viewers or Markdown only. |
 
-For an unreleased source build, install the matching local package instead of the published package. A build-time `--project` or `--reader-plugins` path is stored as an absolute path in the launcher; provide a run-time override when deploying elsewhere. Node client-only builds contain a `client/` directory of static assets and no launcher; host that directory at `/client/`. `dooc build` and `dooc zip` still produce document bundles; the component build commands produce applications.
+A local workspace path opens the frontend connected to the folder. The CLI supplies its file access automatically, including with `--only client` or `--only web-mcp`. Explicit native service settings default to the current folder's manifest when you omit the path. Use `--only` to select components. The editor enables browser MCP by default. The reader's in-tab tools are opt-in and read-only. Run `dooc editor run ./handbook --only server,mcp` to serve that workspace headlessly.
+
+## Run port and paths
+
+Every CLI application opens at `/`. Each document uses its own URL, including documents named `client`, `server` or `mcp`. A folder passed to the CLI uses a WebSocket upgrade at the origin root for disk access, Git and file-change notifications. A folder selected in the browser uses the workspace Worker. The optional editor presence relay has its own address.
+
+Connect to the file service at its root WebSocket URL, such as `ws://localhost:3000/`. For native HTTP MCP, register the separate MCP URL printed at startup.
+
+The two products watch local files for changes. Repository development tasks also reload application code. `mise run docs` and `mise run tmp` serve the editor on port 2000 and the reader on 2001. The development reader uses its read-only connection to preview the working tree. [Development](dooc-docs/contents/md/development.md)
 
 ## Separate server and client
 
-Select only the components needed by each process. The server's permitted origin must match the client:
-
 ```sh
-dooc editor run node --server --project ./dooc.yaml --port 3000 --client-origin http://localhost:3001
-dooc editor run node --client --port 3001 --server-url ws://localhost:3000/server
+dooc editor run ./handbook --only server --port 3000 --client-origin http://localhost:3001
+dooc editor run --workspace-url ws://localhost:3000/ --port 3001
 ```
 
-Open `http://localhost:3001/client/`. The server exposes only `/server` over WebSocket. Both listeners bind to loopback. Use `localhost` consistently, or configure `127.0.0.1` explicitly.
-
-To deploy a client for a Node backend, build its static assets and host the output's `client/` directory at `/client/`:
-
-```sh
-dooc editor build node --client --out ./public-editor --server-url wss://workspace.example/server
-```
-
-For a browser workspace with no Node backend, build the client and Worker together:
-
-```sh
-dooc editor build web --client --server --out ./public-editor
-```
-
-Host web output at the host root. Document routes must fall back to `index.html`; missing `/assets/*` and `/api/*` paths must remain 404s. An HTTPS frontend needs a secure WebSocket endpoint. A reverse proxy must preserve the browser's `Origin` and send a loopback `Host` header to the workspace server.
+Open `http://localhost:3001/`. A static client can use the same service by selecting **Server**, or by building with `--workspace-url`. For a reverse proxy in front of a combined app, set `--client-origin` to its public HTTP(S) origin. Preserve the browser's Origin header and forward a loopback Host header to the file service. HTTPS clients use secure WebSockets.
 
 ## MCP connections
 
-`dooc editor run node --mcp --mcp-transport stdio` serves an existing workspace; use `reader` for read-only publication access. `dooc relay --stdio` starts a Desktop-managed loopback relay for a browser workspace; relay is included in dooc. Hosted relays are deployed separately from the static application. See [Web MCP and Desktop connections](contents/md/web-mcp.md) for pairing, deployment, permissions and tab lifetime.
+```sh
+dooc editor run --mcp-transport stdio ./handbook
+dooc reader run --only mcp --port 4000
+dooc editor run ./handbook --port 3000 --mcp-port 4100
+```
+
+A stdio-only process uses stdin/stdout for MCP and stderr for logs. It opens no port and ignores the HTTP TLS environment defaults. An explicit client or workspace service can share the process and open a loopback HTTP port. Closing stdin releases the services. A standalone HTTP MCP process serves `/mcp` on its selected port. A combined run such as `--only web-mcp,mcp` prints the separate MCP URL and chooses an available port unless given `--mcp-port`. HTTP MCP accepts local requests without an Origin header or with the matching HTTP origin. Both transports enforce the product's workspace permissions.
+
+Browser extensions can invoke tools on an active browser workspace. A terminal client can pair through Desktop or a hosted relay. [Web MCP connections](dooc-docs/contents/md/web-mcp.md)

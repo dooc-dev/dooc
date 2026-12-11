@@ -1,4 +1,4 @@
-Document versions identify the document set defined by one [manifest](contents/md/manifest.md), including its referenced files. Each `dooc.yaml` or `<name>.dooc.yaml` has its own version, separate from the dooc application version.
+Document versions identify the document set defined by one [manifest](dooc-docs/contents/md/manifest.md), including its referenced files. Each `dooc.yaml` or `<name>.dooc.yaml` has its own version, separate from the dooc application version.
 
 Document versions apply to one manifest and its referenced files. The Node and browser readers use the same numbering and publication selectors.
 
@@ -123,9 +123,9 @@ Expose the resolved version in generated document metadata. Automatic calculatio
 Reader run and build commands select the versions available to readers through `--versions`. The default is `latest`, a shorthand for `latest.latest.latest`; it selects exactly one complete version. Version ordering is numeric, not a comparison of publication dates or strings.
 
 ```sh
-dooc reader run node --all --versions "latest"
-dooc reader build node --all --versions "*.*.latest"
-dooc reader run node --all --versions ">=1.2.0 <2.0.0"
+dooc reader run --versions "latest"
+dooc reader build --versions "*.*.latest"
+dooc reader run --versions ">=1.2.0 <2.0.0"
 ```
 
 A three-component selector uses `.` as its separator. Each component is a fixed integer, `*` for all values, or `latest` for the greatest available value within its selected parent group. Resolve components from major to minor to patch, using only versions that actually exist.
@@ -165,6 +165,6 @@ Keep drafts attached to their original workspace, version context, and file. Swi
 
 Use the workspace selectors to return to the editable workspace and its pending drafts. The sidebar footer contains the version selector without a separate unsaved-draft selector. Reader publication filters must not hide the editable workspace from the editor.
 
-Git history supplies historical source files without adding version tracking files to the repository. Hash mode retains source snapshots after successful `dooc build` or `dooc zip --url_preview embed` artifact delivery. The programmatic `buildBundle` API returns `version`, `revision` when available, and an optional `commitVersion()` callback; call that callback only after successfully writing the artifact. HTML artifacts include `dooc-version` metadata. Git builds with relevant working changes report `+dirty` without advancing the committed number.
+Git history supplies historical source files without adding version tracking files to the repository. Hash mode retains source snapshots after successful `dooc reader embed` or `dooc reader embed --format zip --url-preview embed` artifact delivery. The programmatic `buildBundle` API returns `version`, `revision` when available, and an optional `commitVersion()` callback; call that callback only after successfully writing the artifact. HTML artifacts include `dooc-version` metadata. Git builds with relevant working changes report `+dirty` without advancing the committed number.
 
 The Git catalog requires complete first-parent history. Browser workspaces support ordinary Git repositories; linked worktrees and symbolic links require the Node runtime. Unsaved editor drafts live in the editing session: switching versions preserves them, while closing the tab still requires saving pending work.

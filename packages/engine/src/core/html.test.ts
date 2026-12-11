@@ -71,7 +71,7 @@ describe("blocksHtml", () => {
         expect(rendered).not.toContain('download="missing.txt"');
         expect(blocksHtml(blocks, CTX)).not.toContain('class="resource-download"');
     });
-    it("offers expansion in the image overlay and in code headers with or without a file", () => {
+    it("pairs visual expansion with a new tab and keeps code header actions", () => {
         const downloads = new Map([
             ["https://example.com/a.png", "https://example.com/a.png"],
             ["a.txt", "data:,a"],
@@ -79,14 +79,26 @@ describe("blocksHtml", () => {
         const rendered = blocksHtml(
             [
                 { type: "external", url: "https://example.com/a.png" } as Block,
+                { type: "figureRef", name: MODEL_FIG.name },
                 { type: "code", filename: "a.txt", lines: ["a"] },
                 { type: "code", lines: ["inline"] },
             ],
             { ...CTX, downloads },
         );
-        expect(rendered.match(/data-resource-expand/g)).toHaveLength(3);
-        expect(rendered).toMatch(
-            /class="resource-download-tools"><button [^>]*data-resource-expand[^>]*>.*?<\/button><a class="resource-download"/,
+        expect(rendered.match(/data-resource-expand/g)).toHaveLength(4);
+        expect(rendered).toContain(
+            '</button><a class="resource-download resource-open-tab" href="https://example.com/a.png" target="_blank" rel="noopener noreferrer"',
+        );
+        expect(rendered).toContain(
+            '</a><a class="resource-download" href="https://example.com/a.png" download="a.png"',
+        );
+        expect(rendered).toContain(
+            `</button><button class="resource-download resource-open-tab" type="button" data-resource-open-tab="${MODEL_FIG.file}"`,
+        );
+        const local = [{ type: "figureRef", name: MODEL_FIG.name }] satisfies Block[];
+        expect(blocksHtml(local, CTX)).toContain("data-resource-open-tab");
+        expect(blocksHtml(local, { ...CTX, minimumViewers: true })).not.toContain(
+            "data-resource-open-tab",
         );
     });
     it("renders Markdown emphasis, nested formatting, links and literal escapes", () => {
@@ -177,15 +189,11 @@ describe("blocksHtml", () => {
         const blocks = toBlocks(parseDoc(source).root, source).blocks;
         const output = docHtml({ title: "Manifest title" }, blocks, [], {
             ...CTX,
-            pageDownload: {
-                file: "guide.md",
-                href: "data:text/plain,Guide",
-                htmlHref: "/api/download?page=%2Fguide",
-            },
+            pageDownload: "guide",
         });
         expect(output).toContain('<h1 id="authored-heading">Authored heading</h1>');
-        expect(output).toContain('download="guide.md"');
-        expect(output).toContain('href="/api/download?page=%2Fguide" download="guide.html"');
+        expect(output).toContain('data-download-page="guide"');
+        expect(output).toContain('aria-haspopup="dialog"');
         expect(output).not.toContain("Manifest title");
     });
 
@@ -298,6 +306,8 @@ describe("blocksHtml", () => {
 
     it("keeps Markdown image descriptions as alternative text without visible captions", () => {
         const out = html("![](figures/data_model.svg)", CTX);
+        expect(out).toContain("data-resource-expand");
+        expect(out).not.toContain("data-resource-download");
         // svg gets everything forbidden, scripts included (sandbox=""); markup goes into srcdoc
         // escaped
         expect(out).toContain(

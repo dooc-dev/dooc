@@ -55,7 +55,10 @@ export const updateNav = (root: HTMLElement, html: string): void => {
                       (node) =>
                           !used.has(node) &&
                           !key(node) &&
-                          !(node instanceof Element && node.matches(".nav-new-item")) &&
+                          !(
+                              node instanceof Element &&
+                              node.matches(".nav-new-item, .nav-drop-preview")
+                          ) &&
                           sameType(node, next),
                   );
             const current =
@@ -72,7 +75,12 @@ export const updateNav = (root: HTMLElement, html: string): void => {
                 else parent.insertBefore(current, cursor);
             }
             if (current instanceof Element && next instanceof Element) {
-                if (current === candidate && current.id === "document-versions") {
+                if (
+                    current === candidate &&
+                    current.matches(
+                        "#document-versions, #continuous-reading, #sidebar-theme, #sidebar-font",
+                    )
+                ) {
                     cursor = current.nextSibling;
                     continue;
                 }

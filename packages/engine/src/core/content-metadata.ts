@@ -19,9 +19,9 @@ import {
     type ReferenceLibrary,
 } from "./formats.js";
 import { contentLanguageCode, DEFAULT_LANG, isLangTag } from "./language.js";
+import { libraryReference } from "./library-reference.js";
 import { isRemoteManifest, remoteManifestSource } from "./remote-manifest.js";
 import { parseSubformats, type Subformat } from "./subformats.js";
-import { tocReference } from "./toc-library.js";
 
 export const MANIFEST_FILE = "dooc.yaml";
 
@@ -75,10 +75,11 @@ export interface ParsedManifest {
 
 export const pageUrlKind = (
     url: string,
-): "index" | "content" | "file" | "manifest" | "link" | "redirect" | "toc" => {
+): "index" | "content" | "file" | "manifest" | "link" | "redirect" | "toc" | "link-graph" => {
     if (!url) return "index";
     if (url === "redirect:first") return "redirect";
-    if (tocReference(url)) return "toc";
+    const reference = libraryReference(url);
+    if (reference) return reference.view;
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Reject control characters before URL normalization.
     if (/[\\\u0000-\u001f\u007f]/.test(url)) throw new Error("Invalid document URL");
     if (/^https?:\/\//i.test(url)) {
@@ -1058,19 +1059,22 @@ const childList = (tree: DocNode[], parent: string | undefined): DocNode[] | und
     return node?.resolved ? undefined : node ? node.children : parent == null ? tree : undefined;
 };
 
-/** Append a new doc to the end of parent's children. Duplicate id / missing parent → undefined. */
+/** Insert a new doc among the parent's children, appending by default. */
 export const insertDoc = (
     tree: readonly DocNode[],
     id: string,
     parent?: string,
     page: Pick<DocNode, "subformat" | "library" | "format" | "title"> = {},
+    index?: number,
 ): DocNode[] | undefined => {
     const next = clone(tree);
     const list = childList(next, parent);
     if (!list || findNode(next, id)) {
         return undefined;
     }
-    list.push({ id, ...page, children: [] });
+    const at = index ?? list.length;
+    if (!Number.isInteger(at) || at < 0 || at > list.length) return undefined;
+    list.splice(at, 0, { id, ...page, children: [] });
     return next;
 };
 

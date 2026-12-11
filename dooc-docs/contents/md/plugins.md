@@ -1,8 +1,8 @@
 A service plugin turns a URL into a live card. Write the URL as an embed. A plugin that matches it fetches the data and returns structured blocks, and dooc draws them in the current theme. Pages store only the URL.
 
-Service plugins use the trusted runtime described here. The proposed sandbox runtime has a separate execution and display contract. [Plugin architecture](contents/md/plugin-architecture.md)
+Service plugins use the trusted runtime described here. The proposed sandbox runtime has a separate execution and display contract. [Plugin architecture](dooc-docs/contents/md/plugin-architecture.md)
 
-Open **Plugins → File viewers** to manage built-in file previews, install a trusted Web Component from a ZIP or Marketplace catalog, and assign file extensions to it. Every open preview receives the change. [File viewers](contents/md/file-viewer-plugins.md)
+Open **Plugins → File viewers** to manage built-in file previews, install a trusted Web Component from a ZIP or Marketplace catalog, and assign file extensions to it. Every open preview receives the change. [File viewers](dooc-docs/contents/md/file-viewer-plugins.md)
 
 ```text
 ![Issue DOC-42](https://sample.dooc.invalid/tickets/DOC-42)
@@ -20,18 +20,18 @@ Three fictional services show what a card can do. They run on a local mock: no a
 
 | Service                           | Card for       | Try                                          |
 | --------------------------------- | -------------- | -------------------------------------------- |
-| [TaskApp](contents/md/taskapp.md) | A ticket       | Edit fields in place                         |
-| [GitApp](contents/md/gitapp.md)   | A pull request | Read the diff, change review status, comment |
-| [ChatApp](contents/md/chatapp.md) | A message      | Reply to the thread, toggle reactions        |
+| [TaskApp](dooc-docs/contents/md/taskapp.md) | A ticket       | Edit fields in place                         |
+| [GitApp](dooc-docs/contents/md/gitapp.md)   | A pull request | Read the diff, change review status, comment |
+| [ChatApp](dooc-docs/contents/md/chatapp.md) | A message      | Reply to the thread, toggle reactions        |
 
-The demo modules are development files in a source checkout; they are not bundled with dooc. After [development setup](contents/md/development.md#set-up-and-run), load a module explicitly with `--reader-plugins`. To use them with a cloned documentation workspace, run from that trusted source checkout:
+The demo modules are development files in a source checkout; they are not bundled with dooc. After [development setup](dooc-docs/contents/md/development.md#set-up-and-run), load a module explicitly with `--reader-plugins`. To use them with a cloned documentation workspace, run from that trusted source checkout:
 
 ```sh
-dooc editor run node --client --server --project dooc-docs --repo https://github.com/dooc-dev/dooc.git \
+dooc editor run --repo https://github.com/dooc-dev/dooc.git \
   --reader-plugins ./sample/examples/reader-plugins/index.mjs
 ```
 
-The **Plugins** tool then lists **Sample plugin** (`sample`) and **Sample plugin (sign-in demo)** (`sample-auth`). Opening the documentation with `dooc reader run node --client --server --project dooc-docs --repo https://github.com/dooc-dev/dooc.git` or `dooc self docs` does not load these modules; the demo cards stay links.
+The **Plugins** tool then lists **Sample plugin** (`sample`) and **Sample plugin (sign-in demo)** (`sample-auth`). Opening the documentation with `dooc reader run --repo https://github.com/dooc-dev/dooc.git` or `dooc self docs` does not load these modules; the demo cards stay links.
 
 ## Card controls
 
@@ -49,7 +49,7 @@ Values save as you leave a field. Cards refresh every five seconds and when you 
 | Source        | How                                                                 | Kept in               |
 | ------------- | ------------------------------------------------------------------- | --------------------- |
 | Plugin ZIP    | `dooc plugin add <zip>`, or **Add plugins** in the **Plugins** tool | `.dooc/plugins/`      |
-| Reader module | `dooc editor run node --client --server --reader-plugins <module>`, or `DOOC_READER_PLUGINS`     | Outside the workspace |
+| Reader module | `dooc editor run --reader-plugins <module>`, or `DOOC_READER_PLUGINS`     | Outside the workspace |
 
 A ZIP is installed per project and can be enabled, disabled, replaced, or deleted in the **Plugins** tool. A reader module is trusted code chosen by whoever starts dooc; its plugins show as **Provided by reader**.
 
@@ -75,12 +75,12 @@ Try it with the sign-in demo: choose **Sign in** on **Sample plugin (sign-in dem
 
 | Build                                         | Cards                                                        |
 | --------------------------------------------- | ------------------------------------------------------------ |
-| `dooc build --mode static`                    | Fetched once with your build-time sign-in and embedded       |
-| `dooc build --mode live --auth external`      | Fetched when opened; the hosting page supplies the transport |
-| `dooc zip`                                    | Not fetched; the URLs stay in the source                     |
+| `dooc reader embed --mode static`                    | Fetched once with your build-time sign-in and embedded       |
+| `dooc reader embed --mode live`      | Fetched when opened; the hosting page supplies the transport |
+| `dooc reader embed --format zip`                                    | Not fetched; the URLs stay in the source                     |
 
 ## A URL without a plugin
 
 ![](https://unsupported.example/tickets/123)
 
-To build your own, see [Write a plugin](contents/md/plugin-dev.md).
+To build your own, see [Write a plugin](dooc-docs/contents/md/plugin-dev.md).

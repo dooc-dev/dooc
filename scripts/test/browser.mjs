@@ -8,11 +8,15 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { unzipSync } from "fflate";
 import { chromium } from "playwright";
 import { parse } from "yaml";
 import { parseApplicationOptions, runApplication } from "../../dist/server/application.js";
 import { buildBundle } from "../../dist/server/build.js";
 import { createDevWorkspace } from "../dev-workspace.ts";
+import { testApplicationHtml, testSplitApplications } from "./application-html.mjs";
+import { testContinuousReading } from "./continuous-reading.mjs";
+import { testDocumentDownload } from "./document-download.mjs";
 import {
     testDocumentVersionDrafts,
     testDocumentVersionLayout,
@@ -20,14 +24,20 @@ import {
 } from "./document-versions.mjs";
 import { testEditorButtons } from "./editor-buttons.mjs";
 import { testEditorLayout } from "./editor-layout.mjs";
+import { testEditorPresence, testWebPresence } from "./editor-presence.mjs";
 import { testFileViewers } from "./file-viewers.mjs";
 import { testGitConsole } from "./git-console.mjs";
 import { testInteractivePreview } from "./interactive-preview.mjs";
+import { testLinkGraph } from "./link-graph.mjs";
 import { testTouchLinkPreviews } from "./link-preview-touch.mjs";
 import { testLlmCardTouch, testLlmChat } from "./llm.mjs";
 import { testEmptyManifestSettings, testManifestSettings } from "./manifest-settings.mjs";
 import { testPageJump } from "./page-jump.mjs";
-import { testSidebarDisclosure, testSidebarProjection } from "./sidebar-disclosure.mjs";
+import {
+    testCollapsedPageClicks,
+    testSidebarDisclosure,
+    testSidebarProjection,
+} from "./sidebar-disclosure.mjs";
 import {
     testPanelResizeFocus,
     testRemovalFileTree,
@@ -35,15 +45,18 @@ import {
     testSidebarEditing,
     testSubformatDrafts,
 } from "./sidebar-drafts.mjs";
+import { testSidebarMarkdown, testWebSidebarMarkdown } from "./sidebar-markdown.mjs";
 import { testSplitBuild } from "./split-build.mjs";
 import { testSidebarReorder, testUxNavigation } from "./ux-navigation.mjs";
 import { testViewerStartup } from "./viewer-startup.mjs";
 import {
+    testBrowserMcp,
     testBrowserWorkspace,
     testSocketWorkspace,
     testUnavailableWorkspaceBranch,
     testWorkerModes,
 } from "./workspace-browser.mjs";
+import { testWorkspaceFolder } from "./workspace-folder.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "dooc-browser-test-"));
 const applications = [];
@@ -63,17 +76,13 @@ async function start(product, runtime, project, extra = [], development = false)
     );
     const options = parseApplicationOptions(product, [
         "run",
-        runtime,
-        "--client",
-        "--server",
+        ...(runtime === "node" ? [project] : []),
         "--port",
         String(port),
-        "--project",
-        project,
         ...extra,
     ]);
     applications.push(await runApplication(options, development));
-    return `http://localhost:${port}${runtime === "node" ? "/client/" : "/"}`;
+    return `http://localhost:${port}/`;
 }
 
 async function open(page, url, editor = true) {
@@ -133,12 +142,30 @@ function browserTest(name, run, options = {}) {
     });
 }
 
+browserTest("Standalone editor and reader open from disk with all resources embedded", (page) =>
+    testApplicationHtml(page, join(root, "single-file-apps")),
+);
+
+browserTest("Split editor and reader work on a nested static host", (page) =>
+    testSplitApplications(page, join(root, "split-apps")),
+);
+
 browserTest("File viewers preserve layout, install, update, hot swap and publish offline", (page) =>
     testFileViewers(page, root, start, open, buildBundle),
 );
 
 browserTest("Embedded editor buttons call the host and expand within one sidebar row", (page) =>
     testEditorButtons(page, urls),
+);
+
+browserTest(
+    "Editor presence supports manual and injected connections across independent workspaces",
+    (page) => testEditorPresence(page, root, start, open),
+);
+
+browserTest(
+    "Web Editor presence prefills partial hosting settings and leaves on workspace switch",
+    (page) => testWebPresence(page, urls.web),
 );
 
 browserTest(
@@ -186,11 +213,13 @@ for (const mode of ["editor", "reader"])
         await open(page, urls[mode], mode === "editor");
         const article = page.locator("main article").first();
         const sections = [
+            "README.md",
             "Getting Started",
             "Concept",
             "Usage",
             "Specification",
             "UseCases",
+            "AGENTS.md",
             "Features",
             "Project delivery",
             "Formats",
@@ -265,6 +294,17 @@ async function inject(page, file) {
     });
     await page.addScriptTag({ content: result.outputFiles[0].text });
 }
+
+for (const publication of [false, true]) {
+    browserTest(
+        `Download selected sidebar branches (${publication ? "offline publication" : "editor"})`,
+        (page) => testDocumentDownload(page, root, start, open, publication),
+    );
+}
+
+browserTest("Link graph reflows and inspects missing and available pages", (page) =>
+    testLinkGraph(page, root, start, open, buildBundle),
+);
 
 browserTest("Split publications preserve navigation, media, fonts and diagram chunks", (page) =>
     testSplitBuild(page, root),
@@ -399,7 +439,7 @@ browserTest(
         await header.getByRole("button", { name: "Download page" }).click();
         const [saved] = await Promise.all([
             page.waitForEvent("download"),
-            header.getByRole("link", { name: "HTML (.html)" }).click(),
+            page.getByRole("dialog").getByRole("button", { name: "HTML", exact: true }).click(),
         ]);
         const singlePage = join(root, "openapi-page.html");
         await saved.saveAs(singlePage);
@@ -459,9 +499,54 @@ browserTest(
     },
 );
 
+for (const mode of ["editor", "reader", "standalone"]) {
+    browserTest(`Continuous reading follows the sidebar tree (${mode})`, async (page) => {
+        const project = join(root, `continuous-${mode}`);
+        mkdirSync(project);
+        writeFileSync(
+            join(project, "dooc.yaml"),
+            `system: { default_lang: eng }
+document:
+  title: Handbook
+  url: home.md
+  children:
+    - document:
+        title: Guide
+        url: guide.md
+        children:
+          - document: { title: Details, url: details.md }
+    - document: { title: Index, url: index.md }
+`,
+        );
+        for (const name of ["Home", "Guide", "Details", "Index"])
+            writeFileSync(
+                join(project, `${name.toLowerCase()}.md`),
+                `# ${name}\n\n${(`${name} paragraph.\n\n`).repeat(35)}\n## Shared heading\n`,
+            );
+        mkdirSync(join(project, "locales/jpn"), { recursive: true });
+        for (const name of ["guide", "details"])
+            writeFileSync(
+                join(project, `locales/jpn/${name}.md`),
+                `# Translated ${name}\n\n${"Translated paragraph.\n\n".repeat(10)}`,
+            );
+        const published = mode === "standalone";
+        let url;
+        if (published) {
+            const file = join(project, "index.html");
+            writeFileSync(file, (await buildBundle(project, { format: "html" })).data);
+            url = `${pathToFileURL(file).href}#/guide`;
+            await page.context().setOffline(true);
+        } else {
+            url = new URL("guide?lang=eng", await start(mode, "node", project)).href;
+        }
+        await open(page, url, mode === "editor");
+        await testContinuousReading(page, mode);
+    });
+}
+
 for (const mode of ["editor", "reader", "standalone"])
     browserTest(
-        `Space + arrow page jumps preserve focus, hierarchy and the latest request (${mode})`,
+        `Space + arrow page jumps and collapsed sidebar icon navigation (${mode})`,
         async (page) => {
             const project = join(root, `page-jump-${mode}`);
             mkdirSync(project);
@@ -497,6 +582,7 @@ for (const mode of ["editor", "reader", "standalone"])
             } else await testPageJump(page, await start(mode, "node", project), mode === "editor");
             await testSidebarDisclosure(page);
             await testSidebarProjection(page);
+            await testCollapsedPageClicks(page);
         },
     );
 
@@ -606,6 +692,30 @@ browserTest("Document roots, included editors and standalone redirects", async (
     }
 });
 
+browserTest("CLI document links and reloads at /client, /server and /mcp", async (page) => {
+    const project = join(root, "document-routes");
+    mkdirSync(project);
+    const names = ["client", "server", "mcp"];
+    writeFileSync(
+        join(project, "dooc.yaml"),
+        "document:\n  title: Handbook\n  url: home.md\n  children:\n" +
+            names.map((name) => `    - document: {title: ${name}, url: ${name}.md}\n`).join(""),
+    );
+    writeFileSync(join(project, "home.md"), "Handbook home.\n");
+    for (const name of names) writeFileSync(join(project, `${name}.md`), `Document for ${name}.\n`);
+    const url = await start("reader", "node", project);
+    await open(page, url, false);
+    for (const name of names) {
+        await page.locator(`#nav-docs a[title="${name}"]`).click();
+        await page.waitForURL((url) => url.pathname === `/${name}`);
+        await page.reload();
+        await page
+            .locator("main article")
+            .filter({ hasText: `Document for ${name}.` })
+            .waitFor();
+    }
+});
+
 browserTest("Root document header navigation and title editing", async (page) => {
     const project = join(root, "root-header");
     mkdirSync(project);
@@ -622,7 +732,7 @@ browserTest("Root document header navigation and title editing", async (page) =>
         await page.locator('#site-title.cur[aria-current="page"]').waitFor();
         assert.equal(
             new URL(await page.locator("#site-title").getAttribute("href"), url).pathname,
-            "/client/",
+            "/",
         );
         await page
             .locator("#nav-groups a")
@@ -1094,6 +1204,7 @@ browserTest("Document link titles, gestures and external confirmations", async (
         await page.waitForURL((current) => current.pathname === new URL(url).pathname);
         await page.setViewportSize({ width: 390, height: 844 });
         await page.locator("#sidebar-toggle").click();
+        await page.locator("body:not(.sidebar-closed)").waitFor();
         await website().click();
         await embedded();
         assert.match(new URL(page.url()).pathname, /\/Website$/);
@@ -1213,57 +1324,46 @@ for (const product of ["editor", "reader", "static"]) {
         await header.locator(".toc-current").waitFor();
         const downloadPage = async (toolbar, format) => {
             await toolbar.getByRole("button", { name: "Download page" }).click();
-            if (product === "static" && format === "HTML (.html)") {
-                assert.match(
-                    await toolbar.getByRole("link", { name: format }).getAttribute("href"),
-                    /^blob:/,
-                );
+            const dialog = page.getByRole("dialog", { name: "Download document" });
+            await dialog.locator(".removal-tree input").first().waitFor();
+            if (await dialog.getByRole("checkbox", { name: "Guide", exact: true }).isChecked()) {
+                await dialog.getByRole("checkbox", { name: "Plain", exact: true }).uncheck();
             }
             const [download] = await Promise.all([
                 page.waitForEvent("download"),
-                toolbar.getByRole("link", { name: format }).click(),
+                dialog.getByRole("button", { name: format, exact: true }).click(),
             ]);
-            await toolbar.locator(".page-download-options").waitFor({ state: "hidden" });
+            await dialog.locator("[data-format][aria-busy]").waitFor({ state: "detached" });
+            await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
             return download;
         };
         if (product !== "reader") {
             const trigger = header.getByRole("button", { name: "Download page" });
-            const formats = header.locator(".page-download-options");
-            const htmlLink = header.getByRole("link", { name: "HTML (.html)" });
-            await trigger.hover();
-            await htmlLink.waitFor();
-            await formats.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-            const origin = await trigger.boundingBox();
-            const tiles = await formats.locator("a[download]").evaluateAll((links) =>
-                links.map((link) => {
-                    const { width, height, left, top } = link.getBoundingClientRect();
-                    const icon = link.querySelector("svg").getBoundingClientRect();
-                    return { width, height, left, top, icon: icon.width };
-                }),
+            await trigger.focus();
+            await page.keyboard.press("Enter");
+            const dialog = page.getByRole("dialog", { name: "Download document" });
+            assert.equal(
+                await dialog.getByRole("checkbox", { name: "Plain", exact: true }).isChecked(),
+                true,
             );
-            assert.equal(tiles.length, 2);
-            for (const [index, tile] of tiles.entries()) {
-                assert.equal(tile.width, origin.width);
-                assert.equal(tile.height, origin.height);
-                assert.equal(tile.top, origin.y);
-                assert.equal(tile.left, origin.x + origin.width * (index + 1));
-                assert.equal(tile.icon, 16);
+            await dialog.getByLabel("Select all").uncheck();
+            for (const name of ["HTML", "dooc ZIP"]) {
+                assert.equal(
+                    await dialog.getByRole("button", { name, exact: true }).isDisabled(),
+                    true,
+                );
             }
-            await header.getByRole("link", { name: "Markdown (.md)" }).hover();
-            assert.equal(await trigger.getAttribute("aria-expanded"), "true");
-            await page.mouse.move(origin.x, origin.y + origin.height + 32);
-            await formats.waitFor({ state: "hidden" });
-            await header.locator(".toc-current").focus();
-            await page.keyboard.press("Tab");
-            await htmlLink.waitFor();
-            await page.keyboard.press("Tab");
-            assert.equal(await htmlLink.evaluate((el) => el === document.activeElement), true);
             await page.keyboard.press("Escape");
+            await dialog.waitFor({ state: "hidden" });
             assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
-            await formats.waitFor({ state: "hidden" });
-            const download = await downloadPage(header, "Markdown (.md)");
-            assert.equal(download.suggestedFilename(), "guide.md");
-            assert.equal(readFileSync(await download.path(), "utf8"), markdown);
+            const download = await downloadPage(header, "dooc ZIP");
+            assert.equal(download.suggestedFilename(), "guide.zip");
+            assert.equal(
+                new TextDecoder().decode(
+                    unzipSync(readFileSync(await download.path()))["guide.md"],
+                ),
+                markdown,
+            );
             await page.emulateMedia({ colorScheme: "light" });
             await header.evaluate((bar) => {
                 (bar.closest(".preview-pane") ?? document.documentElement).dataset.theme = "dark";
@@ -1294,7 +1394,7 @@ for (const product of ["editor", "reader", "static"]) {
                         ];
                     });
             const shown = await appearance(page);
-            const html = await downloadPage(header, "HTML (.html)");
+            const html = await downloadPage(header, "HTML");
             assert.equal(html.suggestedFilename(), "guide.html");
             const saved = join(root, `download-${product}.html`);
             await html.saveAs(saved);
@@ -1312,9 +1412,9 @@ for (const product of ["editor", "reader", "static"]) {
             );
             assert.equal(await copy.title(), "Guide");
             assert.equal(await copy.locator("h1#parent").innerText(), "Parent");
-            assert.equal(
+            assert.match(
                 await copy.getByRole("link", { name: "次のページ" }).getAttribute("href"),
-                "./plain.html",
+                /^#download-page-/,
             );
             assert.equal(
                 await copy.locator("img").evaluate((el) => el.complete && el.naturalWidth),
@@ -1330,7 +1430,7 @@ for (const product of ["editor", "reader", "static"]) {
             for (const width of [1280, 375]) {
                 await copy.setViewportSize({ width, height: 860 });
                 assert.deepEqual(await appearance(copy), shown);
-                const space = await copy.locator("main article").evaluate((el) => {
+                const space = await copy.locator("main article:visible").evaluate((el) => {
                     const rect = el.getBoundingClientRect();
                     return {
                         left: rect.left,
@@ -1403,8 +1503,10 @@ for (const product of ["editor", "reader", "static"]) {
             await page.keyboard.press("Escape");
         }
         await page.setViewportSize({ width: 1440, height: 1000 });
-        if (await page.locator("body.sidebar-closed").count())
-            await page.locator("#sidebar-toggle").click();
+        if (await page.locator("body.sidebar-closed").count()) {
+            await page.locator("#sidebar-toggle").press("Enter");
+            await page.waitForFunction(() => !document.body.classList.contains("sidebar-closed"));
+        }
         assert.deepEqual(
             await article.evaluate((element) =>
                 ["next", "sibling", "grandchild"].map((id) => {
@@ -1514,7 +1616,7 @@ for (const product of ["editor", "reader", "static"]) {
         assert.equal(await header.locator(".toc-current").count(), 0);
         assert.equal(await header.locator(".page-download").count(), product === "reader" ? 0 : 1);
         if (product !== "reader") {
-            const html = await downloadPage(header, "HTML (.html)");
+            const html = await downloadPage(header, "HTML");
             assert.equal(html.suggestedFilename(), "plain.html");
             assert.match(readFileSync(await html.path(), "utf8"), /<p>Plain body\.<\/p>/);
         }
@@ -1527,9 +1629,12 @@ for (const product of ["editor", "reader", "static"]) {
             localized.searchParams.set("lang", "jpn");
             await page.goto(localized.href);
             await article.getByText("日本語の本文。", { exact: true }).waitFor();
-            const md = await downloadPage(header, "Markdown (.md)");
-            assert.equal(readFileSync(await md.path(), "utf8"), translation);
-            const html = await downloadPage(header, "HTML (.html)");
+            const zip = await downloadPage(header, "dooc ZIP");
+            assert.equal(
+                new TextDecoder().decode(unzipSync(readFileSync(await zip.path()))["guide.md"]),
+                translation,
+            );
+            const html = await downloadPage(header, "HTML");
             assert.match(readFileSync(await html.path(), "utf8"), /<p>日本語の本文。<\/p>/);
         }
     });
@@ -1574,6 +1679,79 @@ for (const check of [testDocumentVersionLayout, testDocumentVersionDrafts]) {
         await check(page);
     });
 }
+
+browserTest("Sidebar Markdown imports, insertion previews and inline editor links", (page) =>
+    testSidebarMarkdown(page, root, start, open),
+);
+
+browserTest("Sidebar Markdown opens a device file in a browser workspace", (page) =>
+    testWebSidebarMarkdown(page, urls.web),
+);
+
+browserTest(
+    "Inline Markdown editing stays stable during newlines, autosave and file reloads",
+    async (page) => {
+        const project = join(root, "inline-markdown");
+        mkdirSync(project);
+        writeFileSync(join(project, "dooc.yaml"), "document: {title: Home, url: home.md}\n");
+        writeFileSync(join(project, "home.md"), "![](part.md)\n\n![](part.md)\n");
+        const file = join(project, "part.md");
+        const original = "# Embedded title\n\nFirst paragraph.";
+        writeFileSync(file, original);
+        await open(page, await start("editor", "node", project));
+        await page
+            .locator('.cm-textfile-controls[data-file="part.md"] .cm-inline-fold')
+            .first()
+            .click();
+        const widgets = page.locator('.cm-textfile[data-file="part.md"]');
+        const editor = widgets.first().locator(".cm-content");
+        const previews = page.locator('main dooc-file-view[data-file="part.md"]');
+        const heading = previews.first().getByRole("heading", { name: "Embedded title" });
+        await editor.focus();
+        await page.keyboard.press("Control+End");
+        const firstLine = await editor.locator(".cm-line").first().elementHandle();
+        const firstHeading = await heading.elementHandle();
+        await widgets
+            .first()
+            .locator(".cm-textfile-status")
+            .evaluate((status) => {
+                new MutationObserver(() => {
+                    if (!status.hidden) status.dataset.shownAfterLoad = "true";
+                }).observe(status, { attributes: true, attributeFilter: ["hidden"] });
+            });
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(async (expected) => {
+            const viewers = document.querySelectorAll(
+                'main dooc-file-view[data-file="part.md"] > dooc-viewer-markdown',
+            );
+            return (
+                viewers.length === 2 &&
+                (await Promise.all([...viewers].map((viewer) => viewer.file.text()))).every(
+                    (raw) => raw === expected,
+                )
+            );
+        }, `${original}\n\n`);
+        assert(await heading.evaluate((node, before) => node === before, firstHeading));
+        const line = "Another paragraph.";
+        await page.keyboard.insertText(line);
+        await previews.last().getByText(line, { exact: true }).waitFor();
+        await widgets.last().locator(".cm-line").filter({ hasText: line }).waitFor();
+        await page.locator('#save[data-state="saved"]').waitFor();
+        assert.equal(readFileSync(file, "utf8"), `${original}\n\n${line}`);
+        assert(await editor.evaluate((node) => document.activeElement === node));
+        assert(
+            await editor
+                .locator(".cm-line")
+                .first()
+                .evaluate((node, before) => node === before, firstLine),
+        );
+        writeFileSync(file, `${original}\n\nAn external edit.\n`);
+        await previews.last().getByText("An external edit.", { exact: true }).waitFor();
+        await editor.locator(".cm-line").filter({ hasText: "An external edit." }).waitFor();
+        assert.equal(await widgets.first().locator("[data-shown-after-load]").count(), 0);
+    },
+);
 
 browserTest("Page menu creates subformat boards from real workspace metadata", async (page) => {
     const project = join(root, "add-subformat-pages");
@@ -1653,7 +1831,8 @@ browserTest("Page menu creates subformat boards from real workspace metadata", a
         await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
         await rootAdd.press("Enter");
-        await page.locator('#nav-page-menu [data-page-type="markdown"]').click();
+        await page.getByRole("menuitem", { name: "Markdown", exact: true }).click();
+        await page.getByRole("menuitem", { name: "New", exact: true }).click();
         await page.locator('.nav-new input[name="title"]').waitFor({ state: "visible" });
         assert.equal(await page.locator("body.sidebar-closed").count(), 0);
         await page.locator(".nav-new-cancel").click();
@@ -1844,6 +2023,42 @@ for (const [file, names] of [
     }
 }
 
+browserTest("A copied record link opens the record inside standalone HTML", async (page) => {
+    const project = join(root, "record-links");
+    mkdirSync(join(project, "records"), { recursive: true });
+    writeFileSync(
+        join(project, "dooc.yaml"),
+        "docs: [{subformat: issue, title: Issues}]\nsubformats: [{ext: issue, format: json, schema: issue.schema.json}]\n",
+    );
+    writeFileSync(
+        join(project, "issue.schema.json"),
+        '{"type":"object","properties":{"name":{"type":"string"}}}',
+    );
+    const file = "records/Release 50%.issue";
+    writeFileSync(join(project, file), '{"name":"Release review"}');
+    const publication = join(root, "record-links.html");
+    writeFileSync(publication, (await buildBundle(project, { format: "html" })).data);
+    await page.addInitScript(() =>
+        Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }),
+    );
+    await page.goto(pathToFileURL(publication).href);
+    const boardLink = await page
+        .locator("#nav-groups a")
+        .filter({ hasText: /^Issues$/ })
+        .getAttribute("href");
+    await page.goto(new URL(boardLink, page.url()).href);
+    await page.locator(".subformat-card-copy:visible").first().click();
+    const copied = await page.locator("dialog .subformat-copy-value").inputValue();
+    assert.equal(
+        copied,
+        `${pathToFileURL(publication).href}#/_files/file/${encodeURIComponent(file)}`,
+    );
+    const linked = await page.context().newPage();
+    await linked.goto(copied);
+    await linked.locator(".res-file-page h1").filter({ hasText: file }).waitFor();
+    assert.match(await linked.locator(".res-preview").innerText(), /Release review/);
+});
+
 for (const width of [1440, 390]) {
     browserTest(`Subformat embed layout at ${width}px`, async (page) => {
         await page.setViewportSize({ width, height: 1000 });
@@ -1854,6 +2069,40 @@ for (const width of [1440, 390]) {
 }
 
 for (const mode of ["editor", "reader"]) {
+    browserTest(`Subformat list copies an openable record URL in the ${mode}`, async (page) => {
+        await open(page, urls[mode], mode === "editor");
+        const route = await page
+            .locator("#nav-groups a")
+            .filter({ hasText: /^Tasks$/ })
+            .getAttribute("href");
+        await page.goto(new URL(route, page.url()).href);
+        if (mode === "reader") await page.setViewportSize({ width: 390, height: 844 });
+        const board = page.locator('[data-subformat-page="task"]:visible').last();
+        await board.locator('[data-subformat-setting="view"]').click();
+        await board.locator('[data-setting-value="list"]:visible').click();
+        const table = board.locator(".subformat-list-table");
+        const row = table.locator("tbody[data-record-file]").first();
+        const file = await row.getAttribute("data-record-file");
+        assert.equal(await table.locator("thead").count(), 1);
+        assert.equal(
+            await table.locator("thead th").count(),
+            await row.locator("tr:first-child > *").count(),
+        );
+        await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
+            origin: new URL(page.url()).origin,
+        });
+        await row.getByRole("button", { name: "Copy link" }).click();
+        await row.locator("[data-copied]").waitFor();
+        const copied = await page.evaluate(() => navigator.clipboard.readText());
+        assert.equal(
+            new URL(copied).pathname,
+            new URL(`_files/file/${encodeURIComponent(file)}`, urls[mode]).pathname,
+        );
+        const linked = await page.context().newPage();
+        await linked.goto(copied);
+        await linked.locator(".res-file-page h1").filter({ hasText: file }).first().waitFor();
+    });
+
     browserTest(`Subformat schema page in ${mode}`, async (page) => {
         await open(page, urls[mode], mode === "editor");
         const board = await page
@@ -1886,15 +2135,11 @@ for (const mode of ["editor", "reader"]) {
                 await page.locator(".subformat-schema-link").evaluate((link) => {
                     const schema = link.getBoundingClientRect();
                     const toolbar = link.closest(".resource-toolbar").getBoundingClientRect();
-                    const actions = document.querySelector(".page-actions").getBoundingClientRect();
                     return (
-                        Math.abs(schema.left - toolbar.left) < 1 &&
-                        Math.abs(schema.top - actions.top) < 1 &&
-                        toolbar.right <= actions.left &&
-                        schema.bottom <= actions.bottom
+                        Math.abs(schema.left - toolbar.left) < 1 && schema.bottom <= toolbar.bottom
                     );
                 }),
-                "Board actions start at the left and share a row with theme and font controls",
+                "Board actions start at the left of their toolbar",
             );
             await title.click();
         }
@@ -1958,7 +2203,7 @@ browserTest("Sidebar collapse", async (page) => {
 });
 
 browserTest(
-    "Collapsed sidebar titles distinguish a touch hold from a tap or swipe",
+    "Collapsed sidebar titles stay hidden during touch gestures",
     async (page) => {
         const session = await page.context().newCDPSession(page);
         const touch = (type, points = []) =>
@@ -1968,26 +2213,22 @@ browserTest(
             const row = page.locator("#nav-docs .nav-row").first();
             const box = await row.boundingBox();
             const point = { x: 26, y: box.y + box.height / 2 };
-            const title = await row.locator(".nav-label").textContent();
             const tip = page.getByRole("tooltip");
             const url = page.url();
             await touch("touchStart", [point]);
-            assert.equal(await tip.isVisible(), false, "A touch begins as an ordinary tap");
-            await tip.waitFor();
-            await touch("touchEnd");
-            assert.equal(await tip.textContent(), title);
-            assert.equal(await page.locator("body.sidebar-closed").count(), 1);
-            assert.equal(page.url(), url, "Releasing the held icon does not navigate");
-            await page.touchscreen.tap(65, point.y + 60);
-            assert.equal(await tip.isVisible(), false);
-            await touch("touchStart", [point]);
             await touch("touchMove", [{ x: point.x, y: point.y + 40 }]);
-            await page.waitForTimeout(400);
-            assert.equal(await tip.isVisible(), false, "Swiping cancels the pending title");
+            assert.equal(await tip.isVisible(), false, "A swipe keeps the title hidden");
             await touch("touchEnd");
             await page.touchscreen.tap(point.x, point.y);
             await page.waitForSelector("body:not(.sidebar-closed)");
             assert.equal(page.url(), url, "A short tap still opens the sidebar");
+            await page.locator("#sidebar-toggle").tap();
+            await page.waitForSelector("body.sidebar-closed");
+            await touch("touchStart", [point]);
+            await page.waitForTimeout(450);
+            assert.equal(await tip.isVisible(), false, "A stationary touch keeps the title hidden");
+            await touch("touchEnd");
+            assert.equal(await tip.isVisible(), false);
         }
         await session.detach();
     },
@@ -2259,10 +2500,149 @@ browserTest("Browser workspace persistence, themes and branches", async (page) =
     await testBrowserWorkspace(page, urls.web);
 });
 
+browserTest("Working folders open discovered documents and receive Git clones", (page) =>
+    testWorkspaceFolder(page, urls.web, join(root, "clone-source")),
+);
+
+for (const product of ["editor", "reader"])
+    browserTest(
+        `The same ${product} can choose a folder or open a hosted workspace`,
+        async (page) => {
+            const project = join(root, "workspace");
+            const app = product === "editor" ? urls.web : await start(product, "web", project);
+            const service = await start(product, "node", project, [
+                "--client-origin",
+                new URL(app).origin,
+            ]);
+            await page.goto(app);
+            if (product === "editor") await page.locator("#editor-open-workspace:enabled").click();
+            const chooser = page.getByRole("dialog", { name: "Open a workspace" });
+            assert.equal(
+                await chooser
+                    .getByRole("tab", { name: "Folder", exact: true })
+                    .getAttribute("aria-selected"),
+                "true",
+            );
+            await chooser.getByRole("tab", { name: "Server", exact: true }).click();
+            await chooser.getByLabel("dooc server address").fill(service);
+            await chooser.getByRole("button", { name: "Connect", exact: true }).click();
+            await page
+                .locator(product === "editor" ? "#cm .cm-content" : "main article")
+                .first()
+                .waitFor();
+            assert.equal(await page.locator("#workspace-chooser").count(), 0);
+            if (product === "reader")
+                assert.equal(await page.locator("#cm .cm-content").count(), 0);
+        },
+    );
+
+browserTest(
+    "A CLI editor can switch from its project to a writable device folder",
+    async (page) => {
+        const project = join(root, "cli-folder-switch");
+        mkdirSync(project);
+        writeFileSync(join(project, "dooc.yaml"), "document: {title: Original, url: guide.md}\n");
+        writeFileSync(join(project, "guide.md"), "Original CLI document");
+        await open(page, await start("editor", "node", project));
+        await page.evaluate(async () => {
+            const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle(
+                "device",
+                { create: true },
+            );
+            for (const [name, text] of [
+                ["dooc.yaml", "document: {title: Folder, url: guide.md}\n"],
+                ["guide.md", "Device folder document"],
+            ]) {
+                const file = await directory.getFileHandle(name, { create: true });
+                const output = await file.createWritable();
+                await output.write(text);
+                await output.close();
+            }
+            window.showDirectoryPicker = async ({ mode }) => {
+                if (mode !== "readwrite") throw new Error("Expected write access");
+                return directory;
+            };
+        });
+        await page.locator("#editor-open-workspace").click();
+        const chooser = page.getByRole("dialog", { name: "Open a workspace" });
+        assert.equal(
+            await chooser
+                .getByRole("tab", { name: "Folder", exact: true })
+                .getAttribute("aria-selected"),
+            "true",
+        );
+        await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
+        const editor = page.locator("#cm .cm-content");
+        await editor.filter({ hasText: "Device folder document" }).waitFor();
+        await editor.fill("Saved to the selected folder");
+        await page.locator("#save").click();
+        await page.locator('#save[data-state="saved"]').waitFor();
+        assert.equal(
+            await page.evaluate(async () => {
+                const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle(
+                    "device",
+                );
+                return (await (await directory.getFileHandle("guide.md")).getFile()).text();
+            }),
+            "Saved to the selected folder\n",
+        );
+        assert.equal(readFileSync(join(project, "guide.md"), "utf8"), "Original CLI document");
+    },
+);
+
+browserTest("A server-only reader connects to the selected hosted workspace", async (page) => {
+    await page.route("**/dooc-client.json", (route) =>
+        route.fulfill({ json: { worker: false, readOnly: true } }),
+    );
+    await page.goto(urls.reader);
+    const chooser = page.getByRole("dialog", { name: "Open a workspace" });
+    const address = chooser.getByLabel("dooc server address");
+    await address.waitFor();
+    assert.equal(await chooser.getByRole("tablist").count(), 0);
+    await address.fill(urls.reader);
+    await chooser.getByRole("button", { name: "Connect", exact: true }).click();
+    await page.locator("main article").first().waitFor();
+    assert.equal(await page.locator("#workspace-chooser").count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem("dooc.browser.workspaces")), null);
+});
+
+test("WebMCP provides editor controls and read-only tools in the reader", {
+    timeout: 120_000,
+}, async () => {
+    const webMcpBrowser = await chromium.launch({
+        args: ["--enable-features=WebMCPTesting", "--enable-blink-features=WebMCP,WebMCPTesting"],
+    });
+    try {
+        await testBrowserMcp(await webMcpBrowser.newPage(), urls.web);
+        const reader = await webMcpBrowser.newPage();
+        await open(
+            reader,
+            await start("reader", "node", join(root, "workspace"), ["--only", "web-mcp"]),
+            false,
+        );
+        await reader.waitForFunction(async () =>
+            (await (document.modelContext ?? navigator.modelContext).getTools()).some(
+                (tool) => tool.name === "read_doc",
+            ),
+        );
+        const toggle = reader.locator("#sidebar-toggle");
+        const expanded = await toggle.getAttribute("aria-expanded");
+        assert.equal(await reader.locator("#open-mcp").count(), 0);
+        await toggle.click();
+        assert.notEqual(await toggle.getAttribute("aria-expanded"), expanded);
+        assert.equal(await reader.locator("#open-mcp").count(), 0);
+    } finally {
+        await webMcpBrowser.close();
+    }
+});
+
 for (const product of ["editor", "reader"])
     for (const mcp of [false, true])
         browserTest(`Browser Worker capabilities (${product}, MCP=${mcp})`, async (page) => {
-            const url = await start(product, "web", join(root, "workspace"), mcp ? ["--mcp"] : []);
+            const url = await start(product, "web", join(root, "workspace"), [
+                "--only",
+                mcp ? "web-mcp" : "client",
+            ]);
             await testWorkerModes(page, url, product === "reader", mcp);
         });
 
@@ -2327,8 +2707,8 @@ document:
         writeFileSync(join(project, "dark.svg"), '<svg viewBox="0 0 8 8"><circle r="3"/></svg>');
         writeFileSync(source, "Shared development document.\n");
         writeFileSync(join(project, "details.md"), "Development details.\n");
-        const editorUrl = await start("editor", "node", project, ["--mcp"], true);
-        const readerUrl = await start("reader", "node", project, ["--mcp"], true);
+        const editorUrl = await start("editor", "node", project, [], true);
+        const readerUrl = await start("reader", "node", project, [], true);
         const readerApplication = applications.at(-1);
         assert.notEqual(new URL(editorUrl).port, new URL(readerUrl).port);
         const reader = await page.context().newPage();
@@ -2356,14 +2736,14 @@ document:
         await reader.waitForFunction(() =>
             document.querySelector("main article")?.textContent.includes("Development details."),
         );
-        assert.equal(new URL(reader.url()).pathname, "/client/details");
+        assert.equal(new URL(reader.url()).pathname, "/details");
         assert.equal(await reader.title(), "Development");
         assert.equal(
             await reader.locator('head link[data-document-icon="light"]').getAttribute("href"),
             favicon,
         );
         await reader.locator("#site-title").click();
-        await reader.waitForURL((url) => url.pathname === "/client/");
+        await reader.waitForURL((url) => url.pathname === "/");
         await reader.locator('#site-title[aria-current="page"]').waitFor();
         writeFileSync(source, "Updated from the shared development source.\n");
         for (const current of [page, reader])
@@ -2538,12 +2918,17 @@ document: {title: Formats, url: guide.md}
             if (runtime === "node") await open(page, url);
             else {
                 await page.goto(url);
-                await page.locator("select[name=mode]").selectOption("new");
+                await page.locator("#editor-open-workspace").click();
+                await page.getByRole("tab", { name: "New workspace", exact: true }).click();
+                await page.getByLabel("Save in", { exact: true }).selectOption("browser");
                 await page.locator("input[name=name]").fill("Format browser fixture");
                 await page.locator("summary").click();
                 await page.locator("input[name=author]").fill("Test");
                 await page.locator("input[name=email]").fill("test@example.com");
-                await page.getByRole("button", { name: "Open workspace", exact: true }).click();
+                await page
+                    .getByRole("dialog")
+                    .getByRole("button", { name: "Create workspace", exact: true })
+                    .click();
                 await page.locator("#cm .cm-content").waitFor({ timeout: 90_000 });
                 await page.evaluate(async (files) => {
                     const connection = window.__doocConnections.items.get(
@@ -2569,8 +2954,12 @@ document: {title: Formats, url: guide.md}
                     }
                 }, files);
                 await page.reload();
-                await page.locator("select[name=mode]").selectOption("saved");
-                await page.getByRole("button", { name: "Open workspace", exact: true }).click();
+                await page.locator("#editor-open-workspace").click();
+                await page.getByRole("tab", { name: "Saved", exact: true }).click();
+                await page
+                    .getByRole("dialog")
+                    .getByRole("button", { name: "Open workspace", exact: true })
+                    .click();
                 await page.locator("#cm .cm-content").waitFor({ timeout: 90_000 });
             }
             const embed = page.locator(".preview-pane.active .format-collection");

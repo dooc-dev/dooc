@@ -23,7 +23,7 @@ Run `dooc check` first.
 
 From a file:
 
-![Before you publish](contents/callouth/publish.callouth)
+![Before you publish](dooc-docs/contents/callouth/publish.callouth)
 
 ## graphth
 
@@ -52,7 +52,7 @@ From a file:
 
 From a file:
 
-![From source to export](contents/graphth/workflow.graphth)
+![From source to export](dooc-docs/contents/graphth/workflow.graphth)
 
 ## schemath
 
@@ -87,9 +87,9 @@ tags:
   unique(label)
 ```
 
-From a file, the model behind [Linked records](contents/md/records.md):
+From a file, the model behind [Linked records](dooc-docs/contents/md/records.md):
 
-![Document model](contents/schemath/document.schemath)
+![Document model](dooc-docs/contents/schemath/document.schemath)
 
 ## termth
 
@@ -100,9 +100,9 @@ name: "Manifest"
 definition: "The dooc.yaml file that lists pages, record types, and display settings."
 ```
 
-From a file. Link to a term file with `[workspace](contents/termth/workspace.termth)`: [workspace](contents/termth/workspace.termth).
+From a file. Link to a term file with `[workspace](contents/termth/workspace.termth)`: [workspace](dooc-docs/contents/termth/workspace.termth).
 
-![](contents/termth/workspace.termth)
+![](dooc-docs/contents/termth/workspace.termth)
 
 ## mermaid
 
@@ -112,9 +112,9 @@ flowchart LR
   B --> C[Share]
 ```
 
-From a file. This one has a dark [theme variant](contents/md/variants.md):
+From a file. This one has a dark [theme variant](dooc-docs/contents/md/variants.md):
 
-![](contents/mermaid/review.mermaid)
+![](dooc-docs/contents/mermaid/review.mermaid)
 
 ## csv and tsv
 
@@ -126,10 +126,10 @@ Editor,Alice,Ready
 "Cards, embeds",Bob,In review
 ```
 
-From files: see [File embeds](contents/md/embeds.md#tables).
+From files: see [File embeds](dooc-docs/contents/md/embeds.md#tables).
 
 ## Markdown
 
 A Markdown file can be embedded as a fragment.
 
-![](contents/md/fragment.md)
+![](dooc-docs/contents/md/fragment.md)

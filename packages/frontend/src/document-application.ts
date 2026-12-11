@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 // The document application shares rendering and editing routes between Node and browser hosts.
 import type { LanguageRegistration } from "shiki/core";
+import { offlineAssetMarkup } from "../../engine/src/compiler/asset-references.js";
 import { parseContentSource } from "../../engine/src/compiler/code-blocks.js";
 import {
     type Compiled,
@@ -114,9 +115,11 @@ import {
     blocksHtml,
     docHtml,
     escapeHtml,
+    pageDownloadButton,
     pageHtmlFilename,
     type RenderCtx,
     resourceDownloadHtml,
+    resourcePreviewHtml,
     termsHtml,
 } from "../../engine/src/core/html.js";
 import {
@@ -134,6 +137,7 @@ import {
     resolveLanguage,
 } from "../../engine/src/core/language.js";
 import { ja } from "../../engine/src/core/languages/ja.js";
+import { libraryReference, libraryUrl } from "../../engine/src/core/library-reference.js";
 import {
     defaultPreviewSettings,
     defaultViewerMap,
@@ -153,7 +157,7 @@ import { CODE_LANGS, docDisplayName, type Frontmatter } from "../../engine/src/c
 import { isTermFile, termAnchor, termFileUrl } from "../../engine/src/core/term-reference.js";
 import { isRemoteTextfile, textfileName } from "../../engine/src/core/textfile.js";
 import { mountThemeVariants } from "../../engine/src/core/theme-variants.js";
-import { tocReference, tocUrl } from "../../engine/src/core/toc-library.js";
+import { tocUrl } from "../../engine/src/core/toc-library.js";
 import { type WorkspaceSource, workspaceLabel } from "../../engine/src/core/workspace.js";
 import type * as Tools from "../../server/src/editor-tools.js";
 import type * as GitDiff from "../../server/src/git-diff.js";
@@ -166,6 +170,8 @@ import { siteIconResponse } from "../../workspace/src/site-icon.js";
 import { siteTitleResponse } from "../../workspace/src/site-title.js";
 import { previewTextfiles, textfileResponse } from "../../workspace/src/textfile.js";
 import { mountBundleNetwork } from "./bundle-network.js";
+import { mountContinuousReading } from "./continuous-reading.js";
+import { documentDownloadContent, downloadTree } from "./document-download-content.js";
 import { mountDocumentLinks } from "./document-links.js";
 import { showDialog } from "./edit-dialog.js";
 import { deferredFigureHtml, mountFigurePreviews } from "./figure-preview.js";
@@ -176,6 +182,9 @@ import { GIT_CSS } from "./git-style.js";
 import { translate } from "./i18n.js";
 import { jsonSchemaHtml } from "./json-schema.js";
 import { loadPreviewScript } from "./lazy-preview.js";
+import { linkGraphHtml } from "./link-graph.js";
+import { LINK_GRAPH_CSS } from "./link-graph-style.js";
+import { linkGraphScript } from "./link-graph-ui.js";
 import { mountLinkPreviews } from "./link-preview.js";
 import { focusNavTree } from "./nav-focus.js";
 import { readNavigationText, startNavLoading } from "./nav-loading.js";
@@ -207,9 +216,18 @@ import {
     resourceLibraryHtml,
     resourceTabs,
 } from "./resource-library.js";
+import { mountResourceTabs } from "./resource-tab.js";
 import { SCROLLBAR_CSS } from "./scrollbars.js";
-import { mountSearch, SEARCH_LABELS, searchIndex, searchSections } from "./search.js";
+import {
+    mountSearch,
+    SEARCH_LABELS,
+    type SearchSection,
+    searchIndex,
+    searchSections,
+} from "./search.js";
 import { mountSectionFolds } from "./section-fold.js";
+import { createSidebarDropPreview } from "./sidebar-drop.js";
+import { mountCollapsedSidebarNavigation } from "./sidebar-navigation.js";
 import { mountSidebarTooltips } from "./sidebar-tooltips.js";
 import { mountTables } from "./table-ui.js";
 import { mountTerms } from "./terms-ui.js";
@@ -262,12 +280,14 @@ export interface Entry extends Pick<CompiledDoc, "url" | "root" | "name" | "orig
     /** Names of the figures the body references (Resources' "used in"). */
     figureRefs?: string[];
     termRefs?: string[];
+    documentRefs?: string[];
     terms?: TermEntry[];
     referencedFiles?: string[];
 }
 
 export interface Site {
     root?: string;
+    manifestFile?: string;
     sourceBase?: string;
     subformats?: Compiled["subformats"];
     fonts?: readonly ProjectFont[];
@@ -284,6 +304,9 @@ export interface Site {
     /** Builds read link-only files from their own project root; servers use the docs root. */
     readLinkedFile?: (file: string) => Buffer | undefined;
     download?: "easy" | "normal" | "block";
+    downloadClient?: string;
+    /** Saved sources may differ from a publication with snapshotted remote embeds. */
+    downloadEntries?: Entry[];
     /** Display order (pre-order traversal of the manifest). */
     entries: Entry[];
     ctx: RenderCtx;
@@ -331,14 +354,14 @@ type NavigationSite = Pick<
 > & { entries: NavigationEntry[] };
 
 export interface PublishOutput {
-    asset: (source: string, extension: "html" | "js" | "css") => string;
+    asset: (source: string, extension: "html" | "js" | "css" | "json") => string;
     graph?: string;
 }
 
 interface PageOpts {
     title: string;
     main: string;
-    loading?: boolean;
+    client?: "loading" | "empty-editor";
     currentId?: string;
     /** Current location among the Resources pages (the part after `/_files`). */
     currentRes?: string;
@@ -355,6 +378,9 @@ interface PageOpts {
         network: boolean;
         pluginJs?: string;
         subformatJs?: string;
+        downloadData?: string;
+        /** Downloaded readers share the compact shell's stylesheet and keep only included search results. */
+        selectionSearch?: SearchSection[];
         output?: PublishOutput;
     };
 }
@@ -468,6 +494,9 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
         ...(doc.icon == null ? {} : { icon: doc.icon }),
         figureRefs: doc.refs.figures,
         termRefs: doc.refs.terms,
+        get documentRefs() {
+            return doc.refs.documents;
+        },
         terms: source.terms,
         referencedFiles: source.referencedFiles,
     });
@@ -484,6 +513,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
     const siteFrom = (
         {
             title,
+            manifestFile,
             icon,
             iconVariants,
             accentColor,
@@ -525,6 +555,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             });
         }
         return {
+            manifestFile,
             previews,
             subformats,
             codeLanguages: [
@@ -805,6 +836,8 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
     // language's adapter (term ordering) and `<article lang>`.
     const isLinkedEntry = (entry: NavigationEntry): boolean =>
         !!entry.included || !!(entry.url && ["link", "redirect"].includes(pageUrlKind(entry.url)));
+    const readingAttributes = (path: string, entry: NavigationEntry): string =>
+        `data-reading-path="${escapeHtml(path)}"${entry.url && ["link", "redirect"].includes(pageUrlKind(entry.url)) ? " data-reading-link" : ""}`;
     const docLinks = (site: NavigationSite, html: string): string =>
         html.replace(/href="\/([a-z0-9][a-z0-9-]*)(?=["?#])/g, (whole, id: string) => {
             const entry = site.entries.find((entry) => entry.id === id);
@@ -813,9 +846,21 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             return `${isLinkedEntry(entry) ? "data-document-link " : ""}${/^https?:\/\//i.test(jump) ? `data-jump-url="${escapeHtml(jump)}" ` : ""}href="${escapeHtml(docHref(site.entries, id, true))}`;
         });
 
+    const siteManifest = (site: Site): string =>
+        site.manifestFile ?? manifestFile(site.root ?? root);
+    const draftLinkGraph =
+        (
+            site: Site,
+            sourceFile?: string,
+            documentRefs?: string[],
+        ): NonNullable<RenderCtx["linkGraph"]> =>
+        (file, title) =>
+            linkGraphHtml(site, siteManifest(site), file, title, { sourceFile, documentRefs });
+
     const pageContext = (site: Site, entry: Entry): RenderCtx => ({
         ...site.ctx,
         pageContents: (file, recursive, title) => contentsLibrary(site, file, recursive, title),
+        linkGraph: draftLinkGraph(site, entry.sourceFile, entry.documentRefs),
         terms: entry.terms ?? site.ctx.terms,
         lang: webLanguage(entry.lang),
         language: resolveLanguage(entry.lang, site.languages),
@@ -849,20 +894,41 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                 return original;
             },
         );
+        return offlineDocument(
+            site,
+            content,
+            docDisplayName(entry.frontmatter, entry.id),
+            ctx.lang ?? "en",
+            fontStyle,
+        );
+    };
+
+    const offlineDocument = (
+        site: Site,
+        content: string,
+        title: string,
+        language: string,
+        fontStyle?: string,
+    ): string => {
         const theme = site.themes?.length === 1 ? site.themes[0] : "auto";
         const accent = site.accentColor
             ? ` style="--project-accent:${escapeHtml(site.accentColor)}"`
             : "";
-        const lang = escapeHtml(ctx.lang ?? "en");
-        const scripts = [
-            content.includes("data-resource-expand") ? mountResourceExpand : undefined,
-            content.includes("data-doc-figure-frame=") ? mountFigureFrames : undefined,
-            content.includes("data-theme-variants") ? mountThemeVariants : undefined,
+        const lang = escapeHtml(language);
+        const mounts = [
+            !content || content.includes("data-resource-expand") ? mountResourceExpand : undefined,
+            !content || content.includes("data-resource-open-tab") ? mountResourceTabs : undefined,
+            !content || content.includes("data-doc-figure-frame=") ? mountFigureFrames : undefined,
+            !content || content.includes("data-theme-variants") ? mountThemeVariants : undefined,
         ]
             .filter((mount) => mount !== undefined)
             .map((mount) => `(${mount.toString()})(document);`)
             .join("\n");
-        return `<!doctype html><html lang="${lang}" data-theme="${theme}"${accent}><head><meta charset="utf-8">${offlinePolicy()}<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(docDisplayName(entry.frontmatter, entry.id))}</title>
+        const scripts =
+            !content || content.includes("data-link-points=")
+                ? `${mounts}\n${linkGraphScript()}`
+                : mounts;
+        return `<!doctype html><html lang="${lang}" data-theme="${theme}"${accent}><head><meta charset="utf-8">${offlinePolicy()}<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title>
 <style id="reader-style">${fontStyle === undefined ? "" : fontStyle + CSS}</style>
 <style>.codeblk :is(.codecopy, .codefold), .figpop, .dictpop, .dict-toolbar, .data-table-resize, .subformat-embed-toolbar { display: none; }
 @media print { main:not(.editor-workspace) { height: auto; overflow: visible; padding-bottom: 0; } }</style>
@@ -883,21 +949,146 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                 `<script>var __name = (f) => f; ${inlineScript(openApiScript({ js }))}</script></body></html>`,
         );
 
-    const pageDownload = (site: Site, entry: Entry): Pick<RenderCtx, "pageDownload"> => {
-        const file = entry.sourceFile ?? CONTENT_PREFIX + entry.file;
-        const source = site.ctx.downloads?.get(file);
-        if (!source) return {};
-        const language = contentLanguageCode(site.defaultLang);
-        const locale = site.contentLanguage ?? language;
-        const url = `/api/download?page=${encodeURIComponent(docPath(site.entries, entry.id))}&lang=${encodeURIComponent(locale)}`;
-        const href = site.download !== "easy" && locale !== language ? `${url}&format=md` : source;
-        let htmlHref = `${url}&format=html`;
-        if (site.download === "easy") {
-            let html = standalonePageHtml(site, entry);
-            if (html.includes(OPENAPI_BUTTON)) html = embedOpenApiViewer(html, publicationScalar());
-            htmlHref = `data:application/octet-stream;base64,${Buffer.from(html).toString("base64")}`;
+    const selectionContent = (site: Site, ids: string[], fontStyle?: string | false) => {
+        const pages = downloadTree(site);
+        const library = (view: string, file: string, recursive: boolean, title?: string) => {
+            const target =
+                file === siteManifest(site)
+                    ? site.entries.find((item) => item.root)
+                    : site.entries.find(
+                          (item) =>
+                              item.sourceFile === file || (item.included && item.origin === file),
+                      );
+            const graphScope =
+                view !== "link-graph" || file === siteManifest(site)
+                    ? ""
+                    : target?.sourceFile === file
+                      ? ` data-focus="${escapeHtml(file)}"`
+                      : " data-section";
+            return `<section data-download-library="${view}" data-from="${escapeHtml(target?.id ?? "")}"${graphScope} data-recursive="${recursive}">${title ? `<h2>${escapeHtml(title)}</h2>` : ""}</section>`;
+        };
+        const render = (entry: Entry, files: ReadonlyMap<string, Buffer>): string => {
+            const copy = {
+                ...site,
+                ctx: {
+                    ...site.ctx,
+                    downloads: undefined,
+                    figurePreview: (figure: FigureEntry, cls?: string, label?: string) =>
+                        figureFrameHtml(
+                            figure.kind === "html" || figure.kind === "svg"
+                                ? {
+                                      ...figure,
+                                      markup: offlineAssetMarkup(figure.markup, figure.file, files),
+                                  }
+                                : figure,
+                            cls,
+                            label,
+                        ),
+                },
+            };
+            copy.ctx.fileView = fileViews(copy, false);
+            const ctx = {
+                ...pageContext(copy, entry),
+                pageContents: (file: string, recursive: boolean, title?: string) =>
+                    library("toc", file, recursive, title),
+                linkGraph: (file: string, title?: string) =>
+                    library("link-graph", file, true, title),
+            };
+            const ref = entry.url && libraryReference(entry.url);
+            const view = ref ? ref.view : entry.library;
+            if (view === "toc" || view === "link-graph")
+                return library(
+                    view,
+                    ref ? ref.file : (entry.origin ?? siteManifest(site)),
+                    !ref || ref.view !== "toc" || ref.recursive,
+                );
+            if (
+                (entry.url && pageUrlKind(entry.url) === "link") ||
+                entry.url === "redirect:first"
+            ) {
+                const url = docHref(site.entries, entry.id);
+                return `<p><a href="${escapeHtml(url)}">${escapeHtml(docDisplayName(entry.frontmatter, entry.id))}</a></p>`;
+            }
+            if (
+                entry.format ||
+                entry.library ||
+                entry.subformat ||
+                (entry.url && pageUrlKind(entry.url) === "file")
+            )
+                return entryMain(copy, entry).replace(/^<article[^>]*>|<\/article>$/g, "");
+            const terms = ctx.terms.filter((term) => entry.termRefs?.includes(term.id));
+            const termLinks = new Map(ctx.termLinks);
+            for (const term of terms)
+                termLinks.set(term.id, `#${encodeURIComponent(termAnchor(term.id))}`);
+            return (
+                docLinks(
+                    copy,
+                    docHtml(
+                        entry.frontmatter ?? { title: entry.id },
+                        entry.blocks,
+                        [],
+                        {
+                            ...ctx,
+                            termLinks,
+                            sectionUrl: "",
+                            tocTitle: translate(entry.lang, "Contents"),
+                        },
+                        entry.toc,
+                    ).replace(/^<article[^>]*>|<\/article>$/g, ""),
+                ) + (terms.length ? termsHtml(terms, ctx.language) : "")
+            );
+        };
+        const rendered = new Map(site.entries.map((entry) => [entry.id, entry]));
+        const content = documentDownloadContent(
+            site.root ?? root,
+            site.downloadEntries ? { ...site, entries: site.downloadEntries } : site,
+            pages,
+            ids,
+            (entry, files) =>
+                fontStyle === false ? "" : render(rendered.get(entry.id) ?? entry, files),
+            fontStyle === false
+                ? ""
+                : offlineDocument(
+                      site,
+                      "",
+                      "",
+                      webLanguage(site.contentLanguage ?? site.defaultLang),
+                      fontStyle,
+                  ),
+            (file, raw) => {
+                const { doc, source } = compileDraft(draftContext(site), file, raw);
+                return toEntry(doc, source);
+            },
+        );
+        if (fontStyle !== false && new Set(ids).size > 1) {
+            const paths = new Set(
+                content.pages.filter((p) => content.parts[p.id]).map((p) => p.path),
+            );
+            content.readerShell = page(
+                "preview",
+                {
+                    ...site,
+                    download: undefined,
+                    sourceBase: undefined,
+                    ctx: { ...site.ctx, downloads: undefined },
+                },
+                {
+                    title: "",
+                    main: "",
+                    publish: {
+                        graphJs: "",
+                        codeJs: "",
+                        pages: "",
+                        first: "",
+                        network: false,
+                        selectionSearch: searchIndex(site).filter((section) =>
+                            paths.has(section.path),
+                        ),
+                    },
+                },
+            );
         }
-        return { pageDownload: { file, href, htmlHref } };
+        return content;
     };
 
     const renderEntry = (site: Site, entry: Entry, fallbackTitle: string): string => {
@@ -909,7 +1100,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                 [...site.errors, ...entry.errors],
                 {
                     ...pageContext(site, entry),
-                    ...pageDownload(site, entry),
+                    pageDownload: site.ctx.downloads ? entry.id : undefined,
                     tocTitle: translate(entry.lang, "Contents"),
                     sectionUrl: `${docPath(site.entries, entry.id)}?lang=${encodeURIComponent(site.contentLanguage ?? entry.lang)}`,
                 },
@@ -1030,7 +1221,19 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
     // plus that the id list (affects document file link resolution) / terms / figures / errors haven't
     // changed. Rebuild if any of them did.
     const renderSignature = (site: Site, entry: Entry): string =>
-        JSON.stringify([site.ctx.terms, site.errors, entry.errors, entry.frontmatter, entry.lang]) +
+        JSON.stringify([
+            site.ctx.terms,
+            site.errors,
+            entry.errors,
+            entry.frontmatter,
+            entry.lang,
+            walkBlocks(entry.blocks).some((block) => block.type === "linkGraph")
+                ? [
+                      site.entries.map((page) => page.documentRefs),
+                      site.filePaths?.filter((file) => /\.md$/i.test(file)),
+                  ]
+                : undefined,
+        ]) +
         site.entries
             .map((e) => [
                 e.sourceFile ?? CONTENT_PREFIX + e.file,
@@ -1055,13 +1258,23 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
 
     /** Renders only the requested doc, not every doc in site.entries. */
     const renderEntryHtml = (site: Site, entry: Entry): { html: string; errors: string[] } => {
-        const contents = entry.url && tocReference(entry.url);
-        if (entry.library === "toc" || contents) {
-            const file = contents
-                ? contents.file
-                : (entry.origin ?? manifestFile(site.root ?? root));
+        const reference = entry.url ? libraryReference(entry.url) : undefined;
+        const view = reference?.view ?? entry.library;
+        if (view === "toc" || view === "link-graph") {
+            const manifest = siteManifest(site);
+            const file = reference?.file ?? entry.origin ?? manifest;
+            const title = docDisplayName(entry.frontmatter, entry.id);
+            const body =
+                view === "link-graph"
+                    ? linkGraphHtml(site, manifest, file, title)
+                    : contentsLibrary(
+                          site,
+                          file,
+                          reference?.view === "toc" ? reference.recursive : true,
+                          title,
+                      );
             return {
-                html: `<article class="resource-library">${contentsLibrary(site, file, contents ? contents.recursive : true, docDisplayName(entry.frontmatter, entry.id))}</article>`,
+                html: `<article class="resource-library${view === "link-graph" ? " link-graph-page" : ""}">${body}</article>`,
                 errors: [...site.errors, ...entry.errors],
             };
         }
@@ -1303,7 +1516,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
 
     const fontButton = (target: "editor" | "reader"): string => {
         const label = target === "editor" ? "Editor font" : "Reader font";
-        return `<button class="pbtn font-control${target === "editor" ? " setting-picker" : ""}" type="button" data-font-picker="${target}" aria-haspopup="menu" aria-expanded="false" aria-label="${label}" title="${label}" disabled>${target === "editor" ? `<span data-picker-value></span>${SELECT_ICON}` : FONT_ICON}</button>`;
+        return `<button${target === "reader" ? ' id="sidebar-font"' : ""} class="pbtn font-control${target === "editor" ? " setting-picker" : ""}" type="button" data-font-picker="${target}" aria-haspopup="menu" aria-expanded="false" aria-label="${label}" title="${label}" disabled>${target === "editor" ? `<span data-picker-value></span>${SELECT_ICON}` : FONT_ICON}</button>`;
     };
 
     const CSS = `
@@ -1348,15 +1561,36 @@ main:has(> .subformat-page [data-subformat-page]) > .page-actions { float: right
   padding: 0; color: var(--c-fg-faint); background: none; border: none; border-radius: 5px; cursor: pointer;
   transition: color 120ms ease, background 120ms ease; }
 .pbtn:hover, .pbtn:focus-visible, #gear.open > .pbtn { color: var(--c-fg); background: var(--c-raised); }
-.page-download, .page-download-options { display: flex; align-items: center; flex: none; }
-.page-download-options { position: relative; }
-.page-download-options[inert] { visibility: hidden; opacity: 0; transform: translateX(-12px); }
-@media (prefers-reduced-motion: no-preference) {
-  .page-download-options { transition: opacity 130ms ease-out, transform 160ms cubic-bezier(.2,.8,.2,1), visibility 160ms; }
-}
+.page-download { display: flex; align-items: center; flex: none; }
 .page-download .pbtn:focus-visible { outline: 1px solid var(--c-accent); outline-offset: -2px; }
-.page-download-options > .resource-download-status { position: absolute; top: 100%; left: 0; width: max-content; padding: 2px 4px; background: var(--c-bg0); }
-.page-download-options > .resource-download-status:empty { display: none; }
+.app-dialog.document-download { position: fixed; inset: auto; z-index: 24; margin: 0; padding: 14px 16px 16px;
+  width: min(360px, calc(100vw - 16px)); height: min(350px, 65dvh);
+  min-width: min(232px, calc(100vw - 16px)); max-width: calc(100vw - 16px);
+  min-height: min(164px, calc(100dvh - 16px)); max-height: calc(100dvh - 16px);
+  overflow: hidden; background: var(--c-surface); border-color: var(--c-line); box-shadow: 0 6px 24px var(--c-shadow); }
+.document-download[open] { display: flex; flex-direction: column; gap: 8px; }
+.document-download [data-move] { flex: none; cursor: grab; touch-action: none; user-select: none; }
+.document-download [data-move]:active { cursor: grabbing; }
+.document-download [data-move] h2 { margin: 0; font-size: 15px; }
+.document-download > .removal-scroll { flex: 1; min-height: 0; max-height: none; }
+.document-download [role="status"]:empty { display: none; }
+.document-download .dialog-actions { flex: none; flex-wrap: nowrap; align-items: center; gap: 4px; padding-inline-end: 4px; }
+.document-download .dialog-actions [data-cancel] { margin-inline-end: 4px; }
+.document-download .dialog-actions [data-format] { position: relative; flex: none; display: grid; place-items: center;
+  width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 5px;
+  color: var(--c-fg-muted); background: transparent; }
+.document-download .dialog-actions [data-format]:enabled:is(:hover, :focus-visible) { color: var(--c-fg); background: var(--c-raised); border-color: var(--c-line); }
+.document-download [data-format] svg { display: block; width: 18px; height: 18px; }
+.document-download [data-format][aria-busy="true"] svg { visibility: hidden; }
+.document-download [data-format][aria-busy="true"]::after { content: ""; position: absolute; inset: 0; margin: auto;
+  width: 15px; height: 15px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: download-spin .75s linear infinite; }
+@keyframes download-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .document-download [data-format][aria-busy="true"]::after { animation: none; } }
+.document-download button:disabled { opacity: .45; cursor: default; }
+.document-download button[data-resize] { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px;
+  padding: 2px; border: 0; background: transparent; color: var(--c-fg-muted); cursor: nwse-resize; touch-action: none; }
+.document-download [data-resize] svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.25; }
 * { box-sizing: border-box; }
 ${SCROLLBAR_CSS}
 input[type="checkbox"] { appearance: none; position: relative; display: inline-block; flex: none; width: 15px; height: 15px; margin: 0; vertical-align: middle; border: 1px solid var(--c-fg-muted); border-radius: 4px; background: transparent; cursor: pointer; }
@@ -1456,10 +1690,18 @@ body.resizing #sidebar, #sidebar:has(> #sidebar-resize:focus) { transition: none
 body.sidebar-closed #sidebar { width: 52px; }
 body.sidebar-closed #sidebar :is(#sidebar-head, .nav-row, .workspace-location, .version-select > input[aria-expanded=false]) {
   -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+#sidebar :is(.nav-row, #sidebar-head):has(> [aria-describedby~="sidebar-tooltip"]),
+#sidebar :is(.workspace-location, .version-select > input)[aria-describedby~="sidebar-tooltip"] {
+  --nav-row-surface: var(--c-raised); background-color: var(--nav-row-surface); box-shadow: inset -2px 0 var(--c-accent); }
 #sidebar-tooltip { position: fixed; inset: auto; left: var(--tip-left); box-sizing: border-box; margin: 0;
-  width: max-content; max-width: min(40ch, calc(100vw - var(--tip-left) - 8px)); max-height: calc(100dvh - 8px);
-  padding: 4px 8px; border: 1px solid transparent; border-radius: 4px; background: var(--c-fg); color: var(--c-bg0);
-  font: 500 13px/1.4 var(--font-sans); overflow-wrap: anywhere; }
+  width: max-content; max-width: min(40ch, calc(100vw - var(--tip-left) - 8px)); padding: 0; overflow: visible; pointer-events: none;
+  border: 1px solid var(--c-line); border-radius: 5px; background: var(--c-surface); color: var(--c-fg);
+  box-shadow: 0 3px 10px var(--c-shadow); font: var(--fw-body) 13px/1.4 var(--font-sans); overflow-wrap: anywhere; }
+#sidebar-tooltip > span { display: block; max-height: calc(100dvh - 10px); padding: 4px 9px; overflow: hidden; }
+#sidebar-tooltip::before { content: ""; position: absolute; left: -1px;
+  top: clamp(9px, calc(var(--tip-anchor-y) - 1px), calc(100% - 9px)); width: 10px; height: 10px;
+  box-sizing: border-box; transform: translate(-50%, -50%) rotate(45deg);
+  background: inherit; border: solid var(--c-line); border-width: 0 0 1px 1px; }
 #sidebar-head { width: calc(var(--sidebar-width) - 1px); }
 body.sidebar-closed #sidebar-head { width: 51px; }
 body.sidebar-closed #sidebar-resize { display: none; }
@@ -1497,7 +1739,25 @@ body.sidebar-closed #sidebar-toggle svg { visibility: hidden; }
   padding: 10px 0 8px; }
 #nav-groups { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #nav-groups > .nav-root { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
-#nav-groups:has(> #nav-docs[hidden])::before { content: ""; flex: 1; }
+#sidebar-display { flex: none; display: flex; align-items: center; gap: 4px; margin: 4px 12px 0; }
+#sidebar-display .pbtn { width: 30px; height: 30px; }
+.reader-language { position: relative; }
+.reader-language select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.reader-language:focus-within, #continuous-reading:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+#continuous-reading { flex: none; display: flex; align-items: center; gap: 8px; min-height: 32px;
+  margin: 4px 8px 0; padding: 4px 8px; border: 0; border-radius: 5px; color: var(--c-fg-muted);
+  background: transparent; font: 13px/1.35 var(--font-sans); text-align: left; cursor: pointer; }
+#continuous-reading > svg { flex: none; }
+#continuous-reading:hover { background: var(--c-raised); }
+#continuous-reading[aria-pressed=true] { color: var(--c-accent); }
+.reading-switch { flex: none; margin-left: auto; width: 24px; height: 14px; padding: 2px; border-radius: 8px; background: var(--c-fg-faint); }
+.reading-switch::after { content: ""; display: block; width: 10px; height: 10px; border-radius: 50%; background: var(--c-bg0); }
+[aria-pressed=true] > .reading-switch { background: var(--c-accent); }
+[aria-pressed=true] > .reading-switch::after { margin-left: auto; }
+body.sidebar-closed #sidebar-display { flex-direction: column; gap: 0; margin-inline: 0; }
+body.sidebar-closed #continuous-reading { justify-content: center; margin-inline: 4px; padding-inline: 0; }
+body.sidebar-closed #continuous-reading > span { display: none; }
+#nav-groups:has(> #nav-docs[hidden]):not(:has(.nav-drop-preview))::before { content: ""; flex: 1; }
 body.sidebar-closed [data-root-source], body[data-version-read-only=true] [data-root-source] { display: none; }
 .root-source-fields { display: grid; gap: 12px; }
 .root-source-fields label { display: grid; gap: 4px; }
@@ -1607,8 +1867,21 @@ body.sidebar-closed .files-drop-hint > :not(svg) { display: none; }
 /* ── main (document body) ── */
 main { flex: 1; min-width: 0; padding: 20px 24px 50vh; }
 main:not(.editor-workspace) { height: 100dvh; overflow: auto; overscroll-behavior: contain; }
-main:has(> .page-actions):not(:has(> .subformat-page [data-subformat-page])) { padding-top: 0; }
+main:has(> .page-actions:not(:empty)):not(:has(> .subformat-page [data-subformat-page])) { padding-top: 0; }
+:is(.page-actions, .pane-actions):empty { display: none; }
+.reading-section { max-width: 860px; margin: 0 auto; padding-block: 20px; border-top: 1px solid var(--c-line-soft); }
+.reading-section[aria-busy=true] { min-height: min(50vh, 320px); }
+.reading-page-title { margin: 0 0 12px; color: var(--doc-fg); font: 600 18px/1.35 var(--reader-font, system-ui, sans-serif); }
+.reading-page-title a { color: inherit; text-decoration: none; }
+.reading-page-title a:is(:hover, :focus-visible) { text-decoration: underline; }
+.reading-section > button { margin-inline-start: 12px; }
+.reading-neighbors:empty { display: none; }
+.reading-before:not(:empty) { max-width: 860px; margin: 0 auto 16px; border-bottom: 1px solid var(--c-line-soft); }
+main[data-continuous], .preview-pane[data-continuous] { padding-bottom: 24px; }
+#sidebar a[data-reading-current] { box-shadow: inset 2px 0 var(--c-accent); color: var(--c-accent); }
+[data-continuous][data-reading-neighbor] > :is(.page-actions, .pane-actions) > .page-controls { visibility: hidden; }
 body[data-client-loading] .pbtn { visibility: hidden; }
+body[data-empty-editor] .pbtn:disabled { opacity: .45; cursor: default; }
 #client-loading { color: var(--c-fg-muted); font: 13px/1.5 var(--font-sans); }
 #client-start { max-width: 600px; margin: 24px auto; }
 #client-start[hidden] { display: none; }
@@ -1616,7 +1889,7 @@ body[data-client-loading] .pbtn { visibility: hidden; }
 article { max-width: 860px; margin: 0 auto; font-family: var(--reader-font, system-ui, sans-serif); }
 .external-embed { margin: 18px 0; overflow-wrap: anywhere; }
 .downloadable-resource { position: relative; }
-.resource-download-tools { position: absolute; top: 4px; right: 4px; z-index: 1; display: flex; align-items: center; gap: 8px; border-radius: 4px; background: var(--doc-panel); opacity: .65; }
+.resource-download-tools { position: absolute; top: 4px; right: 4px; z-index: 1; display: flex; align-items: center; gap: 2px; border-radius: 4px; background: var(--doc-panel); opacity: .65; }
 .downloadable-resource:hover > .resource-download-tools, .resource-download-tools:focus-within { opacity: 1; }
 .codeblk-head .resource-download { width: 16px; height: 16px; border-radius: 6px; color: var(--doc-fg-3); }
 .codeblk-head .resource-download svg { width: 14px; height: 14px; }
@@ -1625,31 +1898,56 @@ article { max-width: 860px; margin: 0 auto; font-family: var(--reader-font, syst
 .resource-download:focus-visible { outline: 2px solid var(--doc-accent); outline-offset: 2px; }
 .resource-download[aria-busy="true"] { cursor: progress; }
 body[data-download="normal"] a[download], body[data-download="block"] a[download] { display: none; }
-.resource-expand { padding: 0; border: 0; background: none; cursor: pointer; }
-.resource-modal { width: 94vw; height: 92dvh; max-width: none; max-height: none; padding: 0; overflow: hidden; border: 1px solid var(--doc-border); border-radius: 10px; color: var(--doc-fg); background: var(--doc-panel); }
-.resource-modal::backdrop { background: #0008; }
-.downloadable-resource.resource-modal:popover-open { position: fixed; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; margin: auto; max-width: none; max-height: none; }
-.resource-modal:popover-open > .resource-download-tools { display: none; }
-.resource-modal:popover-open > .resource-modal-bar { position: static; flex: none; align-self: flex-end; margin: 8px; }
-.resource-modal:popover-open > :not(.resource-download-tools, .resource-modal-bar) { min-height: 0; margin: 0; padding: 0 12px 12px; overflow: auto; zoom: var(--resource-zoom, 1); }
-.codeblk:popover-open { position: fixed; inset: 0; box-sizing: border-box; width: 94vw; height: 92dvh; max-width: none; max-height: none; margin: auto; padding: 20px 12px 12px; overflow: visible; border: 1px solid var(--doc-border); border-radius: 10px; color: var(--doc-fg); background: var(--doc-bg); }
-.codeblk:popover-open::backdrop { background: #0008; }
+.resource-expand, .resource-open-tab { padding: 0; border: 0; background: none; cursor: pointer; }
+.downloadable-resource:has(.figure-placeholder) > .resource-download-tools > .resource-expand,
+.subformat-card:has(> .format-preview .figure-placeholder) > :is(.format-card-header, .subformat-card-tools) .resource-expand,
+.downloadable-resource:not(:has(img, video, iframe[data-doc-figure-frame], object[type="application/pdf"])) > .resource-download-tools > button.resource-open-tab,
+.subformat-card:not(:has(> .format-preview :is(img, video, iframe[data-doc-figure-frame], object[type="application/pdf"]))) > :is(.format-card-header, .subformat-card-tools) button.resource-open-tab { display: none; }
+:is(.resource-modal, .codeblk):popover-open {
+  --window-width: clamp(min(var(--preview-min-width, 248px), 100vw - 16px), var(--preview-width, min(78vw, 960px)), 100vw - 16px);
+  --window-height: clamp(min(var(--preview-min-height, 140px), 100dvh - 16px), var(--preview-height, min(76dvh, 720px)), 100dvh - 16px);
+  --preview-left: clamp(8px, var(--preview-x, calc((100vw - var(--window-width)) / 2)), 100vw - var(--window-width) - 8px);
+  --preview-top: clamp(8px, var(--preview-y, min(10dvh, 80px)), 100dvh - var(--window-height) - 8px);
+  --preview-header-height: 32px;
+  position: fixed; inset: var(--preview-top) auto auto var(--preview-left); box-sizing: border-box; margin: 0; padding: 0; overflow: hidden;
+  width: var(--window-width); height: var(--window-height); max-width: none; max-height: none;
+  border: 1px solid var(--doc-border); border-radius: 10px; color: var(--doc-fg); background: var(--doc-panel); box-shadow: 0 8px 32px #0003; }
+:is(.resource-modal, .codeblk):popover-open::backdrop { background: transparent; pointer-events: none; }
+.downloadable-resource.resource-modal:popover-open { display: flex; flex-direction: column; padding-block: var(--preview-header-height) 38px; }
+.downloadable-resource.resource-modal:popover-open > .resource-download-tools { display: none; }
+.downloadable-resource.resource-modal:popover-open > :not(.resource-download-tools, .resource-modal-bar, .resource-preview-resize) { min-height: 0; margin: 0; padding: 0; overflow: auto; zoom: var(--resource-zoom, 1); }
+.downloadable-resource.resource-modal .fig { margin: 0; }
+.codeblk:popover-open { padding: 28px 12px 44px; background: var(--doc-bg); }
+.resource-preview-resize { position: absolute; z-index: 3; right: 0; bottom: 0; display: grid; place-items: center; width: 26px; height: 26px; padding: 3px; border: 0; border-top-left-radius: 6px; background: var(--doc-panel); color: var(--doc-fg-3); cursor: nwse-resize; touch-action: none; }
+.resource-preview-resize svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.resource-preview-resize:is(:hover, :focus-visible) { color: var(--doc-accent); }
+.resource-preview-resize:focus-visible { outline: 2px solid var(--doc-accent); outline-offset: -2px; }
 .codeblk:popover-open > pre { box-sizing: border-box; height: 100%; max-height: none; overflow: auto; }
 .codeblk:popover-open > .openapi-frame { height: 100%; max-height: none; padding: 0; }
 .codeblk:popover-open > :is(pre, .openapi-frame) { zoom: var(--code-zoom, 1); width: 100%; height: 100%; }
 .codeblk:popover-open .codefold { display: none; }
-.code-zoom { display: inline-flex; align-items: center; flex: none; background: var(--doc-bg); border-radius: 4px; }
-.code-zoom button { font: 12px/22px var(--doc-mono); padding: 0 4px; min-width: 22px; border: 0; border-radius: 3px; color: var(--doc-fg-2); background: transparent; cursor: pointer; }
-.code-zoom button:is(:hover,:focus-visible) { background: var(--doc-panel); color: var(--doc-accent); }
+.code-zoom, .resource-zoom-controls { position: absolute; z-index: 2; bottom: 8px; left: 8px; display: inline-flex; align-items: center; overflow: hidden; border: 1px solid var(--doc-border); border-radius: 6px; background: var(--doc-panel); box-shadow: 0 1px 4px #0002; }
 .codeblk:popover-open .resource-expand svg path:first-child { display: none; }
 .codeblk:popover-open .resource-expand svg path:last-child { display: block; }
-.codeblk:popover-open .codeblk-head { background: var(--doc-bg); inset-inline: 0; border-radius: inherit; }
+.codeblk:popover-open .codeblk-head { background: var(--doc-bg); inset-inline: 0; transform: none; border-radius: inherit; }
+.resource-viewport { position: absolute; inset: var(--preview-header-height) 0 0; overflow: hidden; }
 .resource-stage { position: absolute; top: 50%; left: 50%; }
+.resource-image-preview { --preview-min-width: 136px; --preview-min-height: 76px; }
+.resource-image-preview .resource-stage { width: max-content; }
+.resource-image-preview .resource-stage > :is(img, iframe) { display: block; max-width: none; max-height: none; min-height: 0; }
+@media (prefers-reduced-motion: no-preference) { .resource-stage.resource-smooth { transition: transform 120ms ease-out; } }
 .resource-stage > * { margin: 0; }
 .resource-surface { position: absolute; inset: 0; touch-action: none; }
-.resource-modal-bar { position: absolute; top: 8px; right: 8px; display: flex; align-items: center; gap: 8px; padding-left: 8px; border-radius: 4px; background: var(--doc-panel); font: 12px/1.5 var(--font-sans); color: var(--doc-fg-2); }
-.resource-modal-bar button { min-width: 32px; min-height: 32px; padding: 4px; border: 0; border-radius: 4px; background: none; color: inherit; cursor: pointer; font: inherit; }
-.resource-modal-bar button:hover { background: var(--doc-bg-2); }
+.resource-modal-bar { position: absolute; z-index: 2; inset: 0; pointer-events: none; }
+.resource-modal-bar > * { pointer-events: auto; }
+.resource-preview-header { display: flex; align-items: stretch; height: var(--preview-header-height); box-sizing: border-box; border-bottom: 1px solid var(--doc-border); background: var(--doc-panel); }
+:is(.resource-modal-bar, .code-zoom) button { min-width: 32px; min-height: 32px; padding: 4px; border: 0; background: var(--doc-panel); color: var(--doc-fg-2); cursor: pointer; font: 12px/1.5 var(--font-sans); }
+.resource-preview-header .resource-preview-move { flex: 1; min-width: 0; min-height: 0; padding: 0 10px; text-align: start; cursor: grab; touch-action: none; user-select: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.resource-preview-header .resource-preview-move:active { cursor: grabbing; }
+.resource-preview-header [data-close] { min-height: 0; height: auto; }
+.resource-preview-header button:focus-visible { outline: 2px solid var(--doc-accent); outline-offset: -2px; }
+:is(.resource-zoom-controls, .code-zoom) button + button { border-left: 1px solid var(--doc-border); }
+:is(.resource-modal-bar, .code-zoom) button:is(:hover, :focus-visible) { background: var(--doc-bg-2); color: var(--doc-accent); }
 .res-file-page h1 > .resource-download { margin-left: 8px; vertical-align: middle; }
 .resource-download-status { max-width: min(150px, 35vw); overflow-wrap: anywhere; font: 12px/1.3 var(--font-sans); color: var(--doc-fg-2); }
 .plugin { position: relative; min-width: 0; border: 2px solid var(--doc-border); border-top: 0; }
@@ -1723,6 +2021,7 @@ pre code.code-foldable { display: block; padding-left: 18px; }
 /* Only direct svg / img children (= figures) follow the width; icon svgs inside html fragments
    are left alone */
 .fig > svg, .fig > img, .fig > video { max-width: 100%; height: auto; display: block; }
+${LINK_GRAPH_CSS}
 .video-player { container-type: inline-size; width: 100%; min-width: 0; color: var(--doc-fg-2); }
 .video-player > video { display: block; width: 100%; height: auto; border-radius: 8px; background: #000; }
 .video-player > video:fullscreen { max-height: none; border-radius: 0; object-fit: contain; }
@@ -1853,9 +2152,10 @@ ul.idx a > .nav-icon { width: 18px; height: 18px; }
 #sidebar:has(.nav-root[data-document-link]) .site-title,
 ul.idx a[data-document-link] .document-card-label {
   color: color-mix(in srgb, var(--doc-accent-2) 85%, var(--doc-fg)); text-decoration: underline; text-underline-offset: 2px; }
-main:has(> article > .document-web) { position: relative; padding: 0; overflow: hidden; }
+main:not([data-continuous]):has(> article > .document-web) { position: relative; padding: 0; overflow: hidden; }
 main:has(> article > .document-web) > .page-actions { display: none; }
 .document-web { position: absolute; inset: 0; }
+[data-continuous] .document-web { position: relative; inset: auto; height: min(65dvh, 640px); }
 .document-web-notice { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; background: var(--doc-bg); text-align: center; }
 .document-web-notice[hidden] { display: none; }
 .document-web-frame { display: block; width: 100%; height: 100%; border: 0; background: Canvas; }
@@ -2007,7 +2307,7 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
   .manifest-paths button { width: 44px; }
   .manifest-schema-link { display: inline-flex; align-items: center; }
 }
-.resource-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--doc-border); margin-bottom: 18px; }
+.resource-tabs { display: flex; flex-wrap: wrap; gap: 0 4px; border-bottom: 1px solid var(--doc-border); margin-bottom: 18px; }
 .resource-tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 9px 15px; color: var(--doc-fg-3); text-decoration: none; white-space: nowrap; font-size: 13px; border-bottom: 2px solid transparent; }
 .resource-tabs a svg, .resource-item > summary > svg { flex: none; width: 15px; height: 15px; }
 .nav-page-menu .subformat-setting-option > button svg { width: 16px; height: 16px; margin-right: 9px; vertical-align: -3px; color: var(--c-fg-muted); }
@@ -2038,7 +2338,7 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .resources-pane:has([data-subformat-board]:not([hidden])) :is(.preview-content, .resource-library, .resource-results, [data-subformat-board]):not([hidden]) { display: flex; flex-direction: column; flex: 1; }
 .resources-pane:has([data-subformat-board]:not([hidden])) .preview-content { min-height: 100%; }
 .resource-results:has(> .resource-empty:not([hidden])) [data-subformat-board] { flex: none; }
-.resource-results:has(> .resource-empty:not([hidden])) .subformat-columns { display: none; }
+.resource-results:has(> .resource-empty:not([hidden])) .subformat-columns:not(:has(.subformat-list-table)) { display: none; }
 .resource-query { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 400px; }
 .resource-query[hidden], [data-subformat-trigger][hidden] { display: none; }
 .resource-query > select { flex: 0 1 auto; min-width: 64px; max-width: 140px; height: 30px; padding: 4px 8px; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-bg1); color: var(--c-fg); cursor: pointer; }
@@ -2264,6 +2564,7 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .subformat-table button { padding: 0; border: 0; background: none; color: var(--doc-fg); font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; cursor: pointer; }
 .subformat-table button:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
 .subformat-table :focus-visible { outline-color: var(--c-fg-muted); }
+.subformat-copy-value { box-sizing: border-box; width: 100%; padding: 6px 8px; font: 13px var(--font-sans); }
 [data-subformat-view="list"] { container-type: inline-size; }
 [data-subformat-view="list"] .subformat-columns { flex-direction: column; gap: 20px; overflow-x: visible; }
 [data-subformat-view="list"] .subformat-column { flex: none; }
@@ -2280,6 +2581,21 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .subformat-list-record .subformat-card-meta dt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .subformat-list-record .subformat-card-meta dd { margin: 0; }
 .subformat-list-record > .subformat-card-details { grid-column: 1 / -1; margin: 0; }
+.subformat-columns[role="region"] { display: block; box-sizing: border-box; max-width: 100%; padding-inline: 0; overflow-x: auto; }
+.subformat-list-table { width: 100%; margin: 0; border-collapse: collapse; font: 13px/1.5 var(--font-sans); }
+.subformat-list-table > .subformat-list-record { display: table-row-group; border: 0; border-bottom: 1px solid var(--record-color, var(--c-line)); }
+.subformat-list-table > :is(thead, tbody) > tr > :is(th, td) { padding: 5px 10px; border: 0; text-align: left; vertical-align: middle; }
+.subformat-list-table > thead { border-bottom: 1px solid var(--c-line); }
+.subformat-list-table > thead th { background: var(--doc-bg-2); color: var(--c-fg-muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.subformat-embed .subformat-list-table > thead th { position: sticky; top: -12px; z-index: 1; }
+.subformat-list-table > tbody > tr > th { font-weight: 500; }
+.subformat-list-table .subformat-card-open, .subformat-list-value > span { display: block; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subformat-list-table .subformat-card-tools { height: auto; margin: 0 0 0 auto; padding: 0; gap: 4px; background: transparent; }
+.subformat-list-table .subformat-card-tools :is(.subformat-card-toggle, .subformat-card-copy, .resource-download) { width: 28px; height: 28px; }
+.subformat-list-table > thead th:last-child, .subformat-list-table > tbody > tr:first-child > td:last-child { position: sticky; right: 0; width: 1%; }
+.subformat-list-table > tbody > tr:first-child > td:last-child { background: var(--doc-bg); }
+.subformat-list-expanded:has(.subformat-card-details[hidden]) { display: none; }
+.subformat-list-table .subformat-card-details { margin: 0; border: 0; }
 .format-list-record { grid-template-columns: 56px minmax(120px, 1fr) minmax(0, 1fr) auto; }
 .format-list-record > h3 { grid-column: 2; }
 .format-list-record .subformat-card-meta { grid-column: 3; }
@@ -2294,6 +2610,8 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
   .subformat-list-record:is(:hover, :focus-within) > .subformat-card-tools :is(.subformat-card-copy, .resource-download) { opacity: 1; }
 }
 @container (max-width: 600px) {
+  .subformat-list-table > thead th:last-child, .subformat-list-table > tbody > tr:first-child > td:last-child { right: auto; }
+  .subformat-list-table .subformat-card-open, .subformat-list-value > span { max-width: min(22ch, 65cqi); }
   .subformat-list-record { grid-template-columns: minmax(0, 1fr) auto; }
   .subformat-list-record > .subformat-card-tools { grid-column: 2; grid-row: 1; }
   .subformat-list-record .subformat-card-meta { grid-column: 1 / -1; grid-row: 2; }
@@ -2415,6 +2733,9 @@ details[open] > summary.removal-stat::before { transform: rotate(45deg); }
 .app-dialog:has(.file-placement) .dialog-actions button:last-child { color: var(--c-bg0); background: var(--c-fg); }
 
 .history-dialog input { box-sizing: border-box; width: 100%; padding: 8px; color: var(--c-fg); background: var(--c-bg0); border: 1px solid var(--c-line); border-radius: 4px; font: inherit; }
+.presence-fields, .presence-fields label { display: grid; gap: 6px; }
+.presence-fields { gap: 10px; }
+#editor-presence-status { flex: none; max-height: 3.5em; overflow: auto; overflow-wrap: anywhere; padding: 4px 10px; border-bottom: 1px solid var(--c-line); color: var(--c-fg-muted); font-size: 12px; }
 .history-dialog ul { max-height: 50dvh; margin: 12px 0 20px; padding: 0; overflow-y: auto; list-style: none; color: var(--c-fg-muted); }
 .history-dialog li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .history-dialog li span { flex: 1; overflow-wrap: anywhere; }
@@ -2789,6 +3110,7 @@ body.edit:not(.llm-enabled) :is(#editor-llm, #panel .llm-trigger, .pane-resource
   background: var(--c-surface); border: 1px solid var(--c-line); border-radius: 6px;
   box-shadow: 0 10px 28px var(--c-shadow); font-size: 12.5px; }
 #gear.open #gearmenu { display: flex; }
+#gearmenu > .pbtn { width: 100%; justify-content: flex-start; padding-inline: 10px; font: inherit; }
 #gearmenu label { display: flex; gap: 10px; align-items: center; cursor: pointer;
   padding: 7px 10px; border-radius: 4px; }
 #gearmenu label:hover { background: var(--c-raised); }
@@ -2825,6 +3147,7 @@ main.editor-workspace { padding: 0; height: 100dvh; display: flex; flex-directio
 #split-preview[aria-pressed="true"] { color: var(--c-accent); background: var(--c-raised); }
 .resources-pane .pane-actions { display: none; }
 .pane-actions { top: 0; margin: 0 -24px 16px; padding: 4px 12px; min-height: 38px; background: var(--c-bg0); }
+.preview-pane:has(> .pane-actions:empty) > .preview-content { padding-top: 16px; }
 .pane-resource { min-width: 0; }
 #preview-panes { display: flex; flex: 1; min-height: 0; }
 #preview-panes[hidden] { display: none; }
@@ -2836,11 +3159,11 @@ main.editor-workspace { padding: 0; height: 100dvh; display: flex; flex-directio
 #preview-panes.split .pane-actions { margin: 0 -16px 16px; padding-inline: 10px; }
 #preview-panes.split .preview-pane + .preview-pane { border-left: 1px solid var(--c-line); }
 #preview-panes.split .preview-pane.active { border-top-color: var(--c-accent); }
-#preview-panes .preview-pane:has(> .pane-resource .document-web, > .preview-content:not([hidden]) .document-web) { position: relative; padding: 0; border: 0; overflow: hidden; }
+#preview-panes .preview-pane:not([data-continuous]):has(> .pane-resource .document-web, > .preview-content:not([hidden]) .document-web) { position: relative; padding: 0; border: 0; overflow: hidden; }
 .preview-pane:has(> .preview-content:not([hidden]) .document-web) > .pane-actions { display: none; }
 body[data-editor-page="read"] .preview-pane:is(.resources-pane, :has(.document-web)) > .pane-actions {
   display: flex; margin: 0; padding-inline: 8px; }
-body[data-editor-page="read"] .preview-pane .document-web { top: 38px; }
+body[data-editor-page="read"] .preview-pane:not([data-continuous]) .document-web { top: 38px; }
 #preview-panes:not(.split) > .preview-pane:focus-visible { outline:none; }
 #preview-panes.split .preview-pane:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
 @media (max-width: 820px) {
@@ -2855,7 +3178,6 @@ body[data-editor-page="read"] .preview-pane .document-web { top: 38px; }
   body.edit[data-editor-page]:has(#panel) #panel { grid-row: 1; }
   body[data-editor-page] #editor-page-actions { display: inline-flex; flex: none; align-items: center; gap: 2px; pointer-events: auto; }
   body[data-editor-page] .pane-actions:has(> #editor-page-actions) { padding-inline: 6px; }
-  .pane-actions:has(> #editor-page-actions) > [data-theme-picker] { display: none; }
   body[data-editor-page="edit"] #phead { height: 38px; grid-template-columns: minmax(0, 1fr) minmax(0, 52px) auto; }
   body[data-editor-page="edit"] #phead .fm-language { min-width: 0; }
   .read-edit-switch button { min-height: 30px; min-width: 38px; }
@@ -2866,14 +3188,14 @@ body[data-editor-page="read"] .preview-pane .document-web { top: 38px; }
   body.edit:not([data-editor-page]) #resize:is(:hover,:focus-visible,.drag)::before { background: var(--c-accent); }
   body.resizing:has(#resize.drag), body.resizing:has(#resize.drag) * { cursor: row-resize !important; }
   body.edit:not([data-editor-page])[data-editor-height="full"] main.editor-workspace,
-  body.edit:not([data-editor-page])[data-editor-height="collapsed"] #panel > :not(#phead, #resize) { visibility: hidden; }
+  body.edit:not([data-editor-page])[data-editor-height="collapsed"] #panel > :not(#phead, #resize, .link-graph-details) { visibility: hidden; }
   body.edit:has(#panel) #cm { min-height: 0; }
   #gearmenu { max-height: var(--gear-room, 50dvh); overflow-y: auto; }
   #gear.opens-up #gearmenu { top: auto; bottom: calc(100% + 6px); }
   #preview-panes.split { overflow-x: auto; scroll-snap-type: x mandatory; }
   #preview-panes.split .preview-pane { flex: 0 0 100%; scroll-snap-align: start; }
 }
-#preview-language-menu { position: fixed; z-index: 9; min-width: 180px; max-height: min(360px, calc(100vh - 64px)); overflow-y: auto; padding: 6px; background: var(--c-surface); border: 1px solid var(--c-line); border-radius: 10px; box-shadow: 0 10px 28px var(--c-shadow); transform-origin: top right; }
+#preview-language-menu { position: fixed; z-index: 30; min-width: 180px; max-height: min(360px, calc(100vh - 64px)); overflow-y: auto; padding: 6px; background: var(--c-surface); border: 1px solid var(--c-line); border-radius: 10px; box-shadow: 0 10px 28px var(--c-shadow); transform-origin: top right; }
 .language-option { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--c-fg); text-align: left; font: inherit; font-size: 13px; cursor: pointer; }
 .language-option::before { content: ""; width: 14px; flex: none; }
 .language-option[aria-checked="true"] { color: var(--c-accent); }
@@ -2903,8 +3225,7 @@ body[data-editor-page="read"] .preview-pane .document-web { top: 38px; }
 #cm .cm-textfile-controls { display: inline-flex; align-items: center; gap: 1px;
   vertical-align: middle; margin-left: 4px; user-select: none; }
 #cm .cm-textfile-controls .pbtn { width: 20px; height: 20px; border-radius: 3px; }
-#cm .cm-textfile-controls .pbtn[hidden] { display: none; }
-#cm .cm-textfile-controls .pbtn svg { width: 14px; height: 14px; }
+#cm .cm-textfile-controls #cm .cm-textfile-controls .pbtn svg { width: 14px; height: 14px; }
 #cm .cm-textfile-controls .pbtn:disabled { opacity: .45; cursor: default; }
 #cm .cm-textfile { margin: 2px 6px 8px; border: 1px solid var(--c-line);
   border-radius: 4px; min-width: 0; overflow: hidden; }
@@ -2998,12 +3319,12 @@ body.corr main article > [data-ln].corr-hi {
 .res-dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .resources-pane .preview-content, .res-file-page { min-width: 0; width: 100%; max-width: none; }
 .resources-pane .res-file-page > h1 { margin: 8px 0 14px; font-size: 17px; overflow-wrap: anywhere; }
-.res-file-page .res-preview { display: block; min-width: 0; padding: 0; border: 0; background: transparent; }
-.res-file-page .res-preview > :is(img, video) { display: block; max-width: 100%; max-height: calc(100vh - 160px); margin: auto; object-fit: contain; }
+.res-file-page .res-preview { display: block; min-width: 0; min-height: 0; padding: 0; border: 0; background: transparent; }
+.res-file-page .res-preview > :is(img, video), .res-file-page .res-preview .downloadable-resource :is(img, video):not(.resource-modal *, .video-player *) { display: block; max-width: 100%; max-height: calc(100vh - 160px); margin: auto; object-fit: contain; }
 .res-file-page .video-player > video:not(:fullscreen) { max-height: calc(100vh - 210px); object-fit: contain; }
 .res-file-page .res-preview > :is(.codeblk, .data-table, pre) { margin-top: 0; width: 100%; min-width: 0; box-sizing: border-box; }
 .res-file-page .res-preview .codeblk > pre { max-height: calc(100vh - 180px); overflow: auto; }
-.res-file-page .res-preview .fig-frame { max-width: 100%; min-height: 300px; }
+.res-file-page .res-preview .fig-frame:not(.resource-modal *) { max-width: 100%; min-height: 300px; }
 .res-details { border-top: 1px solid var(--c-line); margin-top: 16px; padding-top: 8px; font-size: 12px; }
 .res-details > summary { cursor: pointer; color: var(--c-fg-muted); }
 
@@ -3070,9 +3391,18 @@ body.corr main article > [data-ln].corr-hi {
 .nav-tree > .nav-new-item > .nav-row::before { width: calc(var(--nav-pad) - 12px - var(--nav-line)); }
 body.edit .nav-row { cursor: grab; }
 .nav-item.dragging { opacity: .35; }
-.nav-row.drop-before { box-shadow: inset 0 2px 0 var(--c-accent); }
-.nav-row.drop-after, #sidebar-head.drop-after { box-shadow: inset 0 -2px 0 var(--c-accent); }
-.nav-row.drop-into > a { --nav-icon-surface: color-mix(in srgb, var(--c-accent) 18%, var(--nav-row-surface)); background: color-mix(in srgb, var(--c-accent) 18%, transparent); }
+#nav-docs:has(.nav-drop-preview) { overflow-anchor: none; }
+#nav-docs[hidden]:has(.nav-drop-preview) { display: block; }
+#nav-docs .nav-item:not(.open):has(.nav-drop-preview) { display: block; }
+#nav-docs .nav-tree:has(.nav-drop-preview) { visibility: visible; transition: none; }
+#nav-docs .nav-drop-preview > .nav-row::after {
+  content: ""; position: absolute; pointer-events: none; inset-block: 2px;
+  inset-inline: max(2px, calc(var(--nav-icon-start) - 5px)) 2px; border-radius: 5px;
+  border: 1px dashed var(--c-accent); background: color-mix(in srgb, var(--c-accent) 7%, transparent); }
+.nav-drop-preview .nav-row > * { pointer-events: none; }
+.nav-drop-preview .nav-label { padding: 4px 2px; color: var(--c-fg); line-height: 17px; }
+.nav-tree .nav-drop-preview .nav-label { font-size: 13px; }
+.nav-drop-preview .nav-doc-icon { color: var(--c-accent); }
 `;
 
     // Contents of #nav-groups (the doc tree). Used by both page()'s initial render and
@@ -3096,6 +3426,7 @@ body.edit .nav-row { cursor: grab; }
         site: NavigationSite,
         currentId?: string,
         currentRes?: string,
+        { editor = mode === "edit", published = false, empty = false } = {},
     ): string => {
         if (historicalReadOnly) mode = "preview";
         const rootPage = site.entries.find((entry) => entry.root);
@@ -3140,7 +3471,7 @@ body.edit .nav-row { cursor: grab; }
                         : mode === "edit"
                           ? '<span class="nav-tree-spacer" aria-hidden="true"></span>'
                           : "";
-                    return `<div class="nav-item${open.has(e.id) ? " open" : ""}" data-doc-id="${escapeHtml(e.id)}"${mode === "edit" && isContentPage(e) ? ` data-source-file="${escapeHtml(e.sourceFile ?? CONTENT_PREFIX + e.file)}"` : ""}${!isContentPage(e) ? " data-subformat-nav" : ""}><div class="nav-row${mode === "edit" && !e.origin ? " nav-doc-row" : ""}"${mode === "edit" && !e.origin ? ' draggable="true"' : ""}>${editableIcon}${link}${actions}${toggle}</div>${list(e.id, depth + 1)}</div>`;
+                    return `<div class="nav-item${open.has(e.id) ? " open" : ""}" data-doc-id="${escapeHtml(e.id)}" ${readingAttributes(docPath(site.entries, e.id), e)}${mode === "edit" && isContentPage(e) ? ` data-source-file="${escapeHtml(e.sourceFile ?? CONTENT_PREFIX + e.file)}"` : ""}${!isContentPage(e) ? " data-subformat-nav" : ""}><div class="nav-row${mode === "edit" && !e.origin ? " nav-doc-row" : ""}"${mode === "edit" && !e.origin ? ' draggable="true"' : ""}>${editableIcon}${link}${actions}${toggle}</div>${list(e.id, depth + 1)}</div>`;
                 })
                 .join("");
             const placeholder =
@@ -3148,12 +3479,23 @@ body.edit .nav-row { cursor: grab; }
                     ? `<div class="nav-item nav-placeholder"><div class="nav-row"><button class="nav-create" type="button" data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}" popovertarget="nav-page-menu" aria-haspopup="menu" title="Add doc" data-i18n-title="Add doc" aria-label="Add doc" data-i18n-aria-label="Add doc">${PLUS_ICON}</button></div></div>`
                     : "";
             return depth === 0
-                ? `<div class="nav-list nav-root" id="nav-docs" data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}"${rootPage && !isContentPage(rootPage) ? " data-root-resource" : ""}${rootPage && isLinkedEntry(rootPage) ? " data-document-link" : ""}>${items}${placeholder}</div>`
+                ? `<div class="nav-list nav-root" id="nav-docs" data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}"${rootPage ? ` ${readingAttributes("/", rootPage)}` : ""}${rootPage && !isContentPage(rootPage) ? " data-root-resource" : ""}${rootPage && isLinkedEntry(rootPage) ? " data-document-link" : ""}>${items}${placeholder}</div>`
                 : `<div class="nav-list nav-tree" data-parent="${escapeHtml(parent ?? "")}" style="--nav-depth:${depth + 1}">${items}${placeholder}</div>`;
         };
+        const languages =
+            site.entries.find((entry) => entry.id === currentId)?.translatedLanguages ?? [];
+        const languageControl = editor
+            ? `<button class="pbtn pane-language" type="button"${empty ? " disabled" : ""} aria-haspopup="menu" aria-expanded="false" aria-controls="preview-language-menu" aria-label="Change language" data-i18n-aria-label="Change language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}</button>`
+            : !published && languages.length > 1
+              ? `<label class="pbtn reader-language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}<select aria-label="Change language" data-i18n-aria-label="Change language">${languages.map((code) => `<option value="${escapeHtml(code)}"${code === site.contentLanguage ? " selected" : ""}>${escapeHtml(contentLanguages.find((language) => language.code === code)?.name ?? code)}</option>`).join("")}</select></label>`
+              : "";
+        const display = `<div id="sidebar-display">${languageControl}<button id="sidebar-theme" class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}${editor || published ? "" : `<a class="pbtn" id="nav-extensions" data-scope="${viewerProject}" href="/_extensions" aria-label="Plugins" title="Plugins">${PLUGINS_ICON}</a>`}</div>`;
+        const reading = `<button type="button" id="continuous-reading" aria-label="Continuous reading" data-i18n-aria-label="Continuous reading" aria-pressed="false" title="Continuous reading" data-i18n-title="Continuous reading"${empty ? " disabled" : ""}>${icon('<rect x="3" y="2.5" width="14" height="6" rx="1"/><rect x="3" y="11.5" width="14" height="6" rx="1"/>', 16)}<span data-i18n="Continuous reading">Continuous reading</span><span class="reading-switch" aria-hidden="true"></span></button>`;
         const html =
             list(rootPage?.id, 0) +
+            display +
             '<div id="document-versions" hidden></div>' +
+            reading +
             (mode === "edit"
                 ? `<template data-page-libraries>${escapeHtml(JSON.stringify([...REFERENCE_LIBRARIES].filter((view) => !site.entries.some((entry) => entry.library === view))))}</template><template data-page-subformats>${escapeHtml(JSON.stringify((site.subformats ?? []).map((format) => ({ ext: format.ext, added: site.entries.some((entry) => entry.subformat?.ext === format.ext) }))))}</template>${navFilesHtml(site, currentRes)}`
                 : "");
@@ -3303,6 +3645,7 @@ body.edit .nav-row { cursor: grab; }
                         terms: [...site.ctx.terms, ...parsed.terms],
                         pageContents: (file, recursive, title) =>
                             contentsLibrary(site, file, recursive, title),
+                        linkGraph: draftLinkGraph(site, doc.file, doc.refs.documents),
                     }),
                     errors: parsed.errors,
                 };
@@ -3375,6 +3718,7 @@ body.edit .nav-row { cursor: grab; }
                         html = blocksHtml(doc.blocks, {
                             ...site.ctx,
                             figures,
+                            linkGraph: draftLinkGraph(site, doc.file, doc.refs.documents),
                             terms: [...site.ctx.terms, ...source.terms],
                         });
                     } finally {
@@ -3426,6 +3770,7 @@ body.edit .nav-row { cursor: grab; }
         download = site.ctx.downloads?.get(file),
     ): { title: string; main: string; sourceFile?: string } => {
         const staticSite = { ...site, ctx: { ...site.ctx, fileView: undefined } };
+        const viewer = defaultViewerMap.get(fileExtension(file));
         let preview = "";
         let sourceFile: string | undefined;
         if (/\.(svg|png|jpe?g|gif|webp)$/i.test(file)) {
@@ -3453,11 +3798,9 @@ body.edit .nav-row { cursor: grab; }
                 preview = BOX_ICON;
             }
         }
-        preview =
-            site.ctx.fileView?.(
-                { file },
-                defaultViewerMap.get(fileExtension(file)) === "markdown" ? "" : preview,
-            ) ?? preview;
+        preview = site.ctx.fileView?.({ file }, viewer === "markdown" ? "" : preview) ?? preview;
+        if (!site.ctx.minimumViewers && (viewer === "image" || viewer === "video"))
+            preview = resourcePreviewHtml(preview, { file });
         return {
             title: file,
             sourceFile,
@@ -3603,6 +3946,14 @@ body.edit .nav-row { cursor: grab; }
         }
         if (!file && (kind === "dictionary" || kind === "code"))
             return resourcesMain(site, "codeblocks");
+        if (!file && kind === "link-graph") {
+            const manifest = siteManifest(site);
+            const url = libraryUrl({ file: manifest, view: kind });
+            return {
+                title: "Link graph",
+                main: `<article class="res-page resource-library link-graph-page">${resourceTabs(kind, readManifest(site.root ?? root).libraries)}<div class="format-navigation toc-library-options"><code>![](${escapeHtml(url)})</code></div>${linkGraphHtml(site, manifest, manifest)}</article>`,
+            };
+        }
         if (!file && kind === "toc") {
             const owner = site.root ?? root;
             const manifest = manifestFile(owner);
@@ -3738,10 +4089,13 @@ body.edit .nav-row { cursor: grab; }
                           .join(", "),
             ],
         ];
+        let preview = resourcePreview(site, r);
+        if (!site.ctx.minimumViewers && (fig || k === "icons"))
+            preview = resourcePreviewHtml(preview, { file: r.path });
         return {
             title: `${r.file} — Files`,
             ...(/\.(?:svg|html|termth|md|markdown)$/i.test(r.path) ? { sourceFile: r.path } : {}),
-            main: `<article class="res-page res-file-page">${crumbs}<h1>${escapeHtml(r.file)}${download(r.path)}</h1><div class="res-preview${k === "icons" ? " square" : ""}">${resourcePreview(site, r)}</div><details class="res-details"><summary data-i18n="File details">File details</summary><dl class="res-dl">${rows.map(([dt, dd]) => `<dt data-i18n="${dt}">${dt}</dt><dd>${dd}</dd>`).join("")}</dl></details></article>`,
+            main: `<article class="res-page res-file-page">${crumbs}<h1>${escapeHtml(r.file)}${download(r.path)}</h1><div class="res-preview${k === "icons" ? " square" : ""}">${preview}</div><details class="res-details"><summary data-i18n="File details">File details</summary><dl class="res-dl">${rows.map(([dt, dd]) => `<dt data-i18n="${dt}">${dt}</dt><dd>${dd}</dd>`).join("")}</dl></details></article>`,
         };
     };
 
@@ -3799,20 +4153,22 @@ body.edit .nav-row { cursor: grab; }
     };
 
     const page = (mode: ServeMode, site: Site, opts: PageOpts): string => {
+        const emptyEditor = opts.client === "empty-editor";
         const currentDocument = site.entries.find((entry) => entry.id === opts.currentId);
         const rootPage = site.entries.find((entry) => entry.root);
         const rootJump = rootPage ? docHref(site.entries, rootPage.id) : "";
         const rootCurrent = currentDocument?.root && (!opts.currentRes || opts.currentRes === "/");
         const nav = navGroupsHtml(
-            historicalReadOnly || opts.loading ? "preview" : mode,
+            historicalReadOnly || opts.client ? "preview" : mode,
             site,
             opts.currentId,
             opts.currentRes,
+            { editor: mode === "edit", published: !!opts.publish, empty: !!opts.client },
         );
         const editorButtons = mode === "edit" ? "<dooc-editor-buttons></dooc-editor-buttons>" : "";
         const siteTitle = escapeHtml(site.title ?? "dooc");
         const rootEdit =
-            mode === "edit" && !historicalReadOnly
+            mode === "edit" && !historicalReadOnly && !emptyEditor
                 ? `<button type="button" data-root-source aria-haspopup="dialog" aria-label="Edit root page" title="Edit root page" data-i18n-aria-label="Edit root page" data-i18n-title="Edit root page">${icon('<path d="m4 12 8.8-8.8a1.6 1.6 0 0 1 2.3 2.3L6.3 14.3l-3.4.9Z"/><path d="m11.4 4.6 2.3 2.3"/>', 16)}</button>`
                 : "";
         const tabIcons = { "": site.icon, ...site.iconVariants };
@@ -3826,15 +4182,22 @@ body.edit .nav-row { cursor: grab; }
                       )
                       .join("\n")
                 : "";
-        const siteIcon = `<span id="site-icon-slot"${mode === "edit" ? ' title="Change site icon" data-i18n-title="Change site icon"' : ""}>${siteIconImages(site)}${DOCS_ICON}${mode === "edit" ? '<button class="nav-icon-pick" type="button" aria-label="Change site icon" data-i18n-aria-label="Change site icon" aria-haspopup="dialog"></button>' : ""}</span>`;
+        const editableIcon = mode === "edit" && !emptyEditor;
+        const siteIcon = `<span id="site-icon-slot"${editableIcon ? ' title="Change site icon" data-i18n-title="Change site icon"' : ""}>${siteIconImages(site)}${DOCS_ICON}${editableIcon ? '<button class="nav-icon-pick" type="button" aria-label="Change site icon" data-i18n-aria-label="Change site icon" aria-haspopup="dialog"></button>' : ""}</span>`;
         const output = opts.publish?.output;
         const script = (js: string): string =>
             output
                 ? `<script src="${escapeHtml(output.asset(js, "js"))}"></script>`
                 : `<script>${inlineScript(js)}</script>`;
-        const css = `dooc-file-view, dooc-viewer-table-header, ${PREVIEWERS.map(({ id }) => `dooc-viewer-${id}`).join(", ")} { display: contents; }
+        const selectionSearch = opts.publish?.selectionSearch;
+        const css = selectionSearch
+            ? ""
+            : `dooc-file-view, dooc-viewer-table-header, ${PREVIEWERS.map(({ id }) => `dooc-viewer-${id}`).join(", ")} { display: contents; }
 ${fontCss(Boolean(opts.publish))}${CSS}${mode === "edit" ? EDIT_CSS : ""}`;
-        const readerStyleId = opts.publish && site.download === "easy" ? ' id="reader-style"' : "";
+        const readerStyleId =
+            selectionSearch || (opts.publish && site.download === "easy")
+                ? ' id="reader-style"'
+                : "";
         const stylesheet = output
             ? `<link${readerStyleId} rel="stylesheet" href="${escapeHtml(output.asset(css, "css"))}">`
             : `<style${readerStyleId}>${css}</style>`;
@@ -3851,16 +4214,17 @@ ${fontCss(Boolean(opts.publish))}${CSS}${mode === "edit" ? EDIT_CSS : ""}`;
         // Interaction layer of the schema graph (zoom / pan / box drag / enlarged view). Shared by
         // preview / edit. Figures are readable without JS, so defer is enough (= progressive
         // enhancement).
+        const languageMenu =
+            opts.boot || (opts.client && mode === "edit")
+                ? '<div id="preview-language-menu" role="menu" aria-label="Change language" data-i18n-aria-label="Change language" hidden></div>'
+                : "";
         const main =
-            opts.boot != null || (opts.loading && mode === "edit")
+            opts.boot != null || (opts.client && mode === "edit")
                 ? `<main class="editor-workspace">
-
-
-<div id="preview-language-menu" role="menu" aria-label="Change language" data-i18n-aria-label="Change language" hidden></div>
-<div id="preview-panes"${opts.currentRes !== undefined ? " hidden" : ""}><section class="preview-pane active" aria-label="Active pane" data-i18n-aria-label="Active pane"><div class="pane-actions"><button class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}<button class="pbtn pane-language" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="preview-language-menu" aria-label="Change language" data-i18n-aria-label="Change language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}</button></div><div class="preview-content">${opts.main}</div></section></div></main>`
+<div id="preview-panes"${opts.currentRes !== undefined ? " hidden" : ""}><section class="preview-pane active" aria-label="Active pane" data-i18n-aria-label="Active pane"><div class="pane-actions"></div><div class="preview-content">${opts.main}</div></section></div></main>`
                 : mode === "edit" && opts.currentRes !== undefined
                   ? `<main class="resources-pane">${opts.main}</main>`
-                  : `<main tabindex="-1"><div class="page-actions">${opts.publish ? "" : `<a class="pbtn" id="nav-extensions" data-scope="${viewerProject}" href="/_extensions" aria-label="Plugins" title="Plugins">${PLUGINS_ICON}</a>`}<button class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}</div>${opts.main}</main>`;
+                  : `<main tabindex="-1" data-reading-path="${currentDocument ? escapeHtml(docPath(site.entries, currentDocument.id)) : ""}"><div class="page-actions"></div>${opts.main}</main>`;
         const graphScript = output?.graph
             ? `<script type="module" src="${escapeHtml(output.graph)}"></script>`
             : opts.publish
@@ -3872,31 +4236,35 @@ ${opts.publish ? `<meta name="referrer" content="no-referrer"><meta http-equiv="
 <title>${escapeHtml(pageTitle(mode, opts.title, site))}</title>
 ${favicons}
 ${script(`var __name = (f) => f;
-(${initializeThemes.toString()})(${JSON.stringify(site.themes)});
+${selectionSearch ? "if (!document.documentElement.dataset.theme) " : ""}(${initializeThemes.toString()})(${JSON.stringify(site.themes)});
 (${mountFigureFrames.toString()})(document);`)}
 ${stylesheet}</head>
-<body${!opts.publish && mode === "preview" ? " data-viewer-read-only" : ""}${opts.publish ? "" : ` data-viewer-scope="${viewerProject}" data-viewer-records="${escapeHtml((site.subformats ?? []).map(({ ext }) => ext).join(","))}"`}${site.previews?.viewers === "minimum" ? " data-minimum" : ""}${mode === "edit" ? ` data-draft-project="${escapeHtml(root)}"` : ""} data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : "/")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}" href="/"${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a>${rootEdit}<button class="nav-tree-toggle" type="button" data-nav-root-toggle aria-controls="nav-docs" aria-expanded="true" aria-label="Toggle ${siteTitle}">${DISCLOSURE_ICON}</button><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div>${editorButtons}<div id="nav-status" role="status" aria-live="polite"></div></div></nav>${main}${opts.aside ?? ""}
+<body${opts.client === "loading" ? " data-client-loading" : emptyEditor ? " data-empty-editor" : ""}${!opts.publish && mode === "preview" ? " data-viewer-read-only" : ""}${opts.publish ? "" : ` data-viewer-scope="${viewerProject}" data-viewer-records="${escapeHtml((site.subformats ?? []).map(({ ext }) => ext).join(","))}"`}${site.previews?.viewers === "minimum" ? " data-minimum" : ""}${mode === "edit" ? ` data-draft-project="${escapeHtml(root)}"` : ""} data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : "/")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}"${emptyEditor ? "" : ' href="/"'}${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" && !emptyEditor ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a>${rootEdit}<button class="nav-tree-toggle" type="button"${emptyEditor ? " disabled" : ""} data-nav-root-toggle aria-controls="nav-docs" aria-expanded="true" aria-label="Toggle ${siteTitle}">${DISCLOSURE_ICON}</button><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div>${editorButtons}<div id="nav-status" role="status" aria-live="polite"></div></div></nav>${languageMenu}${main}${opts.aside ?? ""}
 `;
-        const sidebarTooltips = `(${mountSidebarTooltips.toString()})();`;
-        if (opts.loading)
-            return `${frame}<script>document.body.dataset.clientLoading = "true";
+        const sidebarScripts = `(${mountSidebarTooltips.toString()})();
+(${mountCollapsedSidebarNavigation.toString()})();`;
+        const themePickers = `(${mountThemePickers.toString()})(${JSON.stringify(THEME_ICONS)}, ${JSON.stringify(site.themes)});`;
+        if (opts.client)
+            return `${frame}<script>
 try { document.body.classList.toggle("sidebar-closed", matchMedia("(max-width: ${mode === "edit" ? 820 : 600}px)").matches || localStorage.getItem("docs:sidebar-open") === "0"); } catch {}
 const toggle = document.getElementById("sidebar-toggle");
 const open = !document.body.classList.contains("sidebar-closed");
 toggle.setAttribute("aria-expanded", String(open));
 toggle.title = toggle.ariaLabel = open ? "Close sidebar" : "Open sidebar";
-${sidebarTooltips}
+${sidebarScripts}
+${emptyEditor ? themePickers : ""}
 </script><script src="/assets/client.js"></script></body></html>`;
         return `${frame}${script(`
-${sidebarTooltips}
+${sidebarScripts}
 (${mountLinkPreviews.toString()})(${workspaceFetch.toString()}, ${!opts.publish || !!opts.publish.network}, ${JSON.stringify(SCROLLBAR_CSS)});
 (${mountDocumentLinks.toString()})(${showDialog.toString()}, ${!opts.publish || !!opts.publish.network}${opts.publish ? "" : `, ${workspaceFetch.toString()}`});
-(${mountThemePickers.toString()})(${JSON.stringify(THEME_ICONS)}, ${JSON.stringify(site.themes)});
+${themePickers}
 (${mountThemeVariants.toString()})(document);
 ${site.download === "block" ? `(${inlineScript(mountDownloadBlock.toString())})();` : ""}
 (${mountResourceExpand.toString()})();
+(${mountResourceTabs.toString()})(document${site.download === "block" ? `, ${mountDownloadBlock.toString()}` : ""});
 `)}
-${bootScripts}${graphScript}
+${bootScripts}${site.ctx.downloads ? (opts.publish ? (opts.publish.downloadData ?? "") + script(site.downloadClient ?? "") : '<script src="/assets/download.js"></script>') : ""}${graphScript}
 ${opts.publish ? (opts.publish.openApiJs ? script(opts.publish.openApiJs) : "") : script(openApiScript({ url: "/assets/scalar.js" }))}
 <script id="code-grammars" type="application/json"${opts.publish ? "" : ' data-src="/assets/code-grammars.json"'}>${opts.publish ? JSON.stringify(site.codeGrammars ?? []).replace(/</g, "\\u003c") : "[]"}</script>
 ${opts.publish ? script(opts.publish.codeJs) : `<script>(${loadPreviewScript.toString()})("/assets/code.js", ".codeblk");</script>`}
@@ -3904,13 +4272,15 @@ ${script(`
 (() => {
 // Functions toString'd under tsx (esbuild keepNames) contain __name(...) calls; define a no-op.
 var __name = (f) => f;
+const focusPage = ${focusNavTree.toString()};
 const contentLanguage = () => JSON.parse(document.getElementById("boot")?.textContent || "null")?.contentLanguage || ${JSON.stringify(site.contentLanguage ?? site.defaultLang)};
 const localeFetch = (url, init = {}) => (${workspaceFetch.toString()})(url, { ...init, headers: { ...init.headers, "x-docs-language": contentLanguage() } });
 (${mountTerms.toString()})(document);
 (${mountTables.toString()})(document);
 const projectFonts = ${JSON.stringify(site.fonts ?? []).replace(/</g, "\\u003c")};
-const preparePage = ${site.ctx.downloads ? `(${mountResourceDownloads.toString()})(${workspaceFetch.toString()}, projectFonts)` : "undefined"};
-(${mountToc.toString()})(document, preparePage);
+${site.ctx.downloads ? `(${mountResourceDownloads.toString()})(${workspaceFetch.toString()});` : ""}
+(${mountToc.toString()})(document);
+${linkGraphScript()}
 (${mountSectionFolds.toString()})(document);
 (${mountVideos.toString()})(document);
 ${opts.publish ? "" : `(${mountFigurePreviews.toString()})(${workspaceFetch.toString()});`}
@@ -3961,7 +4331,7 @@ void (${mountFontPickers.toString()})(${createFontSettings.toString()}, projectF
       if (key in o) it.classList.toggle("open", o[key]);
       for (const button of it.querySelectorAll(":scope > .nav-row > [aria-expanded]")) button.setAttribute("aria-expanded", String(it.classList.contains("open")));
     }
-    (${focusNavTree.toString()})(document.getElementById("nav-groups"));
+    focusPage(document.getElementById("nav-groups"));
   };
   window.__docsNavOpen = (id, v) => {
     const o = readOpen();
@@ -3994,17 +4364,16 @@ void (${mountFontPickers.toString()})(${createFontSettings.toString()}, projectF
   applyOpen();
   window.__docsNavRestore = applyOpen;
   const nav = document.getElementById("nav-groups");
-  new ResizeObserver(() => (${focusNavTree.toString()})(nav)).observe(document.getElementById("sidebar-head"));
+  new ResizeObserver(() => focusPage(nav)).observe(document.getElementById("sidebar-head"));
 })();
-(${mountPageJump.toString()})(${focusNavTree.toString()});
+(${mountPageJump.toString()})(focusPage);
+(${mountContinuousReading.toString()})(${workspaceFetch.toString()}, ${!!opts.publish}, focusPage);
 ${
     mode === "edit"
         ? `(() => {
   // Sidebar tree editing stays delegated while navigation nodes are reconciled.
   //   drag: top 1/4 of a row = before, bottom 1/4 = after, middle = move into that doc's children
-  //         (at the end). The DOM isn't moved, only a marker is shown; on drop, POST /api/move →
-  //         re-fetch the nav regardless of the outcome (= the display is always a copy of
-  //         dooc.yaml; no rollback logic).
+  //         (at the end). A temporary row previews the destination until the move is saved.
   // The root placeholder and row buttons open the page type menu.
   const t = (key) => window.__docsTranslate?.(key) ?? key;
   const status = document.getElementById("nav-status");
@@ -4017,7 +4386,8 @@ ${
     if (window.__docsRefreshNav) return window.__docsRefreshNav();
     const cur = document.querySelector("#nav-groups .nav-row a.cur");
     const id = (cur && cur.closest(".nav-item").dataset.docId) || "";
-    const pathname = location.pathname.slice((globalThis.__doocClientBase ?? "").length) || "/";
+    const currentLocation = globalThis.__doocAppNavigation?.page ?? location;
+    const pathname = currentLocation.pathname.slice((globalThis.__doocClientBase ?? "").length) || "/";
     const rp = pathname.startsWith("/_library") ? pathname.slice(1) : ["/_manifest", "/_git", "/_extensions", "/_llm", "/_subformats", "/_format"].includes(pathname) ? pathname.slice(1) : pathname.startsWith("/_files") ? pathname.slice(8).replace(/^\\/|\\/$/g, "") : null;
     const res = await localeFetch("/api/nav?current=" + encodeURIComponent(id) + (rp == null ? "" : "&res=" + encodeURIComponent(rp)));
     if (res.ok) {
@@ -4031,9 +4401,10 @@ ${
       }
       (${updateNav.toString()})(document.getElementById("nav-groups"), data.html);
       const currentPage = document.querySelector('[data-subformat-nav][data-doc-id="' + CSS.escape(id) + '"] > .nav-row > a');
-      if (currentPage && currentPage.pathname !== location.pathname) {
+      if (currentPage && currentPage.pathname !== currentLocation.pathname) {
         const href = currentPage.getAttribute("href");
-        history.replaceState(null, "", currentPage.dataset.doocClientHref === href ? href : (globalThis.__doocClientBase ?? "") + href);
+        const route = currentPage.dataset.doocClientHref === href ? href : (globalThis.__doocClientBase ?? "") + href;
+        history.replaceState(null, "", globalThis.__doocAppNavigation?.href(route) ?? route);
       }
       const label = document.getElementById("site-title");
       if (!label.querySelector("form")) label.textContent = label.title = data.siteTitle || "dooc";
@@ -4159,20 +4530,12 @@ ${
   document.addEventListener("keydown", (event) => { if (event.key === "F2") editLabel(event); });
   let dragContext;
   let dragged = null;
-  let drop = null;
   let moving = false;
-  let hoverTimer;
-  let hovered;
-  const clearMarker = () => {
-    for (const row of document.querySelectorAll("#sidebar .drop-before, #sidebar .drop-after, #sidebar .drop-into"))
-      row.classList.remove("drop-before", "drop-after", "drop-into");
-  };
+  const preview = (${createSidebarDropPreview.toString()})(${JSON.stringify(DOCS_ICON)});
   const clearDrag = () => {
-    clearTimeout(hoverTimer);
-    hovered = undefined;
     dragged?.classList.remove("dragging");
-    dragged = drop = null;
-    clearMarker();
+    dragged = null;
+    preview.clear();
   };
   document.addEventListener("dragstart", (event) => {
     const row = event.target instanceof Element ? event.target.closest("#nav-groups .nav-row") : null;
@@ -4188,6 +4551,11 @@ ${
     dragged.classList.add("dragging");
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("application/x-doc-id", dragged.dataset.docId);
+    if (dragged.dataset.sourceFile) {
+      event.dataTransfer.effectAllowed = "copyMove";
+      event.dataTransfer.setData("application/x-dooc-files", JSON.stringify([dragged.dataset.sourceFile]));
+      event.dataTransfer.setData("application/x-dooc-workspace", dragContext.workspace ?? "local");
+    }
   });
   const cancelDrag = () => {
     const wasDragging = !!dragged;
@@ -4195,54 +4563,36 @@ ${
     if (wasDragging && !moving) void refresh();
   };
   document.addEventListener("dragend", cancelDrag);
+  document.addEventListener("keydown", (event) => { if (dragged && event.key === "Escape") cancelDrag(); });
   window.addEventListener("blur", cancelDrag);
   document.addEventListener("dooc:workspace-changed", clearDrag);
   document.addEventListener("dragover", (event) => {
     if (!dragged || !event.dataTransfer || !current(dragContext)) return;
-    const target = event.target instanceof Element ? event.target : null;
-    const root = document.querySelector("#nav-groups > .nav-root");
-    const row = target?.closest("#nav-groups .nav-row, #sidebar-head");
-    const item = row?.closest(".nav-item");
-    const rootDrop = root && (row?.id === "sidebar-head" || item?.classList.contains("nav-placeholder") || target === root);
-    clearMarker();
-    drop = null;
-    if (rootDrop) {
-      const marker = row ?? root.querySelector(".nav-placeholder > .nav-row");
-      if (marker) drop = { row: marker, zone: "after", parent: root.dataset.parent || undefined, index: [...root.children].filter((node) => node.dataset.docId && node !== dragged).length };
-    } else if (item?.dataset.docId && !dragged.contains(item)) {
-      const rect = row.getBoundingClientRect();
-      const y = (event.clientY - rect.top) / rect.height;
-      const zone = y < 0.25 ? "before" : y > 0.75 ? "after" : "into";
-      const list = zone === "into" ? item.querySelector(":scope > .nav-list") : item.parentElement;
-      if (list && (zone !== "into" || row.getAttribute("draggable") === "true")) {
-        const siblings = [...list.children].filter((node) => node.dataset.docId && node !== dragged);
-        drop = { row, zone, parent: list.dataset.parent || undefined, index: zone === "into" ? siblings.length : siblings.indexOf(item) + (zone === "after" ? 1 : 0) };
-      }
-    }
-    const nextHover = drop?.zone === "into" && !item.classList.contains("open") ? item : undefined;
-    if (hovered !== nextHover) {
-      clearTimeout(hoverTimer);
-      hovered = nextHover;
-      if (hovered) hoverTimer = setTimeout(() => { if (dragged && hovered) window.__docsNavOpen?.(hovered.dataset.docId, true); }, 500);
-    }
+    const drop = preview.destination(event, dragged);
+    const title = dragged.querySelector(":scope > .nav-row .nav-label").textContent;
+    preview.show(drop, [title], dragged);
     if (!drop) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
-    drop.row.classList.add("drop-" + drop.zone);
+  });
+  document.addEventListener("dragleave", (event) => {
+    if (dragged && !(event.relatedTarget instanceof Element && event.relatedTarget.closest("#nav-docs, #sidebar-head"))) preview.clear();
   });
   document.addEventListener("drop", async (event) => {
-    if (!dragged || !drop || !current(dragContext)) return;
+    if (!dragged || !current(dragContext)) return;
+    const drop = preview.destination(event, dragged);
+    if (!drop) return;
     event.preventDefault();
     const target = dragContext;
     const id = dragged.dataset.docId;
-    const { parent, index, zone } = drop;
+    const { parent, index } = drop;
     clearDrag();
     moving = true;
     setStatus("Moving…", false);
     try {
       await post("/api/move", { id, parent, index }, target);
       if (!current(target)) return;
-      if (zone === "into") window.__docsNavOpen?.(parent, true);
+      preview.reveal(drop, window.__docsNavOpen);
       setStatus("Moved", false);
     } catch (error) {
       if (current(target)) setStatus("Failed to move: " + error.message, true);
@@ -4337,7 +4687,12 @@ ${
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", t("Page type"));
   menu.dataset.i18nAriaLabel = "Page type";
-  menu.innerHTML = '<button type="button" role="menuitem" tabindex="-1" data-page-type="markdown">${DOCS_ICON}Markdown</button><button type="button" role="menuitem" tabindex="-1" data-page-type="subformat" aria-haspopup="menu" popovertarget="nav-subformat-menu">${SUBFORMATS_ICON}Subformat<span class="nav-page-chevron">${CHEVRON_ICON}</span></button><button type="button" role="menuitem" tabindex="-1" data-page-type="library" aria-haspopup="menu">${STATICS_ICON}Library<span class="nav-page-chevron">${CHEVRON_ICON}</span></button><button type="button" role="menuitem" tabindex="-1" data-page-type="format" aria-haspopup="menu">${libraryIcon("codeblocks") ?? STATICS_ICON}<span data-i18n="Format">Format</span><span class="nav-page-chevron">${CHEVRON_ICON}</span></button><div id="nav-subformat-menu" class="subformat-picker-menu subformat-setting-menu" role="menu" aria-label="Subformat" popover="auto"></div><p class="err" role="alert"></p>';
+  menu.innerHTML =
+    '<button type="button" role="menuitem" tabindex="-1" data-page-type="markdown" aria-haspopup="menu">${DOCS_ICON}<span data-i18n="Markdown">Markdown</span><span class="nav-page-chevron">${CHEVRON_ICON}</span></button>' +
+    '<button type="button" role="menuitem" tabindex="-1" data-page-type="subformat" aria-haspopup="menu" popovertarget="nav-subformat-menu">${SUBFORMATS_ICON}Subformat<span class="nav-page-chevron">${CHEVRON_ICON}</span></button>' +
+    '<button type="button" role="menuitem" tabindex="-1" data-page-type="library" aria-haspopup="menu">${STATICS_ICON}Library<span class="nav-page-chevron">${CHEVRON_ICON}</span></button>' +
+    '<button type="button" role="menuitem" tabindex="-1" data-page-type="format" aria-haspopup="menu">${libraryIcon("codeblocks") ?? STATICS_ICON}<span data-i18n="Format">Format</span><span class="nav-page-chevron">${CHEVRON_ICON}</span></button>' +
+    '<div id="nav-subformat-menu" class="subformat-picker-menu subformat-setting-menu" role="menu" aria-label="Subformat" popover="auto"></div><p class="err" role="alert"></p>';
   document.body.append(menu);
   const formatsMenu = menu.querySelector("#nav-subformat-menu");
   formatsMenu.tabIndex = -1;
@@ -4352,8 +4707,6 @@ ${
     closeForm();
     if (formatsMenu.matches(":popover-open")) formatsMenu.hidePopover();
     if (menu.matches(":popover-open")) menu.hidePopover();
-    clearMarker();
-    dragged = null;
   });
   const showMenu = (popup, trigger) => {
     popup.style.maxHeight = "";
@@ -4378,11 +4731,6 @@ ${
     });
     (popup.querySelector("button:not(:disabled)") ?? popup).focus();
   };
-  markdownTrigger.addEventListener("click", () => {
-    if (addingPage) return;
-    menu.hidePopover();
-    openForm(menuTrigger);
-  });
   let pageKind = "subformat";
   const libraryIcons = ${JSON.stringify(LIBRARY_ICONS)};
   const openPages = (trigger, kind, names) => async (event) => {
@@ -4390,6 +4738,8 @@ ${
     if (addingPage) return;
     if (formatsMenu.matches(":popover-open")) { formatsMenu.hidePopover(); if (pageKind === kind) return; }
     pageKind = kind;
+    trigger.id ||= "nav-page-" + kind;
+    formatsMenu.setAttribute("aria-labelledby", trigger.id);
     formatsMenu.replaceChildren();
     let values;
     try { const available = names(); values = available instanceof Promise ? await available : available; }
@@ -4407,7 +4757,14 @@ ${
       option.dataset.page = name;
       option.disabled = added.has(name);
       option.textContent = option.disabled ? name + " · " + t("Already added") : name;
-      if (Object.hasOwn(libraryIcons, name)) option.insertAdjacentHTML("afterbegin", libraryIcons[name]);
+      if (kind === "markdown") {
+        option.innerHTML = name === "New" ? '${PLUS_ICON}' : '${UPLOAD_ICON}';
+        if (name === "Import") option.setAttribute("aria-haspopup", "dialog");
+        const label = document.createElement("span");
+        label.dataset.i18n = name;
+        label.textContent = t(name);
+        option.append(label);
+      } else if (Object.hasOwn(libraryIcons, name)) option.insertAdjacentHTML("afterbegin", libraryIcons[name]);
       row.append(option);
       formatsMenu.append(row);
     }
@@ -4419,6 +4776,12 @@ ${
     }
     showMenu(formatsMenu, trigger);
   };
+  markdownTrigger.addEventListener("click", openPages(markdownTrigger, "markdown", () => ["New", "Import"]));
+  const activePageType = () => menu.querySelector('[data-page-type="' + pageKind + '"]');
+  formatsMenu.addEventListener("toggle", () => {
+    for (const button of menu.querySelectorAll(':scope > [aria-haspopup="menu"]'))
+      button.setAttribute("aria-expanded", String(formatsMenu.matches(":popover-open") && button === activePageType()));
+  });
   formatTrigger.addEventListener("click", openPages(formatTrigger, "subformat", () => pageSubformats().map((format) => format.ext)));
   libraryTrigger.addEventListener("click", openPages(libraryTrigger, "library", availableLibraries));
   collectionTrigger.addEventListener("click", openPages(collectionTrigger, "format", async () => {
@@ -4432,6 +4795,16 @@ ${
     const target = context();
     const parent = menuTrigger.dataset.parent || undefined;
     const page = option.dataset.page;
+    if (pageKind === "markdown") {
+      formatsMenu.hidePopover();
+      menu.hidePopover();
+      if (page === "New") openForm(menuTrigger);
+      else {
+        menuTrigger.focus();
+        document.dispatchEvent(new CustomEvent("docs:import-markdown", { detail: parent }));
+      }
+      return;
+    }
     addingPage = markdownTrigger.disabled = formatTrigger.disabled = libraryTrigger.disabled = collectionTrigger.disabled = true;
     menu.setAttribute("aria-busy", "true");
     menuError.textContent = "";
@@ -4444,7 +4817,7 @@ ${
       await refresh();
       if (result.path) {
         if (window.__docsNavigate) await window.__docsNavigate(result.path);
-        else location.href = (globalThis.__doocClientBase ?? "") + result.path;
+        else location.href = globalThis.__doocAppNavigation?.href(result.path) ?? (globalThis.__doocClientBase ?? "") + result.path;
       }
     } catch (error) {
       menuError.textContent = error.message;
@@ -4452,7 +4825,7 @@ ${
     } finally {
       addingPage = markdownTrigger.disabled = formatTrigger.disabled = libraryTrigger.disabled = collectionTrigger.disabled = false;
       menu.removeAttribute("aria-busy");
-      if (menu.matches(":popover-open")) formatTrigger.focus();
+      if (menu.matches(":popover-open")) activePageType()?.focus();
     }
   });
   menu.addEventListener("keydown", (event) => {
@@ -4464,11 +4837,15 @@ ${
       const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1 : (index + (event.key === "ArrowDown" ? 1 : options.length - 1)) % options.length;
       options[next]?.focus();
     }
-    if (event.key === "Escape" || event.key === "Tab") {
+    if (event.key === "ArrowRight" && popup === menu && options[index]?.getAttribute("aria-haspopup") === "menu") {
+      event.preventDefault();
+      if (!formatsMenu.matches(":popover-open")) options[index].click();
+    }
+    if (event.key === "Escape" || event.key === "Tab" || (event.key === "ArrowLeft" && popup === formatsMenu)) {
       const dismiss = event.key === "Tab" ? menu : popup;
       dismiss.hidePopover();
-      (dismiss === menu ? menuTrigger : formatTrigger)?.focus();
-      if (event.key === "Escape") event.preventDefault();
+      (dismiss === menu ? menuTrigger : activePageType())?.focus();
+      if (event.key !== "Tab") event.preventDefault();
     }
   });
   document.addEventListener("click", (event) => {
@@ -4495,7 +4872,7 @@ document.addEventListener("click", async (event) => {
   const label = (key) => window.__docsTranslate ? window.__docsTranslate(key) : key;
   button.classList.remove("ok", "error");
   try {
-    await navigator.clipboard.writeText(new URL((${clientPath.toString()})(button.dataset.sectionUrl), location.href).href);
+    await navigator.clipboard.writeText(globalThis.__doocAppNavigation?.href(button.dataset.sectionUrl) ?? new URL((${clientPath.toString()})(button.dataset.sectionUrl), location.href).href);
     button.classList.add("ok");
     button.title = label("Copied");
   } catch {
@@ -4539,7 +4916,8 @@ document.addEventListener("click", (ev) => {
 });
 })();
 `)}
-${script(`(${mountSearch.toString()})(${JSON.stringify(opts.publish ? searchIndex(site) : []).replace(/</g, "\\u003c")}, ${searchSections.toString()}, ${JSON.stringify(Object.fromEntries(SEARCH_LABELS.map((key) => [key, translate(site.defaultLang, key)]))).replace(/</g, "\\u003c")}, ${Boolean(opts.publish)}, ${workspaceFetch.toString()});`)}
+${selectionSearch ? `<script id="selection-search" type="application/json">${JSON.stringify(selectionSearch).replace(/</g, "\\u003c")}</script>` : ""}
+${script(`(${mountSearch.toString()})(${selectionSearch ? 'JSON.parse(document.getElementById("selection-search").textContent)' : JSON.stringify(opts.publish ? searchIndex(site) : []).replace(/</g, "\\u003c")}, ${searchSections.toString()}, ${JSON.stringify(Object.fromEntries(SEARCH_LABELS.map((key) => [key, translate(site.defaultLang, key)]))).replace(/</g, "\\u003c")}, ${Boolean(opts.publish)}, ${workspaceFetch.toString()});`)}
 ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publish.first)}${opts.publish.network && !opts.publish.pluginJs ? `\n(${mountBundleNetwork.toString()})();` : ""}`)}${opts.publish.pluginJs ? script(opts.publish.pluginJs) : ""}` : ""}</body></html>`;
     };
 
@@ -4597,14 +4975,16 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
       }
     }
     if (request !== navigation) return;
+    document.dispatchEvent(new Event("docs:before-page-shown"));
     main.removeAttribute("aria-busy");
+    main.dataset.readingPath = "/" + route;
     main.innerHTML = page.innerHTML;
     loading?.finish(true);
-    document.dispatchEvent(new Event("docs:page-shown"));
     if (actions) main.prepend(actions);
     const target = anchor && document.getElementById(anchor);
     requestAnimationFrame(() => {
       if (target) target.scrollIntoView(); else main.scrollTo(0, 0);
+      document.dispatchEvent(new Event("docs:page-shown"));
     });
   };
   window.addEventListener("hashchange", show);
@@ -4664,19 +5044,74 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
         // Linked files get their previewer page too.
         // shortcut: file names containing HTML-escaped characters (& < > " ') get no page, decode entities if needed
         const routes = new Set(pages.map((p) => p.route));
-        for (const page of pages)
-            for (const [, encoded] of page.main.matchAll(/href="\/(_files\/file\/[^"#&]+)/g)) {
-                if (!encoded || routes.has(encoded)) continue;
-                routes.add(encoded);
-                const linked = linkedFilePage(
-                    site,
-                    decodeURIComponent(encoded.slice("_files/file/".length)),
-                );
-                if (linked) pages.push({ route: encoded, ...linked });
+        const addFileRoute = (route: string): void => {
+            if (routes.has(route)) return;
+            routes.add(route);
+            const linked = linkedFilePage(
+                site,
+                decodeURIComponent(route.slice("_files/file/".length)),
+            );
+            if (linked) pages.push({ route, ...linked });
+        };
+        if (!/^https?:\/\//i.test(site.sourceBase ?? "")) {
+            const addRecords = (collection: Entry["subformat"]): void => {
+                if (!collection || collection.resource) return;
+                for (const record of collection.records)
+                    addFileRoute(`_files/file/${encodeURIComponent(record.file)}`);
+            };
+            for (const entry of site.entries) {
+                addRecords(entry.subformat);
+                for (const block of walkBlocks(entry.blocks))
+                    if (block.type === "code") addRecords(block.subformat);
             }
+        }
+        for (const page of pages)
+            for (const [, encoded] of page.main.matchAll(/href="\/(_files\/file\/[^"#&]+)/g))
+                if (encoded) addFileRoute(encoded);
         const scalar = pages.some((p) => p.main.includes(OPENAPI_BUTTON))
             ? publicationScalar()
             : undefined;
+        let downloadData: string | undefined;
+        if (site.download === "easy") {
+            const tree = downloadTree(site);
+            const content = selectionContent(
+                site,
+                tree.map((item) => item.id),
+            );
+            if (scalar) content.openApi = openApiScript({ js: scalar });
+            const assetIndex = (entries: Record<string, unknown>) =>
+                Object.fromEntries(
+                    Object.entries(entries).map(([name, value]) => [
+                        name,
+                        output?.asset(JSON.stringify(value), "json"),
+                    ]),
+                );
+            const data = output
+                ? {
+                      ...content,
+                      readerShell: undefined,
+                      readerShellSrc:
+                          content.readerShell &&
+                          output.asset(JSON.stringify(content.readerShell), "json"),
+                      parts: assetIndex(content.parts),
+                      files: assetIndex(content.files),
+                  }
+                : content;
+            const json = JSON.stringify(data).replace(/</g, "\\u003c");
+            const source = output?.asset(json, "json");
+            const labels = Object.fromEntries(
+                [
+                    "Download document",
+                    "Move download card",
+                    "Resize download card",
+                    "Select all",
+                    "Cancel",
+                    "Loading…",
+                    "Download failed. Retry.",
+                ].map((key) => [key, translate(site.contentLanguage ?? site.defaultLang, key)]),
+            );
+            downloadData = `<script id="document-download-tree" type="application/json" data-labels="${escapeHtml(JSON.stringify(labels))}">${JSON.stringify(tree).replace(/</g, "\\u003c")}</script><script id="document-download-content" type="application/json"${source ? ` data-src="${escapeHtml(source)}"` : ""}>${source ? "" : json}</script>`;
+        }
         const templates = pages
             .map((p) => {
                 const content = toHashLinks(p.main, p.route);
@@ -4700,6 +5135,7 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
                           )
                         : undefined,
                     pages: templates,
+                    downloadData,
                     first,
                     network: mode !== "static",
                     pluginJs: mode === "live" ? pluginJs : undefined,
@@ -4712,6 +5148,16 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
     };
 
     const entryMain = (site: Site, e: Entry): string => {
+        const html = entryBody(site, e);
+        return site.ctx.downloads && !html.includes('class="doc-title"')
+            ? html.replace(
+                  /<article[^>]*>/,
+                  (open) => `${open}<header class="doc-title">${pageDownloadButton(e.id)}</header>`,
+              )
+            : html;
+    };
+
+    const entryBody = (site: Site, e: Entry): string => {
         if (e.url && /^https?:\/\//i.test(e.url)) {
             const title = docDisplayName(e.frontmatter, e.id);
             return `<article><section class="document-web" data-web-url="${escapeHtml(e.url)}" data-title="${escapeHtml(title)}"><div class="document-web-notice"><p data-web-status role="status" data-i18n="Loading website…">Loading website…</p><a href="${escapeHtml(e.url)}" data-web-open data-i18n="Open externally" hidden>Open externally</a></div></section></article>`;
@@ -4727,7 +5173,7 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
             e.subformat ||
             e.library ||
             e.format ||
-            (e.url && tocReference(e.url)) ||
+            (e.url && libraryReference(e.url)) ||
             e.blocks.length ||
             (e.root && isContentPage(e)) ||
             (!e.root && !kids.length)
@@ -4868,37 +5314,47 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
     };
 
     // Language and editor actions stay in the header; document actions live in the tree.
-    const editorAside = (entry: Entry, site: Site): { aside: string; boot: EditorBoot } => {
-        const aside = `<aside id="panel"><div id="resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="panel" aria-label="Resize editor" data-i18n-aria-label="Resize editor" title="Resize editor" data-i18n-title="Resize editor"></div>
+    const editorPanel = (site: Site, entry?: Entry): string => {
+        const disabled = entry ? "" : " disabled";
+        return `<aside id="panel"><div id="resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="panel" aria-label="Resize editor" data-i18n-aria-label="Resize editor" title="Resize editor" data-i18n-title="Resize editor"></div>
 <div id="phead"><div id="editor-header-context">
-${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLanguages, site.contentLanguages)}
-<span id="status"></span>
+${entry ? `${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLanguages, site.contentLanguages)}<span id="status"></span>` : '<span id="client-loading" role="status" aria-live="polite"></span><button id="retry-document" type="button" hidden>Retry</button>'}
 </div><div id="editor-header-workspace"></div><div id="editor-header-actions">
-<button id="validate" class="pbtn" type="button" title="Validate and apply" data-i18n-title="Validate and apply" aria-label="Validate and apply" data-i18n-aria-label="Validate and apply">${icon('<path d="M5 5l-4 5 4 5M15 5l4 5-4 5M7 10l2 2 4-5"/>')}</button>
-<button id="save" class="pbtn" data-state="saved" type="button" title="Save (Ctrl+S)" data-i18n-title="Save (Ctrl+S)" aria-label="Save" data-i18n-aria-label="Save">${icon('<path d="M3 3h11l3 3v11H3z"/><path d="M6 3v5h7V3M6 17v-6h8v6"/>')}</button>
-<button id="editor-llm" class="pbtn" type="button" aria-controls="llm-chat" aria-label="Open chat" data-i18n-aria-label="Open chat" title="Open chat" data-i18n-title="Open chat">${LLM_ICON}</button>
-<button id="split-preview" class="pbtn" type="button" aria-pressed="false" aria-label="Split view" data-i18n-aria-label="Split view" title="Split view" data-i18n-title="Split view">${icon('<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M10 3v14"/>')}</button>
+<button id="validate" class="pbtn" type="button"${disabled} title="Validate and apply" data-i18n-title="Validate and apply" aria-label="Validate and apply" data-i18n-aria-label="Validate and apply">${icon('<path d="M5 5l-4 5 4 5M15 5l4 5-4 5M7 10l2 2 4-5"/>')}</button>
+<button id="save" class="pbtn"${entry ? ' data-state="saved"' : disabled} type="button" title="Save (Ctrl+S)" data-i18n-title="Save (Ctrl+S)" aria-label="Save" data-i18n-aria-label="Save">${icon('<path d="M3 3h11l3 3v11H3z"/><path d="M6 3v5h7V3M6 17v-6h8v6"/>')}</button>
+<button id="editor-llm" class="pbtn" type="button"${disabled} aria-controls="llm-chat" aria-label="Open chat" data-i18n-aria-label="Open chat" title="Open chat" data-i18n-title="Open chat">${LLM_ICON}</button>
+<button id="split-preview" class="pbtn" type="button"${disabled} aria-pressed="false" aria-label="Split view" data-i18n-aria-label="Split view" title="Split view" data-i18n-title="Split view">${icon('<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M10 3v14"/>')}</button>
 <div id="gear"><button class="pbtn" type="button" aria-expanded="false" aria-controls="gearmenu" aria-label="View settings" data-i18n-aria-label="View settings" title="View settings" data-i18n-title="View settings">${GEAR_ICON}</button><div id="gearmenu">
 <div id="compact-editor-tools"></div>
 <div class="editor-setting"><span class="editor-setting-icon" data-setting-theme-icon aria-hidden="true"></span><div class="subformat-control"><span class="subformat-control-label" data-i18n="Editor theme">Editor theme</span><button class="setting-picker" type="button" data-theme-picker="editor" aria-label="Editor theme"><span data-picker-value></span>${SELECT_ICON}</button></div></div>
 <div class="editor-setting"><span class="editor-setting-icon" aria-hidden="true">${FONT_ICON}</span><div class="subformat-control"><span class="subformat-control-label" data-i18n="Editor font">Editor font</span>${fontButton("editor")}</div></div>
 <div id="editor-layout-setting" class="editor-setting"><span class="editor-setting-icon" aria-hidden="true">${editorLayoutIcon}</span><div class="subformat-control"><span class="subformat-control-label" data-i18n="Editor layout">Editor layout</span><select id="editor-layout" class="setting-picker" aria-label="Editor layout" data-i18n-aria-label="Editor layout"><option value="split" data-i18n="Split layout">Split layout</option><option value="pages" data-i18n="Separate pages">Separate pages</option></select></div></div>
 <div id="language-setting" class="editor-setting">${GLOBE_ICON}<div class="subformat-control"><span class="subformat-control-label" data-i18n="Language">Editor language</span><select id="ui-language" aria-label="Editor language" data-i18n-aria-label="Language"><option value="eng">English</option><option value="jpn">日本語</option><option value="zho">中文</option></select></div></div>
-<label><input type="checkbox" id="opt-autovalidate"><span data-i18n="Auto validate">Auto validate</span></label>
+${
+    entry
+        ? `<label><input type="checkbox" id="opt-autovalidate"><span data-i18n="Auto validate">Auto validate</span></label>
 <label><input type="checkbox" id="opt-autosave"><span data-i18n="Auto save">Auto save</span></label>
 <label><input type="checkbox" id="opt-corr"><span data-i18n="Source mapping">Source mapping</span></label>
 <label><input type="checkbox" id="opt-llm"><span data-i18n="LLM features">LLM features</span></label>
 <label><input type="checkbox" id="opt-git-diff"><span data-i18n="Show Git changes">Show Git changes</span></label>
 <label><input type="checkbox" id="opt-line-wrap" checked><span data-i18n="Wrap lines">Wrap lines</span></label>
 <label><input type="checkbox" id="opt-page-jump" checked><span data-i18n="Space + arrow page jump">space+arrow page jump</span></label>
+<button id="editor-presence" class="pbtn" type="button" aria-haspopup="dialog" data-i18n="Editor presence">Editor presence</button>`
+        : ""
+}
 </div></div>
-<button id="editor-open-workspace" class="pbtn" type="button" aria-label="Open workspace" data-i18n-aria-label="Open workspace" title="Open workspace" data-i18n-title="Open workspace">${icon('<path d="M2 5h6l2 2h8v10H2zM2 5V3h6l2 2"/>')}</button>
-<div id="editor-page-actions">${readEditSwitch}<button class="pbtn" type="button" data-theme-picker="editor" aria-label="Editor theme"></button></div></div></div>
+<button id="editor-open-workspace" class="pbtn" type="button"${disabled} aria-label="Open workspace" data-i18n-aria-label="Open workspace" title="Open workspace" data-i18n-title="Open workspace">${icon('<path d="M2 5h6l2 2h8v10H2zM2 5V3h6l2 2"/>')}</button>
+<div id="editor-page-actions">${readEditSwitch}</div></div></div>
 
+${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
 <div id="cm"></div>
 </aside>`;
-        return { aside, boot: editorBoot(entry, site) };
     };
+
+    const editorAside = (entry: Entry, site: Site): { aside: string; boot: EditorBoot } => ({
+        aside: editorPanel(site, entry),
+        boot: editorBoot(entry, site),
+    });
 
     /**
      * Response for `GET /api/page?route=/<ancestor/.../docId>` (status + body). mode === "edit" only.
@@ -5189,6 +5645,19 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
         const title = typeof body?.title === "string" ? body.title.trim() : "";
         const parent =
             typeof body?.parent === "string" && body.parent !== "" ? body.parent : undefined;
+        if (body?.position !== undefined) {
+            const { path, position, anchor } = body;
+            if (
+                typeof path !== "string" ||
+                (anchor !== undefined && typeof anchor !== "string") ||
+                (position !== "before" && position !== "after" && position !== "into")
+            ) {
+                sendJson(res, 400, { error: "Invalid page drop destination" });
+                return;
+            }
+            sendOp(res, ops.dropFile(path, title, anchor, position));
+            return;
+        }
         const result =
             typeof body?.format === "string"
                 ? ops.addFormat(body.format, title, parent)
@@ -5500,6 +5969,53 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
                 "content-disposition": "attachment",
             });
             res.end(bytes);
+            return;
+        }
+        if (
+            mode === "edit" &&
+            editDownloads &&
+            path === "/api/download/tree" &&
+            req.method === "GET"
+        ) {
+            sendJson(res, 200, downloadTree(loadSite(locale, "/")));
+            return;
+        }
+        if (
+            mode === "edit" &&
+            editDownloads &&
+            path === "/api/download/selection" &&
+            req.method === "POST"
+        ) {
+            try {
+                const input = await readJson(req);
+                if (
+                    !Array.isArray(input?.pages) ||
+                    !input.pages.every((id: unknown) => typeof id === "string")
+                )
+                    throw new Error("Expected an array of page IDs");
+                const site = loadSite(locale);
+                const content = selectionContent(
+                    site,
+                    input.pages,
+                    input.format === "zip"
+                        ? false
+                        : host.downloadFontCss
+                          ? await host.downloadFontCss()
+                          : fontCss(true),
+                );
+                if (
+                    Object.values(content.parts).some((part) =>
+                        part.html.includes(OPENAPI_BUTTON),
+                    ) &&
+                    host.scalarJs
+                )
+                    content.openApi = openApiScript({ js: await host.scalarJs() });
+                sendJson(res, 200, content);
+            } catch (error) {
+                sendJson(res, 400, {
+                    error: error instanceof Error ? error.message : String(error),
+                });
+            }
             return;
         }
         if (mode === "edit" && req.method === "GET" && path === "/api/download") {
@@ -5874,13 +6390,22 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
         }
         const route =
             req.method === "GET"
-                ? path === "/api/page"
+                ? path === "/api/page" || path === "/api/reading-page"
                     ? (requestUrl.searchParams.get("route") ?? "/")
                     : !path.startsWith("/api/") && !path.startsWith("/_")
                       ? requestUrl.pathname
                       : undefined
                 : undefined;
         const site = loadSite(locale, route, mode);
+        if (req.method === "GET" && path === "/api/reading-page") {
+            const id = resolveDocPath(site.entries, route ?? "/");
+            const entry = site.entries.find((item) => item.id === id);
+            if (!entry) return notFound(res, route ?? "/");
+            const html = docLinks(site, entryMain(site, entry));
+            res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+            res.end(site.contentLanguage ? languageLinks(html, site.contentLanguage) : html);
+            return;
+        }
         if (req.method === "GET" && path === "/api/figure-preview") {
             const figure = [...site.ctx.figures.values()].find(
                 (figure) => figure.file === requestUrl.searchParams.get("file"),
@@ -6074,7 +6599,7 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
         sendPage(res, mode, site, opts);
     };
     return {
-        clientShell(readOnly = false): string {
+        clientShell(readOnly = false, server?: string): string {
             const site: Site = {
                 title: "dooc",
                 entries: [],
@@ -6083,9 +6608,16 @@ ${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLang
                 languages: DEFAULT_SITE_LANGUAGES.languages,
                 defaultLang: DEFAULT_LANG,
             };
+            if (!readOnly && !server)
+                return page("edit", site, {
+                    title: "dooc",
+                    client: "empty-editor",
+                    main: "",
+                    aside: editorPanel(site),
+                });
             return page(readOnly ? "preview" : "edit", site, {
                 title: "dooc",
-                loading: true,
+                client: "loading",
                 main: '<div id="client-loading" role="status" aria-live="polite">Loading…</div><div id="client-start" hidden><h1>dooc</h1><p>Open a local folder, browser storage, or a connected workspace.</p><button id="retry-document" type="button" hidden>Retry</button> <button id="open-workspace" type="button">Open a workspace</button></div>',
                 aside: readOnly ? "" : '<aside id="panel" aria-busy="true"></aside>',
             });

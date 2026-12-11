@@ -5,6 +5,7 @@ import {
 } from "../../workspace/src/connection.js";
 import type { DesktopConnection, RelayCredentials } from "../../workspace/src/mcp-relay.js";
 import { pairRelay, relayCommandText, startRelay } from "../../workspace/src/mcp-relay-client.js";
+import { attachWebMcp } from "./web-mcp.js";
 
 type Pairing = {
     credentials: RelayCredentials;
@@ -21,6 +22,7 @@ export const attachMcp = (
     style: string,
     desktop?: DesktopConnection,
 ): void => {
+    const webMcp = attachWebMcp(readOnly);
     if (desktop) desktopUrl = desktop.url;
     const endpoint = desktopUrl ?? url;
     const local = endpoint === desktopUrl && !!desktopUrl;
@@ -39,9 +41,13 @@ export const attachMcp = (
             },
         });
     };
+    const browserWorkspaces = () =>
+        workspaceConnections().filter(
+            (connection) => connection.webMcpLifetime && !connection.webMcpLifetime.aborted,
+        );
     const restore = () => {
         if (!endpoint || pending) return;
-        for (const connection of workspaceConnections()) {
+        for (const connection of browserWorkspaces()) {
             let pairing = pairings.get(key(connection.id));
             if (!pairing) {
                 try {
@@ -67,25 +73,31 @@ export const attachMcp = (
         const dialog = document.createElement("dialog");
         dialog.id = "mcp-dialog";
         dialog.className = "workspace-dialog";
-        dialog.innerHTML = `<style>${style}.workspace-dialog textarea{box-sizing:border-box;width:100%;min-height:110px;font:12px/1.5 monospace;resize:vertical}</style><h1>MCP connection</h1><p>Connect your assistant to this workspace. Keep this tab open while using MCP.</p><form><label>Workspace<select name="workspace"></select></label><p role="status" aria-live="polite"></p><label data-command hidden>Run once in your terminal<textarea readonly aria-label="Claude MCP registration command" spellcheck="false"></textarea></label><p data-command hidden>This command grants access to the selected workspace. Keep it private.</p><div class="workspace-actions"><button type="button" name="copy" hidden>Copy command</button><button type="button" name="disconnect" hidden>Disconnect</button><button type="button" name="connect">Enable MCP</button><button type="button" name="close">Close</button></div></form>`;
+        const description = webMcp
+            ? "WebMCP extensions can use the active workspace directly. Use the form below to connect a relay."
+            : "Connect your assistant to this workspace.";
+        dialog.innerHTML = `<style>${style}.workspace-dialog textarea{box-sizing:border-box;width:100%;min-height:110px;font:12px/1.5 monospace;resize:vertical}</style><h1>MCP connection</h1><p>${description} Keep this tab open while using MCP.</p><form><label>Workspace<select name="workspace"></select></label><p role="status" aria-live="polite"></p><label data-command hidden>Run once in your terminal<textarea readonly aria-label="Claude MCP registration command" spellcheck="false"></textarea></label><p data-command hidden>This command grants access to the selected workspace. Keep it private.</p><div class="workspace-actions"><button type="button" name="copy" hidden>Copy command</button><button type="button" name="disconnect" hidden>Disconnect</button><button type="button" name="connect">Connect relay</button><button type="button" name="close">Close</button></div></form>`;
         const form = dialog.querySelector("form") as HTMLFormElement;
         const select = form.elements.namedItem("workspace") as HTMLSelectElement;
         const button = (name: string) => form.elements.namedItem(name) as HTMLButtonElement;
         const status = dialog.querySelector("[role=status]") as HTMLElement;
         const command = dialog.querySelector("textarea") as HTMLTextAreaElement;
-        for (const connection of workspaceConnections())
+        for (const connection of browserWorkspaces())
             select.add(new Option(connection.label, connection.id));
-        select.value = workspaceConnection()?.id ?? select.options[0]?.value ?? "";
+        const active = workspaceConnection();
+        if (active?.webMcpLifetime && !active.webMcpLifetime.aborted) select.value = active.id;
         updateDialog = () => {
             const pairing = pairings.get(key(select.value));
-            status.textContent = pending
-                ? `Desktop requests ${pending.readOnly || readOnly ? "read-only" : "read and write"} access to the workspace you select. Connect only if you requested this link in your Desktop assistant.`
-                : !endpoint
-                  ? "Ask your Desktop assistant to connect to this dooc page, then open its private connection link."
-                  : (pairing?.status ??
-                    (readOnly
-                        ? "Read-only access. Not connected."
-                        : "Read and write access. Not connected."));
+            status.textContent = !select.value
+                ? "Open a folder in this browser to pair it with a relay."
+                : pending
+                  ? `Desktop requests ${pending.readOnly || readOnly ? "read-only" : "read and write"} access to the workspace you select. Connect only if you requested this link in your Desktop assistant.`
+                  : !endpoint
+                    ? "Ask your Desktop assistant to connect to this dooc page, then open its private connection link."
+                    : (pairing?.status ??
+                      (readOnly
+                          ? "Read-only access. Not connected."
+                          : "Read and write access. Not connected."));
             command.value =
                 pairing?.credentials.mcp && endpoint
                     ? relayCommandText(endpoint, pairing.credentials.mcp)
@@ -93,7 +105,7 @@ export const attachMcp = (
             for (const element of dialog.querySelectorAll<HTMLElement>("[data-command]"))
                 element.hidden = !command.value;
             button("connect").hidden = !!pairing && !pending;
-            button("connect").textContent = pending ? "Connect Desktop" : "Enable MCP";
+            button("connect").textContent = pending ? "Connect Desktop" : "Connect relay";
             button("connect").disabled = !select.value || !endpoint || (local && !pending);
             button("disconnect").hidden = !pairing;
             button("copy").hidden = !command.value;
@@ -166,21 +178,17 @@ export const attachMcp = (
         document.body.append(dialog);
         dialog.showModal();
     };
-    if (!document.getElementById("open-mcp")) {
+    const settings = document.getElementById("gearmenu");
+    if (!readOnly && settings && !document.getElementById("open-mcp")) {
         const button = document.createElement("button");
         button.id = "open-mcp";
         button.type = "button";
         button.className = "pbtn";
-        button.textContent = "MCP";
+        button.textContent = "MCP connection";
         button.title = "MCP connection";
         button.setAttribute("aria-label", "MCP connection");
         button.onclick = show;
-        (
-            document.getElementById("editor-header-actions") ??
-            document.getElementById("sidebar-head") ??
-            document.querySelector("main") ??
-            document.body
-        ).append(button);
+        settings.append(button);
     }
     document.addEventListener("dooc:workspace-connected", restore);
     document.addEventListener("dooc:workspace-closed", (event) => {
@@ -196,5 +204,5 @@ export const attachMcp = (
     });
     window.addEventListener("pageshow", restore);
     restore();
-    if (pending && workspaceConnections().length) show();
+    if (pending && browserWorkspaces().length) show();
 };

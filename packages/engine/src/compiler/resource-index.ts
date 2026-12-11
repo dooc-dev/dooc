@@ -202,7 +202,12 @@ export const resourceIndex = (
                         preview ? target : (target.split(/[?#]/)[0] ?? target),
                     );
                     const referencedFile = ref.file.replace(/^(\.\/)+/, "");
-                    if (ref.kind === "toc" || formatReference(referencedFile) !== undefined) return;
+                    if (
+                        ref.kind === "toc" ||
+                        ref.kind === "link-graph" ||
+                        formatReference(referencedFile) !== undefined
+                    )
+                        return;
                     if (!preview || ref.kind !== "textfile") {
                         collect(referencedFile, source);
                         return;

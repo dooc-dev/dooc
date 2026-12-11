@@ -17,22 +17,29 @@ import { devNull, tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse, stringify } from "yaml";
+import { rewriteFileLinks } from "../packages/engine/src/compiler/files.js";
 import { addProjectFont } from "../packages/engine/src/compiler/fonts.js";
 import { textfilePath } from "../packages/engine/src/compiler/textfile.js";
 import { FORMAT_TRAITS } from "../packages/engine/src/core/format-collections.js";
+import { handbookSources, isHandbookSource } from "../packages/server/src/handbook-sources.js";
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
 
 export const isolatedGitEnv = () =>
     Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
 
-const sourceInputFilter = (source: string) => {
-    const inputs = new Set([""]);
-    for (const file of execFileSync(
+const sourceFiles = (source: string, paths: readonly string[]) =>
+    execFileSync(
         "git",
-        ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."],
+        ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", ...paths],
         { cwd: source, env: isolatedGitEnv(), encoding: "utf8" },
-    ).split("\0")) {
+    )
+        .split("\0")
+        .filter(Boolean);
+
+const sourceInputFilter = (source: string, paths: readonly string[] = ["."]) => {
+    const inputs = new Set([""]);
+    for (const file of sourceFiles(source, paths)) {
         const parts = file.split("/");
         for (let i = 1; i <= parts.length; i++) inputs.add(parts.slice(0, i).join("/"));
     }
@@ -60,7 +67,7 @@ const initDevRepository = (root: string) => {
 
 export const copyDocsWorkspace = (source: string, root: string): void => {
     const docs = realpathSync(source);
-    const included = sourceInputFilter(docs);
+    const included = sourceInputFilter(docs, handbookSources);
     const links = new Map<string, string>();
     cpSync(docs, root, {
         recursive: true,
@@ -149,16 +156,25 @@ export const watchDevWorkspace = (
             rmSync(generated, { recursive: true, force: true });
         }
     };
+    const queueRefresh = () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(refresh, 150);
+    };
     const watchers = [
-        "dooc-docs",
+        "dooc-docs/contents",
+        "themes",
         "sample/dooc-sample-project",
         "scripts/fixtures/dev-workspace",
     ].map((source) =>
         watch(join(repository, source), { recursive: true }, (_event, file) => {
             if (!file || /(^|[\\/])(?:\.git|dooc-imports)(?:[\\/]|$)|\.(?:tmp|swp)$/.test(file))
                 return;
-            if (timer) clearTimeout(timer);
-            timer = setTimeout(refresh, 150);
+            queueRefresh();
+        }),
+    );
+    watchers.push(
+        watch(repository, (_event, file) => {
+            if (file === "dooc.yaml") queueRefresh();
         }),
     );
     return {
@@ -172,13 +188,32 @@ export const watchDevWorkspace = (
 export const createDevWorkspace = (root: string, testPageUrl?: string): void => {
     rmSync(root, { recursive: true, force: true });
     const sourceInput = sourceInputFilter(repository);
-    const documentation = join(repository, "dooc-docs");
     const project = join(repository, "sample/dooc-sample-project");
-    for (const directory of ["contents", "themes"])
-        cpSync(join(documentation, directory), join(root, directory), {
-            recursive: true,
-            filter: sourceInput,
-        });
+    // The playground merges the handbook and sample under one contents directory.
+    const playgroundPath = (file: string) =>
+        file.replace(/^(themes\/[^/]+\/)?dooc-docs\/contents(?=\/|$)/, "$1contents");
+    const moves = new Map(
+        sourceFiles(repository, handbookSources)
+            .filter((file) => file !== "dooc.yaml" && existsSync(join(repository, file)))
+            .map((file) => [file, playgroundPath(file)]),
+    );
+    for (const [file, destination] of moves) {
+        const source = join(repository, file);
+        const target = join(root, destination);
+        mkdirSync(dirname(target), { recursive: true });
+        if (lstatSync(source).isSymbolicLink()) {
+            const resolved = realpathSync(source);
+            const linked = relative(repository, resolved).split(sep).join("/");
+            if (isHandbookSource(linked) && sourceInput(resolved))
+                symlinkSync(relative(dirname(target), join(root, playgroundPath(linked))), target);
+        } else if (file.endsWith(".md")) {
+            const raw = rewriteFileLinks(readFileSync(source, "utf8"), moves);
+            writeFileSync(
+                target,
+                raw.replaceAll("?folder=dooc-docs/contents)", "?folder=contents)"),
+            );
+        } else copyFileSync(source, target);
+    }
     const renamed = [
         ["index", "atlas"],
         ["records", "atlas-records"],
@@ -212,7 +247,9 @@ export const createDevWorkspace = (root: string, testPageUrl?: string): void => 
         join(repository, "packages/server/src/fonts/LICENSE.txt"),
         join(root, ".dooc/fonts/LICENSE.txt"),
     );
-    const reference = parse(readFileSync(join(documentation, "dooc.yaml"), "utf8"));
+    const reference = parse(readFileSync(join(repository, "dooc.yaml"), "utf8"), (_key, value) =>
+        typeof value === "string" ? playgroundPath(value) : value,
+    );
     const chapters = reference.document.children;
     for (const { document } of chapters)
         if (document.children)
@@ -234,8 +271,8 @@ export const createDevWorkspace = (root: string, testPageUrl?: string): void => 
                 {
                     document: {
                         url: reference.document.url,
-                        title: "Getting Started",
-                        icon: "contents/svg/icons/overview.svg",
+                        title: "README.md",
+                        icon: "contents/svg/icons/readme.svg",
                     },
                 },
                 ...chapters,
@@ -305,6 +342,7 @@ export const createDevWorkspace = (root: string, testPageUrl?: string): void => 
                         children: [
                             { document: { library: "urls", title: "URLs" } },
                             { document: { library: "url-previews", title: "URL previews" } },
+                            { document: { library: "link-graph", title: "Link graph" } },
                             { document: { library: "skills", title: "Project skills" } },
                             {
                                 document: {

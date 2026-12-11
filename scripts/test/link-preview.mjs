@@ -7,9 +7,9 @@ const testPreviews = async (network) => {
     const wait = (ms = 700) => new Promise((resolve) => setTimeout(resolve, ms));
     const host = document.createElement("main");
     host.innerHTML = `<div data-workspace="other" style="position:fixed;right:8px;bottom:8px">
-        <a id="preview-doc" href="/client/guide?lang=eng" title="Guide title" aria-describedby="existing"><span>Guide</span><b> document</b></a>
-        <a id="preview-slow" href="/client/slow">Slow</a>
-        <a id="preview-failed" href="/client/failed">Missing</a>
+        <a id="preview-doc" href="/manual/guide?lang=eng" title="Guide title" aria-describedby="existing"><span>Guide</span><b> document</b></a>
+        <a id="preview-slow" href="/manual/slow">Slow</a>
+        <a id="preview-failed" href="/manual/failed">Missing</a>
         <a id="preview-media" class="figref" href="/_files/file/shape.svg">Shape<span class="figpop"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg></span></a>
         <a id="preview-term" class="dictref" href="#term">Term<span class="dictpop">Definition</span></a>
         <a id="preview-published" href="#/published">Published</a>
@@ -17,17 +17,17 @@ const testPreviews = async (network) => {
         <a id="preview-download" href="/download" download>Download</a>
         <a id="preview-unsafe" href="javascript:void(0)">Unsupported</a>
         <a id="preview-anchor" href="#preview-section">Section</a>
-        <div class="page-actions"><a id="preview-action" href="/client/guide">Control</a></div>
+        <div class="page-actions"><a id="preview-action" href="/manual/guide">Control</a></div>
         <table><tbody><tr data-record-file="src/example.ts"><td><button type="button" data-subformat-record="0" id="preview-table">Example</button></td></tr></tbody></table>
-        <article class="subformat-card"><div class="format-preview">Unrelated card</div><a id="preview-reference" href="/client/guide">Reference</a></article>
+        <article class="subformat-card"><div class="format-preview">Unrelated card</div><a id="preview-reference" href="/manual/guide">Reference</a></article>
         <section id="preview-section"><h2>Section content</h2></section>
         </div><template data-route="published"><h1>Offline document</h1></template><template data-route="_files/file/src%2Fexample.ts"><pre>const example = 1;</pre></template>`;
     document.body.append(host);
     const sidebar = document.createElement("aside");
     sidebar.id = "sidebar";
-    sidebar.innerHTML = '<a id="preview-navigation" href="/client/guide">Navigation</a>';
+    sidebar.innerHTML = '<a id="preview-navigation" href="/manual/guide">Navigation</a>';
     document.body.append(sidebar);
-    window.__doocClientBase = "/client/";
+    window.__doocClientBase = "/manual/";
     const requests = [];
     let slow;
     mountLinkPreviews(async (url, init, workspace) => {

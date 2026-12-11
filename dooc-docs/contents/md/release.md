@@ -1,4 +1,4 @@
-Releases are published only by GitHub Actions, dispatched from a source checkout. Pushes and tags never publish anything. For the checkout itself, see [Development](contents/md/development.md).
+Releases are published only by GitHub Actions, dispatched from a source checkout. Pushes and tags never publish anything. For the checkout itself, see [Development](dooc-docs/contents/md/development.md).
 
 | Package       | Command                         | Tag                        | Publishes                                                                                     |
 | ------------- | ------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------- |
@@ -11,7 +11,7 @@ Releases are published only by GitHub Actions, dispatched from a source checkout
 
 1. Commit and push everything to `main`. The workflow releases the remote `main` branch, not your working tree.
 2. Confirm the **Check** workflow passed for that commit with the command below.
-3. Update `dooc-docs` for the changes being released. `dooc reader run node --client --server --project dooc-docs --repo …` serves the documentation from `main`, so it goes live with the push, not with the release.
+3. Update the root handbook for the changes being released. `dooc reader run --repo …` serves the documentation from `main`, so it goes live with the push, not with the release.
 4. Confirm GitHub CLI is signed in to an account that may run the repository's workflows: `gh auth status`.
 5. Release `dooc-plugin` only when `plugins/` changed. Both workflows share one concurrency group, so two releases started together run one after the other.
 
@@ -38,7 +38,7 @@ If the command times out or is interrupted, the workflow keeps running. Inspect 
 4. Commits `Release dooc-v<version>`, tags it, and pushes both atomically. Nothing is public before this step.
 5. Publishes `@dooc-dev/dooc` to npm.
 6. Publishes the GitHub release with the archives, `SHA256SUMS`, `install.sh`, and generated notes, and marks it latest.
-7. Updates `Formula/dooc.rb` and the pinned version in the [Install](contents/md/install.md) example from the published `SHA256SUMS`, and pushes that as a second commit. The source repository is also the Homebrew tap, so this push is what makes Homebrew serve the new version.
+7. Updates `Formula/dooc.rb` with the released version and its published archive checksums, then pushes the formula as a second commit. The source repository is also the Homebrew tap, so this push makes the new version available through Homebrew.
 
 The plugin workflow tests the plugin runtime, verifies the packed SDK in a separate consumer, commits and tags the bumped `plugins/package.json`, and publishes to npm. It has no executables, GitHub release, or formula.
 
@@ -71,7 +71,7 @@ Do not use **Re-run failed jobs** once the tag exists: the run would try to crea
 ```sh
 git pull
 node --import tsx scripts/release/formula.ts
-git commit -m "Update Homebrew formula and install example for dooc-v<version>" Formula/dooc.rb dooc-docs/contents/md/install.md
+git commit -m "Update Homebrew formula for dooc-v<version>" Formula/dooc.rb
 git push
 ```
 

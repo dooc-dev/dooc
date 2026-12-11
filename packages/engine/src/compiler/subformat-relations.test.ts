@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
@@ -45,7 +45,7 @@ test("offers record files for reference fields and saves the chosen one", () => 
 
 test("keeps library pages through a manifest round trip", () => {
     const root = mkdtempSync(join(tmpdir(), "dooc-lib-"));
-    cpSync(resolve(import.meta.dirname, "../../../../dooc-docs"), root, { recursive: true });
+    writeFileSync(join(root, "dooc.yaml"), "document: { title: Handbook }\n");
     const ops = createDocOps(root);
     expect(ops.addLibrary("schemath", "Schemas")).toEqual({ id: libraryPageId("schemath") });
     expect(ops.addLibrary("Not A View", "x")).toMatchObject({ status: 400 });

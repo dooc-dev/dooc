@@ -1,5 +1,7 @@
 `dooc.yaml` defines a document and its children, record types, and display settings. Every local path in it is relative to its own folder. A named manifest, `<name>.dooc.yaml`, works the same way. Unknown keys are errors.
 
+The manifest carries no in-band format version declaration. An editor accepts any manifest whose declarations it can interpret correctly, regardless of the format revision the author used. The running version of dooc determines how those declarations behave. The optional top-level `version` configures [document versioning](dooc-docs/contents/md/version.md).
+
 ## Document tree
 
 Every manifest has one root `document`. Each child wraps another `document` with the same structure. `children` belongs inside its document; there is no separate `center_contents` section.
@@ -35,12 +37,26 @@ The same Library view can appear in Markdown. In Library, open **Table of conten
 ![Writing content](contents/md/markdown.md?library=toc&recursive=false)
 ```
 
-![Writing content](contents/md/markdown.md?library=toc&recursive=false)
+![Writing content](dooc-docs/contents/md/markdown.md?library=toc&recursive=false)
+
+Open **Library → Link graph** to see how the document's Markdown pages link to each other. The graph fills the available workspace and starts with every node in view. Scroll the wheel to zoom around the pointer. Hold the middle mouse button and drag to pan. The lower-left controls zoom in, zoom out and fit the entire graph.
+
+An arrow runs from the page containing a link to the page it opens. Links to headings on the same page share one arrow. A red dashed circle marks a referenced file that is missing. In the editor, select a circle to see the full title, file path, incoming links and outgoing links in the editor sidebar. Choose **Open page** there to navigate. In the reader, select an available page to open it or a missing file to see which pages link to it.
+
+Hover over a page or focus its label with the keyboard to highlight its connections. The arrows and neighboring circles stand out while the rest of the graph stays at its usual brightness.
+
+To embed the graph, put one of these examples on its own line. A manifest path shows all its Markdown pages. A page path shows that page and its incoming and outgoing links.
+
+```md
+![Page links](dooc.yaml?library=link-graph)
+![Pages linked to writing content](contents/md/markdown.md?library=link-graph)
+```
 
 | `document.url` | Behavior |
 | --- | --- |
 | Omitted, `""`, or `null` | Generate a table of contents |
 | `contents/md/guide.md?library=toc&recursive=false` | Show the direct children of this page |
+| `dooc.yaml?library=link-graph` | Graph the links between the document's Markdown pages |
 | `contents/md/guide.md` | Render a local Markdown file |
 | `contents/pdf/guide.pdf` | Open a local file with its usual previewer |
 | `reference/dooc.yaml` | Include that manifest's root and children |
@@ -62,7 +78,7 @@ Remote Git manifests are read-only in the including workspace. Their Markdown, i
 
 Remote branch and tag references are resolved once for a server process or browser worker. Restart the server or reopen the browser workspace to refresh them; use a commit reference for reproducible content. A remote manifest at the repository root uses the repository name as its section URL. Named manifests and manifests in subfolders use the same names as local includes.
 
-Each section uses the version configuration and history of the manifest that provides it, including remote Git sections. See [Document versions](contents/md/version.md).
+Each section uses the version configuration and history of the manifest that provides it, including remote Git sections. See [Document versions](dooc-docs/contents/md/version.md).
 
 ### Clicks and link titles
 
@@ -79,7 +95,7 @@ Static HTML exports remain offline: Web pages ask before opening the website ext
 
 Iframe regression checks use a real local HTTP page with a transparent background. They verify text contrast in light and dark themes, live theme changes, reader/editor navigation, and desktop/mobile layouts; loading the document alone does not prove that its text is visible.
 
-The [Version specification](contents/md/version.md) describes the `version` setting, automatic numbering, and reader publication selectors.
+The [Version specification](dooc-docs/contents/md/version.md) describes the `version` setting, automatic numbering, and reader publication selectors.
 
 ### Planned manifest authorization
 
@@ -114,8 +130,8 @@ Implementation is tracked as **Manifest step-up authorization** in **Specificati
 | `system.languages`            | Offered languages; must include the default                |
 | `system.themes`               | Offered themes: `light`, `dark`                            |
 | `system.licence`              | Local licence file, included in source exports             |
-| `system.skills`               | Project-authored `SKILL.md` paths published over [MCP](contents/md/web-mcp.md#project-skills) |
-| `system.library`              | Reference views: `urls`, `url-previews`, `skills` |
+| `system.skills`               | Project-authored `SKILL.md` paths published over [MCP](dooc-docs/contents/md/web-mcp.md#project-skills) |
+| `system.library`              | Reference views including `urls`, `url-previews`, `skills`, `toc`, and `link-graph` |
 | `system.format`               | Per-extension `codeblock`, `folders`, and `files` sources |
 | `system.files.default_layout` | Use extension-based folders for legacy operations that generate a file without an explicit path. |
 | `system.files.upload_directory` | Default destination for new files in the editor. Use a relative folder path or `.` for the project root. |
@@ -131,14 +147,14 @@ Implementation is tracked as **Manifest step-up authorization** in **Specificati
 | ------------ | --------------------------------------------------- |
 | Page         | `url`, `title`, `icon`, `children`                 |
 | Record board | `subformat` (an `ext`), `title`, `icon`, `children` |
-| Library page | `library` (`urls`, `url-previews`, or `skills`), `title`, `icon`, `children` |
+| Library page | `library` (`urls`, `url-previews`, `skills`, `toc`, or `link-graph`), `title`, `icon`, `children` |
 | Format page | `format` (an extension or semantic trait path), `title`, `icon`, `children` |
 
 Every entry above is the value of a `document` key, including boards and Library pages. `url`, `subformat`, `library`, and `format` are alternative content sources. `title` is the page name in navigation and editor tabs; a Markdown page without one uses its file name. Reader and published HTML tabs keep the root document title across page navigation. It is not added to the page body: write headings in the content itself. `icon` is a local SVG file shown beside the entry in the tree. It is drawn as an image, so give it fixed colours that read on both themes; `currentColor` does not follow the theme. A board without an `icon` uses the icon of its record type. The root's `sidebar` holds its localized title, which defaults to the root document title.
 
 ### Document icon
 
-The root `document.icon` is the single source for the sidebar header and the reader's [browser tab icon](contents/md/publishing.md#browser-tab-identity). Use one SVG path for a shared icon, or a map for explicit theme variants:
+The root `document.icon` is the single source for the sidebar header and the reader's [browser tab icon](dooc-docs/contents/md/publishing.md#browser-tab-identity). Use one SVG path for a shared icon, or a map for explicit theme variants:
 
 ```yaml
 document:
@@ -152,11 +168,11 @@ The sidebar icon follows the sidebar's background: the document theme in readers
 
 Older `document.sidebar.icon` values remain readable for migration. Settings, YAML saves, icon uploads, and manifest serialization move that value to `document.icon`, preserving both theme paths. Defining both fields is an error; remove the old field instead of relying on an implicit priority. Legacy `left_sidebar` and flat manifests retain their existing formats.
 
-Library includes `toc`, `urls`, `url-previews`, and `skills`. A `library: toc` page shows the owning manifest’s hierarchy. Skills lists the selected manifest's `system.skills` entries, with a dedicated icon, searchable names and descriptions, expandable instructions, and source links. Use `library: skills` for a document page. Format collects content by extension, including local files and inline code blocks. A page uses `library: urls` or `format: svg`; formats discovered in content and registered subformats appear in the Format picker. Semantic traits such as `media`, `images`, and `codes` can also be selected or used in a page, for example `format: media/images`. See [Semantic Format collections](contents/md/manifest-editor.md#semantic-format-collections).
+A `library: link-graph` page shows links between the owning manifest’s Markdown pages. A `library: toc` page shows the owning manifest’s hierarchy. Skills lists the selected manifest's `system.skills` entries, with a dedicated icon, searchable names and descriptions, expandable instructions, and source links. Use `library: skills` for a document page. Format collects content by extension, including local files and inline code blocks. A page uses `library: urls` or `format: svg`; formats discovered in content and registered subformats appear in the Format picker. Semantic traits such as `media`, `images`, and `codes` can also be selected or used in a page, for example `format: media/images`. See [Semantic Format collections](dooc-docs/contents/md/manifest-editor.md#semantic-format-collections).
 
 Open **dooc.yaml** at the top of the workspace tools card to edit settings. Under `system.format`, add an extension without a leading dot. `folders` collects matching files recursively and `files` adds exact paths. Both are relative to the owning manifest, respect workspace boundaries and Git ignore rules, and are retained in source exports. `codeblock` defaults to `true`; set it to `false` to collect files without inline fences of that format. It does not change document rendering or reference extraction. Known fence aliases share their extension: `typescript` and `ts` belong to `ts`.
 
-Images, PDF, video, tables, diagrams and code use their existing previews; other files retain a file link. Registered subformats retain their schema and record views. Existing `system.library.files` and content-format `library` pages remain readable and migrate on save without changing page routes. Conflicting old and new definitions are rejected. See [Manifest editor](contents/md/manifest-editor.md).
+Images, PDF, video, tables, diagrams and code use their existing previews; other files retain a file link. Registered subformats retain their schema and record views. Existing `system.library.files` and content-format `library` pages remain readable and migrate on save without changing page routes. Conflicting old and new definitions are rejected. See [Manifest editor](dooc-docs/contents/md/manifest-editor.md).
 
 ## Page URLs
 
@@ -166,7 +182,7 @@ Library pages use their `library` value, Format pages their `format` value, and 
 
 Other local files keep their full file name as the URL segment: `contents/pdf/guide.pdf` directly under the root is `/guide.pdf`.
 
-Sibling pages must have distinct URL names. Top-level names starting with `_`, plus `api` and `assets`, are reserved for application routes. Language and version remain query parameters, such as `/start?lang=eng&version=1.0.0`. The app adds its hosting prefix, such as `/client`, when needed.
+Sibling pages must have distinct URL names. Top-level names starting with `_`, plus `api` and `assets`, are reserved for application routes. Language and version remain query parameters, such as `/start?lang=eng&version=1.0.0`. In a CLI session, document paths start at the host root, including `/client`, `/server` and `/mcp` when documents use those names.
 
 ## Record type entries
 
@@ -195,16 +211,16 @@ Older `center_contents` lists and `file` entries remain readable. To migrate, mo
 
 | Path                             | Purpose                                                                      |
 | -------------------------------- | ---------------------------------------------------------------------------- |
-| `themes/<theme>/…`               | [Theme variants](contents/md/variants.md)                                    |
-| `locales/<lang>/…`               | [Translations](contents/md/variants.md)                                      |
+| `themes/<theme>/…`               | [Theme variants](dooc-docs/contents/md/variants.md)                                    |
+| `locales/<lang>/…`               | [Translations](dooc-docs/contents/md/variants.md)                                      |
 | `.dooc/fonts/`                   | Project fonts, managed with `dooc font`                                      |
-| `.dooc/plugins/`                 | Installed [plugin](contents/md/plugins.md) ZIPs                              |
-| `.dooc/snapshots/`               | [History](contents/md/workspaces.md#history) when the workspace is not under Git |
+| `.dooc/plugins/`                 | Installed [plugin](dooc-docs/contents/md/plugins.md) ZIPs                              |
+| `.dooc/snapshots/`               | [History](dooc-docs/contents/md/workspaces.md#history) when the workspace is not under Git |
 | `.dooc/code-languages/`          | Extra TextMate grammars for code highlighting                                |
 | `.dooc/editor-tools/<lang>.json` | Formatter and linter commands for code fences                                |
 | `docs.config.mjs`                | Language adapters for term matching and prose linting                        |
 
-When `edit` or `view` opens a repository with `--repo`, these files are retained, but `docs.config.mjs` is not loaded, external editor-tool commands do not run, and workspace plugin ZIPs cannot be activated. Built-in JSON tools and syntax highlighting remain available. Open a trusted local checkout without `--repo` to use its executable configuration; an explicitly selected local `--reader-plugins` module also works in a remote session. See [Git repositories](contents/md/cli.md#git-repositories) and [Code tools](contents/md/code-tools.md).
+When `edit` or `view` opens a repository with `--repo`, these files are retained, but `docs.config.mjs` is not loaded, external editor-tool commands do not run, and workspace plugin ZIPs cannot be activated. Built-in JSON tools and syntax highlighting remain available. Open a trusted local checkout without `--repo` to use its executable configuration; an explicitly selected local `--reader-plugins` module also works in a remote session. See [Git repositories](dooc-docs/contents/md/cli.md#git-repositories) and [Code tools](dooc-docs/contents/md/code-tools.md).
 
 Folder names such as `contents/md/` are a convention. Only the paths written in `dooc.yaml`, links, and embeds matter.
 

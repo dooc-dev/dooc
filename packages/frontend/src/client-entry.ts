@@ -2,8 +2,15 @@ import type { DocumentRevision } from "../../engine/src/core/document-version.js
 import { workspaceHttp } from "../../workspace/src/application-transport.js";
 import type { BrowserGitOptions } from "../../workspace/src/browser-git.js";
 import { messagePort } from "../../workspace/src/browser-port.js";
+import type { WorkspaceDirectory } from "../../workspace/src/browser-storage.js";
 import { createWorkspaceClient, type WorkspaceClient } from "../../workspace/src/client.js";
-import { clientPath, workspacePath } from "../../workspace/src/client-path.js";
+import {
+    applicationHref,
+    clientPath,
+    workspaceLink,
+    workspacePage,
+    workspacePath,
+} from "../../workspace/src/client-path.js";
 import {
     openBranchWorkspace,
     registerWorkspace,
@@ -16,14 +23,20 @@ import { type DesktopConnection, desktopConnection } from "../../workspace/src/m
 import { connectServer } from "../../workspace/src/socket-connection.js";
 import { mountClientHtml, mountClientLinks } from "./client-mount.js";
 import { mountEditorButtons } from "./editor-buttons-element.js";
+import { mountEditorSettings } from "./editor-layout.js";
+import { mountFontPickers } from "./font-picker.js";
+import { createFontSettings } from "./font-settings.js";
 import { updateReaderPage } from "./hmr-client.js";
+import { mountUiLanguage } from "./i18n.js";
 import { focusNavTree } from "./nav-focus.js";
 import { readNavigationText, startNavLoading } from "./nav-loading.js";
 import { updateNav } from "./nav-update.js";
+import { mountPanelResize } from "./resize.js";
 import { initializeThemes } from "./theme-picker.js";
+import { showWorkspaceChooser, type WorkspaceOpening } from "./workspace-chooser.js";
 
 const script = document.currentScript as HTMLScriptElement | null;
-if (script?.src)
+if (script?.src && !globalThis.__doocClientAssets)
     globalThis.__doocClientBase = new URL("../", script.src).pathname.replace(/\/$/, "");
 
 type SavedWorkspace = {
@@ -46,23 +59,24 @@ const remember = (item: SavedWorkspace) =>
         savedKey,
         JSON.stringify([...saved().filter((row) => row.id !== item.id), item]),
     );
-const storageDirectory = async (id: string) =>
-    (
-        await (
-            await navigator.storage.getDirectory()
-        ).getDirectoryHandle("dooc", {
-            create: !settings.readOnly,
-        })
-    ).getDirectoryHandle(id, { create: !settings.readOnly });
+const storageProjects = async (): Promise<FileSystemDirectoryHandle> => {
+    const root = await navigator.storage.getDirectory();
+    return root.getDirectoryHandle("dooc", { create: !settings.readOnly });
+};
+const storageDirectory = async (id: string): Promise<WorkspaceDirectory> => {
+    if (location.protocol === "file:") return { kind: "indexeddb", name: id };
+    const projects = await storageProjects();
+    return projects.getDirectoryHandle(id, { create: !settings.readOnly });
+};
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 type ClientSettings = {
     server?: string;
-    runtime?: "node" | "web";
     readOnly?: boolean;
     versions?: string;
     worker?: boolean;
     relayUrl?: string;
+    collabUrl?: string;
     mcp?: boolean;
 };
 declare global {
@@ -79,24 +93,33 @@ try {
     console.error("Invalid Desktop MCP connection link");
 }
 let settings = globalThis.__doocClientSettings ?? {};
+const emptyEditor = document.body?.dataset.emptyEditor !== undefined;
 let rendered = !!document.getElementById("boot") || document.body?.dataset.doocReader === "true";
 let configuredServer = settings.server ?? "";
 
 async function openBrowser(
     item: SavedWorkspace,
-    directory: FileSystemDirectoryHandle,
+    directory: WorkspaceDirectory,
     git: BrowserGitOptions,
     initial: Record<string, unknown> = {},
+    opening?: WorkspaceOpening,
 ): Promise<WorkspaceConnection> {
+    const signal = opening?.signal;
+    signal?.throwIfAborted();
     const existing = workspaceConnections().find((connection) => connection.id === item.id);
     if (existing) return existing;
     const worker = new Worker(clientPath("/assets/workspace-worker.js"));
     const port = messagePort(worker);
+    const webMcp = settings.mcp || settings.relayUrl ? new AbortController() : undefined;
     let disconnected = () => {};
     port.closed = (handler) => {
         disconnected = handler;
     };
-    worker.addEventListener("error", () => disconnected());
+    const disconnect = () => {
+        webMcp?.abort();
+        disconnected();
+    };
+    worker.addEventListener("error", disconnect);
     const raw = createWorkspaceClient(port);
     let pending: Promise<unknown> = Promise.resolve();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -110,7 +133,7 @@ async function openBrowser(
                 timer = setTimeout(
                     () => {
                         worker.terminate();
-                        disconnected();
+                        disconnect();
                     },
                     op === "initialize" || op === "git" ? 180_000 : 60_000,
                 );
@@ -136,7 +159,8 @@ async function openBrowser(
         opened: raw.opened,
     };
     try {
-        const result = await client.request<{ source: { protocol: string; branch?: string } }>(
+        type Initialized = { source: { protocol: string; branch?: string }; manifest: string };
+        const prepared = await client.request<Initialized | { manifests: string[] }>(
             "initialize",
             {
                 directory,
@@ -146,7 +170,20 @@ async function openBrowser(
                 versions: settings.versions,
                 ...initial,
             },
+            signal,
         );
+        let result: Initialized;
+        if ("manifests" in prepared) {
+            if (!opening) throw new Error("Choose a document from this workspace");
+            const manifest =
+                prepared.manifests.length === 1
+                    ? prepared.manifests[0]
+                    : await opening.chooseManifest(prepared.manifests);
+            opening.beginCommit();
+            result = await client.request<Initialized>("initialize", { manifest }, signal);
+        } else result = prepared;
+        signal?.throwIfAborted();
+        item.manifest = result.manifest;
         item.branch = result.source.branch;
         const connection: WorkspaceConnection = {
             id: item.id,
@@ -154,6 +191,7 @@ async function openBrowser(
             family: item.family,
             branch: item.branch,
             readOnly: settings.readOnly,
+            webMcpLifetime: webMcp?.signal,
             get branches() {
                 return saved().flatMap((row) =>
                     row.family === item.family && row.branch ? [row.branch] : [],
@@ -166,7 +204,7 @@ async function openBrowser(
                     new CustomEvent("dooc:workspace-closed", { detail: item.id }),
                 );
                 worker.terminate();
-                disconnected();
+                disconnect();
             },
             openBranch:
                 result.source.protocol === "git" && !settings.readOnly
@@ -242,6 +280,7 @@ async function openBrowser(
                 family: item.family,
                 label: revision.version,
                 readOnly: true,
+                webMcpLifetime: webMcp?.signal,
                 revision,
                 manifest: revision.manifest,
                 client: scoped,
@@ -258,179 +297,94 @@ async function openBrowser(
         return connection;
     } catch (error) {
         worker.terminate();
-        disconnected();
+        disconnect();
         throw error;
     }
 }
 
 const chooserStyle = `.workspace-dialog{color:var(--c-fg,#272727);background:var(--c-bg1,#fafaf8);border:1px solid var(--c-line,#d5d5d0);border-radius:8px;width:min(600px,calc(100vw - 32px));padding:24px;font:14px/1.5 system-ui;max-height:85vh;overflow:auto}.workspace-dialog::backdrop{background:#0005}.workspace-dialog h1{font-size:20px;margin:0 0 8px}.workspace-dialog p{margin:0 0 18px}.workspace-dialog form{display:grid;gap:14px}.workspace-dialog label{display:grid;gap:5px}.workspace-dialog input,.workspace-dialog select,.workspace-dialog button{font:inherit;color:inherit;background:var(--c-bg1,#fff);border:1px solid var(--c-line,#bcbcb6);border-radius:4px;padding:8px;min-width:0}.workspace-dialog select:focus-visible{outline:none;background:var(--c-raised,#eee)}.workspace-dialog details>div{display:grid;gap:12px;padding:14px 0}.workspace-dialog summary{cursor:pointer}.workspace-dialog .workspace-actions{display:flex;gap:8px;justify-content:flex-end}.workspace-dialog button[type=submit]{background:var(--c-fg,#222);color:var(--c-bg1,#fff)}.workspace-dialog [role=status]{white-space:pre-wrap;margin:0}.workspace-dialog [role=status][data-error]{color:var(--c-danger,#b42318)}.workspace-dialog [hidden]{display:none!important}`;
 
-async function chooseWorkspace(pane?: string): Promise<void> {
+function chooseWorkspace(pane?: string): void {
     if (document.querySelector(".workspace-dialog")) return;
-    document.getElementById("client-loading")?.remove();
+    if (!emptyEditor) document.getElementById("client-loading")?.remove();
     document.getElementById("client-start")?.removeAttribute("hidden");
-    const dialog = document.createElement("dialog");
-    dialog.className = "workspace-dialog";
-    dialog.innerHTML = `<style>${chooserStyle}</style><h1>Open a workspace</h1><p>Choose where your documents live. Each preview pane keeps its own workspace and branch.</p><form><label>Workspace<select name="mode"><option value="folder">Local folder</option><option value="new">New browser workspace</option><option value="saved">Saved browser workspace</option><option value="clone">Clone Git repository</option><option value="server">Connect to dooc server</option></select></label><label data-modes="new clone">Name<input name="name" value="My documents" maxlength="80"></label><label data-modes="saved">Saved workspace<select name="saved"></select></label><label data-modes="folder clone saved">Manifest path<input name="manifest" value="dooc.yaml" placeholder="docs/dooc.yaml"></label><p data-modes="folder">Choose the repository folder, including .git when using Git. Files are saved directly to this folder.</p><p data-modes="new clone saved">Files are kept in this browser's storage. Clearing site data removes them; push Git changes or download files you need to keep.</p><label data-modes="new clone">Git HTTPS URL (optional for a new workspace)<input name="url" type="url" placeholder="https://github.com/owner/repository.git"></label><label data-modes="server">Server socket<input name="server" placeholder="ws://localhost:3000/server" required></label><details data-modes="folder new clone saved"><summary>Git identity and authentication</summary><div><label>Author name<input name="author" autocomplete="name"></label><label>Author email<input name="email" type="email" autocomplete="email"></label><label>Username<input name="username" autocomplete="off"></label><label>Access token<input name="token" type="password" autocomplete="off"></label><p>The token stays in memory until this page closes.</p><label>Git CORS proxy URL (optional)<input name="proxy" type="url" placeholder="https://your-git-proxy.example"></label><p>Git remotes must allow browser requests. A proxy you choose can receive repository data and Git credentials.</p></div></details><p role="status" aria-live="polite"></p><div class="workspace-actions"><button type="button" name="cancel">Cancel</button><button type="submit">Open workspace</button></div></form>`;
-    const form = dialog.querySelector("form") as HTMLFormElement;
-    const input = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
-    const mode = input("mode");
-    const status = dialog.querySelector("[role=status]") as HTMLElement;
-    const savedSelect = input("saved") as unknown as HTMLSelectElement;
-    for (const option of Array.from((mode as unknown as HTMLSelectElement).options)) {
-        if (
-            (settings.runtime === "node" && option.value !== "server") ||
-            (settings.runtime === "web" && option.value === "server") ||
-            (settings.readOnly && ["new", "clone"].includes(option.value))
-        )
-            option.remove();
-    }
-    if (settings.readOnly) {
-        dialog.querySelector("details")?.remove();
-        const folder = dialog.querySelector('[data-modes="folder"]');
-        if (folder)
-            folder.textContent = "Choose a folder to read. This reader does not change its files.";
-    }
-    for (const row of saved())
-        savedSelect.add(new Option(`${row.name}${row.branch ? ` / ${row.branch}` : ""}`, row.id));
-    input("server").value =
-        configuredServer ||
-        localStorage.getItem("dooc.client.server") ||
-        "ws://localhost:3000/server";
-    if (!settings.readOnly) {
-        input("author").value = localStorage.getItem("dooc.git.author") || "";
-        input("email").value = localStorage.getItem("dooc.git.email") || "";
-    }
-    const update = () => {
-        for (const element of dialog.querySelectorAll<HTMLElement>("[data-modes]")) {
-            element.hidden = !element.dataset.modes?.split(" ").includes(mode.value);
-            for (const field of element.querySelectorAll<HTMLInputElement>("input,select"))
-                field.disabled = element.hidden;
-        }
-    };
-    mode.onchange = update;
-    mode.value = configuredServer
-        ? "server"
-        : saved().length
-          ? "saved"
-          : typeof (window as Window & { showDirectoryPicker?: unknown }).showDirectoryPicker ===
-              "function"
-            ? "folder"
-            : "new";
-    if (!mode.value) mode.value = (mode as unknown as HTMLSelectElement).options[0]?.value ?? "";
-    update();
-    input("cancel").onclick = () => dialog.close();
-    dialog.onclose = () => dialog.remove();
-    form.onsubmit = (event) => {
-        event.preventDefault();
-        const action = mode.value;
-        const picker = (
-            window as Window & {
-                showDirectoryPicker?: (options: {
-                    mode: string;
-                }) => Promise<FileSystemDirectoryHandle>;
-            }
-        ).showDirectoryPicker;
-        // Invoke the picker before any await so the browser still sees the user's click.
-        const picked =
-            action === "folder"
-                ? picker?.call(window, { mode: settings.readOnly ? "read" : "readwrite" })
-                : undefined;
-        void picked?.catch(() => {});
-        status.textContent = "Opening workspace…";
-        delete status.dataset.error;
-        const button = form.querySelector("button[type=submit]") as HTMLButtonElement;
-        button.disabled = true;
-        void (async () => {
-            let connection: WorkspaceConnection;
-            if (action === "server")
-                connection = await connectServer(input("server").value, false, settings.readOnly);
-            else {
-                if (settings.worker === false)
-                    throw new Error(
-                        "The browser workspace backend is not included. Enable --server when building or running this client.",
+    const projects = saved();
+    showWorkspaceChooser(
+        {
+            local: settings.worker !== false,
+            readOnly: !!settings.readOnly,
+            server: configuredServer,
+            saved: projects,
+            open: async (choice, opening) => {
+                let connection: WorkspaceConnection;
+                if (choice.method === "server") {
+                    connection = await connectServer(
+                        choice.address,
+                        false,
+                        settings.readOnly,
+                        opening.signal,
                     );
-                const url = input("url").value.trim();
-                const corsProxy = input("proxy")?.value.trim() ?? "";
-                for (const value of [
-                    ["clone", "new"].includes(action) ? url : "",
-                    corsProxy,
-                ].filter(Boolean)) {
-                    const parsed = new URL(value);
-                    if (parsed.protocol !== "https:" || parsed.username || parsed.password)
-                        throw new Error(
-                            "Git and proxy addresses must use HTTPS without credentials in the URL",
+                } else {
+                    const previous =
+                        choice.method === "saved"
+                            ? projects.find((row) => row.id === choice.id)
+                            : undefined;
+                    if (choice.method === "saved" && !previous)
+                        throw new Error("Choose a saved workspace");
+                    const picked = "directory" in choice ? choice.directory : undefined;
+                    const id = previous?.id ?? crypto.randomUUID();
+                    const item: SavedWorkspace = previous ?? {
+                        id,
+                        family: id,
+                        name: picked?.name ?? ("name" in choice ? choice.name : "Documents"),
+                        manifest: "dooc.yaml",
+                    };
+                    const directory = picked ?? (await storageDirectory(id));
+                    try {
+                        connection = await openBrowser(
+                            item,
+                            directory,
+                            choice.git,
+                            {
+                                create: choice.method === "new",
+                                clone: choice.method === "clone",
+                                prepare: choice.method !== "saved",
+                            },
+                            opening,
                         );
+                    } catch (error) {
+                        if (!previous && !picked && directory.kind === "directory")
+                            await (await storageProjects()).removeEntry(id, { recursive: true });
+                        throw error;
+                    }
+                    if (!picked) remember(item);
                 }
-                const author = input("author")?.value.trim() ?? "",
-                    email = input("email")?.value.trim() ?? "";
-                if ((author && !email) || (!author && email))
-                    throw new Error("Enter both Git author name and email");
-                const git: BrowserGitOptions = {
-                    ...(["clone", "new"].includes(action) && url ? { url } : {}),
-                    ...(corsProxy ? { corsProxy } : {}),
-                    ...(author ? { author: { name: author, email } } : {}),
-                    username: input("username")?.value,
-                    token: input("token")?.value,
-                };
-                if (!settings.readOnly) {
-                    localStorage.setItem("dooc.git.author", author);
-                    localStorage.setItem("dooc.git.email", email);
-                }
-                const id = crypto.randomUUID();
-                const previous =
-                    action === "saved"
-                        ? saved().find((row) => row.id === savedSelect.value)
-                        : undefined;
-                if (action === "saved" && !previous) throw new Error("Choose a saved workspace");
-                const item: SavedWorkspace = previous ?? {
-                    id,
-                    name: input("name").value.trim() || "Documents",
-                    manifest: input("manifest").value || "dooc.yaml",
-                    family: id,
-                };
-                let directory: FileSystemDirectoryHandle;
-                if (action === "folder") {
-                    if (!picked)
-                        throw new Error(
-                            "This browser does not support local folder access. Use browser storage or connect to the Node server.",
-                        );
-                    directory = await picked;
-                    item.name = directory.name;
-                } else directory = await storageDirectory(item.id);
-                connection = await openBrowser(item, directory, git, {
-                    create: action === "new",
-                    clone: action === "clone",
-                });
-                if (action !== "folder") {
-                    remember(item);
-                    localStorage.setItem("dooc.client.active", item.id);
-                }
-            }
-            if (rendered) dialog.close();
-            if (rendered)
-                document.dispatchEvent(
-                    new CustomEvent("dooc:select-workspace", {
-                        detail: { id: connection.id, pane },
-                    }),
-                );
-            else await render(connection);
-        })()
-            .catch((error) => {
-                status.textContent = errorText(error);
-                status.dataset.error = "true";
-            })
-            .finally(() => {
-                button.disabled = false;
-            });
-    };
-    document.body.append(dialog);
-    dialog.showModal();
+                opening.beginCommit();
+                if (rendered) {
+                    document.dispatchEvent(
+                        new CustomEvent("dooc:select-workspace", {
+                            detail: { id: connection.id, pane },
+                        }),
+                    );
+                } else await render(connection);
+            },
+        },
+        chooserStyle,
+    );
 }
 
 function attach(): void {
     mountEditorButtons();
     mountClientLinks();
+    if (emptyEditor) {
+        mountUiLanguage();
+        mountEditorSettings(document.getElementById("gear") as HTMLElement);
+        mountPanelResize();
+        void mountFontPickers(createFontSettings, []);
+        document
+            .getElementById("editor-open-workspace")
+            ?.addEventListener("click", () => void chooseWorkspace());
+    }
     if (settings.mcp || settings.relayUrl) {
         const desktop = globalThis.__doocDesktopConnection;
         const url = desktop?.url ?? settings.relayUrl;
@@ -493,7 +447,7 @@ function attach(): void {
             const connection = workspaceConnection();
             if (!link || !connection || link.target || link.origin !== location.origin) return;
             event.preventDefault();
-            void render(connection, link.href, true).catch(showStartupError);
+            void render(connection, workspaceLink(link).href, true).catch(showStartupError);
         });
     }
     if (settings.readOnly && rendered) {
@@ -504,7 +458,7 @@ function attach(): void {
             if (from && workspaceConnection()?.id !== from) return;
             const next = workspaceConnection(id);
             if (!next) return;
-            const url = new URL(location.href);
+            const url = workspacePage();
             if (path) url.pathname = path;
             if (next.revision) url.searchParams.set("version", next.revision.version);
             else url.searchParams.delete("version");
@@ -535,10 +489,15 @@ function attach(): void {
                 link.origin !== location.origin
             )
                 return;
-            if (link.pathname === location.pathname && link.search === location.search && link.hash)
+            if (
+                !globalThis.__doocAppNavigation &&
+                link.pathname === location.pathname &&
+                link.search === location.search &&
+                link.hash
+            )
                 return;
             event.preventDefault();
-            const url = new URL(link.href);
+            const url = workspaceLink(link);
             if (connection.revision && !url.searchParams.has("version"))
                 url.searchParams.set("version", connection.revision.version);
             void render(connection, url.href, true).catch((error) => alert(errorText(error)));
@@ -553,7 +512,7 @@ let navigation = 0;
 let pageRequest: AbortController | undefined;
 async function render(
     connection: WorkspaceConnection,
-    url = location.href,
+    url = workspacePage().href,
     push = false,
 ): Promise<void> {
     const request = ++navigation;
@@ -561,7 +520,7 @@ async function render(
     const controller = new AbortController();
     pageRequest = controller;
     const previous = workspaceConnection();
-    const target = new URL(url, location.origin);
+    const target = new URL(url, workspacePage());
     const main =
         rendered &&
         settings.readOnly &&
@@ -629,8 +588,8 @@ async function render(
             );
         const mounted = mountClientHtml(html);
         const nextUrl = response.url || url;
-        if (push) history.pushState(null, "", nextUrl);
-        else history.replaceState(null, "", nextUrl);
+        if (push) history.pushState(null, "", applicationHref(nextUrl));
+        else history.replaceState(null, "", applicationHref(nextUrl));
         rendered = true;
         if (
             main &&
@@ -663,7 +622,7 @@ async function render(
         document.close();
     } catch (error) {
         if (request !== navigation) return;
-        if (main) focusNavTree(document.getElementById("nav-groups"), location.href);
+        if (main) focusNavTree(document.getElementById("nav-groups"), workspacePage().href);
         throw error;
     } finally {
         if (request === navigation) main?.removeAttribute("aria-busy");
@@ -693,25 +652,13 @@ async function start(): Promise<void> {
                 await render(await connectServer(configuredServer, false, settings.readOnly));
                 return;
             }
-            if (config.runtime === "web" && (config.mcp || config.relayUrl)) {
-                const item = saved().find(
-                    (row) => row.id === localStorage.getItem("dooc.client.active"),
-                );
-                if (item) {
-                    try {
-                        const connection = await openBrowser(
-                            item,
-                            await storageDirectory(item.id),
-                            {},
-                        );
-                        await render(connection);
-                        return;
-                    } catch (error) {
-                        console.error("Could not reopen the saved workspace", error);
-                    }
-                }
-            }
-            return chooseWorkspace();
+            if (emptyEditor) {
+                const open = document.getElementById("editor-open-workspace") as HTMLButtonElement;
+                open.disabled = false;
+                document.getElementById("retry-document")?.setAttribute("hidden", "");
+                const status = document.getElementById("client-loading");
+                if (status) status.textContent = "";
+            } else await chooseWorkspace();
         });
 }
 if (!rendered) void start().catch(showStartupError);

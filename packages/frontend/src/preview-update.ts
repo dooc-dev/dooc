@@ -1,9 +1,55 @@
+import { workspacePath } from "../../workspace/src/client-path.js";
+
+/** A missing target is valid graph data even when the surrounding draft has diagnostics. */
+export const refreshLinkGraphs = (preview: ParentNode, draft: ParentNode): void => {
+    const selector = "figure[data-link-source]";
+    const key = (graph: HTMLElement) => JSON.stringify([graph.dataset.linkSource, graph.ariaLabel]);
+    const graphs = new Map(
+        [...draft.querySelectorAll<HTMLElement>(selector)].map((graph) => [key(graph), graph]),
+    );
+    if (!graphs.size) return;
+    for (const current of preview.querySelectorAll<HTMLElement>(selector)) {
+        const next = graphs.get(key(current));
+        if (next && current.dataset.linkRevision !== next.dataset.linkRevision)
+            current.replaceWith(next.cloneNode(true));
+    }
+};
+
+const embeddedMarkdown = (block: Element): Element | null =>
+    block.localName === "dooc-file-view" && block.getAttribute("data-standard") === "markdown"
+        ? block
+        : block.querySelector(":scope > dooc-file-view[data-standard='markdown']");
+
+const blockMarkup = (block: Element): string => {
+    const viewer = embeddedMarkdown(block);
+    if (
+        !viewer ||
+        (!viewer.hasAttribute("data-source") && !block.querySelector("a[data-dooc-client-href]"))
+    )
+        return block.outerHTML;
+    // Blank lines can change the viewer's source without changing any of its rendered content.
+    const copy = block.cloneNode(true) as Element;
+    embeddedMarkdown(copy)?.removeAttribute("data-source");
+    for (const link of copy.querySelectorAll<HTMLAnchorElement>("a[data-dooc-client-href]")) {
+        link.setAttribute("href", workspacePath(link.getAttribute("href") ?? ""));
+        link.removeAttribute("data-dooc-client-href");
+    }
+    return copy.outerHTML;
+};
+
+const syncViewerSource = (current: Element, next: Element): void => {
+    const source = next.getAttribute("data-source");
+    if (current.getAttribute("data-source") === source) return;
+    if (source === null) current.removeAttribute("data-source");
+    else current.setAttribute("data-source", source);
+};
+
 export const createPreviewUpdater = (root: ParentNode) => {
     // Compare source markup before interactive cards and diagrams mutate their DOM.
     const markup = new WeakMap<Element, string>();
     const remember = (source: ParentNode): void => {
         for (const block of source.querySelector("article")?.children ?? [])
-            markup.set(block, block.outerHTML);
+            markup.set(block, blockMarkup(block));
     };
     remember(root);
     return (target: HTMLElement, source: ParentNode): void => {
@@ -26,8 +72,7 @@ export const createPreviewUpdater = (root: ParentNode) => {
                 target.replaceChildren(...source.childNodes);
                 return;
             }
-            if (previousViewer.dataset.source !== nextViewer.dataset.source)
-                previousViewer.dataset.source = nextViewer.dataset.source;
+            syncViewerSource(previousViewer, nextViewer);
         }
         if (!current || !next) {
             remember(source);
@@ -47,8 +92,16 @@ export const createPreviewUpdater = (root: ParentNode) => {
             available.set(key, matches);
         }
         const desired = [...next.children].map((block) => {
-            const key = block.outerHTML;
-            const reused = available.get(key)?.shift() ?? block;
+            const key = blockMarkup(block);
+            let reused = available.get(key)?.shift() ?? block;
+            if (reused !== block) {
+                const nextEmbed = embeddedMarkdown(block);
+                if (nextEmbed) {
+                    const currentEmbed = embeddedMarkdown(reused);
+                    if (currentEmbed) syncViewerSource(currentEmbed, nextEmbed);
+                    else reused = block;
+                }
+            }
             markup.set(reused, key);
             return reused;
         });

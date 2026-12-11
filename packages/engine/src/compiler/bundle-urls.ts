@@ -3,6 +3,7 @@ import postcss from "postcss";
 import valueParser from "postcss-value-parser";
 import { embeddedImages, parseMdast } from "../core/markdown.js";
 import { isRemoteTextfile } from "../core/textfile.js";
+import { assetTypes } from "./asset-references.js";
 import { collectRefs } from "./dialect.js";
 import { reportDownloadProgress } from "./download-progress.js";
 import { formatFiles } from "./format-files.js";
@@ -13,26 +14,6 @@ import { textfilePath } from "./textfile.js";
 import { remoteTextfileSource } from "./textfile-remote.js";
 import type { ZipEntry } from "./zip.js";
 
-const types: Record<string, string> = {
-    html: "text/html",
-    htm: "text/html",
-    css: "text/css",
-    svg: "image/svg+xml",
-    png: "image/png",
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    gif: "image/gif",
-    webp: "image/webp",
-    mp4: "video/mp4",
-    webm: "video/webm",
-    pdf: "application/pdf",
-    dxf: "image/vnd.dxf",
-    woff: "font/woff",
-    woff2: "font/woff2",
-    ttf: "font/ttf",
-    otf: "font/otf",
-    json: "application/json",
-};
 const extension = (source: string): string =>
     posix.extname(new URL(source).pathname).slice(1).toLowerCase();
 const decode = (data: Buffer): string => new TextDecoder("utf-8", { fatal: true }).decode(data);
@@ -137,7 +118,7 @@ export const embedBundleUrls = async (
                 if (url.protocol === "https:") total += data.length;
                 if (total > 64 * 1024 * 1024) throw new Error("Embedded assets exceed 64 MiB");
                 if (!type || type === "application/octet-stream")
-                    type = types[extension(key)] ?? "text/plain";
+                    type = assetTypes[extension(key)] ?? "text/plain";
                 source = { data, type };
                 sources.set(key, source);
             }
@@ -342,7 +323,7 @@ export const embedBundleUrls = async (
                           type: "text/html",
                       };
             const ext =
-                Object.entries(types).find(([, type]) => type === asset.type)?.[0] ??
+                Object.entries(assetTypes).find(([, type]) => type === asset.type)?.[0] ??
                 (extension(url.href) || "txt");
             const name = `files/bundle/${createHash("sha256").update(url.href).digest("hex")}.${ext}`;
             const data =

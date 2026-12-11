@@ -27,9 +27,9 @@ At the weekly review, start with an outcome and follow it to a milestone, an iss
 This directory is a complete document workspace. From the repository root:
 
 ```sh
-dooc editor run node --client --server --project sample/dooc-sample-project/dooc.yaml
+dooc editor run sample/dooc-sample-project/dooc.yaml
 dooc check sample/dooc-sample-project/dooc.yaml
-dooc build sample/dooc-sample-project/dooc.yaml build/project
+dooc reader embed sample/dooc-sample-project/dooc.yaml build/project
 ```
 
-If you copy this directory out of the repository, run `dooc editor run node --client --server`, `dooc check` and `dooc build` from the copied folder instead.
+If you copy this directory out of the repository, run `dooc editor run .`, `dooc check` and `dooc reader embed` from the copied folder instead.

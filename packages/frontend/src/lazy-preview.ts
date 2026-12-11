@@ -7,9 +7,9 @@ export const loadPreviewScript = (src: string, selector: string, type = ""): voi
         requested = true;
         const script = document.createElement("script");
         script.type = type;
-        script.src = src.startsWith("/assets/")
-            ? `${globalThis.__doocClientBase ?? ""}${src}`
-            : src;
+        script.src =
+            globalThis.__doocClientAssets?.[src] ??
+            (src.startsWith("/assets/") ? `${globalThis.__doocClientBase ?? ""}${src}` : src);
         script.onload = () => {
             observer.disconnect();
             visibility.disconnect();

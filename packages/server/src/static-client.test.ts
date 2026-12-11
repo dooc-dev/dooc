@@ -41,7 +41,6 @@ it("emits only selected assets and configures the shared Worker", async () => {
         mcp: false,
     });
     const reader = await clientAssets("ws://localhost:4001", {
-        runtime: "node",
         readOnly: true,
         worker: false,
     });
@@ -58,8 +57,7 @@ it("emits only selected assets and configures the shared Worker", async () => {
         "assets/viewers/markdown.zip",
     ]);
     expect(JSON.parse(reader.get("dooc-client.json")?.toString() ?? "{}")).toEqual({
-        server: "ws://localhost:4001/server",
-        runtime: "node",
+        server: "ws://localhost:4001/",
         readOnly: true,
         worker: false,
     });
@@ -72,7 +70,6 @@ it("emits only selected assets and configures the shared Worker", async () => {
     });
     expect(editor.has("assets/mcp.js")).toBe(false);
     const mcp = await clientAssets(undefined, {
-        runtime: "web",
         readOnly: true,
         relayUrl: "https://relay.example",
     });
@@ -101,15 +98,9 @@ it.each([
         expect(() => runInNewContext(`${script};\n${name}=false;`)).toThrow(/constant/);
 });
 
-it.each([
-    "",
-    "/client",
-])("serves %s directly without accepting workspace API requests", async (basePath) => {
+it("serves document URLs at the root without accepting workspace API requests", async () => {
     const server = createServer(
-        staticClientHandler(
-            await clientAssets(undefined, { runtime: "web", readOnly: true, basePath }),
-            basePath,
-        ),
+        staticClientHandler(await clientAssets(undefined, { readOnly: true })),
     );
     await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
@@ -119,8 +110,17 @@ it.each([
     if (!address || typeof address === "string") throw new Error("Missing address");
     const origin = `http://127.0.0.1:${address.port}`;
     try {
-        for (const route of ["", "/", "?lang=jpn", "/guide", "/guide/start"]) {
-            const response = await fetch(`${origin}${basePath}${route}`, { redirect: "manual" });
+        for (const route of [
+            "",
+            "/",
+            "?lang=jpn",
+            "/guide",
+            "/guide/start",
+            "/mcp",
+            "/server",
+            "/client",
+        ]) {
+            const response = await fetch(`${origin}${route}`, { redirect: "manual" });
             expect(response.status).toBe(200);
             expect(response.headers.get("location")).toBeNull();
             const html = await response.text();
@@ -128,23 +128,19 @@ it.each([
             expect(html).toContain('id="nav-groups"');
             expect(html).toContain('id="client-loading" role="status"');
             expect(html).toContain("<style>");
-            expect(html).toContain(`url(${basePath}/assets/fonts/udev-gothic-regular.woff2)`);
-            expect(html).toContain(`src="${basePath}/assets/client.js"`);
+            expect(html).toContain(`url(/assets/fonts/udev-gothic-regular.woff2)`);
+            expect(html).toContain(`src="/assets/client.js"`);
         }
         expect(
-            (await fetch(`${origin}${basePath}/assets/workspace-worker.js`)).headers.get(
-                "content-type",
-            ),
+            (await fetch(`${origin}/assets/workspace-worker.js`)).headers.get("content-type"),
         ).toContain("javascript");
         for (const route of ["/api/save", "/assets/missing.js", "/dooc.yaml"])
-            expect((await fetch(`${origin}${basePath}${route}`)).status).toBe(404);
+            expect((await fetch(`${origin}${route}`)).status).toBe(404);
         expect(
-            (await fetch(`${origin}${basePath}/assets/viewers/table.zip`)).headers.get(
-                "content-type",
-            ),
+            (await fetch(`${origin}/assets/viewers/table.zip`)).headers.get("content-type"),
         ).toBe("application/zip");
         for (const route of ["/guide.pdf", "/File%20previews/checklist.txt", "/v1.0/start"]) {
-            const response = await fetch(`${origin}${basePath}${route}`, {
+            const response = await fetch(`${origin}${route}`, {
                 headers: { Accept: "text/html,application/xhtml+xml" },
             });
             expect(response.status).toBe(200);
@@ -154,17 +150,14 @@ it.each([
         for (const route of ["/api/save", "/assets/missing.js"])
             expect(
                 (
-                    await fetch(`${origin}${basePath}${route}`, {
+                    await fetch(`${origin}${route}`, {
                         headers: { Accept: "text/html" },
                     })
                 ).status,
             ).toBe(404);
-        if (basePath)
-            for (const route of ["/", "/guide", "/clients", "/client-extra"])
-                expect((await fetch(`${origin}${route}`)).status).toBe(404);
-        expect(
-            (await fetch(`${origin}${basePath}/api/save`, { method: "POST", body: "{}" })).status,
-        ).toBe(405);
+        expect((await fetch(`${origin}/api/save`, { method: "POST", body: "{}" })).status).toBe(
+            405,
+        );
     } finally {
         await new Promise<void>((resolve) => {
             server.close(() => resolve());

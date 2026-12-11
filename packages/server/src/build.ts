@@ -92,7 +92,7 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
         throw new Error("Live HTML requires network resources");
     if (format !== "html" && format !== "zip") throw new Error("build format must be html | zip");
     if (urlPreview !== "embed" && urlPreview !== "network")
-        throw new Error("--url_preview must be embed | network");
+        throw new Error("--url-preview must be embed | network");
     if (format === "zip" && urlPreview !== "embed")
         throw new Error("ZIP builds require embedded URL resources; use HTML for network mode");
     if (options.viewers && format !== "html") throw new Error("--viewers applies to HTML only");
@@ -148,7 +148,8 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
         options.download === "easy"
             ? new Map(entries.map(({ name, data }) => [name, data]))
             : undefined;
-    let compiled = validate(root);
+    const saved = validate(root);
+    let compiled = saved;
     if (urlPreview === "embed") {
         const plugins =
             format !== "zip" && !options.pluginTransport
@@ -193,6 +194,14 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
         sourceBase,
         fonts: loadProjectFonts(root),
         download: options.download ?? "normal",
+        downloadEntries:
+            options.download === "easy" && compiled !== saved
+                ? siteFrom(saved, config.languages, config).entries
+                : undefined,
+        downloadClient:
+            options.download === "easy"
+                ? await bundleClient("document-download-client.ts")
+                : undefined,
         readLinkedFile: (file: string) =>
             linkable.has(file)
                 ? readFileSync(textfilePath(root, file))

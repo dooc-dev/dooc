@@ -55,9 +55,11 @@ export const focusNavTree = (root: HTMLElement | null, href?: string): void => {
         for (const item of ancestors) item.classList.add("open");
         current?.querySelector(":scope > .nav-row")?.scrollIntoView({ block: "nearest" });
     }
+    const preview = root.querySelector(".nav-drop-preview");
     for (const item of items) {
         const list = item.querySelector<HTMLElement>(":scope > .nav-list");
-        if (list) list.inert = !item.classList.contains("open");
+        if (list)
+            list.inert = !item.classList.contains("open") && !(preview && list.contains(preview));
     }
     const documentList = root.querySelector<HTMLElement>("#nav-docs");
     const rootToggle = documentList

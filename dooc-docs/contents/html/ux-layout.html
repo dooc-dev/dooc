@@ -83,19 +83,21 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
           <g class="ui-icon"><path d="M44 470h5l2 3h10v11H44zM44 503v13h17M49 511v-6m5 6v-10m5 10v-8M45 536h15v15H45zM49 540h7v7h-7z"/></g>
           <text x="70" y="481">Files</text><text x="70" y="513">Library</text><text x="70" y="547">Subformats</text>
 
-          <use href="#layout-theme" x="382" y="156"/><text x="408" y="169" class="muted">Aa</text><use href="#layout-language" x="436" y="156"/>
+          <use href="#layout-language" x="42" y="345"/><use href="#layout-theme" x="70" y="345"/><text x="98" y="358" class="muted">Aa</text>
+          <text x="42" y="394">Continuous reading</text><rect x="168" y="383" width="22" height="12" rx="6" fill="var(--muted)"/><circle cx="174" cy="389" r="4" fill="var(--rail)"/>
+          <text x="232" y="169" class="muted">Getting Started</text>
           <text x="232" y="235" class="page-title">Getting Started</text>
           <text x="232" y="269">Install dooc once with curl.</text>
           <rect x="224" y="280" width="228" height="64" rx="3" fill="var(--raised)"/>
           <use href="#layout-install" class="code" x="232" y="296"/>
           <text x="232" y="367">In your project folder, run</text>
           <rect x="224" y="381" width="228" height="60" rx="3" fill="var(--raised)"/>
-          <g class="code"><text x="232" y="405">dooc init</text><text x="232" y="429">dooc editor</text></g>
+          <g class="code"><text x="232" y="405">dooc init</text><text x="232" y="429">dooc editor run .</text></g>
           <text x="232" y="471">Open the printed Editor URL.</text>
           <text x="232" y="509" class="accent">Other installation methods</text>
           <path d="M232 514h168" stroke="var(--accent)"/>
 
-          <use href="#layout-theme" x="638" y="156"/><text x="664" y="169" class="muted">Aa</text><use href="#layout-language" x="692" y="156"/>
+          <text x="488" y="169" class="muted">Editor</text>
           <text x="488" y="235" class="page-title">Editor</text>
           <text x="488" y="269">Your changes, as you type.</text>
           <text x="488" y="315" class="section-title">Work with pages</text>
@@ -120,7 +122,7 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
             <rect x="752" y="403" width="294" height="109" fill="var(--raised)"/>
             <text x="758" y="422" class="code muted">```sh</text>
             <text x="758" y="448" class="code">dooc init</text>
-            <text x="758" y="474" class="code">dooc editor</text>
+            <text x="758" y="474" class="code">dooc editor run .</text>
             <text x="758" y="500" class="code muted">```</text>
             <text x="758" y="552" class="code">Open the printed Editor URL.</text>
           </g>
@@ -130,7 +132,7 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
       <g class="callouts" aria-hidden="true">
         <g><text x="44" y="60">Sidebar</text><path d="M76 72v40l30 88"/><circle cx="106" cy="200" r="3"/></g>
         <g><text x="274" y="60">Preview pane</text><path d="M326 72v40l-58 105"/><circle cx="268" cy="217" r="3"/></g>
-        <g><text x="458" y="114">Pane actions</text><path d="M450 110h-22v54"/><circle cx="428" cy="164" r="3"/></g>
+        <g><text x="458" y="114">Page outline</text><path d="M450 110H350l-28 54"/><circle cx="322" cy="164" r="3"/></g>
         <g><text x="545" y="60">Second pane</text><path d="M595 72v40l-58 105"/><circle cx="537" cy="217" r="3"/></g>
         <g><text x="852" y="60">Editor header</text><path d="M906 72v92"/><circle cx="906" cy="164" r="3"/></g>
         <g><text x="44" y="638">Resize sidebar</text><path d="M190 632h18V495"/><circle cx="208" cy="495" r="3"/></g>
@@ -145,7 +147,7 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
     <div><dt>Sidebar</dt><dd>The site title, document tree, and workspace tools. Close it to give the page more room.</dd></div>
     <div><dt>Resize sidebar</dt><dd>Drag the sidebar's right edge to change its width.</dd></div>
     <div><dt>Preview pane</dt><dd>The rendered page. Click a pane to make it active; navigation and editing then apply to that pane.</dd></div>
-    <div><dt>Pane actions</dt><dd>Preview theme, reader font, and page language. These controls are hidden inside the development pane.</dd></div>
+    <div><dt>Page outline</dt><dd>Jump to a heading in this pane. The sidebar contains the page language, preview theme, reader font and continuous reading controls.</dd></div>
     <div><dt>Second pane</dt><dd>Split view adds another preview with its own page, language, theme, and workspace selection.</dd></div>
     <div><dt>Resize editor</dt><dd>Drag the separator at the editor panel's left edge, or focus it and use the arrow keys.</dd></div>
     <div><dt>Editor panel</dt><dd>The right side of the editing screen: an editor header above the source editor.</dd></div>
@@ -153,5 +155,5 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
     <div><dt>Source editor</dt><dd>The Markdown, record, or schema for the active page, with diagnostics as you type.</dd></div>
   </dl>
   <h3>In <code>Reader</code></h3>
-  <p>The reader keeps the sidebar and one rendered page. There is no source editor; page actions offer the preview theme and reader font.</p>
+  <p>The reader uses the sidebar to adjust display settings. Turn on Continuous reading below Version to scroll across pages.</p>
 </div>

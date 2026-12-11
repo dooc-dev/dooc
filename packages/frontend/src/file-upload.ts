@@ -1,5 +1,6 @@
 import { CHECK_ICON } from "../../engine/src/core/icons.js";
 import type { HmrBridge } from "../../server/src/hmr.js";
+import { applicationHref, clientPath } from "../../workspace/src/client-path.js";
 import {
     workspaceConnection,
     workspaceFetch,
@@ -11,10 +12,15 @@ import {
     type FileItem,
     hasFileItems,
     itemName,
+    MARKDOWN_DRAG_TYPE,
+    MARKDOWN_EXTENSION,
+    markdownSource,
     placeFiles,
 } from "./file-placement.js";
 import { t } from "./i18n.js";
 import { chooseProjectIcon, resolveProjectIcon } from "./icon-picker.js";
+import { DOCS_ICON } from "./reader-parts.js";
+import { createSidebarDropPreview, type SidebarDrop } from "./sidebar-drop.js";
 
 export const mountFileUpload = (): void => {
     const nav = document.getElementById("nav-groups");
@@ -27,8 +33,13 @@ export const mountFileUpload = (): void => {
     let depth = 0;
     const pending = new Set<string>();
     const refresh = () => document.dispatchEvent(new Event("docs:files-changed"));
-    const owner = window as Window & { __docsHmr?: HmrBridge };
+    const owner = window as Window & {
+        __docsHmr?: HmrBridge;
+        __docsNavigate?: (path: string) => Promise<void>;
+        __docsNavOpen?: (id: string, open: boolean) => void;
+    };
     owner.__docsHmr ??= { setDirty: () => {} };
+    const preview = createSidebarDropPreview(DOCS_ICON);
     const bridge = owner.__docsHmr;
     const previous = bridge.onContent;
     const onContent = (files: string[]) => {
@@ -102,6 +113,63 @@ export const mountFileUpload = (): void => {
         if (!response.ok) throw new Error(data.error ?? String(response.status));
         return data;
     };
+    const addMarkdown = async (
+        items: FileItem[],
+        id: string,
+        parent?: string,
+        drop?: SidebarDrop,
+    ) => {
+        const sources = items.map(markdownSource);
+        if (!sources.length || sources.some((item) => !itemName(item).endsWith(".md")))
+            throw new Error(t("Choose Markdown files to add pages"));
+        const result = await placeFiles(sources, id, { review: drop ? "ambiguous" : "new" });
+        if (!result) return;
+        let anchor = drop?.sibling ?? parent;
+        const position = drop?.sibling ? drop.zone : "into";
+        let route: string | undefined;
+        for (const path of new Set(result.paths)) {
+            if (!drop && Object.hasOwn(result.documents, path)) {
+                route = result.documents[path];
+                continue;
+            }
+            const page = await post(
+                "/api/create",
+                {
+                    path,
+                    title: itemName(path).slice(0, -3),
+                    reference: true,
+                    ...(drop ? { position, anchor } : { parent }),
+                },
+                id,
+            );
+            route = page.path;
+            if (position === "after") anchor = page.id;
+        }
+        if (id === workspaceId()) {
+            if (drop) preview.reveal(drop, owner.__docsNavOpen);
+            else if (parent) owner.__docsNavOpen?.(parent, true);
+        }
+        return route;
+    };
+    document.addEventListener("docs:import-markdown", (event) => {
+        const id = workspaceId();
+        if (busy || !writable(id)) return;
+        const parent = (event as CustomEvent<string | undefined>).detail;
+        const picker = document.createElement("input");
+        picker.type = "file";
+        picker.accept = ".md,.markdown,text/markdown";
+        picker.onchange = () => {
+            const file = picker.files?.[0];
+            if (!file || id !== workspaceId() || !writable(id)) return;
+            void run(async () => {
+                const path = await addMarkdown([file], id, parent);
+                if (!path || id !== workspaceId()) return;
+                if (owner.__docsNavigate) await owner.__docsNavigate(path);
+                else location.assign(applicationHref(clientPath(path)));
+            });
+        };
+        picker.click();
+    });
     const iconSlot = ".nav-doc-icon, #site-icon-slot";
     const saveIcon = async (slot: Element, items: FileItem[] | null, id: string) => {
         const doc = slot.closest<HTMLElement>("[data-doc-id]")?.dataset.docId;
@@ -154,7 +222,41 @@ export const mountFileUpload = (): void => {
         const target = event.target instanceof Element ? event.target : null;
         if (target?.closest("#nav-extensions") && pluginDrag(event)) return null;
         return target?.closest(
-            `${iconSlot}, #nav-tools, #files-manager, #nav-docs .nav-doc-row, #nav-docs .nav-placeholder, #nav-docs`,
+            `${iconSlot}, #nav-tools, #files-manager, #nav-docs .nav-row, #nav-docs, #sidebar-head`,
+        );
+    };
+    const fileDrag = (event: DragEvent) =>
+        hasFileItems(event) && !event.dataTransfer?.types.includes("application/x-doc-id");
+    const pageTitle = (item: FileItem) => itemName(item).replace(MARKDOWN_EXTENSION, "");
+    let projectTitles: string[] = [];
+    document.addEventListener("dragstart", (event) => {
+        projectTitles = [];
+        const host =
+            event.target instanceof Element
+                ? event.target.closest<HTMLElement>("#files-manager")
+                : null;
+        if (host && event.dataTransfer?.types.includes(MARKDOWN_DRAG_TYPE))
+            projectTitles = droppedFiles(event, host.dataset.fileWorkspace).map(pageTitle);
+    });
+    const previewTitles = (data: DataTransfer): string[] => {
+        if (data.files.length) return [...data.files].map(pageTitle);
+        if (projectTitles.length && data.types.includes(MARKDOWN_DRAG_TYPE)) return projectTitles;
+        const count = [...data.items].filter((item) => item.kind === "file").length;
+        return Array.from({ length: count || 1 }, () => t("Markdown page"));
+    };
+    const markdownDrag = (data: DataTransfer) => {
+        if (data.types.includes("application/x-dooc-files"))
+            return data.types.includes(MARKDOWN_DRAG_TYPE);
+        if (data.files.length)
+            return [...data.files].every((file) => MARKDOWN_EXTENSION.test(file.name));
+        // File names on OS drags can be hidden until the drop.
+        return [...data.items].every(
+            (item) =>
+                item.kind !== "file" ||
+                !item.type ||
+                /^(text\/plain|(?:text|application)\/(?:x-)?markdown|application\/octet-stream)$/i.test(
+                    item.type,
+                ),
         );
     };
     const clearOver = () => {
@@ -162,19 +264,24 @@ export const mountFileUpload = (): void => {
             node.classList.remove("file-drop-over");
     };
     document.addEventListener("dragenter", (event) => {
-        if (!hasFileItems(event) || !writable(workspaceId())) return;
+        if (!fileDrag(event) || !writable(workspaceId())) return;
         depth++;
         document.body.classList.add("files-dragging");
         document.body.classList.toggle("files-plugin-drag", pluginDrag(event));
     });
     document.addEventListener("dragover", (event) => {
-        if (!hasFileItems(event) || !writable(workspaceId())) return;
+        if (!fileDrag(event) || !writable(workspaceId())) return;
         event.preventDefault();
         const target = targetOf(event);
         document.body.classList.add("files-dragging");
         document.body.classList.toggle("files-plugin-drag", pluginDrag(event));
         document.body.classList.toggle("files-over", target?.id === "nav-tools" && !busy);
         clearOver();
+        const data = event.dataTransfer;
+        const drop =
+            !busy && target && data && markdownDrag(data) ? preview.destination(event) : undefined;
+        if (drop && data) preview.show(drop, previewTitles(data));
+        else preview.clear();
         if (
             !target ||
             busy ||
@@ -185,7 +292,7 @@ export const mountFileUpload = (): void => {
             target.id === "files-manager" && event.target instanceof Element
                 ? (event.target.closest("tr[data-path]") ?? target)
                 : target;
-        marker.classList.add("file-drop-over");
+        if (!drop) marker.classList.add("file-drop-over");
         if (event.dataTransfer)
             event.dataTransfer.dropEffect = event.dataTransfer.types.includes(
                 "application/x-dooc-files",
@@ -194,7 +301,15 @@ export const mountFileUpload = (): void => {
                 : "copy";
     });
     document.addEventListener("dragleave", (event) => {
-        if (hasFileItems(event) && --depth <= 0) {
+        if (!fileDrag(event)) return;
+        if (
+            !(
+                event.relatedTarget instanceof Element &&
+                event.relatedTarget.closest("#nav-docs, #sidebar-head")
+            )
+        )
+            preview.clear();
+        if (--depth <= 0) {
             clearDrag();
             clearOver();
         }
@@ -202,10 +317,12 @@ export const mountFileUpload = (): void => {
     document.addEventListener(
         "drop",
         (event) => {
+            const target = targetOf(event);
+            const drop = target && fileDrag(event) ? preview.destination(event) : undefined;
             clearDrag();
             clearOver();
-            if (!hasFileItems(event)) return;
-            const target = targetOf(event);
+            preview.clear();
+            if (!fileDrag(event)) return;
             const id =
                 (target instanceof HTMLElement && target.dataset.fileWorkspace) || workspaceId();
             if (
@@ -218,28 +335,13 @@ export const mountFileUpload = (): void => {
             event.stopPropagation();
             void run(async () => {
                 const items = droppedFiles(event, id);
-                if (target.matches(iconSlot)) return saveIcon(target, items, id);
-                if (target.closest("#nav-docs")) {
-                    if (!items.length || items.some((item) => !itemName(item).endsWith(".md")))
-                        throw new Error(t("Choose Markdown files to add pages"));
-                    const parent =
-                        target.closest<HTMLElement>(".nav-item[data-doc-id]")?.dataset.docId ??
-                        document.getElementById("nav-docs")?.dataset.parent;
-                    const result = await placeFiles(items, id);
-                    if (!result) return;
-                    for (const path of new Set(result.paths)) {
-                        if (!Object.hasOwn(result.documents, path))
-                            await post(
-                                "/api/create",
-                                {
-                                    path,
-                                    reference: true,
-                                    title: itemName(path).slice(0, -3),
-                                    parent: parent || undefined,
-                                },
-                                id,
-                            );
-                    }
+                if (
+                    target.matches(iconSlot) &&
+                    !items.every((item) => MARKDOWN_EXTENSION.test(itemName(item)))
+                )
+                    return saveIcon(target, items, id);
+                if (drop || target.closest("#nav-docs, #sidebar-head")) {
+                    if (drop) await addMarkdown(items, id, drop.parent, drop);
                     return;
                 }
                 const row =
@@ -257,7 +359,7 @@ export const mountFileUpload = (): void => {
                 total = items.length;
                 const result = await placeFiles(items, id, {
                     directory,
-                    review: true,
+                    review: "always",
                     progress: (value) => {
                         count = value;
                         state = "loading";
@@ -270,13 +372,19 @@ export const mountFileUpload = (): void => {
         true,
     );
     const end = () => {
+        projectTitles = [];
         clearDrag();
         clearOver();
+        preview.clear();
     };
     document.addEventListener("drop", (event) => {
         if (hasFileItems(event)) event.preventDefault();
     });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") end();
+    });
     document.addEventListener("dragend", end);
+    document.addEventListener("dooc:workspace-changed", end);
     window.addEventListener("blur", end);
     sync();
 };

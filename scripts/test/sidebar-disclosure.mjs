@@ -148,11 +148,98 @@ async function testConnectorMotion(page) {
     });
 }
 
+async function testTooltipTheme(tip) {
+    const palettes = await tip.evaluate((bubble) => {
+        const root = document.documentElement;
+        const { theme, editorTheme } = root.dataset;
+        const swatch = document.createElement("span");
+        swatch.hidden = true;
+        swatch.style.cssText =
+            "background:var(--c-surface); color:var(--c-fg); border:1px solid var(--c-line)";
+        bubble.closest("#sidebar").append(swatch);
+        const colors = (element) => {
+            const { backgroundColor, color, borderLeftColor } = getComputedStyle(element);
+            return [backgroundColor, color, borderLeftColor];
+        };
+        const samples = ["light", "dark"].map((scheme) => {
+            root.dataset.theme = scheme;
+            root.dataset.editorTheme = scheme === "light" ? "dark" : "light";
+            return { actual: colors(bubble), expected: colors(swatch) };
+        });
+        Object.assign(root.dataset, { theme, editorTheme });
+        swatch.remove();
+        return samples;
+    });
+    for (const { actual, expected } of palettes)
+        assert.deepEqual(actual, expected, "The tooltip uses its sidebar's palette");
+}
+
+export async function testCollapsedPageClicks(page) {
+    const sidebar = page.locator("#sidebar");
+    const toggle = sidebar.locator("#sidebar-toggle");
+    const betaRow = sidebar.locator(".nav-row").filter({
+        has: page.getByRole("link", { name: "Beta", exact: true }),
+    });
+    await toggle.click();
+    await page.waitForFunction(() => document.getElementById("sidebar").clientWidth <= 52);
+    await sidebar.evaluate((element) => {
+        const probe = { opened: false, links: [] };
+        window.sidebarClickProbe = probe;
+        const toggle = element.querySelector("#sidebar-toggle");
+        new MutationObserver((records) => {
+            if (toggle.ariaExpanded === "true" || records.some((r) => r.oldValue === "true"))
+                probe.opened = true;
+        }).observe(toggle, { attributeFilter: ["aria-expanded"], attributeOldValue: true });
+        element.addEventListener(
+            "click",
+            (event) => {
+                const link = event.target.closest("a[href]");
+                if (link) probe.links.push(link.textContent.trim());
+            },
+            true,
+        );
+    });
+    const icon = betaRow.locator("svg").first();
+    await icon.scrollIntoViewIfNeeded();
+    const box = await icon.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down({ clickCount: 2 });
+    await page.waitForTimeout(550);
+    assert.equal(
+        await toggle.getAttribute("aria-expanded"),
+        "false",
+        "The second press stays closed",
+    );
+    await page.mouse.up({ clickCount: 2 });
+    const heading = page.locator("main article h1");
+    await heading.filter({ hasText: /^Beta$/ }).waitFor();
+    const links = ["Beta"];
+    const files = sidebar.locator("#nav-files a");
+    if (await files.count()) {
+        links.push((await files.textContent()).trim());
+        await files.dblclick();
+        await page.locator("#files-manager").waitFor();
+    }
+    await toggle.dblclick();
+    await heading.filter({ hasText: /^Home$/ }).waitFor();
+    await page.waitForTimeout(550);
+    assert.deepEqual(await page.evaluate(() => window.sidebarClickProbe), {
+        opened: false,
+        links: [...links, "Handbook"],
+    });
+    await betaRow.click();
+    await page.locator('#sidebar-toggle[aria-expanded="true"]').waitFor();
+    assert.equal(await heading.textContent(), "Home", "One click expands without navigating");
+}
+
 export async function testSidebarProjection(page) {
     const sidebar = page.locator("#sidebar");
     const toggle = page.locator("#sidebar-toggle");
     const handle = page.locator("#sidebar-resize");
-    if (await page.locator("body.sidebar-closed").count()) await toggle.click();
+    if (await page.locator("body.sidebar-closed").count()) {
+        await toggle.click();
+        await page.locator("body:not(.sidebar-closed)").waitFor();
+    }
     await page.evaluate(() => {
         window.__docsNavOpen("_document", true);
         for (const name of ["Alpha", "Alpha One"]) {
@@ -238,29 +325,62 @@ export async function testSidebarProjection(page) {
     );
     await testCollapsedIconPaint(page);
     const nested = page.locator("#nav-docs .nav-tree-link.cur");
-    const row = await nested.locator("..").boundingBox();
+    const source = nested.locator("..");
+    const sourceMark = () => source.evaluate((element) => getComputedStyle(element).boxShadow);
+    const row = await source.boundingBox();
     const rail = await page.locator("#sidebar").boundingBox();
     const title = await nested.locator(".nav-label").textContent();
     const tip = sidebar.getByRole("tooltip");
-    await page.mouse.move(rail.x + rail.width / 2, row.y + row.height / 2);
+    const hoverNested = () => page.mouse.move(rail.x + rail.width / 2, row.y + row.height / 2);
+    await hoverNested();
     assert(await tip.isVisible(), "The collapsed title appears immediately on hover");
     assert.equal(await tip.textContent(), title, "Hovering the icon reveals its page title");
     const box = await tip.boundingBox();
     assert(box.x >= rail.x + rail.width && box.x < rail.x + rail.width + 12);
     assert(Math.abs(box.y + box.height / 2 - row.y - row.height / 2) < 1);
     assert.equal(await nested.getAttribute("title"), null, "Only one tooltip is displayed");
-    await tip.hover();
-    await page.waitForTimeout(180);
-    assert(await tip.isVisible(), "The title stays visible under the pointer");
-    await page.keyboard.press("Escape");
-    assert.equal(await tip.isVisible(), false);
+    assert.equal(await nested.getAttribute("aria-describedby"), "sidebar-tooltip");
+    assert.notEqual(await sourceMark(), "none", "The hovered row is marked");
+    await testTooltipTheme(tip);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    assert.equal(await tip.isVisible(), false, "Moving onto the bubble immediately hides it");
+    assert.equal(await sourceMark(), "none");
     assert.equal(await nested.getAttribute("title"), title);
-    await page.mouse.move(rail.width + 200, row.y);
     await page.keyboard.press("Tab");
     await nested.focus();
-    assert.equal(await tip.textContent(), title, "Keyboard focus reveals the same title");
-    assert.equal(await nested.getAttribute("aria-describedby"), "sidebar-tooltip");
+    assert.equal(await tip.isVisible(), false, "Keyboard focus alone keeps the title hidden");
+    assert.equal(await nested.getAttribute("aria-describedby"), null);
+    await hoverNested();
+    assert.equal(await tip.textContent(), title);
+    const parent = page.locator("#nav-docs .nav-tree-link").filter({ hasText: /^Alpha One$/ });
+    await parent.locator("..").hover();
+    assert.equal(await tip.textContent(), "Alpha One", "The title follows the hovered row");
+    assert.equal(await nested.getAttribute("aria-describedby"), null);
+    await page.keyboard.press("Escape");
+    assert.equal(await tip.isVisible(), false);
+    const site = page.locator("#site-title");
+    const original = await site.evaluate((label) => {
+        const title = label.textContent;
+        label.textContent = "A site title that wraps near the top of the viewport ".repeat(5);
+        return title;
+    });
+    await toggle.hover();
+    const header = await toggle.boundingBox();
+    const wrapped = await tip.boundingBox();
+    assert(wrapped.y >= 0 && wrapped.y + wrapped.height / 2 > header.y + header.height);
+    const arrowY = await tip.evaluate(
+        (bubble) =>
+            bubble.getBoundingClientRect().top +
+            bubble.clientTop +
+            parseFloat(getComputedStyle(bubble, "::before").top),
+    );
+    assert(Math.abs(arrowY - (header.y + header.height / 2)) < 1, "The arrow points at the icon");
+    assert.equal(await sourceMark(), "none", "Only the new origin is marked");
+    await site.evaluate((label, title) => {
+        label.textContent = title;
+    }, original);
     await toggle.click();
+    await page.locator("body:not(.sidebar-closed)").waitFor();
     await settle();
     await nested.hover();
     assert.equal(await tip.isVisible(), false, "Expanded rows use their visible labels");
@@ -269,8 +389,10 @@ export async function testSidebarProjection(page) {
 }
 
 export async function testSidebarDisclosure(page) {
-    if (await page.locator("body.sidebar-closed").count())
+    if (await page.locator("body.sidebar-closed").count()) {
         await page.locator("#sidebar-toggle").click();
+        await page.locator("body:not(.sidebar-closed)").waitFor();
+    }
     const branch = (title) =>
         page
             .locator("#nav-groups .nav-row > a")

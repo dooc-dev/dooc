@@ -11,4 +11,4 @@
 [records] -> [script]: parse
 [script] -> [json]
 [json] -> [deploy]: matrix
-[manifest] --> [bundle]: dooc build
+[manifest] --> [bundle]: dooc reader embed

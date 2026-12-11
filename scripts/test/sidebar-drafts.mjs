@@ -187,7 +187,7 @@ export async function testSidebarEditing(page, root, start, open) {
                 '<svg viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#17645d"/><path d="M16 5v19m-7-7 7 7 7-7M12 10h8" fill="none" stroke="white" stroke-width="2"/></svg>',
         },
     );
-    const url = await start("editor", "node", dir, ["--mcp"], true);
+    const url = await start("editor", "node", dir, [], true);
     await noAutoSave(page);
     await open(page, url);
     await page.evaluate(() => {
@@ -288,7 +288,8 @@ export async function testSidebarEditing(page, root, start, open) {
     const id = await page.evaluate(
         () => JSON.parse(document.querySelector("#boot").textContent).docId,
     );
-    const response = await fetch(new URL("/mcp", url), {
+    const mcp = await start("editor", "node", dir, ["--only", "mcp"]);
+    const response = await fetch(new URL("/mcp", mcp), {
         method: "POST",
         headers: {
             "content-type": "application/json",

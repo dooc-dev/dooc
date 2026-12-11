@@ -56,6 +56,16 @@ it("keeps read operations quiet and forwards failures unchanged", async () => {
     expect(terminal.warn).toHaveBeenCalledWith("git operation failed");
 });
 
+it("forwards workspace cancellation to in-tab tool calls", async () => {
+    const mcp = vi.fn();
+    const ops = loggedWorkspaceOps({ mcp });
+    const input = { name: "read_doc", args: { id: "guide" } };
+    const session = { local: true };
+    const signal = new AbortController().signal;
+    await ops.mcp?.(input, session, signal);
+    expect(mcp).toHaveBeenCalledWith(input, session, signal);
+});
+
 it("reports workspace HTTP status without labeling a rejected save as successful", async () => {
     const response = { status: 409, body: "private conflict content" };
     const ops = loggedWorkspaceOps({ http: vi.fn().mockResolvedValue(response) });

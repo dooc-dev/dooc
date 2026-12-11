@@ -1,12 +1,14 @@
 // Reads dooc.yaml and source files into validated, in-memory content for the reader and HTML
 // bundles. createCompiler caches unchanged files; compileSite performs a one-shot compilation.
 
+import type { Root } from "mdast";
 import { type Block, type ListItem, type TocEntry, walkBlocks } from "../core/blocks.js";
 import { docIdOfFile, flattenTree, isContentPage, pageUrlKind } from "../core/content-metadata.js";
 import type { CompiledDoc, FigureEntry, TermEntry } from "../core/content-types.js";
 import { formatReference } from "../core/format-collections.js";
 import { termMap } from "../core/inline.js";
 import { DEFAULT_LANG, isLangTag } from "../core/language.js";
+import { missingLibrarySource } from "../core/library-reference.js";
 import { contentLinks, parseMdast } from "../core/markdown.js";
 import {
     defaultPreviewSettings,
@@ -57,16 +59,18 @@ export type {
 } from "../core/content-types.js";
 
 /** Authored links, including callout bodies; code examples do not create references. */
+const documentLinks = (root: Root): { url: string; file: string }[] =>
+    contentLinks(root).flatMap(({ url }) => {
+        try {
+            const target = parseDocLink(url);
+            return target ? [{ url, file: target.file }] : [];
+        } catch {
+            return [];
+        }
+    });
+
 export const collectDocLinks = (body: string): string[] =>
-    contentLinks(parseMdast(body))
-        .map((node) => node.url)
-        .filter((url) => {
-            try {
-                return parseDocLink(url) !== undefined;
-            } catch {
-                return false;
-            }
-        });
+    documentLinks(parseMdast(body)).map(({ url }) => url);
 
 /** Source text and diagnostics for editing. key = CompiledDoc.file. */
 export interface DocSource {
@@ -93,6 +97,7 @@ export interface DocSource {
 }
 
 export interface Compiled {
+    manifestFile?: string;
     subformats?: import("../core/subformats.js").Subformat[];
     previews: PreviewSettings;
     title?: string;
@@ -181,6 +186,7 @@ const parseFile = (
     const { blocks, toc, lines } = toBlocks(parsed.root, parsed.source, previews, file, true);
     const refs = collectRefs(parsed.root, previews);
     const figureFiles = refs.figures;
+    const links = documentLinks(parsed.root);
     return {
         origin,
         raw,
@@ -189,9 +195,13 @@ const parseFile = (
         blocks,
         toc,
         lines: toBodyLines(raw, parsed.body, lines),
-        refs: { figures: figureFiles.map(figureName), terms: refs.terms },
+        refs: {
+            figures: figureFiles.map(figureName),
+            terms: refs.terms,
+            ...(links.length ? { documents: [...new Set(links.map(({ file }) => file))] } : {}),
+        },
         figureFiles,
-        docLinks: collectDocLinks(source),
+        docLinks: links.map(({ url }) => url),
     };
 };
 
@@ -208,6 +218,7 @@ const resolveFiles = (
         !walkBlocks(f.blocks).some(
             (b) =>
                 b.type === "pageContents" ||
+                b.type === "linkGraph" ||
                 b.type === "figureRef" ||
                 (b.type === "code" && b.filename),
         )
@@ -227,9 +238,11 @@ const resolveFiles = (
               ? { blocks: item.blocks.map(resolveBlock) }
               : { ...item, children: item.children.map(resolveItem) };
     const resolveBlock = (b: Block): Block => {
-        if (b.type === "pageContents") {
+        if (b.type === "pageContents" || b.type === "linkGraph") {
             if (root && manifest && !hasContentsSource(manifest, manifestFile(root), b.file))
-                errors.push(`Table of contents source is not in this document: ${b.file}`);
+                errors.push(
+                    missingLibrarySource(b.type === "linkGraph" ? "link-graph" : "toc", b.file),
+                );
             return b;
         }
         const file =
@@ -666,7 +679,20 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                     : { parsed: parseFile("", previews, rel, origin), language: defaultLang };
                 if (selected)
                     parsed = resolveFiles(parsed, root, undefined, previews, themes, manifest);
-                files.push({ doc: toDoc(id, parent, rel, parsed, language, title), parsed });
+                const doc = toDoc(id, parent, rel, parsed, language, title);
+                if (!selected) {
+                    // Graphs in a page or nested Markdown preview can ask for incoming links.
+                    // Keep unrelated pages metadata-only until a graph reads their references.
+                    let sourceRefs: CompiledDoc["refs"] | undefined;
+                    doc.refs = {
+                        ...doc.refs,
+                        get documents() {
+                            sourceRefs ??= readSource(rel, origin).parsed.refs;
+                            return sourceRefs.documents;
+                        },
+                    };
+                }
+                files.push({ doc, parsed });
             }
             for (const id of onDisk) {
                 siteErrors.push(`content/${id}.md: not registered in ${manifestFile(root)}`);
@@ -925,6 +951,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
             errors.push(`${contentDir}: no docs`);
         }
         return {
+            manifestFile: manifestFile(root),
             previews,
             subformats: manifest.subformats,
             ...(manifest.languages ? { contentLanguages: manifest.languages } : {}),

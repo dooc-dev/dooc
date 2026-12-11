@@ -4,7 +4,7 @@ pnpm = "10.28.2"
 bun = "1.4.4"
 
 [tasks.docs]
-description = "Edit dooc-docs in place and preview it in the reader with hot reload"
+description = "Edit the root handbook in place and preview it in the reader with hot reload"
 dir = "{{config_root}}"
 usage = '''
 flag "--editor-port <port>" default="2000" help="Editor port (also --port)" {
@@ -15,7 +15,7 @@ flag "--reader-port <port>" help="Reader port (defaults to editor port + 1)"
 run = 'node --import tsx scripts/dev-live.ts docs "$usage_editor_port" ${usage_reader_port+"$usage_reader_port"}'
 
 [tasks.tmp]
-description = "Edit and preview a temporary copy of dooc-docs that is discarded on exit"
+description = "Run all editor and reader components on a disposable copy of the handbook"
 dir = "{{config_root}}"
 usage = '''
 flag "--editor-port <port>" default="2000" help="Editor port (also --port)" {
@@ -26,26 +26,26 @@ flag "--reader-port <port>" help="Reader port (defaults to editor port + 1)"
 run = 'node --import tsx scripts/dev-live.ts tmp "$usage_editor_port" ${usage_reader_port+"$usage_reader_port"}'
 
 [tasks.editor]
-description = "Run the development editor with its MCP and workspace server"
+description = "Run the editor playground with in-tab WebMCP"
 dir = "{{config_root}}"
 usage = 'flag "--port <port>" default="2000"'
 run = 'node --import tsx scripts/dev-live.ts editor "$usage_port"'
 
 [tasks.reader]
-description = "Run the development reader with read-only MCP"
+description = "Run the read-only reader playground"
 dir = "{{config_root}}"
 usage = 'flag "--port <port>" default="2001"'
 run = 'node --import tsx scripts/dev-live.ts reader "$usage_port"'
 
 [tasks.dooc]
-description = "Run the source CLI. e.g. mise run dooc editor run node --all --project dooc-docs"
+description = "Run the source CLI. e.g. mise run dooc editor run ."
 raw_args = true
 dir = "{{cwd}}"
 # The package.json script owns the entry path and keeps the caller's directory.
 run = 'pnpm --silent --dir "{{config_root}}" run dooc'
 
 [tasks.packed]
-description = "Build and run the packaged CLI. e.g. mise run packed reader run node --all --project dooc-docs"
+description = "Build and run the packaged CLI. e.g. mise run packed reader run ."
 raw_args = true
 dir = "{{cwd}}"
 # The cache is disabled so every run installs the files that were just built.

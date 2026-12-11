@@ -4,11 +4,13 @@ Write each part of a document with the tools that suit it, then refer to the sou
 
 ## How these docs are arranged
 
+- [README.md](contents/md/README.md) — install, run, and host dooc.
 - [Getting Started](contents/md/index.md#getting-started) — install dooc and start the editor.
 - [Concept](contents/md/concept.md) — see how authors and readers work from the same sources.
 - [Usage](contents/md/usage.md) — find the steps to write, edit, and publish.
 - [Specification](contents/md/reference.md) — look up syntax, configuration, and behavior.
 - [UseCases](contents/md/samples.md) — follow an incident or design decision through a sample workspace.
+- [AGENTS.md](contents/md/AGENTS.md) — read the repository instructions for coding agents.
 
 ## Explore the playground
 
@@ -63,7 +65,7 @@ For an embedded website, open **Features → Iframe test page** while the develo
   - Use the [editor](contents/md/editor.md), [screen guide](contents/md/ux.md), [layout](contents/md/ux-layout.md), [sidebar](contents/md/ux-sidebar.md), [header](contents/md/ux-header.md), [workspaces](contents/md/workspaces.md), [settings](contents/md/manifest-editor.md), [code tools](contents/md/code-tools.md), and [LLM chat](contents/md/llm.md).
   - [Publish](contents/md/publishing.md), [validate](contents/md/ci.md), or connect [plugins](contents/md/plugins.md), [TaskApp](contents/md/taskapp.md), [GitApp](contents/md/gitapp.md), [ChatApp](contents/md/chatapp.md), a [custom plugin](contents/md/plugin-dev.md), and [MCP](contents/md/web-mcp.md).
   - Follow the contributor guides for [development](contents/md/development.md) and [releases](contents/md/release.md).
-- [Specification](contents/md/reference.md) covers [installation and updates](contents/md/install.md), [configuration](contents/md/manifest.md), [document versions](contents/md/version.md), [commands](contents/md/cli.md), [app runtimes](contents/md/runtimes.md), [architecture](contents/md/system.md), [plugin architecture](contents/md/plugin-architecture.md), [file viewers](contents/md/file-viewer-plugins.md), [diff behavior](contents/md/diff.md), and [viewer loading](contents/md/viewer-loading.md).
+- [Specification](contents/md/reference.md) covers [installation and updates](contents/md/install.md), [configuration](contents/md/manifest.md), [document versions](contents/md/version.md), [commands](contents/md/cli.md), [app runtimes](contents/md/runtimes.md), [architecture](contents/md/system.md), [plugin architecture](contents/md/plugin-architecture.md), [file viewers](contents/md/file-viewer-plugins.md), [diff behavior](contents/md/diff.md), [terms](contents/md/termth.md), and [viewer loading](contents/md/viewer-loading.md).
 - [UseCases](contents/md/samples.md) shows how to investigate incidents or review a rollout in a complete sample workspace.
 
 ## A short editing loop
@@ -75,6 +77,6 @@ For an embedded website, open **Features → Iframe test page** while the develo
 
 ## Development workspace
 
-Restarting `mise run editor` or `mise run reader` recreates that application's playground. Hot reload preserves local edits during the current run. The editor defaults to `http://localhost:2000/client/` and the reader to `http://localhost:2001/client/`. Pass `--port 4900` to change the selected application's port.
+Restarting `mise run editor` or `mise run reader` recreates that application's playground. Hot reload preserves local edits during the current run. The editor defaults to `http://localhost:2000/` and the reader to `http://localhost:2001/`. Pass `--port 4900` to change the selected application's port.
 
 All records and service identities are illustrative. Local plugin demos need no external account. LLM replies, remote Git workspaces, and external MCP clients use connections you choose. Feature records distinguish shipped behavior from planned or missing capabilities.

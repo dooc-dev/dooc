@@ -1,12 +1,14 @@
-A workspace is the folder selected by its manifest. Choose a local Node workspace, a browser folder, saved browser storage, or a Git clone according to where the files should live. The active preview pane decides which workspace receives navigation and edits.
+Open a working folder to edit its files. A manifest identifies a document inside the folder, and one repository can contain several documents. Each preview pane keeps its own workspace. Navigation and edits apply to the active pane.
 
 | Source | Where changes persist | Start here |
 | --- | --- | --- |
-| Local Node workspace | Files on the server's filesystem | `dooc editor run node --client --server --project path/to/dooc.yaml` |
-| Git clone opened with `--repo` | A saved local clone for editing; a temporary clone for viewing | [Repository commands](contents/md/cli.md#git-repositories) |
-| Browser local folder | The folder explicitly permitted by the browser | **Open workspace → Local folder** |
-| Browser workspace | This browser origin's private storage | **New browser workspace** or **Saved browser workspace** |
-| Connected server | The server's selected workspace | [App runtimes](contents/md/runtimes.md) |
+| Local Node workspace | Files in the working folder | `dooc editor run ./handbook` or `dooc editor run .` from its root |
+| Git clone opened with `--repo` | A saved local clone for editing; a temporary clone for viewing | [Repository commands](dooc-docs/contents/md/cli.md#git-repositories) |
+| Folder on this device | The folder you grant the browser access to | **Open workspace → Folder**. Use **Clone repository** or **New workspace** for an empty folder. |
+| Browser-managed folder | This browser origin's private storage | Select **Browser storage** to keep the files in this browser. Reopen the document from **Saved**. |
+| Connected workspace server | The server's selected workspace | **Open workspace → Server** or `dooc editor run --workspace-url wss://workspace.example/` |
+
+When you pass a local folder to the CLI, the app uses a WebSocket at the server origin root to read and write those files. A folder opened with the browser picker uses the workspace Worker. Each source handles its own saves and change notifications. The optional editor presence relay shares participant status.
 
 ## Workspaces and branches
 
@@ -22,7 +24,7 @@ Each branch reuses its existing workspace. Node workspaces use existing Git work
 
 Open **Git** in the workspace sidebar. The header identifies the repository, branch and current commit. For a document that will go through review, open or create its source branch before editing. Use the sidebar to return to the document.
 
-Choose **Diff only** to compare changed passages and their parent headings side by side, or **Diff in all** to browse changes in the complete document. **Generate diff viewer** compares the current commit with saved files. Both layouts let you switch between the preview and source. The download icon beside the branch name saves the offline review as `diff.html`. Save pending edits before generating a review. [Document comparison](contents/md/diff.md)
+Choose **Diff only** to compare changed passages and their parent headings side by side, or **Diff in all** to browse changes in the complete document. **Generate diff viewer** compares the current commit with saved files. Both layouts let you switch between the preview and source. The download icon beside the branch name saves the offline review as `diff.html`. Save pending edits before generating a review. [Document comparison](dooc-docs/contents/md/diff.md)
 
 1. Save your document. In **Changes**, expand a file under **Unstaged** to review its edits. Choose **+** to stage the file. Expanding a row shows its directory and change type.
 2. Under **Staged**, inspect the exact changes going into the commit. A partially staged file appears in both lists. Choose **−** to unstage it and keep the working copy. The count beside the commit button includes staged files outside the path filter.
@@ -36,11 +38,11 @@ Each PR shows its source and target branches. Select **PR head** to see its full
 
 ## Editing in the browser
 
-The workspace chooser supports **Local folder**, **New browser workspace**, **Saved browser workspace**, and **Clone Git repository**, without a Node workspace server.
+Select **Open workspace** (the folder icon) in the editor toolbar. On the **Folder** tab, choose a working folder. To use Git, select the repository folder that contains `.git`. The editor finds `dooc.yaml` and named manifests such as `handbook.dooc.yaml`, including in subfolders. It opens a single document immediately. If the folder contains several, select the document by its relative path.
 
-Local folders require explicit browser read/write permission and support for `showDirectoryPicker`. Select the repository folder containing `.git`; specify the manifest path when it is in a subdirectory. Files save directly to that folder. Linked Git worktrees and symbolic links require the Node server.
+Choose **Clone repository** to bring an HTTPS Git repository into an empty working folder, or **New workspace** to create a starter document. With **Folder on this device**, the browser asks which empty folder to use. Edits save directly to that folder. Git fetch, pull and push are separate operations in the Git console. You can also open a folder synchronized by another application.
 
-New and cloned browser workspaces persist in origin-private storage. Reopen them through **Saved browser workspace** after a reload. Clearing site data removes that storage, so push commits or download files you need to keep elsewhere. A browser workspace has a 128 MiB working limit, including Git objects. External file changes are checked before writes; failed saves report an error.
+Choose **Browser storage** to keep the working folder in this browser and reopen it from **Saved**. This option also works in browsers without a device folder picker. Clearing site data deletes these files. Device folders require browser permission each time they are opened. Browser workspaces have a 128 MiB working limit including Git objects. The editor checks for external file changes before writing. Linked Git worktrees and symbolic links require the Node server.
 
 Browser Git supports stage, unstage, diff, commit, fetch, fast-forward pull, push, and GitHub pull requests. Enter an author name and email for commits. Remotes must accept browser CORS requests or use a Git CORS proxy that you explicitly configure. GitHub's Git transport needs a proxy; its pull-request REST API is used directly. A proxy can receive repository data and credentials, so choose one you control or trust. Tokens remain in memory until the page closes and are not stored with saved workspaces or exports.
 
@@ -52,7 +54,7 @@ Node and browser workspaces require a clean working tree before **Pull**. Commit
 
 ## History
 
-Open **Files → History** in `dooc editor run node --client --server` or a connected Node workspace. Browser-only workspaces do not offer snapshots.
+Open **Files → History** in `dooc editor run .` or a connected Node workspace. Browser-only workspaces do not offer snapshots.
 
 | Workspace               | A snapshot is                                     |
 | ----------------------- | ------------------------------------------------- |
@@ -63,10 +65,37 @@ Save pending editor changes before taking a snapshot. In a Git workspace, snapsh
 
 Undo and redo inside the editor are separate from snapshots and cover recent typing.
 
+## Editor presence
+
+People editing separate copies of a workspace can see who is viewing or typing in the same document. Set the relay's shared access token in its environment under `DOOC_EDITOR_COLLAB_TOKEN`, then start it.
+
+```sh
+dooc editor-collab-server --client-origin http://localhost:3000
+```
+
+In **View settings → Editor presence**, enter the server URL, access token and your display name, then choose **Connect**. Participants using the same endpoint see each other on matching documents. The default endpoint is `ws://localhost:3001/presence`. A shared deployment can give each project an address such as `wss://collab.example/presence/handbook`. The token grants access to the relay, and each person chooses their display name.
+
+The relay listens on `127.0.0.1:3001` by default. Set `--client-origin` to the editor's origin and repeat it for additional origins. Use `--client-origin null` for editors opened from a local HTML file. For remote access, expose the endpoint through a WebSocket-capable TLS proxy.
+
+The local editor keeps the connection in memory for the open workspace. Reloading, switching workspaces or choosing **Leave room** ends a manual session. A network interruption reconnects automatically. After authentication, editors send a display name, a room-scoped document identifier and a viewing or editing status. The relay keeps only live connections and room membership. File saves and synchronization use the workspace's usual storage and protocol.
+
+Use `dooc editor run --collab-url wss://collab.example/presence/handbook` to prefill the address. The editor waits for the user to connect. A hosting page can instead install the following hook before the editor starts. The editor calls it when a workspace opens. A complete response connects the user automatically. Partial settings prefill the dialog. The example expects the host to provide an authenticated, same-origin session endpoint.
+
+```js
+window.doocEditorCollab = async ({ id }) => {
+    const response = await fetch("/session/editor-presence?workspace=" + encodeURIComponent(id));
+    if (!response.ok) return;
+    const { url, token, name } = await response.json();
+    return { url, token, name };
+};
+```
+
+The hook receives the local workspace ID and, when available, its label and manifest. The host chooses the project endpoint and supplies credentials at runtime. Only the server URL is included when building an editor with `--collab-url`.
+
 ## Edit together
 
 ```sh
-dooc editor run node --client --server --shared main
+dooc editor run --shared main
 ```
 
 | Behaviour     | Detail                                                                   |
@@ -79,7 +108,7 @@ dooc editor run node --client --server --shared main
 TLS is available for the combined editor:
 
 ```sh
-dooc editor run node --client --server --shared main --tls-cert cert.pem --tls-key key.pem
+dooc editor run --shared main --tls-cert cert.pem --tls-key key.pem
 ```
 
 `DOOC_TLS_CERT` and `DOOC_TLS_KEY` set the same files. The listener still binds to loopback; TLS does not expose it to other machines. Editing requests require a local host and the matching browser origin. The entered name identifies contributions and does not authenticate a remote connection.

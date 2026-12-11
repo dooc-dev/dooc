@@ -15,6 +15,17 @@ export interface Tool {
     run: (a: Args) => unknown;
 }
 
+export const describeMcpTool = (name: string, tool: Omit<Tool, "run">) => ({
+    name,
+    description: tool.description,
+    inputSchema: {
+        type: "object" as const,
+        properties: tool.props,
+        required: tool.required ?? [],
+        additionalProperties: false,
+    },
+});
+
 export const MCP_HTTP_VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25"];
 
 const record = (value: unknown): value is Args =>
@@ -33,14 +44,7 @@ const validateProperty = (name: string, value: unknown, schema: Property): void 
         for (const item of value) validateProperty(name, item, schema.items);
 };
 
-export const callMcpTool = (
-    tools: Record<string, Tool>,
-    name: unknown,
-    args: unknown = {},
-): unknown => {
-    if (typeof name !== "string" || !Object.hasOwn(tools, name)) throw new Error("Unknown tool");
-    const tool = tools[name];
-    if (!tool) throw new Error("Unknown tool");
+export const validateMcpArgs = (tool: Omit<Tool, "run">, args: unknown): Args => {
     if (!record(args)) throw new Error("Tool arguments must be an object");
     for (const name of tool.required ?? [])
         if (!Object.hasOwn(args, name)) throw new Error(`Missing argument: ${name}`);
@@ -49,7 +53,18 @@ export const callMcpTool = (
         const schema = tool.props[name];
         if (schema) validateProperty(name, value, schema);
     }
-    return tool.run(args);
+    return args;
+};
+
+export const callMcpTool = (
+    tools: Record<string, Tool>,
+    name: unknown,
+    args: unknown = {},
+): unknown => {
+    if (typeof name !== "string" || !Object.hasOwn(tools, name)) throw new Error("Unknown tool");
+    const tool = tools[name];
+    if (!tool) throw new Error("Unknown tool");
+    return tool.run(validateMcpArgs(tool, args));
 };
 
 /** One request → response (undefined for notifications). */
@@ -140,16 +155,7 @@ export const handleRpc = async (
         }
         case "tools/list":
             return reply({
-                tools: Object.entries(tools).map(([name, t]) => ({
-                    name,
-                    description: t.description,
-                    inputSchema: {
-                        type: "object",
-                        properties: t.props,
-                        required: t.required ?? [],
-                        additionalProperties: false,
-                    },
-                })),
+                tools: Object.entries(tools).map(([name, tool]) => describeMcpTool(name, tool)),
             });
         case "tools/call": {
             if (typeof params.name !== "string" || !Object.hasOwn(tools, params.name))

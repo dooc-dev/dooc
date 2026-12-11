@@ -43,26 +43,23 @@ it("keeps piped logs plain and removes credentials, URL parameters and terminal 
     const stdout = vi.spyOn(process.stdout, "write");
     const { terminal, text } = capture();
     terminal.ready("editor", {
-        Client: "http://alice:secret@localhost:2000/client/?token=secret#secret",
-        MCP: "http://localhost:2000/mcp",
-        Server: "ws://localhost:2000/server",
+        Client: "http://alice:secret@localhost:2000/?token=secret#secret",
+        MCP: "http://localhost:4100/mcp",
         Project: "/docs\nforged line",
     });
     terminal.ready("reader", {
-        Client: "http://localhost:2001/client/",
-        MCP: "http://localhost:2001/mcp",
+        Client: "http://localhost:2001/",
+        MCP: "http://localhost:4101/mcp",
     });
     terminal.info("Fetch https://user:secret@example.test/file?access_token=secret#secret");
     terminal.warn("\u001b[31mwarning\u001b[0m\r\u0007");
     terminal.error("\u001b]8;;https://example.test/?secret\u0007failure\u001b]8;;\u0007");
     terminal.operation("Save", "file.md\u202E");
     expect(text()).toContain(
-        "  Client:  http://localhost:2000/client/\n" +
-            "  MCP:     http://localhost:2000/mcp\n" +
-            "  Server:  ws://localhost:2000/server\n",
+        "  Client:  http://localhost:2000/\n" + "  MCP:     http://localhost:4100/mcp\n",
     );
     expect(text()).toContain(
-        "  Client: http://localhost:2001/client/\n  MCP:    http://localhost:2001/mcp\n",
+        "  Client: http://localhost:2001/\n  MCP:    http://localhost:4101/mcp\n",
     );
     expect(text()).toContain("https://example.test/file");
     expect(text()).toContain("/docs forged line");

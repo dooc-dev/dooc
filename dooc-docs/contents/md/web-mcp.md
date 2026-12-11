@@ -1,6 +1,29 @@
-A static dooc web application can expose its open browser workspace to a remote MCP client through a hosted relay. End users run Claude Code and open the website; they do not install or start a local dooc server, bridge, or browser extension.
+The Web Editor publishes tools for its active workspace directly to WebMCP-capable browser extensions. Build the static site and serve the output directory over HTTPS.
 
-Both network connections use HTTPS. Claude Code uses Streamable HTTP at the relay's `/mcp` endpoint. The browser receives work through bounded HTTPS long polls and posts results back. WebSocket is not required. The static application and relay can use different domains.
+```sh
+dooc editor build --split --only web-mcp --out ./public-editor
+```
+
+Open a local folder, create or reopen a browser workspace, or clone a Git repository in the editor. A compatible extension can then discover tools such as `search_docs`, `read_doc` and `write_doc` in the tab. Writes go to the same workspace as edits in the UI. Deleting a page shows the editor's review of the affected files and references. Switching workspaces replaces the tools in the tab. A historical version publishes read tools only.
+
+Browser registration uses the [WebMCP API](https://developer.chrome.com/docs/ai/webmcp) when the browser makes it available. During Chrome's origin trial, publishers can enroll their site and developers can enable the WebMCP testing flag locally. The browser and extension must both support WebMCP. Use `--only client` to distribute a browser editor without MCP. A reader built with `--only web-mcp` publishes read tools.
+
+From a source checkout, `mise run tmp` serves a disposable copy of the handbook with WebMCP in both the editor and reader. The editor publishes editing tools and the reader publishes read tools. A CLI editor also exposes in-tab tools for its local project by default. Use `dooc reader run ./handbook --only web-mcp` for read-only tools on a CLI reader.
+
+## Terminal connections
+
+A terminal MCP client can reach the same open browser workspace through a hosted relay. End users run Claude Code and open the website.
+
+Both network connections use HTTPS. Claude Code uses Streamable HTTP at the relay's `/mcp` endpoint. The browser receives work through bounded HTTPS long polls and posts results back. WebSocket is not required. The relay runs independently of the application. Its `/mcp` endpoint can use a different port or domain from the UI.
+
+For local development, start the two processes in separate terminals. Set `DOOC_MCP_RELAY_SECRET` in the relay's environment as described below.
+
+```sh
+dooc relay --port 4100 --public-url http://localhost:4100 --client-origin http://localhost:3000
+dooc editor run --relay-url http://localhost:4100
+```
+
+Open `http://localhost:3000/`, choose a browser workspace, then pair it in **View settings → MCP connection**. The terminal MCP client uses the registration command for `http://localhost:4100/mcp`.
 
 ```mermaid
 flowchart LR
@@ -23,7 +46,7 @@ flowchart LR
 Build a Desktop-compatible site without a hosted relay:
 
 ```sh
-dooc editor build web --all --out ./public-editor
+dooc editor build --split --only web-mcp --out ./public-editor
 ```
 
 Install the Desktop integration once. Ask the assistant to connect to the site's URL. Its `connect_browser` tool returns a private connection link with a temporary loopback port and browser-only credential. Open that link on the same computer, select a workspace, and click **Connect Desktop** in the MCP dialog. Grant browser local-network permission when prompted. Read-only access is the default; the assistant requests `read_only: false` only for user-requested edits.
@@ -44,23 +67,23 @@ export DOOC_MCP_RELAY_SECRET="<at-least-32-random-characters>"
 dooc relay --public-url https://relay.example.com --client-origin https://example.com --port 3000
 
 # Build the files served by example.com.
-dooc editor build web --all --relay-url https://relay.example.com --out ./public-editor
+dooc editor build --split --only web-mcp --relay-url https://relay.example.com --out ./public-editor
 ```
 
 The relay listens on loopback by default. Forward HTTPS traffic to its HTTP listener and preserve the public Host header. For direct TLS, pass `--tls-cert <pem>` and `--tls-key <pem>` together; `--host <address>` selects the listening address. The proxy must allow long polls of at least 30 seconds and tool requests of at least 65 seconds. There is no WebSocket upgrade or SSE buffering requirement.
 
-Use `reader` instead of `editor` for a read-only Worker and tool catalog. Web `--mcp` requires `--client` and `--server`. Add `--relay-url` for a hosted relay; it includes a browser connector rather than opening another listener. The relay URL is public configuration. Credentials are created after deployment and are never embedded in build output. HTTPS is required except for loopback HTTP during development.
+Use `reader` instead of `editor` for a read-only Worker and tool catalog. `--only web-mcp` includes the browser UI, Worker and in-tab tools. Add `--relay-url` to configure the browser connector for a hosted relay. The relay URL is public configuration. Credentials are created after deployment and are never embedded in build output. HTTPS is required except for loopback HTTP during development.
 
 ## Connecting through a hosted relay
 
-Open a workspace, open its MCP connection dialog, and enable the connection. The relay issues separate browser and MCP credentials for that workspace. Copy the displayed command into the terminal:
+Open a workspace in the editor and choose **View settings → MCP connection → Connect relay**. The relay issues separate browser and MCP credentials for that workspace. Run the displayed command in your terminal.
 
 ```sh
 claude mcp add --transport http dooc https://relay.example.com/mcp \
   --header "Authorization: Bearer <workspace-token>"
 ```
 
-The browser retains the connection credentials for this site, relay, workspace, and access mode. Reopening the saved browser workspace reconnects automatically. A saved active browser workspace opens automatically when the web application loads. Local folders still require the browser's folder selection and permission; their handles are not silently restored. Git credentials remain in memory and are not saved by the relay connector.
+The browser retains the connection credentials for this site, relay, workspace and access mode. On launch, open the desired project from **Saved** to reconnect it automatically. For a local folder, use the browser's folder picker and grant access. Git credentials stay in memory.
 
 The first version uses an accountless, workspace-scoped bearer credential. A shared anonymous URL cannot identify the correct user's workspace. OAuth and account management are outside this implementation. Treat the copied command as a credential and keep it out of repositories and shared logs. Disconnecting stops browser execution and removes the saved pairing; reconnecting creates a new pairing. Rotating the relay secret invalidates all existing credentials.
 

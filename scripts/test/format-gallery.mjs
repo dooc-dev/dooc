@@ -150,10 +150,10 @@ window.testFormatGallery = async () => {
         );
         first.querySelector("[data-resource-expand]").click();
         await tick();
-        const dialog = root.querySelector("dialog[open]");
+        const dialog = root.querySelector(".resource-modal:popover-open");
         assert(dialog?.querySelector("iframe"), "Header expansion targets the matching preview");
         assert(!dialog.querySelector(".format-card-header"), "Expansion excludes card chrome");
-        dialog.close();
+        dialog.querySelector("[data-close]").click();
         await tick();
         layout().click();
         const editorBox = root.querySelector("[data-format-grid-resize]").getBoundingClientRect();
@@ -266,7 +266,7 @@ window.testFormatGallery = async () => {
             ),
             "Expanded video preserves native slider keyboard controls",
         );
-        root.querySelector("dialog[open]").close();
+        root.querySelector(".resource-modal:popover-open [data-close]").click();
         await tick();
         layout().click();
         resizeKey("ArrowDown");
@@ -327,7 +327,7 @@ window.testFormatGallery = async () => {
                     "1",
             "Expansion uses the full preview width with native-size controls and a visible close button",
         );
-        root.querySelector("dialog[open]").close();
+        root.querySelector(".resource-modal:popover-open [data-close]").click();
         await tick();
         root.querySelector('[data-format-view="table"]').click();
         assert(root.querySelectorAll("tbody tr").length === 5, "Table view retains records");

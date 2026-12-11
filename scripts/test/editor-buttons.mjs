@@ -160,9 +160,14 @@ export async function testEditorButtons(page, urls) {
     assert.deepEqual(standalone, { widths: [36, 102, 102], action: "Flexible B" });
 
     await page.goto(`${host}/web`);
-    await frame.locator("select[name=mode]").selectOption("new");
+    await frame.locator("#editor-open-workspace").click();
+    await frame.getByRole("tab", { name: "New workspace", exact: true }).click();
+    await frame.getByLabel("Save in", { exact: true }).selectOption("browser");
     await first.waitFor();
-    await frame.getByRole("button", { name: "Open workspace", exact: true }).click();
+    await frame
+        .getByRole("dialog")
+        .getByRole("button", { name: "Create workspace", exact: true })
+        .click();
     await frame.locator("#cm .cm-content").waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
     await first.click();

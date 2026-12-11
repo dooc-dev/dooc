@@ -248,11 +248,7 @@ export const testSidebarReorder = async (page, url) => {
     await link("Beta").dragTo(root, { targetPosition: { x: 100, y: rootBox.height - 8 } });
     await waitForTree([node("Alpha"), node("Gamma"), node("Beta")]);
     assert.equal(
-        await page
-            .locator(
-                "#sidebar .dragging, #sidebar .drop-before, #sidebar .drop-after, #sidebar .drop-into",
-            )
-            .count(),
+        await page.locator("#sidebar .dragging, #sidebar .nav-drop-preview").count(),
         0,
         "Dropping clears the drag state and markers",
     );
@@ -281,15 +277,17 @@ export const testSidebarReorder = async (page, url) => {
                 clientY: box.top + box.height / 2,
             }),
         );
+        const preview = alpha.nextElementSibling.querySelector(":scope > .nav-drop-preview");
+        if (preview?.textContent !== "Beta" || getComputedStyle(preview).visibility !== "visible")
+            throw new Error("Moving a page should preview it inside the closed destination");
         window.dispatchEvent(new Event("blur"));
     });
-    await page.waitForTimeout(550);
     assert.equal(
         await row("Alpha")
             .locator("..")
             .evaluate((item) => item.classList.contains("open")),
         false,
-        "Canceling a drag also cancels the pending parent expansion",
+        "Canceling a drag restores the original branch disclosure",
     );
-    assert.equal(await page.locator("#sidebar .dragging, #sidebar .drop-into").count(), 0);
+    assert.equal(await page.locator("#sidebar .dragging, #sidebar .nav-drop-preview").count(), 0);
 };

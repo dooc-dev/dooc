@@ -12,7 +12,7 @@ export async function testViewerStartup(page, url, theme, fail = false) {
     let releasePage;
     let heldNavigation = false;
     let heldPage = false;
-    await page.routeWebSocket("**/server", (socket) => {
+    await page.routeWebSocket(url.replace(/^http/, "ws"), (socket) => {
         const server = socket.connectToServer();
         socket.onMessage((message) => {
             const request = JSON.parse(String(message));
@@ -62,6 +62,11 @@ export async function testViewerStartup(page, url, theme, fail = false) {
         await page.waitForFunction(
             () => document.getElementById("client-loading")?.textContent === "Loading page…",
         );
+        const toggle = page.locator("#sidebar-toggle");
+        if ((await toggle.getAttribute("aria-expanded")) === "false") {
+            await toggle.click();
+            await page.locator('#sidebar-toggle[aria-expanded="true"]').waitFor();
+        }
         await page.locator('#nav-groups a[title="Other"]').click();
         await page.locator("main article").filter({ hasText: "Other body." }).waitFor();
         releasePage();

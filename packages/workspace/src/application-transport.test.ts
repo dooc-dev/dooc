@@ -7,20 +7,21 @@ import { createWorkspaceServer } from "./server.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("keeps client routes separate from backend paths, including documents named client, server and mcp", async () => {
-    vi.stubGlobal("__doocClientBase", "/client");
-    vi.stubGlobal("location", new URL("http://localhost:3000/client/guide"));
+it.each(["", "/manual"])("maps document URLs under %j to their workspace routes", async (base) => {
+    vi.stubGlobal("__doocClientBase", base);
+    const site = `http://localhost:3000${base}`;
+    vi.stubGlobal("location", new URL(`${site}/guide`));
     const request = vi.fn(async () => ({ status: 200, headers: {}, body: "Page" }));
     const fetch = workspaceHttp({ request } as unknown as WorkspaceClient);
     for (const path of ["/client", "/server", "/mcp", "/client/nested"])
         expect(workspacePath(clientPath(path))).toBe(path);
-    const response = await fetch("http://localhost:3000/client/mcp?lang=eng#section");
+    const response = await fetch(`${site}/mcp?lang=eng#section`);
     expect(request).toHaveBeenLastCalledWith(
         "http",
         expect.objectContaining({ url: "/mcp?lang=eng" }),
         expect.any(AbortSignal),
     );
-    expect(response.url).toBe("http://localhost:3000/client/mcp?lang=eng#section");
+    expect(response.url).toBe(`${site}/mcp?lang=eng#section`);
     await fetch("/api/page?route=%2Fclient");
     expect(request).toHaveBeenLastCalledWith(
         "http",
@@ -38,15 +39,13 @@ it("keeps client routes separate from backend paths, including documents named c
         headers: { location: "/server" } as Record<string, string>,
         body: "",
     });
-    expect((await fetch("http://localhost:3000/client/")).url).toBe(
-        "http://localhost:3000/client/server",
-    );
+    expect((await fetch(`${site}/`)).url).toBe(`${site}/server`);
     expect(clientPath("https://example.com/")).toBe("https://example.com/");
     expect(clientPath("//example.com/")).toBe("//example.com/");
 });
 
 it("aborts workspace HTTP before the server finishes and never follows a late redirect", async () => {
-    vi.stubGlobal("location", new URL("http://localhost/client/"));
+    vi.stubGlobal("location", new URL("http://localhost/"));
     let finish!: (value: unknown) => void;
     const http = vi.fn(
         () =>

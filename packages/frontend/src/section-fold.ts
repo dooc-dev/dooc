@@ -62,7 +62,11 @@ export function mountSectionFolds(doc: Document): void {
                 return;
             }
             const link = event.target.closest<HTMLAnchorElement>("a[href]");
-            if (link?.origin === location.origin && link.pathname === location.pathname)
+            if (
+                link?.origin === location.origin &&
+                ((globalThis.__doocAppNavigation && link.getAttribute("href")?.startsWith("#")) ||
+                    link.pathname === (globalThis.__doocAppNavigation?.page ?? location).pathname)
+            )
                 revealHash(link.hash, link.closest(".preview-pane") ?? doc);
         },
         true,
@@ -71,11 +75,12 @@ export function mountSectionFolds(doc: Document): void {
         if (event.target instanceof Element) reveal(event.target);
     });
     window.addEventListener("hashchange", () => {
-        revealHash(location.hash, doc.querySelector(".preview-pane.active") ?? doc)?.scrollIntoView(
-            {
-                block: "start",
-            },
-        );
+        revealHash(
+            (globalThis.__doocAppNavigation?.page ?? location).hash,
+            doc.querySelector(".preview-pane.active") ?? doc,
+        )?.scrollIntoView({
+            block: "start",
+        });
     });
     new MutationObserver(apply).observe(doc.querySelector("main") ?? doc.body, {
         childList: true,

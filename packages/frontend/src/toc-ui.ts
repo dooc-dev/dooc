@@ -1,8 +1,5 @@
 /** Self-contained so live previews and standalone HTML share the same navigation. */
-export function mountToc(
-    doc: Document,
-    preparePage?: (link: HTMLAnchorElement) => (() => void) | undefined,
-): () => void {
+export function mountToc(doc: Document): () => void {
     const owner = doc as Document & { __docsTocDispose?: () => void };
     owner.__docsTocDispose?.();
     const controller = new AbortController();
@@ -33,11 +30,13 @@ export function mountToc(
             if (!article) continue;
             const pane = toolbar.closest<HTMLElement>(".preview-pane");
             const scroller = pane ?? toolbar.closest("main") ?? doc.scrollingElement;
-            const header = (
-                pane ??
-                toolbar.closest("main") ??
-                article.parentElement
-            )?.querySelector<HTMLElement>(":scope > .pane-actions, :scope > .page-actions");
+            const header = toolbar.closest(".pane-resource, .reading-section")
+                ? null
+                : (
+                      pane ??
+                      toolbar.closest("main") ??
+                      article.parentElement
+                  )?.querySelector<HTMLElement>(":scope > .pane-actions, :scope > .page-actions");
             const listeners = new AbortController();
             const options = { signal: listeners.signal };
             const controls = header ? doc.createElement("div") : toolbar;
@@ -59,88 +58,6 @@ export function mountToc(
                 },
             };
             mounted.set(toolbar, state);
-            const download = controls.querySelector<HTMLElement>(".page-download");
-            const trigger = download?.querySelector("button");
-            const formats = download?.querySelector<HTMLElement>(".page-download-options");
-            if (download && trigger && formats) {
-                formats.id = `page-formats-${++sequence}`;
-                trigger.setAttribute("aria-controls", formats.id);
-                const htmlLink = formats.querySelector<HTMLAnchorElement>("a[data-page-html]");
-                let releasePage: (() => void) | undefined;
-                const release = () => {
-                    releasePage?.();
-                    releasePage = undefined;
-                };
-                listeners.signal.addEventListener("abort", release, { once: true });
-                const show = (open: boolean) => {
-                    if (open && formats.inert && htmlLink) releasePage = preparePage?.(htmlLink);
-                    if (!open) release();
-                    formats.inert = !open;
-                    trigger.setAttribute("aria-expanded", String(open));
-                };
-                const dismiss = () => {
-                    if (formats.contains(doc.activeElement)) trigger.focus({ preventScroll: true });
-                    show(false);
-                };
-                trigger.addEventListener(
-                    "pointerenter",
-                    (event) => {
-                        if (event.pointerType === "mouse") show(true);
-                    },
-                    options,
-                );
-                trigger.addEventListener(
-                    "focus",
-                    () => {
-                        if (trigger.matches(":focus-visible")) show(true);
-                    },
-                    options,
-                );
-                trigger.addEventListener(
-                    "click",
-                    (event) => {
-                        show(
-                            event instanceof PointerEvent && event.pointerType === "touch"
-                                ? formats.inert
-                                : true,
-                        );
-                    },
-                    options,
-                );
-                download.addEventListener(
-                    "pointerleave",
-                    (event) => {
-                        if (
-                            event.pointerType === "mouse" &&
-                            !download.querySelector(":focus-visible")
-                        )
-                            show(false);
-                    },
-                    options,
-                );
-                download.addEventListener(
-                    "focusout",
-                    (event) => {
-                        if (!download.contains(event.relatedTarget as Node | null)) show(false);
-                    },
-                    options,
-                );
-                doc.addEventListener(
-                    "keydown",
-                    (event) => {
-                        if (event.key === "Escape" && !formats.inert) dismiss();
-                    },
-                    options,
-                );
-                doc.addEventListener(
-                    "pointerdown",
-                    (event) => {
-                        if (!formats.inert && !download.contains(event.target as Node)) show(false);
-                    },
-                    options,
-                );
-                download.addEventListener("docs:downloaded", dismiss, options);
-            }
             const nav = controls.querySelector<HTMLElement>(".in-toc");
             const button = nav?.querySelector<HTMLButtonElement>(".toc-current");
             const list = nav?.querySelector("ul");
@@ -245,7 +162,7 @@ export function mountToc(
                     list.hidePopover();
                     button.focus({ preventScroll: true });
                     heading.dispatchEvent(new Event("docs:reveal-section", { bubbles: true }));
-                    if (pane) {
+                    if (pane || toolbar.closest(".reading-section")) {
                         // Pane activation is asynchronous, so resolve the clicked pane directly.
                         event.preventDefault();
                         heading.scrollIntoView({ block: "start" });

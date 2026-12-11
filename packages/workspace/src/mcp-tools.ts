@@ -1,5 +1,5 @@
 import { CHECK_KINDS } from "../../engine/src/compiler/check-types.js";
-import type { Args, Tool } from "./mcp.js";
+import { type Args, callMcpTool, type Tool } from "./mcp.js";
 
 const str = { type: "string" } as const;
 const num = { type: "integer", minimum: 0 } as const;
@@ -317,28 +317,49 @@ const readTools = new Set([
 ]);
 const nodeTools = new Set(["build", "git", "history", "add_font"]);
 
+export const isReadOnlyMcpTool = (name: string): boolean => readTools.has(name);
+
+export function* mcpToolDefinitions(
+    readOnly: boolean,
+    browser: boolean,
+): Generator<[string, Omit<Tool, "run">]> {
+    for (const [name, tool] of Object.entries(definitions)) {
+        if ((readOnly && !isReadOnlyMcpTool(name)) || (browser && nodeTools.has(name))) continue;
+        if (browser && name === "add_figure") {
+            const { path: _path, ...props } = tool.props;
+            yield [
+                name,
+                {
+                    ...tool,
+                    props,
+                    required: ["file", "text"],
+                    description:
+                        "Add a figure from SVG, HTML or DXF source text. Existing files are preserved with a unique name.",
+                },
+            ];
+        } else {
+            yield [name, tool];
+        }
+    }
+}
+
 export const createMcpTools = (
     execute: (name: string, args: Args) => unknown,
     readOnly = false,
     browser = false,
 ): Record<string, Tool> =>
     Object.fromEntries(
-        Object.entries(definitions)
-            .filter(
-                ([name]) =>
-                    (!readOnly || readTools.has(name)) && (!browser || !nodeTools.has(name)),
-            )
-            .map(([name, definition]) => {
-                if (browser && name === "add_figure") {
-                    const { path: _path, ...props } = definition.props;
-                    definition = {
-                        ...definition,
-                        props,
-                        required: ["file", "text"],
-                        description:
-                            "Add a figure from SVG, HTML or DXF source text. Existing files are preserved with a unique name.",
-                    };
-                }
-                return [name, { ...definition, run: (args: Args) => execute(name, args) }];
-            }),
+        Array.from(mcpToolDefinitions(readOnly, browser), ([name, tool]) => [
+            name,
+            { ...tool, run: (args: Args) => execute(name, args) },
+        ]),
     );
+
+export const callBrowserMcpTool = (
+    operations: Record<string, (args: Args) => unknown>,
+    input: Args,
+    readOnly: boolean,
+): unknown => {
+    const tools = createMcpTools((name, args) => operations[name]?.(args), readOnly, true);
+    return callMcpTool(tools, input.name, input.args);
+};

@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { docFile, readManifest } from "../../engine/src/compiler/manifest.js";
 import { fetchPublicFile } from "../../engine/src/compiler/public-file.js";
 import type { GitOrigin, GitPullRequest } from "../../workspace/src/git-types.js";
+import { handbookSources } from "./handbook-sources.js";
 import { createTools, handleRpc } from "./mcp.js";
 
 vi.mock("../../engine/src/compiler/public-file.js", () => ({ fetchPublicFile: vi.fn() }));
@@ -32,9 +33,10 @@ const fixture = (sample = true): string => {
     const root = mkdtempSync(join(tmpdir(), "docs-mcp-"));
     roots.push(root);
     if (sample)
-        cpSync(new URL("../../../dooc-docs", import.meta.url).pathname, root, {
-            recursive: true,
-        });
+        for (const file of handbookSources)
+            cpSync(new URL(`../../../${file}`, import.meta.url), join(root, file), {
+                recursive: true,
+            });
     else {
         mkdirSync(join(root, "content"));
         writeFileSync(join(root, "dooc.yaml"), "defaultLang: eng\ndocs: [guide]\n");
@@ -58,10 +60,10 @@ describe("mcp", () => {
         const root = fixture();
         const tools = createTools(root);
         const id = (await call(tools, "list_docs")).docs.find(
-            (doc: { file: string }) => doc.file === "contents/md/index.md",
+            (doc: { file: string }) => doc.file === "dooc-docs/contents/md/index.md",
         ).id;
         const file = docFile(id, readManifest(root).files);
-        expect(file).toBe("contents/md/index.md");
+        expect(file).toBe("dooc-docs/contents/md/index.md");
         const original = await call(tools, "read_doc", { id });
         expect(original).toMatchObject({
             isError: false,

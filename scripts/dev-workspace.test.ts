@@ -25,39 +25,44 @@ import { copyDocsWorkspace, createDevWorkspace, syncDevWorkspace } from "./dev-w
 
 it("copies the current documentation sources into independent editable sessions", () => {
     const parent = mkdtempSync(join(tmpdir(), "dooc-tmp-test-"));
-    const docs = join(parent, "dooc-docs");
+    const docs = join(parent, "checkout");
+    const contents = "dooc-docs/contents";
     const first = join(parent, "first");
     const second = join(parent, "second");
     try {
-        mkdirSync(docs);
+        mkdirSync(join(docs, contents), { recursive: true });
+        writeFileSync(join(docs, "package.json"), "{}");
         execFileSync("git", ["-C", parent, "init", "-q"]);
         writeFileSync(join(parent, ".gitignore"), "local.txt\n");
         writeFileSync(join(docs, "dooc.yaml"), "document: {}\n");
-        writeFileSync(join(docs, "deleted.md"), "Deleted from disk");
-        execFileSync("git", ["-C", parent, "add", "dooc-docs"]);
+        writeFileSync(join(docs, contents, "deleted.md"), "Deleted from disk");
+        execFileSync("git", ["-C", parent, "add", "checkout"]);
         const manifest = "document: { title: Working copy }\n";
         writeFileSync(join(docs, "dooc.yaml"), manifest);
-        rmSync(join(docs, "deleted.md"));
-        writeFileSync(join(docs, "new.md"), "Untracked page");
-        writeFileSync(join(docs, "local.txt"), "Ignored local state");
-        symlinkSync(join(docs, "new.md"), join(docs, "linked.md"));
-        symlinkSync(join(parent, ".gitignore"), join(docs, "outside.md"));
-        mkdirSync(join(docs, "assets"));
-        writeFileSync(join(docs, "assets", "label.txt"), "Source label");
-        symlinkSync(join(docs, "assets"), join(docs, "linked-assets"), "dir");
+        rmSync(join(docs, contents, "deleted.md"));
+        writeFileSync(join(docs, contents, "new.md"), "Untracked page");
+        writeFileSync(join(docs, contents, "local.txt"), "Ignored local state");
+        symlinkSync(join(docs, contents, "new.md"), join(docs, contents, "linked.md"));
+        symlinkSync(join(parent, ".gitignore"), join(docs, contents, "outside.md"));
+        mkdirSync(join(docs, contents, "assets"));
+        writeFileSync(join(docs, contents, "assets", "label.txt"), "Source label");
+        symlinkSync(join(docs, contents, "assets"), join(docs, contents, "linked-assets"), "dir");
 
         copyDocsWorkspace(docs, first);
+        expect(existsSync(join(first, "package.json"))).toBe(false);
         expect(readFileSync(join(first, "dooc.yaml"), "utf8")).toBe(manifest);
-        expect(readFileSync(join(first, "new.md"), "utf8")).toBe("Untracked page");
+        expect(readFileSync(join(first, contents, "new.md"), "utf8")).toBe("Untracked page");
         for (const name of ["deleted.md", "local.txt", "outside.md"])
-            expect(existsSync(join(first, name))).toBe(false);
-        writeFileSync(join(first, "linked.md"), "Session edit");
-        writeFileSync(join(first, "linked-assets/label.txt"), "Session label");
+            expect(existsSync(join(first, contents, name))).toBe(false);
+        writeFileSync(join(first, contents, "linked.md"), "Session edit");
+        writeFileSync(join(first, contents, "linked-assets/label.txt"), "Session label");
         writeFileSync(join(first, "dooc.yaml"), "Session manifest");
         copyDocsWorkspace(docs, second);
-        expect(readFileSync(join(docs, "new.md"), "utf8")).toBe("Untracked page");
-        expect(readFileSync(join(second, "linked.md"), "utf8")).toBe("Untracked page");
-        expect(readFileSync(join(second, "linked-assets/label.txt"), "utf8")).toBe("Source label");
+        expect(readFileSync(join(docs, contents, "new.md"), "utf8")).toBe("Untracked page");
+        expect(readFileSync(join(second, contents, "linked.md"), "utf8")).toBe("Untracked page");
+        expect(readFileSync(join(second, contents, "linked-assets/label.txt"), "utf8")).toBe(
+            "Source label",
+        );
         expect(readFileSync(join(second, "dooc.yaml"), "utf8")).toBe(manifest);
     } finally {
         rmSync(parent, { recursive: true, force: true });
@@ -138,7 +143,7 @@ it("generates a complete feature playground and resets only the selected workspa
             [
                 "build/index.html",
                 "dist/bundle.zip",
-                "dooc-reader-web/index.html",
+                "dooc-reader/index.html",
                 ".dooc/user/login.json",
             ].map((file) => directory + file),
         );
@@ -160,12 +165,15 @@ it("generates a complete feature playground and resets only the selected workspa
         expect(home?.file).toBe("contents/md/start.md");
         expect(home && docHref(site.docs, home.id)).toBe("/");
         const sections = site.docs.filter((doc) => doc.parent === home?.id);
+        expect(sections[0]?.file).toBe("contents/md/README.md");
         expect(sections.map((doc) => doc.title)).toEqual([
+            "README.md",
             "Getting Started",
             "Concept",
             "Usage",
             "Specification",
             "UseCases",
+            "AGENTS.md",
             "Features",
             "Project delivery",
             "Formats",

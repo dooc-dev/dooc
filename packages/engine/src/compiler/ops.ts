@@ -128,13 +128,14 @@ export const createDocOps = (root: string) => {
             .map((file) => file.replace(/^content\//, ""));
     };
 
-    /** Creates a document and appends it as the last child of parent. */
+    /** Creates a document at the requested position under its parent. */
     const add = (
         id: string,
         title: string,
         parent?: string,
         filename?: string,
         placement?: "path" | "reference",
+        index?: number,
     ): OpResult<{ id: string }> => {
         if (!title) {
             return { error: "title is required", status: 400 };
@@ -177,6 +178,7 @@ export const createDocOps = (root: string) => {
             id,
             parent,
             loaded.format || placement ? { title } : undefined,
+            index,
         );
         if (!tree) {
             return { error: `duplicate id "${id}" or missing parent "${parent}"`, status: 409 };
@@ -209,6 +211,7 @@ export const createDocOps = (root: string) => {
         title: string,
         parent?: string,
         placement?: "path" | "reference",
+        index?: number,
     ): OpResult<{ id: string }> => {
         if (!(placement ? managedFile(name) && name.endsWith(".md") : isDocumentFileName(name)))
             return { error: "Enter a file name ending in .md", status: 400 };
@@ -226,7 +229,7 @@ export const createDocOps = (root: string) => {
         let id = stem;
         for (let index = 2; ids.has(id) || existsSync(docPath(id)); index++)
             id = `${stem}-${index}`;
-        return add(id, title, parent, name, placement);
+        return add(id, title, parent, name, placement, index);
     };
 
     const addSubformat = (
@@ -330,6 +333,37 @@ export const createDocOps = (root: string) => {
         const path = pagePath(flattenTree(tree), id);
         writeManifest(root, tree, loaded);
         return { id: resolveDocPath(flattenTree(readManifest(root).tree), path) ?? id };
+    };
+
+    /** Resolve the drop anchor after file placement, against the current tree. */
+    const dropFile = (
+        file: string,
+        title: string,
+        anchor: string | undefined,
+        position: "before" | "after" | "into",
+    ): OpResult<{ id: string }> => {
+        const loaded = loadTree();
+        if (isOpError(loaded)) return loaded;
+        const pages = flattenTree(loaded.tree);
+        const target = pages.find((page) => page.id === anchor);
+        if ((anchor && !target) || (position !== "into" && (!target || target.root)))
+            return { error: "The drop destination has changed", status: 409 };
+        const parent = position === "into" ? anchor : target?.parent;
+        const owner = pages.find((page) => page.id === parent);
+        const existing = pages.find(
+            (page) => isContentPage(page) && docFile(page.id, loaded.files) === file,
+        );
+        if (owner?.origin || owner?.resolved || existing?.origin || existing?.resolved)
+            return { error: "Edit this page in its own manifest", status: 409 };
+        if (existing && existing.id === anchor && position !== "into") return { id: existing.id };
+        const siblings = pages.filter((page) => page.parent === parent && page.id !== existing?.id);
+        const index =
+            position === "into"
+                ? undefined
+                : siblings.findIndex((page) => page.id === anchor) + Number(position === "after");
+        return existing
+            ? move(existing.id, parent, index)
+            : addFile(file, title, parent, "reference", index);
     };
 
     /**
@@ -568,6 +602,7 @@ export const createDocOps = (root: string) => {
         figureFiles,
         add,
         addFile,
+        dropFile,
         addSubformat,
         addLibrary,
         addFormat,

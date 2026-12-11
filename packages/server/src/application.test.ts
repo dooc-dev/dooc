@@ -15,7 +15,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { createWorkspaceClient } from "../../workspace/src/client.js";
 import { buildApplication, parseApplicationOptions, runApplication } from "./application.js";
-import { packageVersion } from "./assets.js";
+import { splitApplication } from "./application-html.js";
 import { git } from "./git.js";
 import { prepareGitWorkspace } from "./git-workspace.js";
 import * as mcp from "./mcp.js";
@@ -24,7 +24,19 @@ import { terminal } from "./terminal.js";
 
 vi.mock("./static-client.js", async (original) => ({
     ...(await original<typeof import("./static-client.js")>()),
-    clientAssets: vi.fn(async () => new Map<string, Buffer>()),
+    clientAssets: vi.fn(
+        async () =>
+            new Map([
+                [
+                    "index.html",
+                    Buffer.from(
+                        '<html><body><script src="/assets/client.js"></script></body></html>',
+                    ),
+                ],
+                ["assets/client.js", Buffer.from("Client")],
+                ["assets/workspace-worker.js", Buffer.from("Worker")],
+            ]),
+    ),
 }));
 vi.mock("./git-workspace.js", () => ({ prepareGitWorkspace: vi.fn() }));
 const roots: string[] = [];
@@ -45,42 +57,49 @@ const options = (...args: string[]) => {
     return result;
 };
 
-it("defaults reader publication to latest and validates run/build selectors", () => {
-    expect(parseApplicationOptions("reader", ["run", "node", "--all"])?.versions).toBe("latest");
-    for (const action of ["run", "build"])
+it("defaults reader publication to latest and validates launch and build selectors", () => {
+    expect(parseApplicationOptions("reader", [])?.versions).toBe("latest");
+    for (const prefix of [[], ["build"]])
         for (const selector of ["*.*.latest", "latest.*.*", ">=1.2.0 <2.0.0"])
             expect(
-                parseApplicationOptions("reader", [action, "node", "--all", "--versions", selector])
-                    ?.versions,
+                parseApplicationOptions("reader", [...prefix, "--versions", selector])?.versions,
             ).toBe(selector);
     expect(() => parseApplicationOptions("reader", ["--versions", "latest*latest*latest"])).toThrow(
         "Invalid version",
     );
-    expect(() => options("--versions", "latest")).toThrow("reader publication");
+    expect(() => options("--versions", "latest")).toThrow("Unknown option");
 });
 
 it.each([
     "editor",
     "reader",
-] as const)("expands the %s shortcut and forwards option overrides to run node --all", (product) => {
-    const shortcut = parseApplicationOptions(product, []);
-    expect(shortcut).toEqual(parseApplicationOptions(product, ["run", "node", "--all"]));
-    expect(shortcut).toMatchObject({
+] as const)("launches the %s CLI with an optional workspace", (product) => {
+    expect(parseApplicationOptions(product, [])).toMatchObject({
         product,
         action: "run",
-        runtime: "node",
-        project: "dooc.yaml",
+        project: undefined,
         port: 3000,
         client: true,
-        server: true,
-        mcp: true,
+        server: false,
+        mcp: false,
+        serverWebMcp: false,
     });
-    const overrides = ["--port", "4100", "--project", "docs/team.dooc.yaml", "--no-mcp"];
-    const configured = parseApplicationOptions(product, overrides);
-    expect(configured).toEqual(
-        parseApplicationOptions(product, ["run", "node", "--all", ...overrides]),
-    );
-    expect(configured).toMatchObject({
+    expect(parseApplicationOptions(product, ["run", "."])).toMatchObject({
+        project: ".",
+        client: true,
+        server: true,
+        mcp: false,
+        serverWebMcp: product === "editor",
+    });
+    expect(
+        parseApplicationOptions(product, [
+            "docs/team.dooc.yaml",
+            "--port",
+            "4100",
+            "--only",
+            "client,server",
+        ]),
+    ).toMatchObject({
         project: "docs/team.dooc.yaml",
         port: 4100,
         origin: "http://localhost:4100",
@@ -91,38 +110,171 @@ it.each([
     expect(parseApplicationOptions(product, ["--help"])).toBeUndefined();
 });
 
-it("requires an explicit component and applies exclusions regardless of argument order", () => {
-    expect(() => options("run", "node")).toThrow("Select");
-    expect(() => options("run", "node", "--all", "--no-client", "--no-server", "--no-mcp")).toThrow(
-        "Select",
-    );
-    expect(options("run", "node", "--server")).toMatchObject({
+it("accepts comma-separated and repeated component selections", () => {
+    expect(options("--only", "server")).toMatchObject({
+        project: "dooc.yaml",
         client: false,
         server: true,
         mcp: false,
         port: 3000,
     });
-    for (const flags of [
-        ["--all", "--no-mcp"],
-        ["--no-mcp", "--all", "--mcp"],
-    ])
-        expect(options("run", "web", ...flags)).toMatchObject({
-            client: true,
-            server: true,
-            mcp: false,
-        });
-    expect(parseApplicationOptions("reader", ["--help"])).toBeUndefined();
+    expect(options("--only", "client,server")).toEqual(
+        options("--only", "server", "--only", "client"),
+    );
+    expect(options("--only", "web-mcp")).toMatchObject({
+        client: true,
+        server: false,
+        mcp: false,
+        browserMcp: true,
+        serverWebMcp: false,
+    });
+    expect(options("--only", "server,web-mcp")).toMatchObject({ serverWebMcp: true, mcp: false });
+    expect(options("--only", "web-mcp", "./guide")).toMatchObject({
+        project: "./guide",
+        serverWebMcp: true,
+        mcp: false,
+    });
+    expect(options("--only", "server,web-mcp", "--shared", "main").serverWebMcp).toBe(false);
+    expect(options("--only", "client")).toMatchObject({
+        client: true,
+        server: false,
+        mcp: false,
+        browserMcp: false,
+    });
+    expect(options("--shared", "main")).toMatchObject({
+        project: "dooc.yaml",
+        shared: "main",
+        client: true,
+        server: true,
+        mcp: false,
+    });
 });
 
-it.each(["stdio", "http"])("selects %s for Node MCP run and build", (transport) => {
-    for (const action of ["run", "build"])
-        expect(options(action, "node", "--mcp", "--mcp-transport", transport)).toMatchObject({
+it.each([
+    "editor",
+    "reader",
+] as const)("opens a local, cloned or remote workspace with %s", (product) => {
+    for (const path of [
+        "./handbook",
+        "docs/team.dooc.yaml",
+        "file:///docs/dooc.yaml",
+        "./run",
+        "node",
+    ])
+        expect(parseApplicationOptions(product, [path])?.project).toBe(path);
+    expect(
+        parseApplicationOptions(product, ["run", "--repo", "https://example.com/docs.git"])
+            ?.project,
+    ).toBe("dooc.yaml");
+    expect(
+        parseApplicationOptions(product, ["--repo", "https://example.com/docs.git", "handbook"]),
+    ).toMatchObject({ project: "handbook", repo: "https://example.com/docs.git" });
+    expect(
+        parseApplicationOptions(product, ["--workspace-url", "https://workspace.example"]),
+    ).toMatchObject({
+        client: true,
+        server: false,
+        mcp: false,
+        project: undefined,
+        workspaceUrl: "wss://workspace.example/",
+    });
+    expect(() =>
+        parseApplicationOptions(product, ["./docs", "--workspace-url", "ws://localhost:4000"]),
+    ).toThrow("Choose");
+});
+
+it("keeps presence independent of the selected workspace", () => {
+    const url = "wss://presence.example/presence";
+    expect(options("--collab-url", url)).toMatchObject({
+        project: undefined,
+        workspaceUrl: undefined,
+        collabUrl: url,
+    });
+    expect(
+        options("--workspace-url", "wss://workspace.example", "--collab-url", url),
+    ).toMatchObject({
+        project: undefined,
+        server: false,
+        workspaceUrl: "wss://workspace.example/",
+        collabUrl: url,
+    });
+});
+
+it.each([
+    "editor",
+    "reader",
+] as const)("rejects obsolete %s switches and runtime syntax", (product) => {
+    for (const flag of [
+        "--project",
+        "--all",
+        "--client",
+        "--server",
+        "--mcp",
+        "--no-client",
+        "--no-server",
+        "--no-mcp",
+        "--server-url",
+    ])
+        expect(() => parseApplicationOptions(product, [flag])).toThrow("Unknown option");
+    for (const folder of ["node", "web", "run", "build"]) {
+        expect(parseApplicationOptions(product, ["run", folder])?.project).toBe(folder);
+        expect(() => parseApplicationOptions(product, ["build", folder])).toThrow();
+    }
+    expect(parseApplicationOptions(product, ["run"])).toEqual(parseApplicationOptions(product, []));
+});
+
+it.each([
+    "editor",
+    "reader",
+] as const)("runs %s with parameters and no local workspace services", async (product) => {
+    const flags = ["--port", "4200", "--viewers", "minimum"];
+    const unbound = parseApplicationOptions(product, ["run", ...flags]);
+    if (!unbound) throw new Error("Expected application options");
+    expect(unbound).toEqual(parseApplicationOptions(product, flags, "launcher"));
+    expect(unbound.project).toBeUndefined();
+    expect(unbound.port).toBe(4200);
+    const withSource = parseApplicationOptions(product, ["dooc.yaml"], "launcher");
+    expect(withSource?.project).toBe("dooc.yaml");
+    unbound.port = 0;
+    const running = await runApplication(unbound);
+    try {
+        expect(clientAssets).toHaveBeenLastCalledWith(
+            undefined,
+            expect.objectContaining({
+                readOnly: product === "reader",
+                viewers: "minimum",
+            }),
+        );
+        const address = running.server.address();
+        if (!address || typeof address === "string") throw new Error("Missing address");
+        const origin = `http://127.0.0.1:${address.port}`;
+        expect((await fetch(origin, { redirect: "manual" })).status).toBe(200);
+        for (const path of ["/client", "/mcp", "/server"])
+            expect((await fetch(origin + path)).headers.get("content-type")).toContain("text/html");
+        expect((await fetch(`${origin}/mcp`, { method: "POST" })).status).toBe(405);
+        expect(running.mcpUrl).toBeUndefined();
+    } finally {
+        await running.close();
+    }
+    await expect(runApplication({ ...unbound, client: false })).rejects.toThrow("workspace folder");
+    const launcher = parseApplicationOptions(product, ["--mcp-port", "4100"], "launcher");
+    if (!launcher) throw new Error("Missing launcher options");
+    await expect(runApplication(launcher)).rejects.toThrow("workspace folder");
+});
+
+it.each([
+    "stdio",
+    "http",
+])("selects %s for native MCP through explicit and implicit run", (transport) => {
+    for (const prefix of [[], ["run"]])
+        expect(options(...prefix, "--mcp-transport", transport)).toMatchObject({
             client: false,
             server: false,
             mcp: true,
+            project: "dooc.yaml",
             mcpTransport: transport,
         });
-    expect(options("run", "node", "--all", "--mcp-transport", transport)).toMatchObject({
+    expect(options("--only", "client,server,mcp", "--mcp-transport", transport)).toMatchObject({
         client: true,
         server: true,
         mcpTransport: transport,
@@ -132,80 +284,83 @@ it.each(["stdio", "http"])("selects %s for Node MCP run and build", (transport) 
 it("ignores HTTP TLS defaults for stdio-only runs", () => {
     vi.stubEnv("DOOC_TLS_CERT", "/missing/cert.pem");
     vi.stubEnv("DOOC_TLS_KEY", "/missing/key.pem");
-    expect(options("run", "node", "--mcp", "--mcp-transport", "stdio")).not.toHaveProperty("tls");
+    expect(options("--mcp-transport", "stdio")).not.toHaveProperty("tls");
+});
+
+it("includes the presence address in standalone editors", async () => {
+    const url = "wss://presence.example/presence";
+    expect(options("--collab-url", "https://presence.example").collabUrl).toBe(url);
+    for (const flags of [[], ["--only", "client"]]) {
+        const out = join(fixture(), "editor");
+        await buildApplication(options("build", ...flags, "--out", out, "--collab-url", url));
+        expect(vi.mocked(clientAssets).mock.lastCall?.[0]).toBeUndefined();
+        expect(vi.mocked(clientAssets).mock.lastCall?.[1]).toMatchObject({ collabUrl: url });
+        expect(readdirSync(out)).toEqual(["index.html"]);
+    }
 });
 
 it.each([
-    ["--port", "0"],
-    ["--no-client", "--no-server", "--no-mcp"],
+    ["--only", ""],
+    ["--only", "client,unknown"],
+    ["--only", "server,"],
+    ["--only", "mcp", "--only", "other"],
     ["--out", "output"],
-    ["run", "local", "--all"],
-    ["run", "node", "--all", "extra"],
-    ["build", "web", "--mcp"],
-    ["run", "web", "--mcp", "--relay-url", "https://relay.example"],
-    ["run", "node", "--all", "--relay-url", "https://relay.example"],
-    ["build", "web", "--all", "--relay-url", "http://relay.example"],
-    ["build", "web", "--all", "--relay-url", "https://relay.example/mcp"],
-    ["build", "web", "--all", "--relay-url", "https://secret@relay.example"],
-    ["run", "web", "--server"],
-    ["run", "web", "--client", "--server-url", "ws://localhost:3001"],
-    ["run", "node", "--mcp", "--server-url", "ws://localhost:3001"],
-    ["run", "node", "--all", "--viewer-plugins", "./plugins.mjs"],
-    ["run", "node", "--mcp", "--mcp-transport", "invalid"],
-    ["run", "node", "--server", "--mcp-transport", "stdio"],
-    ["run", "node", "--all", "--no-mcp", "--mcp-transport", "http"],
-    ["build", "web", "--all", "--mcp-transport", "http"],
-    ["run", "web", "--all", "--mcp-transport", "stdio"],
-    ["run", "node", "--mcp", "--mcp-transport", "stdio", "--port", "4000"],
-    [
-        "run",
-        "node",
-        "--mcp",
-        "--mcp-transport",
-        "stdio",
-        "--client-origin",
-        "http://localhost:3000",
-    ],
-    [
-        "run",
-        "node",
-        "--mcp",
-        "--mcp-transport",
-        "stdio",
-        "--tls-cert",
-        "cert.pem",
-        "--tls-key",
-        "key.pem",
-    ],
-    ["build", "node", "--server", "--port", "4000"],
-    ["run", "node", "--client", "--out", "output"],
-    ["build", "node", "--server", "--repo", "https://example.com/docs.git"],
-    ["run", "web", "--all", "--tls-cert", "cert.pem", "--tls-key", "key.pem"],
-    ["run", "node", "--client", "--repo", "https://example.com/docs.git"],
-    ["run", "node", "--server", "--tls-cert", "cert.pem"],
-    ["run", "node", "--server", "--tls-key", "key.pem"],
-    ["run", "node", "--client", "--shared", "main"],
-    ["run", "node", "--server", "--shared", ""],
-    ["run", "node", "--all", "--shared", "main"],
-    ...["0", "65536", "1.5", "abc", "-1"].map((port) => ["run", "node", "--mcp", "--port", port]),
+    ["run", "--split"],
+    ["one", "two"],
+    ["build", "folder"],
+    ["--only", "server", "--collab-url", "https://presence.example"],
+    ["--collab-url", "ws://presence.example"],
+    ["--collab-url", "https://secret@presence.example"],
+    ["--collab-url", "https://presence.example/?token=test"],
+    ["--only", "mcp", "--relay-url", "https://relay.example"],
+    ["--only", "client", "--relay-url", "https://relay.example"],
+    ["build", "--relay-url", "http://relay.example"],
+    ["build", "--relay-url", "https://relay.example/mcp"],
+    ["build", "--relay-url", "https://secret@relay.example"],
+    ["--only", "client", "--client-origin", "https://workspace.example"],
+    ["build", "--only", "server", "--workspace-url", "ws://localhost:3001"],
+    ["--only", "mcp", "--workspace-url", "ws://localhost:3001"],
+    ["--viewer-plugins", "./plugins.mjs"],
+    ["--mcp-transport", "invalid"],
+    ["--mcp-port", "3000"],
+    ["--mcp-port", "65536"],
+    ["--only", "mcp", "--mcp-port", "4100"],
+    ["--mcp-port", "4100", "--mcp-transport", "stdio"],
+    ["build", "--mcp-port", "4100"],
+    ["--workspace-url", "https://workspace.example", "--mcp-transport", "stdio"],
+    ["--only", "client,server", "--mcp-transport", "http"],
+    ["--only", "client", "--reader-plugins", "./plugins.mjs"],
+    ["--mcp-transport", "stdio", "--port", "4000"],
+    ["--mcp-transport", "stdio", "--client-origin", "http://localhost:3000"],
+    ["--mcp-transport", "stdio", "--tls-cert", "cert.pem", "--tls-key", "key.pem"],
+    ["build", "--port", "4000"],
+    ["build", "--repo", "https://example.com/docs.git"],
+    ["build", "--tls-cert", "cert.pem", "--tls-key", "key.pem"],
+    ["--only", "server", "--tls-cert", "cert.pem"],
+    ["--only", "server", "--tls-key", "key.pem"],
+    ["--only", "client", "--shared", "main"],
+    ["--only", "server", "--shared", ""],
+    ["--only", "server,mcp", "--shared", "main"],
+    ["build", "--shared", "main"],
+    ...["0", "65536", "1.5", "abc", "-1"].map((port) => ["--port", port]),
 ])("rejects an invalid command before starting work: %j", (...args) => {
     expect(() => options(...args)).toThrow();
     expect(clientAssets).not.toHaveBeenCalled();
 });
 
-it("serves client, read-only workspace and MCP on one port with separate paths", async () => {
+it("opens the reader and its workspace at the root without serving native MCP", async () => {
     const project = fixture();
     vi.mocked(clientAssets).mockResolvedValueOnce(
         new Map([["index.html", Buffer.from("Static client")]]),
     );
-    const parsed = options("run", "node", "--all", "--project", project);
-    parsed.product = "reader";
+    const parsed = parseApplicationOptions("reader", [project]);
+    if (!parsed) throw new Error("Expected reader options");
     parsed.port = 0;
     const running = await runApplication(parsed);
     const address = running.server.address();
     if (!address || typeof address === "string") throw new Error("Missing address");
     const origin = `http://127.0.0.1:${address.port}`;
-    const socket = new WebSocket(`${origin.replace("http:", "ws:")}/server`, {
+    const socket = new WebSocket(`${origin.replace("http:", "ws:")}/`, {
         origin: parsed.origin,
     });
     try {
@@ -221,16 +376,12 @@ it("serves client, read-only workspace and MCP on one port with separate paths",
         });
         expect(await workspace.request("hello")).toMatchObject({ readOnly: true });
         await expect(workspace.request("files", { action: "upload" })).rejects.toThrow("read-only");
-        expect(await (await fetch(`${origin}/client/guide`)).text()).toBe("Static client");
+        for (const name of ["guide", "client", "server", "mcp"])
+            expect(await (await fetch(`${origin}/${name}`)).text()).toBe("Static client");
         const root = await fetch(origin, { redirect: "manual" });
-        expect(root.headers.get("location")).toBe("/client/");
-        for (const path of [
-            "/server",
-            "/api/workspace",
-            "/api/plugins",
-            "/guide",
-            "/client/api/save",
-        ])
+        expect(root.status).toBe(200);
+        expect(root.headers.get("location")).toBeNull();
+        for (const path of ["/api/workspace", "/api/plugins", "/api/save"])
             expect((await fetch(`${origin}${path}`)).status).toBe(404);
         expect(
             (await fetch(`${origin}/api/plugins`, { method: "POST", body: '{"action":"act"}' }))
@@ -244,13 +395,13 @@ it("serves client, read-only workspace and MCP on one port with separate paths",
             },
             body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
         });
-        expect(await ping.json()).toMatchObject({ result: {} });
-        expect(clientAssets).toHaveBeenCalledWith("ws://localhost:0/server", {
-            runtime: "node",
+        expect(ping.status).toBe(405);
+        expect(running.mcpUrl).toBeUndefined();
+        expect(clientAssets).toHaveBeenCalledWith("ws://localhost:3000/", {
+            versions: "latest",
             readOnly: true,
             client: true,
-            worker: false,
-            basePath: "/client",
+            worker: true,
         });
     } finally {
         await running.close();
@@ -268,23 +419,22 @@ it.each([
     writeFileSync(join(project, "guide.md"), "Committed document.\n");
     await git(project, ["init", "-b", "main"]);
     await git(project, ["add", "."]);
-    await git(project, [
-        "-c",
-        "user.name=Test",
-        "-c",
-        "user.email=test@example.com",
-        "-c",
-        "commit.gpgsign=false",
-        "commit",
-        "-m",
-        "Initial document",
-    ]);
+    await git(project, ["config", "user.name", "Test"]);
+    await git(project, ["config", "user.email", "test@example.com"]);
+    await git(project, ["config", "commit.gpgsign", "false"]);
+    await git(project, ["commit", "-m", "Initial document"]);
+    writeFileSync(join(project, "guide.md"), "Latest committed document.\n");
+    await git(project, ["commit", "-am", "Second document version"]);
     writeFileSync(join(project, "guide.md"), "Uncommitted development content.\n");
     vi.mocked(clientAssets).mockResolvedValueOnce(
         new Map([["index.html", Buffer.from("Development client")]]),
     );
     const ready = vi.spyOn(terminal, "ready");
-    const parsed = parseApplicationOptions(product, ["--project", project]);
+    const parsed = parseApplicationOptions(product, [
+        project,
+        "--only",
+        "client,server,mcp,web-mcp",
+    ]);
     if (!parsed) throw new Error("Missing options");
     parsed.port = 0;
     const running = await runApplication(parsed, true);
@@ -294,25 +444,16 @@ it.each([
         const address = running.server.address();
         if (!address || typeof address === "string") throw new Error("Missing address");
         const origin = `http://127.0.0.1:${address.port}`;
-        for (const path of ["/client", "/client/guide.pdf"])
+        for (const path of ["/", "/guide.pdf", "/client", "/server", "/mcp"])
             expect(
                 await (
                     await fetch(`${origin}${path}`, { headers: { Accept: "text/html" } })
                 ).text(),
             ).toBe("Development client");
-        expect((await fetch(origin, { redirect: "manual" })).headers.get("location")).toBe(
-            "/client/",
-        );
-        for (const path of [
-            "/client/assets/missing.js",
-            "/editor/",
-            "/reader/",
-            "/guide",
-            "/server",
-        ])
+        expect((await fetch(origin, { redirect: "manual" })).status).toBe(200);
+        for (const path of ["/assets/missing.js", "/api/save"])
             expect((await fetch(`${origin}${path}`)).status).toBe(404);
-        const socketPath = readOnly ? "/client" : "/server";
-        const connection = new WebSocket(`${origin.replace("http:", "ws:")}${socketPath}`, {
+        const connection = new WebSocket(`${origin.replace("http:", "ws:")}/`, {
             origin: parsed.origin,
         });
         socket = connection;
@@ -326,7 +467,38 @@ it.each([
                 connection.on("message", (data) => handler(JSON.parse(data.toString()))),
             closed: (handler) => connection.on("close", handler),
         });
-        expect(await client.request("hello")).toMatchObject({ readOnly });
+        expect(await client.request("hello")).toMatchObject({
+            readOnly,
+            ops: expect.arrayContaining(["mcp"]),
+        });
+        const readGuide = { name: "read_file", args: { file: "guide.md" } };
+        expect(await client.request("mcp", readGuide)).toMatchObject({
+            content: "Uncommitted development content.\n",
+        });
+        const writeInTab = {
+            name: "write_file",
+            args: { file: "in-tab.txt", content: "From WebMCP", base: null },
+        };
+        if (readOnly) {
+            await expect(client.request("mcp", writeInTab)).rejects.toThrow("read-only");
+            expect(existsSync(join(project, "in-tab.txt"))).toBe(false);
+        } else {
+            await expect(client.request("mcp", { name: "build" })).rejects.toThrow("Unknown tool");
+            await client.request("mcp", writeInTab);
+            expect(readFileSync(join(project, "in-tab.txt"), "utf8")).toBe("From WebMCP");
+            const historical = await client.request<{ id: string }>("versions", {
+                action: "open",
+                version: "0.0.0",
+            });
+            expect(
+                await client.request("mcp", { ...readGuide, workspace: historical.id }),
+            ).toMatchObject({
+                content: "Committed document.\n",
+            });
+            await expect(
+                client.request("mcp", { ...writeInTab, workspace: historical.id }),
+            ).rejects.toThrow("read-only");
+        }
         const request = { method: "GET", url: "/", headers: {}, body: "" };
         const response = await client.request<{ body: string }>("http", request);
         expect(response.body.includes('src="/assets/edit.js"')).toBe(!readOnly);
@@ -363,8 +535,12 @@ it.each([
         expect((await client.request<{ body: string }>("http", request)).body).toContain(
             "Updated development content.",
         );
+        const { mcpUrl } = running;
+        if (!mcpUrl) throw new Error("Missing native MCP URL");
+        expect(new URL(mcpUrl).port).not.toBe(String(address.port));
+        expect((await fetch(`${origin}/mcp`, { method: "POST" })).status).toBe(405);
         const rpc = async (method: string, params: Record<string, unknown> = {}) => {
-            const response = await fetch(`${origin}/mcp`, {
+            const response = await fetch(mcpUrl, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -414,13 +590,12 @@ it.each([
             );
         }
         expect(clientAssets).toHaveBeenCalledWith(
-            `ws://localhost:0${socketPath}`,
-            expect.objectContaining({ readOnly, basePath: "/client", worker: false }),
+            "ws://localhost:3000/",
+            expect.objectContaining({ readOnly, worker: true, mcp: true }),
         );
         expect(ready).toHaveBeenCalledWith(product, {
-            Client: `http://localhost:${address.port}/client/`,
-            MCP: `http://localhost:${address.port}/mcp`,
-            ...(readOnly ? {} : { Server: `ws://localhost:${address.port}/server` }),
+            Client: `http://localhost:${address.port}/`,
+            MCP: mcpUrl,
         });
     } finally {
         await running.close();
@@ -430,7 +605,7 @@ it.each([
     expect(running.server.listening).toBe(false);
 }, 20_000);
 
-it("releases its workspace service when the shared port is occupied", async () => {
+it("releases its workspace service when the application port is occupied", async () => {
     const project = fixture();
     const occupied = createServer();
     await new Promise<void>((resolve, reject) => {
@@ -442,16 +617,7 @@ it("releases its workspace service when the shared port is occupied", async () =
     try {
         await expect(
             runApplication(
-                options(
-                    "run",
-                    "node",
-                    "--server",
-                    "--mcp",
-                    "--port",
-                    String(address.port),
-                    "--project",
-                    project,
-                ),
+                options("--only", "server,mcp", "--port", String(address.port), project),
             ),
         ).rejects.toThrow("EADDRINUSE");
         expect(occupied.listening).toBe(true);
@@ -460,17 +626,49 @@ it("releases its workspace service when the shared port is occupied", async () =
     }
 });
 
-it("runs a web Worker through static assets without reading a Node project", async () => {
-    const parsed = options("run", "web", "--all", "--no-mcp", "--project", "/missing/project");
+it("releases the UI port when MCP cannot bind, then retries both fixed ports", async () => {
+    const project = fixture();
+    const occupied = createServer();
+    await new Promise<void>((resolve, reject) =>
+        occupied.once("error", reject).listen(0, "127.0.0.1", resolve),
+    );
+    const address = occupied.address();
+    if (!address || typeof address === "string") throw new Error("Missing MCP port");
+    const ui = await runApplication({ ...options(project), port: 0 });
+    const uiPort = ui.server.address();
+    await ui.close();
+    if (!uiPort || typeof uiPort === "string") throw new Error("Missing UI port");
+    const parsed = options(
+        project,
+        "--port",
+        String(uiPort.port),
+        "--mcp-port",
+        String(address.port),
+    );
+    try {
+        await expect(runApplication(parsed)).rejects.toThrow("EADDRINUSE");
+    } finally {
+        await new Promise<void>((resolve) => occupied.close(() => resolve()));
+    }
+    const running = await runApplication(parsed);
+    try {
+        expect(running.mcpUrl).toBe(`http://localhost:${address.port}/mcp`);
+        expect(running.server.address()).toMatchObject({ port: uiPort.port });
+    } finally {
+        await running.close();
+    }
+    await expect(fetch(`http://localhost:${address.port}/mcp`)).rejects.toThrow();
+});
+
+it("serves the client and its Worker without a local project", async () => {
+    const parsed = options("--only", "client");
     parsed.port = 0;
     const running = await runApplication(parsed);
     try {
         expect(clientAssets).toHaveBeenCalledWith(undefined, {
-            runtime: "web",
             readOnly: false,
             client: true,
             worker: true,
-            basePath: "",
         });
     } finally {
         await running.close();
@@ -493,15 +691,7 @@ it.each([false, true])("closes stdio and selected HTTP components (server=%s)", 
                 );
             }),
     );
-    const parsed = options(
-        "run",
-        "node",
-        "--mcp",
-        "--mcp-transport",
-        "stdio",
-        "--project",
-        project,
-    );
+    const parsed = options("--mcp-transport", "stdio", project);
     parsed.server = server;
     parsed.port = 0;
     const running = await runApplication(parsed);
@@ -526,96 +716,168 @@ it.each([false, true])("closes stdio and selected HTTP components (server=%s)", 
     expect(running.server.listening).toBe(false);
 });
 
-it("builds a Node launcher with pinned dependencies and preserves existing output", async () => {
+it.each([
+    "editor",
+    "reader",
+] as const)("writes a standalone %s without a project or sidecars", async (product) => {
+    const parsed = parseApplicationOptions(product, ["build"]);
+    if (!parsed) throw new Error("Expected build options");
+    expect(parsed.out).toBe(join(process.cwd(), `dooc-${product}.html`));
+    expect(parsed.project).toBeUndefined();
     const root = fixture();
-    const out = join(root, "output");
-    mkdirSync(out);
-    const parsed = options("build", "node", "--server", "--mcp", "--out", out);
-    await buildApplication(parsed);
-    expect(readdirSync(out).sort()).toEqual(["package.json", "start.mjs"]);
-    expect(JSON.parse(readFileSync(join(out, "package.json"), "utf8"))).toMatchObject({
-        type: "module",
-        dependencies: { "@dooc-dev/dooc": packageVersion },
-        scripts: { start: "node start.mjs" },
-    });
-    expect(readFileSync(join(out, "start.mjs"), "utf8")).toContain(
-        '["run","node","--server","--mcp"]',
+    const out = join(root, "application.html");
+    await buildApplication({ ...parsed, out });
+    expect(clientAssets).toHaveBeenLastCalledWith(
+        undefined,
+        expect.objectContaining({
+            readOnly: product === "reader",
+            worker: true,
+        }),
     );
-    writeFileSync(join(out, "user.txt"), "Keep this");
-    await expect(buildApplication(parsed)).rejects.toThrow("existing files were kept");
-    expect(readFileSync(join(out, "user.txt"), "utf8")).toBe("Keep this");
+    expect(readdirSync(root).sort()).toEqual(["application.html", "dooc.yaml"]);
+    expect(readFileSync(out, "utf8")).toContain('id="dooc-application"');
+    writeFileSync(out, "Existing file");
+    await expect(buildApplication({ ...parsed, out })).rejects.toThrow("already exists");
+    expect(readFileSync(out, "utf8")).toBe("Existing file");
 });
 
-it("builds selected web assets without a Node launcher or project directory", async () => {
-    const out = join(fixture(), "web");
-    vi.mocked(clientAssets).mockResolvedValueOnce(
-        new Map([["assets/workspace-worker.js", Buffer.from("worker")]]),
-    );
-    await buildApplication(options("build", "web", "--server", "--out", out));
-    expect(clientAssets).toHaveBeenCalledWith(undefined, {
-        runtime: "web",
-        readOnly: false,
-        client: false,
-        worker: true,
-        basePath: "",
-    });
-    expect(readFileSync(join(out, "assets/workspace-worker.js"), "utf8")).toBe("worker");
-    expect(existsSync(join(out, "package.json"))).toBe(false);
+it("rejects native services and project inputs in HTML builds", () => {
+    const out = join(fixture(), "site");
+    for (const flags of [
+        ["dooc.yaml"],
+        ["--only", "server"],
+        ["--only", "mcp"],
+        ["--only", "web-mcp,server"],
+        ["--mcp-transport", "stdio"],
+        ["--reader-plugins", "./plugins.mjs"],
+    ])
+        expect(() => options("build", ...flags, "--out", out)).toThrow();
+    expect(existsSync(out)).toBe(false);
 });
 
-it("preserves MCP transport in a standalone Node launcher", async () => {
-    const out = join(fixture(), "stdio");
+it.each([
+    "editor",
+    "reader",
+] as const)("writes a split %s with cacheable assets and preserves existing files", async (product) => {
+    const root = fixture();
+    const directory = join(root, "public", product);
+    const parse = (...flags: string[]) =>
+        parseApplicationOptions(product, ["build", "--split", ...flags]);
+    expect(parse()?.out).toBe(join(process.cwd(), `dooc-${product}`, "index.html"));
+    expect(() => parse("--out", join(root, "app.html"))).toThrow("--out <directory>");
+    expect(() => parse("--out", join(root, "dooc.yaml"))).toThrow("--out <directory>");
+    if (product === "editor") {
+        mkdirSync(directory, { recursive: true });
+        writeFileSync(join(directory, "keep.txt"), "Existing site file");
+    }
+    const options = parse("--out", directory);
+    if (!options) throw new Error("Expected split build options");
+    await buildApplication(options);
+    const shell = readFileSync(join(directory, "index.html"), "utf8");
+    const [release] = readdirSync(join(directory, "dooc-assets"));
+    expect(release).toMatch(/^[a-f0-9]{64}$/);
+    const assets = `dooc-assets/${release}/assets`;
+    expect(shell).toContain(`src="./${assets}/client.js"`);
+    expect(shell).not.toContain('id="dooc-application"');
+    expect(readFileSync(join(directory, assets, "client.js"), "utf8")).toBe("Client");
+    expect(readFileSync(join(directory, assets, "workspace-worker.js"), "utf8")).toBe("Worker");
+    await expect(buildApplication(options)).rejects.toThrow("already exists");
+    if (product === "editor")
+        expect(readFileSync(join(directory, "keep.txt"), "utf8")).toBe("Existing site file");
+    expect(readdirSync(root).sort()).toEqual(["dooc.yaml", "public"]);
+});
+
+it("gives identical application assets stable CDN URLs and changes them with the content", async () => {
+    const files = await clientAssets();
+    const first = splitApplication(files, "reader");
+    const reordered = splitApplication(new Map([...files].reverse()), "reader");
+    expect(reordered.data).toBe(first.data);
+    expect(reordered.files).toEqual(first.files);
+    files.set("assets/workspace-worker.js", Buffer.from("Updated worker"));
+    const updated = splitApplication(files, "reader");
+    expect(updated.data).not.toBe(first.data);
+    for (const name of first.files.keys()) expect(updated.files.has(name)).toBe(false);
+});
+
+it("builds a static client pointing to an explicit workspace", async () => {
+    const out = join(fixture(), "site");
     await buildApplication(
-        options("build", "node", "--mcp", "--mcp-transport", "stdio", "--out", out),
+        options("build", "--workspace-url", "https://workspace.example", "--out", out),
     );
-    expect(readFileSync(join(out, "start.mjs"), "utf8")).toContain(
-        '["run","node","--mcp","--mcp-transport","stdio"]',
+    expect(clientAssets).toHaveBeenLastCalledWith(
+        "wss://workspace.example/",
+        expect.objectContaining({
+            worker: true,
+            client: true,
+        }),
     );
+    expect(existsSync(join(out, "start.mjs"))).toBe(false);
+});
+it("embeds browser MCP with an optional relay", async () => {
+    for (const flags of [[], ["--only", "web-mcp"]]) {
+        const out = join(fixture(), "editor");
+        const parsed = options(
+            "build",
+            ...flags,
+            "--relay-url",
+            "https://relay.example/",
+            "--out",
+            out,
+        );
+        await buildApplication(parsed);
+        expect(clientAssets).toHaveBeenLastCalledWith(
+            undefined,
+            expect.objectContaining({
+                client: true,
+                worker: true,
+                relayUrl: "https://relay.example",
+                mcp: true,
+            }),
+        );
+        expect(readdirSync(out)).toEqual(["index.html"]);
+    }
 });
 
-it("builds browser MCP with a Worker, client and optional public relay configuration", async () => {
-    const out = join(fixture(), "web-mcp");
-    const parsed = options(
-        "build",
-        "web",
-        "--all",
-        "--relay-url",
-        "https://relay.example/",
-        "--out",
-        out,
-    );
-    expect(parsed.relayUrl).toBe("https://relay.example");
-    await buildApplication(parsed);
-    expect(clientAssets).toHaveBeenCalledWith(undefined, {
-        runtime: "web",
-        readOnly: false,
-        client: true,
-        worker: true,
-        basePath: "",
-        relayUrl: "https://relay.example",
-        mcp: true,
-    });
-    expect(existsSync(join(out, "package.json"))).toBe(false);
-});
-
-it("supports Desktop connections without a hosted relay", () => {
-    expect(options("build", "web", "--all")).toMatchObject({ mcp: true, relayUrl: undefined });
+it.each(["run", "build"])("selects browser and native MCP independently during %s", (action) => {
+    const args = [action];
+    expect(options(...args).browserMcp).toBe(true);
+    expect(parseApplicationOptions("reader", args)?.browserMcp).toBe(false);
+    for (const product of ["reader", "editor"] as const) {
+        for (const selection of action === "run" ? ["client", "client,server"] : ["client"])
+            expect(
+                parseApplicationOptions(product, [...args, "--only", selection])?.browserMcp,
+            ).toBe(false);
+        expect(parseApplicationOptions(product, [...args, "--only", "web-mcp"])).toMatchObject({
+            client: true,
+            server: false,
+            mcp: false,
+            browserMcp: true,
+        });
+        expect(
+            parseApplicationOptions(product, [...args, "--relay-url", "https://relay.example"])
+                ?.browserMcp,
+        ).toBe(true);
+        if (action === "run")
+            expect(
+                parseApplicationOptions(product, [...args, "--mcp-transport", "stdio"]),
+            ).toMatchObject({ client: false, server: false, mcp: true, browserMcp: false });
+    }
 });
 
 it("preserves explicit TLS and plugin settings over their environment defaults", () => {
     vi.stubEnv("DOOC_TLS_CERT", "/default/cert.pem");
     vi.stubEnv("DOOC_TLS_KEY", "/default/key.pem");
     vi.stubEnv("DOOC_READER_PLUGINS", "./default.mjs");
-    expect(options("run", "node", "--all")).toMatchObject({
+    expect(options(".")).toMatchObject({
         tls: { cert: "/default/cert.pem", key: "/default/key.pem" },
         origin: "https://localhost:3000",
         pluginModule: "./default.mjs",
     });
+    expect(options("run").pluginModule).toBeUndefined();
     expect(
         options(
-            "run",
-            "node",
-            "--server",
+            "--only",
+            "server",
             "--tls-cert",
             "/chosen/cert.pem",
             "--tls-key",
@@ -630,10 +892,8 @@ it("preserves explicit TLS and plugin settings over their environment defaults",
         pluginModule: "./chosen.mjs",
         shared: "main",
     });
-    expect(options("build", "web", "--all")).not.toHaveProperty("tls");
-    expect(() =>
-        parseApplicationOptions("reader", ["run", "node", "--all", "--shared", "main"]),
-    ).toThrow("editor server");
+    expect(options("build")).not.toHaveProperty("tls");
+    expect(() => parseApplicationOptions("reader", ["--shared", "main"])).toThrow("Unknown option");
 });
 
 it.each(["folder", "manifest", "file URL"])("opens a local %s without cloning", async (kind) => {
@@ -642,7 +902,7 @@ it.each(["folder", "manifest", "file URL"])("opens a local %s without cloning", 
     writeFileSync(manifest, "docs: []\n");
     const source =
         kind === "folder" ? root : kind === "manifest" ? manifest : pathToFileURL(manifest).href;
-    const parsed = options("run", "node", "--server", "--project", source);
+    const parsed = options("--only", "server", source);
     parsed.port = 0;
     const running = await runApplication(parsed);
     try {
@@ -671,10 +931,8 @@ it.each([
     vi.stubEnv("GIT_CONFIG_VALUE_0", "/caller");
     vi.stubEnv("DOOC_REMOTE_WORKSPACE", "0");
     const parsed = options(
-        "run",
-        "node",
-        "--server",
-        "--project",
+        "--only",
+        "server",
         "docs",
         "--repo",
         "https://example.com/repository.git",
@@ -704,12 +962,12 @@ it("rejects invalid local projects and failed clones before listening", async ()
         "https://example.com/repo.git",
         "file:///tmp/docs?query=1",
     ]) {
-        const parsed = options("run", "node", "--server", "--project", project);
+        const parsed = options("--only", "server", project);
         parsed.port = 0;
         await expect(runApplication(parsed)).rejects.toThrow();
     }
     vi.mocked(prepareGitWorkspace).mockRejectedValueOnce(new Error("Git unavailable"));
-    const parsed = options("run", "node", "--server", "--repo", "https://example.com/repo.git");
+    const parsed = options("--only", "server", "--repo", "https://example.com/repo.git");
     parsed.port = 0;
     await expect(runApplication(parsed)).rejects.toThrow("Git unavailable");
 });

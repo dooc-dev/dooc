@@ -77,14 +77,8 @@ describe("source-based CLI", () => {
     it.each(["editor", "reader"])("dispatches %s component commands", async (product) => {
         const applicationCommand = vi.fn();
         vi.doMock("./application.js", () => ({ applicationCommand }));
-        await cli(product, "run", "node", "--all", "--port", "4000").run();
-        expect(applicationCommand).toHaveBeenCalledWith(product, [
-            "run",
-            "node",
-            "--all",
-            "--port",
-            "4000",
-        ]);
+        await cli(product, "./docs", "--port", "4000").run();
+        expect(applicationCommand).toHaveBeenCalledWith(product, ["./docs", "--port", "4000"]);
     });
     it("dispatches self update", async () => {
         const selfUpdate = vi.fn();
@@ -146,7 +140,6 @@ describe("source-based CLI", () => {
     });
 
     it.each([
-        [],
         ["unknown"],
         ["update", "extra"],
         ["docs", "other/dooc.yaml"],
@@ -166,10 +159,16 @@ describe("source-based CLI", () => {
         await result.run();
         expect(result.stdout).toHaveBeenCalledWith(expect.stringContaining("usage: dooc self"));
         const help = result.stdout.mock.calls[0]?.[0] as string;
-        expect(help).toContain("download documentation from GitHub");
-        expect(help).toContain("local read-only reader");
-        expect(help).toContain("requires a network connection");
-        expect(help).not.toMatch(/bundled|offline/);
+        if (args[0] === "docs") {
+            expect(help).toContain("requires a network connection");
+            expect(help).toContain("local read-only reader");
+        } else if (args[0] === "update") {
+            expect(help).toContain("Homebrew");
+            expect(help).not.toContain("GitHub");
+        } else {
+            expect(help).toMatch(/^ {2}update +Update/m);
+            expect(help).toMatch(/^ {2}docs +Download/m);
+        }
         expect(result.exit).not.toHaveBeenCalled();
     });
 
@@ -198,7 +197,7 @@ describe("source-based CLI", () => {
             errors: [],
         });
         expect(result.stdout).toHaveBeenCalledWith(
-            expect.stringContaining("Run dooc editor to add your first document."),
+            expect.stringContaining("Run dooc editor run . to add your first document."),
         );
         const { createDocOps } = await import("../../engine/src/compiler/ops.js");
         expect(createDocOps(root).addFile("guide.md", "Guide")).not.toHaveProperty("error");
@@ -229,7 +228,7 @@ describe("source-based CLI", () => {
             });
             expect(result.stdout).toHaveBeenCalledWith(
                 expect.stringContaining(
-                    `Run dooc editor --project '${file}' to add your first document.`,
+                    `Run dooc editor run '${file}' to add your first document.`,
                 ),
             );
         }
@@ -293,16 +292,7 @@ describe("source-based CLI", () => {
         );
         const startMcp = vi.fn().mockResolvedValue(undefined);
         vi.doMock("./mcp.js", () => ({ startMcp }));
-        const args = [
-            "editor",
-            "run",
-            "node",
-            "--mcp",
-            "--mcp-transport",
-            "stdio",
-            "--project",
-            join(root, "dooc.yaml"),
-        ];
+        const args = ["editor", "--mcp-transport", "stdio", join(root, "dooc.yaml")];
         await cli(...args, "--reader-plugins", module).run();
         expect(startMcp).toHaveBeenCalledWith(
             root,
@@ -380,6 +370,16 @@ describe("source-based CLI", () => {
         expect(startServer).not.toHaveBeenCalled();
     });
 
+    it.each(["self", "plugin", "font"])("lists subcommands for bare %s", async (command) => {
+        const direct = cli(command);
+        await direct.run();
+        const text = direct.stdout.mock.lastCall?.[0];
+        expect(text).toContain(`usage: dooc ${command} <subcommand>`);
+        const named = cli("help", command);
+        await named.run();
+        expect(named.stdout.mock.lastCall?.[0]).toBe(text);
+    });
+
     it.each([
         [[], "usage: dooc plugin"],
         [["../example.zip"], "Choose a plugin ZIP file"],
@@ -432,30 +432,82 @@ describe("source-based CLI", () => {
         const result = cli(...args);
         await result.run();
         const help = result.stdout.mock.calls[0]?.[0];
-        expect(help).toContain("init");
-        expect(help).toContain("editor <build|run> <node|web>");
-        expect(help).toContain("reader <build|run> <node|web>");
-        expect(help).toContain("alias for editor run node --all");
-        expect(help).toContain("alias for reader run node --all");
-        expect(help).toContain("--mcp-transport stdio|http");
-        expect(help).toContain("\n  relay ");
-        expect(help).not.toMatch(/(?:^|\n)\s+mcp\b/);
-        expect(help).not.toMatch(/(?:^|\n)\s+(?:preview|code-language|doc ls|figure ls)\b/);
-        expect(help).not.toMatch(/[│├└─]/);
-        expect(help).toContain("\n  build [dooc.yaml] [out-dir]");
-        expect(help).toContain("\n  zip [dooc.yaml] [out-dir]");
-        expect(help).toContain("<project>/build/index.html");
-        expect(help).toContain("<project>/dist/bundle.zip");
-        expect(help).toMatch(/\n {2}plugin[^\n]*\n {5}pack <built-dir> \[zip\]/);
-        expect(help).toMatch(/\n {2}font[^\n]*\n {5}add <file> \[dooc.yaml\]/);
-        expect(help).toContain("\n     --reader-plugins <module>");
-        expect(help).toContain("\n     --source-url <url>");
-        expect(help).toContain("--url_preview network|embed");
-        expect(help).toContain("--mode static|live");
-        expect(help).not.toMatch(/\n {2}export\b/);
-        expect(help).not.toMatch(/export json|json-schema/);
+        expect(help).toMatch(/^usage: dooc <command> \[options\]/);
+        expect(help).toMatch(/^ {2}--version, -v +Print/m);
+        for (const product of ["editor", "reader"]) {
+            const section = help
+                .split(new RegExp(`\\n${product} +Build or run`))[1]
+                ?.split(/\n\n\S/)[0];
+            expect(section).toMatch(/^ {4}--repo <git-url> +Open/m);
+            expect(section).toMatch(/^ {4}--only <components> +Select/m);
+            expect(section).toMatch(/^ {2}run \[folder\|manifest\]/m);
+            expect(section).toMatch(/^ {2}build +Build the (editor|reader) as portable HTML/m);
+            expect(section).toMatch(/^ {4}--out <file\|directory> +Write/m);
+            expect(section).not.toMatch(/--(?:project|all|no-mcp)\b/);
+        }
+        expect(help).toMatch(/^ {2}embed \[dooc.yaml\] \[out-dir\] +Export/m);
+        expect(help).not.toMatch(/^(?:build|zip) /m);
+        expect(help).toMatch(/^ {4}--url-preview network\|embed +Keep/m);
+        expect(help).toMatch(/^plugin +Manage[^\n]*\n {2}pack <built-dir> \[zip\] +Package/m);
+        expect(help).toMatch(/^font +Manage[^\n]*\n {2}add <file> \[dooc.yaml\] +Register/m);
+        expect(help).toMatch(/^editor-collab-server +Relay/m);
+        expect(help).toMatch(/^relay +Connect/m);
+        expect(help).not.toMatch(/[│├└─]|--auth\b|--url_preview/);
         expect(result.stderr).not.toHaveBeenCalled();
         expect(result.exit).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        "reader",
+        "editor",
+        "editor-collab-server",
+    ])("shows product help for dooc help %s", async (command) => {
+        const result = cli("help", command);
+        await result.run();
+        const help = String(result.stdout.mock.calls[0]?.[0]);
+        expect(help).toContain(`usage: dooc ${command}`);
+        if (command === "editor-collab-server") expect(help).toContain("DOOC_EDITOR_COLLAB_TOKEN");
+        else {
+            expect(help).toContain("--workspace-url");
+            expect(help.includes("--collab-url")).toBe(command === "editor");
+        }
+        expect(result.exit).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["editor", "build"],
+        ["reader", "build"],
+        ["editor", "run"],
+        ["reader", "run"],
+        ["reader", "embed"],
+        ["plugin", "pack"],
+        ["font", "add"],
+        ["self", "docs"],
+    ])("shows the same scoped help for %s %s through both entry points", async (...topic) => {
+        const root = mkdtempSync(join(tmpdir(), "dooc-cli-help-topic-"));
+        roots.push(root);
+        const named = cli("help", ...topic);
+        await named.run();
+        const text = named.stdout.mock.lastCall?.[0];
+        expect(text).toContain(`usage: dooc ${topic.join(" ")}`);
+        for (const flag of ["--help", "-h"]) {
+            const direct = cli(...topic, flag);
+            await direct.run();
+            expect(direct.stdout.mock.lastCall?.[0]).toBe(text);
+        }
+        if (topic[1] === "build") {
+            expect(text).toContain("--out <file|directory>");
+            expect(text).toContain("--split");
+            expect(text).not.toMatch(/--port|--repo|--shared|--tls-/);
+        }
+        expect(readdirSync(root)).toEqual([]);
+    });
+
+    it("reports an unknown nested help topic", async () => {
+        const result = cli("help", "editor", "publish");
+        await expect(result.run()).rejects.toThrow("CLI exit");
+        expect(result.stderr).toHaveBeenCalledWith("Unknown help topic: dooc editor publish");
+        expect(result.stdout).not.toHaveBeenCalled();
     });
 
     it.each([true, false])("sets the runtime environment for prebuilt=%s", async (prebuilt) => {
@@ -484,8 +536,8 @@ describe("source-based CLI", () => {
     });
 
     it.each([
-        ["build", "usage: dooc build [dooc.yaml] [out-dir] [options]"],
-        ["zip", "usage: dooc zip [dooc.yaml] [out-dir] [options]"],
+        ["build", "usage: dooc reader embed [dooc.yaml] [out-dir] [options]"],
+        ["zip", "usage: dooc reader embed [dooc.yaml] [out-dir] [options]"],
     ])("shows %s --help without a workspace or output", async (command, usage) => {
         const root = mkdtempSync(join(tmpdir(), "dooc-cli-build-help-"));
         roots.push(root);
@@ -500,10 +552,10 @@ describe("source-based CLI", () => {
     });
 
     it.each([
-        [["export"], "dooc export was removed. Use dooc zip"],
-        [["build", "html"], "dooc build no longer takes a format"],
-        [["build", "zip"], "dooc build zip was replaced by dooc zip"],
-        [["build", "github"], "GitHub output was removed"],
+        [["export"], "dooc export was removed. Use dooc reader embed --format zip"],
+        [["build", "html"], "Use dooc reader embed"],
+        [["build", "zip"], "Use dooc reader embed"],
+        [["build", "github"], "Use dooc reader embed"],
     ])("points the removed command %j to its replacement", async (args, message) => {
         const result = cli(...args);
         await expect(result.run()).rejects.toThrow("CLI exit");
@@ -597,21 +649,26 @@ describe("source-based CLI", () => {
         const manifest = join(root, "dooc.yaml");
         writeFileSync(manifest, "docs: []\n");
         for (const args of [
+            ["reader", "embed", manifest, "--format", "pdf"],
+            ["reader", "embed", manifest, "--format", "zip", "--split"],
+            ["reader", "embed", manifest, "--format", "zip", "--mode", "static"],
             ["build", "pdf"],
             ["build", manifest, "--lang", "eng"],
             ["build", manifest, "--html", "static"],
             ["build", manifest, "--mode", "embed"],
-            ["build", manifest, "--mode", "static", "--url_preview", "network"],
+            ["build", manifest, "--mode", "live", "--auth", "external"],
+            ["build", manifest, "--url_preview", "network"],
+            ["build", manifest, "--mode", "static", "--url-preview", "network"],
             ["build", manifest, "--download", "invalid"],
             ["build", manifest, "--download"],
             ["build", manifest, "--easy-download"],
-            ["build", manifest, "--url_preview", "static"],
+            ["build", manifest, "--url-preview", "static"],
             ["build", manifest, "--target", "pages"],
             ["zip", manifest, "--zip", "embed"],
             ["zip", manifest, "--mode", "static"],
             ["zip", manifest, "--download", "easy"],
             ["zip", manifest, "--reader-plugins", "./plugins.mjs"],
-            ["zip", manifest, "--url_preview", "reference"],
+            ["zip", manifest, "--url-preview", "reference"],
             ["zip", manifest, "--target", "github"],
             ["build", manifest, "--target", "github"],
             ["build", manifest, "--resources", "reference"],
@@ -631,7 +688,8 @@ describe("source-based CLI", () => {
         const buildBundle = vi.fn().mockResolvedValue({ data: "Entry", docs: 1, files, bytes: 9 });
         vi.doMock("./build.js", () => ({ buildBundle }));
         const result = cli(
-            "build",
+            "reader",
+            "embed",
             join(root, "dooc.yaml"),
             "--split",
             "--compress",
@@ -657,10 +715,23 @@ describe("source-based CLI", () => {
     });
 
     it.each([
+        ["embed", [], "build/index.html", { format: "html", urlPreview: "network" }],
+        [
+            "embed",
+            ["--format", "html"],
+            "build/index.html",
+            { format: "html", urlPreview: "network" },
+        ],
+        [
+            "embed",
+            ["--format", "zip", "--url-preview=embed"],
+            "bundle.zip",
+            { format: "zip", urlPreview: "embed" },
+        ],
         ["build", [], "build/index.html", { format: "html", urlPreview: "network" }],
         [
             "build",
-            ["--url_preview", "embed"],
+            ["--url-preview", "embed"],
             "index.html",
             { format: "html", urlPreview: "embed" },
         ],
@@ -670,7 +741,7 @@ describe("source-based CLI", () => {
             "build/index.html",
             { format: "html", mode: "static", urlPreview: "embed" },
         ],
-        ["zip", ["--url_preview=embed"], "bundle.zip", { format: "zip", urlPreview: "embed" }],
+        ["zip", ["--url-preview=embed"], "bundle.zip", { format: "zip", urlPreview: "embed" }],
     ] as const)("writes only its own artifact for %s %j", async (command, options, file, expected) => {
         const root = mkdtempSync(join(tmpdir(), "dooc-cli-build-"));
         roots.push(root);
@@ -682,7 +753,12 @@ describe("source-based CLI", () => {
         writeFileSync(other, "Keep existing file");
         const buildBundle = vi.fn().mockResolvedValue({ data: "Built artifact", docs: 1 });
         vi.doMock("./build.js", () => ({ buildBundle }));
-        const result = cli(command, join(root, "dooc.yaml"), ...(custom ? [out] : []), ...options);
+        const result = cli(
+            ...(command === "embed" ? ["reader", "embed"] : [command]),
+            join(root, "dooc.yaml"),
+            ...(custom ? [out] : []),
+            ...options,
+        );
         await result.run();
         expect(buildBundle).toHaveBeenCalledWith(root, expected);
         expect(readFileSync(join(out, basename(file)), "utf8")).toBe("Built artifact");
@@ -725,7 +801,7 @@ describe("source-based CLI", () => {
 
     it.each([
         ["build", [], "build/index.html"],
-        ["zip", ["--url_preview", "embed"], "dist/bundle.zip"],
+        ["zip", ["--url-preview", "embed"], "dist/bundle.zip"],
     ] as const)("preserves the existing artifact when %s validation fails", async (command, options, file) => {
         const root = mkdtempSync(join(tmpdir(), "dooc-cli-"));
         roots.push(root);

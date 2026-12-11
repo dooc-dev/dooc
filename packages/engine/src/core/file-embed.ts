@@ -1,9 +1,9 @@
 import { localFile } from "./files.js";
 import { formatReference, parseFormatQuery } from "./format-collections.js";
+import { libraryReference } from "./library-reference.js";
 import { isFigureFile, type PreviewSettings, resolvePreviewer } from "./previewers.js";
 import { parseSubformatQuery, type SubformatEmbedOptions } from "./subformats.js";
 import { parseFileReference } from "./textfile.js";
-import { tocReference } from "./toc-library.js";
 
 /** Local visual links share the same asset catalog as image embeds. */
 export const parseFigureLink = (source: string): { file: string; fragment: string } | undefined => {
@@ -26,7 +26,7 @@ export const parseFileEmbed = (
     tableMode?: "header";
     embed?: SubformatEmbedOptions;
     recursive?: boolean;
-    kind: "textfile" | "figure" | "html" | "external" | "toc";
+    kind: "textfile" | "figure" | "html" | "external" | "toc" | "link-graph";
 } => {
     if (/^https?:\/\//i.test(source)) {
         const url = new URL(source);
@@ -34,8 +34,11 @@ export const parseFileEmbed = (
             throw new Error("Embed URLs must not contain credentials");
         return { file: source, kind: "external" };
     }
-    const toc = tocReference(source);
-    if (toc) return { ...toc, kind: "toc" };
+    const library = libraryReference(source);
+    if (library) {
+        const { view, ...reference } = library;
+        return { ...reference, kind: view };
+    }
     const { query, ...ref } = parseFileReference(source, true);
     if (formatReference(ref.file) !== undefined) {
         if (ref.range) throw new Error("Format collections do not support line ranges");

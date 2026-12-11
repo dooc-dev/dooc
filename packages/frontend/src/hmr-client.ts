@@ -18,6 +18,8 @@ export const updateReaderPage = (next: Document): boolean => {
     const main = document.querySelector("main");
     const nextMain = next.querySelector("main");
     if (!main || !nextMain) return false;
+    document.dispatchEvent(new Event("docs:before-page-shown"));
+    main.dataset.readingPath = nextMain.dataset.readingPath ?? "";
     const owner = window as unknown as {
         __docsHmr?: Partial<HmrBridge>;
         __docsNavRestore?: () => void;

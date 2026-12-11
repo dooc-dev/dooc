@@ -2,6 +2,7 @@ import { Buffer } from "buffer/";
 import { fs } from "./browser-host.js";
 
 export type FileSnapshot = Map<string, Uint8Array>;
+export type WorkspaceDirectory = FileSystemDirectoryHandle | { kind: "indexeddb"; name: string };
 type Directory = FileSystemDirectoryHandle & {
     entries(): AsyncIterableIterator<[string, FileSystemHandle]>;
 };
@@ -10,9 +11,44 @@ const same = (left?: Uint8Array, right?: Uint8Array): boolean =>
         ? left === right
         : left.length === right.length && left.every((byte, i) => byte === right[i]);
 
-export const readDirectory = async (
-    directory: FileSystemDirectoryHandle,
-): Promise<FileSnapshot> => {
+async function indexedProject(
+    id: string,
+    update?: (files: FileSnapshot) => void,
+): Promise<FileSnapshot> {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open("dooc-workspaces", 1);
+        open.onupgradeneeded = () => open.result.createObjectStore("projects");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => resolve(open.result);
+    });
+    try {
+        return await new Promise<FileSnapshot>((resolve, reject) => {
+            const transaction = database.transaction("projects", update ? "readwrite" : "readonly");
+            const store = transaction.objectStore("projects");
+            const read = store.get(id);
+            let files: FileSnapshot;
+            let error: unknown;
+            read.onsuccess = () => {
+                files = read.result ?? new Map();
+                if (!update) return;
+                try {
+                    update(files);
+                    store.put(files, id);
+                } catch (cause) {
+                    error = cause;
+                    transaction.abort();
+                }
+            };
+            transaction.oncomplete = () => resolve(files);
+            transaction.onabort = () => reject(error ?? transaction.error);
+        });
+    } finally {
+        database.close();
+    }
+}
+
+export const readDirectory = async (directory: WorkspaceDirectory): Promise<FileSnapshot> => {
+    if (directory.kind === "indexeddb") return indexedProject(directory.name);
     const files: FileSnapshot = new Map();
     let size = 0;
     const visit = async (handle: Directory, prefix = "") => {
@@ -131,11 +167,28 @@ export const changedFiles = (before: FileSnapshot, after: FileSnapshot): string[
 
 /** Preflight every changed file and restore completed writes if a later write fails. */
 export const persistFiles = async (
-    root: FileSystemDirectoryHandle,
+    root: WorkspaceDirectory,
     before: FileSnapshot,
     after: FileSnapshot,
 ) => {
     const changed = changedFiles(before, after);
+    if (!changed.length) return;
+    if (root.kind === "indexeddb") {
+        await indexedProject(root.name, (files) => {
+            for (const path of changed) {
+                if (!same(files.get(path), before.get(path)))
+                    throw new Error(`File changed outside dooc: ${path}. Reload before saving.`);
+                const bytes = after.get(path);
+                if (bytes) files.set(path, bytes);
+                else files.delete(path);
+            }
+            let size = 0;
+            for (const bytes of files.values()) size += bytes.length;
+            if (size > 128 * 1024 * 1024)
+                throw new Error("Workspace exceeds the browser's 128 MiB working limit");
+        });
+        return;
+    }
     for (const path of changed)
         if (!same(await diskFile(root, path), before.get(path)))
             throw new Error(`File changed outside dooc: ${path}. Reload before saving.`);

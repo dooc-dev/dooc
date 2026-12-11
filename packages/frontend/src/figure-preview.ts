@@ -23,6 +23,11 @@ export function mountFigurePreviews(
             (window as Window & { __docsTranslate?: (key: string) => string }).__docsTranslate?.(
                 key,
             ) ?? key;
+        const retryContainer = document.activeElement === button ? host.parentElement : null;
+        if (retryContainer) {
+            if (retryContainer.tabIndex < 0) retryContainer.tabIndex = -1;
+            retryContainer.focus({ preventScroll: true });
+        }
         button.disabled = true;
         host.setAttribute("aria-busy", "true");
         status.textContent = translate("Loading");
@@ -35,14 +40,7 @@ export function mountFigurePreviews(
             if (!response.ok) throw new Error(translate("Preview unavailable"));
             const html = await response.text();
             if (!host.isConnected) return;
-            const focused = document.activeElement === button;
-            host.innerHTML = html;
-            host.classList.remove("figure-placeholder");
-            delete host.dataset.figurePreview;
-            if (focused) {
-                host.tabIndex = -1;
-                host.focus({ preventScroll: true });
-            }
+            host.outerHTML = html;
         } catch (error) {
             if (!host.isConnected) return;
             status.textContent = error instanceof Error ? error.message : String(error);
@@ -51,6 +49,8 @@ export function mountFigurePreviews(
         } finally {
             button.disabled = false;
             host.removeAttribute("aria-busy");
+            if (host.isConnected && retryContainer && document.activeElement === retryContainer)
+                button.focus({ preventScroll: true });
         }
     };
     document.addEventListener("click", (event) => {

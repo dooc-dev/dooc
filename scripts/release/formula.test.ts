@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { updateFormula, updateInstallExample } from "./formula.js";
+import { updateFormula } from "./formula.js";
 
 const formula = readFileSync(new URL("../../Formula/dooc.rb", import.meta.url), "utf8");
 const platforms = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"];
@@ -24,12 +24,4 @@ it("refuses a release that lacks an archive checksum", () => {
     expect(() => updateFormula(formula, "9.8.7", sums.split("\n").slice(1).join("\n"))).toThrow(
         "dooc-darwin-arm64.tar.gz",
     );
-});
-
-it("updates the pinned installer example", () => {
-    const page = readFileSync(
-        new URL("../../dooc-docs/contents/md/install.md", import.meta.url),
-        "utf8",
-    );
-    expect(updateInstallExample(page, "9.8.7")).toContain("DOOC_VERSION=9.8.7 DOOC_INSTALL_DIR");
 });

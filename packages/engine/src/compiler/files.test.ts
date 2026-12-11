@@ -639,6 +639,22 @@ it("attaches an existing Markdown file in place, including in a nested document 
     expect(existsSync(join(root, "files"))).toBe(false);
 });
 
+it("resolves a Markdown drop against its current sibling and rejects stale anchors and cycles", () => {
+    const root = fixture();
+    const ops = createDocOps(root);
+    writeFileSync(join(root, "examples/notes.md"), "Notes\n");
+    expect(ops.move("b", "a")).toEqual({ id: "b" });
+    expect(ops.dropFile("examples/notes.md", "Notes", "b", "before")).toEqual({ id: "notes" });
+    expect(readManifest(root).tree[0]?.children.map((node) => node.id)).toEqual(["notes", "b"]);
+    const before = readTextfile(root, "dooc.yaml");
+    expect(ops.dropFile("content/a.md", "A", "notes", "into")).toHaveProperty("status", 409);
+    expect(ops.dropFile("examples/notes.md", "Notes", "gone", "after")).toHaveProperty(
+        "status",
+        409,
+    );
+    expect(readTextfile(root, "dooc.yaml")).toBe(before);
+});
+
 it.each([
     false,
     true,

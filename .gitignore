@@ -2,6 +2,10 @@ node_modules/
 dist/
 build/
 !/scripts/build/
+dooc-editor/
+dooc-reader/
+dooc-editor.html
+dooc-reader.html
 dooc-editor-node/
 dooc-editor-web/
 dooc-reader-node/
@@ -43,6 +47,7 @@ coverage/
 playwright-report/
 test-results/
 # Local caches, temporary files and editor backups.
+.dooc-build-*/
 .cache/
 .pnpm-store/
 tmp/

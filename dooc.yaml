@@ -1,0 +1,216 @@
+system:
+  default_lang: eng
+  files:
+    default_layout: false
+document:
+  url: dooc-docs/contents/md/README.md
+  title: dooc
+  icon:
+    light: dooc-docs/contents/svg/_site.svg
+    dark: themes/dark/dooc-docs/contents/svg/_site.svg
+  children:
+    - document:
+        url: dooc-docs/contents/md/index.md
+        title: Getting Started
+        icon: dooc-docs/contents/svg/icons/overview.svg
+    - document:
+        url: dooc-docs/contents/md/concept.md
+        title: Concept
+        icon: dooc-docs/contents/svg/icons/concept.svg
+    - document:
+        url: dooc-docs/contents/md/usage.md
+        title: Usage
+        icon: dooc-docs/contents/svg/icons/usage.svg
+        children:
+          - document:
+              url: dooc-docs/contents/md/quickstart.md
+              title: First document
+              icon: dooc-docs/contents/svg/icons/quickstart.svg
+          - document:
+              url: dooc-docs/contents/md/markdown.md
+              title: Writing content
+              icon: dooc-docs/contents/svg/icons/markdown.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/blocks.md
+                    title: Diagrams & blocks
+                    icon: dooc-docs/contents/svg/icons/blocks.svg
+                - document:
+                    url: dooc-docs/contents/md/embeds.md
+                    title: File embeds
+                    icon: dooc-docs/contents/svg/icons/embeds.svg
+                    children:
+                      - document:
+                          url: dooc-docs/contents/md/media.md
+                          title: Images, video & HTML
+                          icon: dooc-docs/contents/svg/icons/media.svg
+                - document:
+                    url: dooc-docs/contents/md/variants.md
+                    title: Themes & languages
+                    icon: dooc-docs/contents/svg/icons/variants.svg
+                - document:
+                    url: dooc-docs/contents/md/subformats.md
+                    title: Structured records
+                    icon: dooc-docs/contents/svg/icons/subformats.svg
+                    children:
+                      - document:
+                          url: dooc-docs/contents/md/records.md
+                          title: Linked records
+                          icon: dooc-docs/contents/svg/icons/records.svg
+          - document:
+              url: dooc-docs/contents/md/editor.md
+              title: Using the editor
+              icon: dooc-docs/contents/svg/icons/editor.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/ux.md
+                    title: Screen guide
+                    icon: dooc-docs/contents/svg/icons/ux.svg
+                    children:
+                      - document:
+                          url: dooc-docs/contents/md/ux-layout.md
+                          title: Screen layout
+                          icon: dooc-docs/contents/svg/icons/ux-layout.svg
+                      - document:
+                          url: dooc-docs/contents/md/ux-sidebar.md
+                          title: Sidebar
+                          icon: dooc-docs/contents/svg/icons/ux-sidebar.svg
+                      - document:
+                          url: dooc-docs/contents/md/ux-header.md
+                          title: Editor header
+                          icon: dooc-docs/contents/svg/icons/ux-header.svg
+                - document:
+                    url: dooc-docs/contents/md/workspaces.md
+                    title: Workspaces & branches
+                    icon: dooc-docs/contents/svg/icons/workspaces.svg
+                - document:
+                    url: dooc-docs/contents/md/manifest-editor.md
+                    title: Manifest editor
+                    icon: dooc-docs/contents/svg/icons/manifest-editor.svg
+                - document:
+                    url: dooc-docs/contents/md/code-tools.md
+                    title: Code tools
+                    icon: dooc-docs/contents/svg/icons/code-tools.svg
+                - document:
+                    url: dooc-docs/contents/md/llm.md
+                    title: LLM chat
+                    icon: dooc-docs/contents/svg/icons/llm.svg
+          - document:
+              url: dooc-docs/contents/md/publishing.md
+              title: Publish & integrate
+              icon: dooc-docs/contents/svg/icons/publishing.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/ci.md
+                    title: Validation pipeline
+                    icon: dooc-docs/contents/svg/icons/ci.svg
+                - document:
+                    url: dooc-docs/contents/md/plugins.md
+                    title: Plugins
+                    icon: dooc-docs/contents/svg/icons/plugins.svg
+                    children:
+                      - document:
+                          url: dooc-docs/contents/md/taskapp.md
+                          title: TaskApp
+                          icon: dooc-docs/contents/svg/icons/taskapp.svg
+                      - document:
+                          url: dooc-docs/contents/md/gitapp.md
+                          title: GitApp
+                          icon: dooc-docs/contents/svg/icons/gitapp.svg
+                      - document:
+                          url: dooc-docs/contents/md/chatapp.md
+                          title: ChatApp
+                          icon: dooc-docs/contents/svg/icons/chatapp.svg
+                      - document:
+                          url: dooc-docs/contents/md/plugin-dev.md
+                          title: Write a plugin
+                          icon: dooc-docs/contents/svg/icons/plugin-dev.svg
+                - document:
+                    url: dooc-docs/contents/md/web-mcp.md
+                    title: Web MCP & Desktop
+                    icon: dooc-docs/contents/svg/icons/web-mcp.svg
+          - document:
+              url: dooc-docs/contents/md/development.md
+              title: Development
+              icon: dooc-docs/contents/svg/icons/development.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/release.md
+                    title: Release
+                    icon: dooc-docs/contents/svg/icons/release.svg
+    - document:
+        url: dooc-docs/contents/md/reference.md
+        title: Specification
+        icon: dooc-docs/contents/svg/icons/reference.svg
+        children:
+          - document:
+              url: dooc-docs/contents/md/install.md
+              title: Install & update
+              icon: dooc-docs/contents/svg/icons/install.svg
+          - document:
+              url: dooc-docs/contents/md/manifest.md
+              title: dooc.yaml
+              icon: dooc-docs/contents/svg/icons/manifest.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/version.md
+                    title: Version
+                    icon: dooc-docs/contents/svg/icons/version.svg
+          - document:
+              url: dooc-docs/contents/md/cli.md
+              title: Commands
+              icon: dooc-docs/contents/svg/icons/cli.svg
+          - document:
+              url: dooc-docs/contents/md/runtimes.md
+              title: Application hosting
+              icon: dooc-docs/contents/svg/icons/runtimes.svg
+          - document:
+              url: dooc-docs/contents/md/system.md
+              title: Architecture
+              icon: dooc-docs/contents/svg/icons/system.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/plugin-architecture.md
+                    title: Plugin architecture
+                    icon: dooc-docs/contents/svg/icons/plugin-architecture.svg
+          - document:
+              url: dooc-docs/contents/md/diff.md
+              title: Diff design
+              icon: dooc-docs/contents/svg/icons/diff.svg
+          - document:
+              url: dooc-docs/contents/md/viewer-loading.md
+              title: Viewer loading
+              icon: dooc-docs/contents/svg/icons/viewer-loading.svg
+          - document:
+              url: dooc-docs/contents/md/file-viewer-plugins.md
+              title: File viewers
+              icon: dooc-docs/contents/svg/icons/file-viewer-plugins.svg
+          - document:
+              url: dooc-docs/contents/md/termth.md
+              title: Terms
+              icon: dooc-docs/contents/svg/icons/terms.svg
+          - document:
+              subformat: feature
+              title: Feature gaps
+              icon: dooc-docs/contents/svg/icons/feature.svg
+    - document:
+        url: dooc-docs/contents/md/samples.md
+        title: UseCases
+        icon: dooc-docs/contents/svg/icons/samples.svg
+    - document:
+        url: dooc-docs/contents/md/AGENTS.md
+        title: AGENTS.md
+        icon: dooc-docs/contents/svg/icons/agents.svg
+  sidebar:
+    title:
+      eng: dooc
+json_subformats:
+  - ext: feature
+    format: yaml
+    schema: dooc-docs/contents/json/feature.schema.json
+    icon: dooc-docs/contents/svg/icons/feature.svg
+    layouts:
+      card_title: name
+      group_by: status
+      sort_by: priority
+default_subformat_folder: dooc-docs/contents/feature

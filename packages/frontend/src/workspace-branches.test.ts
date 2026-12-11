@@ -4,9 +4,10 @@ import { createContext, runInContext } from "node:vm";
 import git from "isomorphic-git";
 import { ScriptTarget, transpileModule } from "typescript";
 import { afterEach, expect, it, vi } from "vitest";
+import { isManifestFile, MANIFEST_FILE } from "../../engine/src/core/content-metadata.js";
 import { parseVersionSelection } from "../../engine/src/core/document-version.js";
 import { createBrowserGit } from "../../workspace/src/browser-git.js";
-import { fs } from "../../workspace/src/browser-host.js";
+import { basename, fs, join } from "../../workspace/src/browser-host.js";
 import { memoryFiles, replaceMemory } from "../../workspace/src/browser-storage.js";
 
 const repository = "/workspace-branches-test";
@@ -29,8 +30,13 @@ const worker = (manifest: string) => {
         manifest,
         git,
         fs,
+        basename,
+        join,
+        isManifestFile,
+        MANIFEST_FILE,
         Map,
         directory: undefined,
+        pendingDocuments: undefined,
         root: repository,
         options: {},
         label: "Docs",
@@ -63,7 +69,7 @@ const worker = (manifest: string) => {
         transpileModule(
             [
                 extract("const manifestAt =", "\nconst configure ="),
-                extract("const initialize =", "\nconst operations ="),
+                extract("function documentPaths()", "\nconst operations ="),
                 extract("const operations =", "\nconst server ="),
                 "globalThis.initialize = initialize; globalThis.readGit = operations.git;",
             ].join("\n"),

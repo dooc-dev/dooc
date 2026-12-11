@@ -17,7 +17,7 @@ it.each([
     true,
 ])("opens the configured Node document directly (readOnly=%s)", async (readOnly) => {
     vi.resetModules();
-    const server = "ws://localhost:3000/server";
+    const server = "ws://localhost:3000/";
     const write = vi.fn();
     const open = vi.fn();
     vi.stubGlobal("document", {
@@ -30,15 +30,15 @@ it.each([
         write,
         close: vi.fn(),
     });
-    vi.stubGlobal("location", { href: "http://localhost:3000/client/", hash: "" });
+    vi.stubGlobal("location", { href: "http://localhost:3000/", hash: "" });
     vi.stubGlobal("history", { replaceState: vi.fn() });
     vi.stubGlobal("__doocConnections", undefined);
     vi.stubGlobal("__doocClientSettings", undefined);
-    vi.stubGlobal("__doocClientBase", "/client");
+    vi.stubGlobal("__doocClientBase", "");
     vi.stubGlobal("__doocDesktopConnection", undefined);
     vi.stubGlobal(
         "fetch",
-        vi.fn(async () => Response.json({ runtime: "node", server, readOnly })),
+        vi.fn(async () => Response.json({ worker: false, server, readOnly })),
     );
     let ready: (response: Response) => void = () => {};
     const response = new Promise<Response>((resolve) => {
@@ -74,7 +74,7 @@ it.each([
         open.mock.invocationCallOrder[0] ?? 0,
     );
     expect(connectServer).toHaveBeenCalledWith(server, false, readOnly);
-    expect(connection.fetch).toHaveBeenCalledWith("http://localhost:3000/client/", {
+    expect(connection.fetch).toHaveBeenCalledWith("http://localhost:3000/", {
         signal: expect.any(AbortSignal),
     });
     expect(write.mock.calls[0]?.[0]).toContain("Opened document");

@@ -13,6 +13,7 @@ import {
     validateRelayUrl,
 } from "../../workspace/src/mcp-relay.js";
 import { createMcpTools } from "../../workspace/src/mcp-tools.js";
+import { commandHelp, relayOptions } from "./cli-help.js";
 import { HttpError, readJson, sendJson } from "./http-json.js";
 import { serveMcpHttp } from "./mcp-http-transport.js";
 import { startDesktopRelay } from "./mcp-relay-stdio.js";
@@ -287,35 +288,10 @@ export const relayCommand = async (args: string[]) => {
     const { positionals, values } = parseArgs({
         args,
         allowPositionals: true,
-        options: {
-            stdio: { type: "boolean" },
-            "public-url": { type: "string" },
-            "client-origin": { type: "string" },
-            port: { type: "string" },
-            host: { type: "string" },
-            "tls-cert": { type: "string" },
-            "tls-key": { type: "string" },
-            help: { type: "boolean", short: "h" },
-        },
+        options: relayOptions,
     });
     if (values.help) {
-        console.log(`usage: dooc relay --stdio
-       dooc relay --public-url <https-origin> --client-origin <https-origin> [options]
-
---stdio lets a Desktop MCP host start a loopback relay on demand through connect_browser.
-It cannot be combined with HTTP hosting options.
-
-HTTP hosting options:
-  --public-url <https-origin>   public relay origin (required)
-  --client-origin <https-origin>  permitted browser origin (required)
-  --port <port>                 listen port (default: 3000)
-  --host <address>              listen address (default: 127.0.0.1)
-  --tls-cert <pem> --tls-key <pem>  terminate HTTPS directly; otherwise use an HTTPS proxy
-  --help, -h                    show this help
-
-HTTP hosting requires DOOC_MCP_RELAY_SECRET: a persistent random secret of at least 32 characters.
-Routes: /mcp for MCP clients, /relay/* for the configured browser origin.
-Loopback HTTP origins are supported for development. This service does not read workspace files.`);
+        console.log(commandHelp(["relay"]));
         return;
     }
     if (values.stdio) {

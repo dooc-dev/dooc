@@ -210,13 +210,22 @@ window.testSubformatCards = async () => {
         card().querySelector(".subformat-card-copy").click();
         await wait(() => copied !== undefined);
         assert(
-            copied === "https://example.com/source/card.issue" && !opened,
-            "Copy resolves the source URL without opening the card",
+            copied === new URL("/_files/file/card.issue", location.href).href && !opened,
+            "Copy points to the record in the running workspace without opening the card",
         );
         failCopy = true;
         card().querySelector(".subformat-card-copy").click();
-        await wait(() => document.querySelector(".subformat-toast"));
-        document.querySelector(".subformat-toast").remove();
+        await wait(() => document.querySelector("dialog[open] .subformat-copy-value"));
+        const manualCopy = document.querySelector(".subformat-copy-value");
+        assert(
+            manualCopy.value === copied &&
+                manualCopy.selectionStart === 0 &&
+                manualCopy.selectionEnd === copied.length &&
+                document.activeElement === manualCopy,
+            "The complete record link is selected when clipboard access is denied",
+        );
+        manualCopy.closest("dialog").close();
+        await wait(() => !manualCopy.isConnected);
         failCopy = false;
         const controls = card().querySelector(".subformat-card-tools").getBoundingClientRect();
         assert(
@@ -238,13 +247,14 @@ window.testSubformatCards = async () => {
             assert(!menu(key).matches(":popover-open"), "Choosing a value closes its menu");
         };
         chooseSetting("view", "list");
+        const headers = () => [...root.querySelectorAll(".subformat-list-table thead th")];
         assert(
-            card().getAttribute("role") === "listitem" &&
-                card().parentElement.getAttribute("role") === "list",
-            "List view has list semantics",
+            headers().every((header) => header.scope === "col") &&
+                card().querySelector("th").scope === "row",
+            "List records are associated with column and row headers",
         );
         assert(
-            getComputedStyle(card()).display === "grid" &&
+            getComputedStyle(card()).display === "table-row-group" &&
                 getComputedStyle(card()).borderTopWidth === "0px",
             "List records use rows without card boxes",
         );
@@ -259,30 +269,36 @@ window.testSubformatCards = async () => {
             "List filenames remain available in expandable details",
         );
         assert(
-            [...card().querySelectorAll(".subformat-card-meta dt")]
+            headers()
                 .map((field) => field.textContent)
-                .join(",") === "Status,Due date,Metadata,Points,Tags",
-            "Lists show every remaining field in schema order",
+                .join(",") === "Title,Status,Due date,Metadata,Points,Tags,Actions",
+            "The list header shows the title and all top-level fields in schema order",
         );
         assert(
             card()
-                .querySelector(".subformat-card-meta")
+                .querySelectorAll(".subformat-list-value")[2]
                 .textContent.includes('"owner": "Sample"') &&
-                card().querySelector(".subformat-card-meta").textContent.includes('"release"'),
+                card()
+                    .querySelectorAll(".subformat-list-value")[4]
+                    .textContent.includes('"release"'),
             "List parameters include objects and arrays",
         );
         assert(!card().draggable, "List status is a parameter, not a drag target");
-        const parameters = card().querySelector(".subformat-card-meta");
+        const parameters = root.querySelector(".subformat-columns");
         parameters.style.width = "190px";
         assert(
-            parameters.tabIndex === 0 &&
-                parameters.scrollWidth > parameters.clientWidth &&
-                new Set([...parameters.children].map((field) => field.getBoundingClientRect().top))
-                    .size === 1,
-            "List parameters stay on one horizontally scrollable row",
+            parameters.tabIndex === 0 && parameters.scrollWidth > parameters.clientWidth,
+            "The entire list shares one keyboard-accessible horizontal scroller",
         );
         parameters.scrollLeft = parameters.scrollWidth;
-        assert(parameters.scrollLeft > 0, "All parameters can be reached by scrolling");
+        const firstCell = card().querySelector(".subformat-list-value").getBoundingClientRect();
+        const firstHeader = headers()[1].getBoundingClientRect();
+        assert(
+            parameters.scrollLeft > 0 &&
+                Math.abs(firstHeader.left - firstCell.left) < 1 &&
+                firstHeader.bottom <= firstCell.top + 1,
+            "Field headers stay above their values while scrolling",
+        );
         parameters.click();
         assert(!opened, "Interacting with the parameter scroller does not open the record");
         const parameterTrigger = () => root.querySelector("[data-subformat-parameters]");
@@ -308,26 +324,23 @@ window.testSubformatCards = async () => {
         );
         parameterMenu().querySelector('[data-subformat-field="status"]').click();
         assert(
-            fieldOrder() === initialOrder &&
-                card().querySelector(".subformat-card-meta dt").textContent === "Due date",
+            fieldOrder() === initialOrder && headers()[1].textContent === "Due date",
             "Hiding a field preserves its menu position",
         );
         parameterMenu().querySelector('[data-subformat-field="status"]').click();
         assert(
-            fieldOrder() === initialOrder &&
-                card().querySelector(".subformat-card-meta dt").textContent === "Status",
+            fieldOrder() === initialOrder && headers()[1].textContent === "Status",
             "Showing a field restores its original display position",
         );
         parameterMenu().querySelector('[data-subformat-field="due"]').click();
         parameterMenu().querySelector('[data-parameter="due"][data-move="up"]').click();
         assert(
-            fieldOrder().startsWith("due,status") &&
-                card().querySelector(".subformat-card-meta dt").textContent === "Status",
+            fieldOrder().startsWith("due,status") && headers()[1].textContent === "Status",
             "Arrow buttons can move hidden fields without showing them",
         );
         parameterMenu().querySelector('[data-subformat-field="due"]').click();
         assert(
-            card().querySelector(".subformat-card-meta dt").textContent === "Due date" &&
+            headers()[1].textContent === "Due date" &&
                 parameterMenu().matches(":popover-open") &&
                 document.activeElement.dataset.subformatField === "due" &&
                 !document.activeElement.disabled,
@@ -337,8 +350,10 @@ window.testSubformatCards = async () => {
         card().querySelector(".subformat-card-toggle").click();
         assert(!details().hidden, "List rows retain expandable details");
         assert(
-            getComputedStyle(card().querySelector(".subformat-card-meta")).display === "none",
-            "Expanded list rows hide the duplicate parameter summary",
+            card().querySelector(".subformat-list-expanded td").colSpan === headers().length &&
+                getComputedStyle(card().querySelector(".subformat-list-expanded")).display ===
+                    "table-row",
+            "Expanded details span the visible columns",
         );
         chooseSetting("view", "card");
         assert(
@@ -577,7 +592,7 @@ window.testSubformatCards = async () => {
         chooseTitle("title");
         chooseSetting("view", "list");
         assert(
-            card().querySelector(".subformat-card-meta dt").textContent === "Due date",
+            headers()[1].textContent === "Due date",
             "Parameter order survives view changes and resource replacement",
         );
         chooseSetting("view", "card");
@@ -1088,6 +1103,12 @@ window.testSubformatCards = async () => {
             card().querySelector(".subformat-reference-list a").getAttribute("href") === "#/guide",
             "Published reference links use the bundle's document routes",
         );
+        copied = undefined;
+        card().querySelector(".subformat-card-copy").click();
+        await wait(() => copied === "https://example.com/source/card.issue");
+        delete document.body.dataset.sourceBase;
+        card().querySelector(".subformat-card-copy").click();
+        await wait(() => copied === new URL("#/_files/file/card.issue", location.href).href);
         publishedPage.remove();
         assert(
             !root.querySelector("[data-subformat-create]"),
@@ -1171,7 +1192,7 @@ window.testSubformatCards = async () => {
         const status = card().querySelector("select");
         status.value = "1";
         status.dispatchEvent(new Event("change", { bubbles: true }));
-        await wait(() => card().querySelector(".subformat-card-meta dd").textContent === "Done");
+        await wait(() => card().querySelector(".subformat-list-value").textContent === "Done");
         assert(
             saves === listSaves + 1 &&
                 root.querySelectorAll(".subformat-column").length === 1 &&

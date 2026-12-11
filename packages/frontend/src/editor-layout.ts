@@ -7,7 +7,6 @@ export const mountEditorLayout = (select: HTMLSelectElement, closeSettings: () =
     const toolbar = document.getElementById("editor-page-actions") as HTMLElement;
     const header = toolbar.parentElement as HTMLElement;
     const more = document.getElementById("compact-editor-tools") as HTMLElement;
-    const theme = toolbar.querySelector("[data-theme-picker]") as HTMLButtonElement;
     const buttons = toolbar.querySelectorAll<HTMLElement>("[data-editor-view]");
     const original = [...header.children];
     const secondary = original.filter((el) =>
@@ -17,7 +16,6 @@ export const mountEditorLayout = (select: HTMLSelectElement, closeSettings: () =
     const placeToolbar = (): void => {
         const read = body.dataset.editorPage === "read";
         const host = read ? body.querySelector(".preview-pane.active > .pane-actions") : header;
-        theme.dataset.themePicker = read ? "document" : "editor";
         if (host && toolbar.parentElement !== host) host.append(toolbar);
     };
     const apply = (): void => {
@@ -122,4 +120,41 @@ export const mountEditorLayout = (select: HTMLSelectElement, closeSettings: () =
         },
         { passive: true },
     );
+};
+
+export const mountEditorSettings = (gear: HTMLElement): void => {
+    const gearButton = gear.querySelector<HTMLButtonElement>(":scope > button");
+    const placeGearMenu = (): void => {
+        const { top, bottom } = gear.getBoundingClientRect();
+        const below = document.documentElement.clientHeight - bottom;
+        gear.classList.toggle("opens-up", top > below);
+        gear.style.setProperty("--gear-room", `${Math.max(top, below) - 12}px`);
+    };
+    const setGearOpen = (open: boolean): void => {
+        if (open) placeGearMenu();
+        gear.classList.toggle("open", open);
+        gearButton?.setAttribute("aria-expanded", String(open));
+    };
+    window.addEventListener("resize", () => {
+        if (gear.classList.contains("open")) placeGearMenu();
+    });
+    mountEditorLayout(gear.querySelector("#editor-layout") as HTMLSelectElement, () =>
+        setGearOpen(false),
+    );
+    gearButton?.addEventListener("click", () => {
+        setGearOpen(!gear.classList.contains("open"));
+    });
+    gear.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") {
+            ev.preventDefault();
+            ev.stopPropagation();
+            setGearOpen(false);
+            gearButton?.focus();
+        }
+    });
+    document.addEventListener("click", (ev) => {
+        if (!gear.contains(ev.target as Node)) {
+            setGearOpen(false);
+        }
+    });
 };

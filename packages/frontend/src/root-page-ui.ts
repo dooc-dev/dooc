@@ -1,6 +1,6 @@
 import type { RootSource } from "../../engine/src/compiler/root-page.js";
 import { tocReference, tocUrl } from "../../engine/src/core/toc-library.js";
-import { clientPath } from "../../workspace/src/client-path.js";
+import { applicationHref, clientPath, workspacePage } from "../../workspace/src/client-path.js";
 import {
     workspaceConnection,
     workspaceFetch,
@@ -135,7 +135,7 @@ export const mountRootPageEditor = (): void => {
                 ) => Promise<void>;
             };
             if (editor.__docsNavigate) await editor.__docsNavigate("/", "", undefined, true);
-            else location.assign(clientPath("/") + location.search);
+            else location.assign(applicationHref(clientPath("/") + workspacePage().search));
         } catch (error) {
             await showNotice(error instanceof Error ? error.message : String(error));
         } finally {

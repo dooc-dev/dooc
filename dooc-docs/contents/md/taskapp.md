@@ -1,4 +1,4 @@
-TaskApp is the ticket service of the [demo plugins](contents/md/plugins.md#demo-plugins).
+TaskApp is the ticket service of the [demo plugins](dooc-docs/contents/md/plugins.md#demo-plugins).
 
 ```text
 ![Issue DOC-42](https://sample.dooc.invalid/tickets/DOC-42)

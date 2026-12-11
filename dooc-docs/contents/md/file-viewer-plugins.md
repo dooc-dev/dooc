@@ -2,7 +2,7 @@ dooc selects a file viewer by extension and assigns one browser `File` to its We
 
 ## Minimum and standard readers
 
-Start a minimum reader with `dooc reader --viewers minimum` or build its publication with `dooc build --viewers minimum`. Its one bundled viewer handles `.md` and `.markdown`. It renders headings, paragraphs, emphasis, links, lists, quotations, Markdown tables and literal code. When it parses `![]()`, it records the target and caption as an embed reference. dooc owns the reference's manifest and source location and resolves it using the document's existing access, language, theme and draft rules.
+Start a minimum reader with `dooc reader run --viewers minimum` or build its publication with `dooc reader embed --viewers minimum`. Its one bundled viewer handles `.md` and `.markdown`. It renders headings, paragraphs, emphasis, links, lists, quotations, Markdown tables and literal code. When it parses `![]()`, it records the target and caption as an embed reference. dooc owns the reference's manifest and source location and resolves it using the document's existing access, language, theme and draft rules.
 
 For example, open a page containing `![Floor plan](assets/floor.png)`. The minimum reader shows **Floor plan** as a source link, or as a text label when access settings prevent linking. An empty caption uses the filename. The reader can display this fallback without fetching or decoding the image for preview.
 
@@ -19,7 +19,7 @@ Reinstalling an identical standard component from its ZIP preserves the displaye
 | Mermaid, `.graphth`, `.schemath`, `.callouth` and `.termth` | Render the diagram, callout or term from its source. |
 | Registered Subformat record files | Draw the selected record's body. dooc owns the schema, record index, board controls and edits. |
 
-Shipped viewers work on the first open, including offline. [File embeds](contents/md/embeds.md) and [Diagrams and blocks](contents/md/blocks.md)
+Shipped viewers work on the first open, including offline. [File embeds](dooc-docs/contents/md/embeds.md) and [Diagrams and blocks](dooc-docs/contents/md/blocks.md)
 
 ## How dooc selects a viewer
 
@@ -87,13 +87,13 @@ dooc owns custom element registration. It gives each package revision a distinct
 
 Open **Plugins → File viewers** in the Dev card, or **Plugins** in the reader's page controls. Each row lists the viewer and its assigned extensions. Enter an extension, choose a viewer or **Source link**, and select **Apply**. **Disable** affects every assignment to that viewer in this workspace. **Restore bundled viewer** removes an installed replacement and brings back the shipped version.
 
-Use **Add plugins** to install a local viewer ZIP. Open **Marketplace → Load catalog** to see the catalog included with this reader. Choose **Download ZIP** to save a plugin, or **Install** to load that release. To use another catalog, enter its HTTPS URL. The main package exports the catalog at `@dooc-dev/dooc/viewers/catalog.json` and archives such as `@dooc-dev/dooc/viewers/table.zip`. The SDK build includes the same viewer implementations at `@dooc-dev/dooc-plugin/viewers/*`. Build them from a checkout with `pnpm build` and `pnpm build:plugin`. [Build a plugin](contents/md/plugin-dev.md#package)
+Use **Add plugins** to install a local viewer ZIP. Open **Marketplace → Load catalog** to see the catalog included with this reader. Choose **Download ZIP** to save a plugin, or **Install** to load that release. To use another catalog, enter its HTTPS URL. The main package exports the catalog at `@dooc-dev/dooc/viewers/catalog.json` and archives such as `@dooc-dev/dooc/viewers/table.zip`. The SDK build includes the same viewer implementations at `@dooc-dev/dooc-plugin/viewers/*`. Build them from a checkout with `pnpm build` and `pnpm build:plugin`. [Build a plugin](dooc-docs/contents/md/plugin-dev.md#package)
 
 The Marketplace catalog is a JSON array. Each release lists its package `name`, `version`, ZIP `url` and lowercase hexadecimal `sha256` digest. Relative ZIP paths resolve against the catalog URL, so the catalog and ZIPs can be hosted together. External catalogs and downloads use HTTPS. The built-in catalog also works on dooc's own local HTTP server. **Install** authorizes the selected release as trusted browser code. Before activation, dooc checks its digest, the ZIP size and paths, the package name and version, and the module export. A failure reports its reason and leaves the current release active.
 
 The reader stores the workspace's map and the installed releases separately in the user's browser. The user can assign a viewer when installing it or edit the map later. One viewer can serve several extensions. This applies to Node-backed and browser-backed readers, including read-only workspaces. Installing or updating a release requires a user action.
 
-The viewer entry executes in the reader page with the page's DOM and browser permissions. The `File` property defines the data dooc supplies. A service-plugin loader must route or reject a viewer package without importing its code in Node. Sandbox packages follow their own execution and display contract. [Plugin architecture](contents/md/plugin-architecture.md)
+The viewer entry executes in the reader page with the page's DOM and browser permissions. The `File` property defines the data dooc supplies. A service-plugin loader must route or reject a viewer package without importing its code in Node. Sandbox packages follow their own execution and display contract. [Plugin architecture](dooc-docs/contents/md/plugin-architecture.md)
 
 ## Hot swap
 

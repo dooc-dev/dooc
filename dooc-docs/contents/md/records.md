@@ -1,4 +1,4 @@
-A record reference is a project-relative file path. Schemas describe which paths a field accepts; dooc uses those definitions to offer record choices and draw relationships. Keep the complete working data in its own workspace, as in the [project delivery and SaaS operations samples](contents/md/samples.md).
+A record reference is a project-relative file path. Schemas describe which paths a field accepts; dooc uses those definitions to offer record choices and draw relationships. Keep the complete working data in its own workspace, as in the [project delivery and SaaS operations samples](dooc-docs/contents/md/samples.md).
 
 ## Model one fact once
 

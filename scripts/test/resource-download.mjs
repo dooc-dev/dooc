@@ -121,7 +121,7 @@ window.testResourceExpand = async () => {
     document.body.append(host);
     mountResourceExpand();
     host.querySelector("button").click();
-    const dialog = host.querySelector("dialog");
+    const dialog = host.querySelector(".resource-modal:popover-open");
     const surface = dialog.querySelector(".resource-surface");
     const stage = dialog.querySelector(".resource-stage");
     let captured;
@@ -145,6 +145,33 @@ window.testResourceExpand = async () => {
             }),
         );
     try {
+        const resize = dialog.querySelector(".resource-preview-resize");
+        const painted = () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        await painted();
+        const before = stage.getBoundingClientRect().width;
+        for (let i = 0; i < 8; i++)
+            for (const key of ["ArrowLeft", "ArrowUp"])
+                resize.dispatchEvent(
+                    new KeyboardEvent("keydown", {
+                        key,
+                        shiftKey: true,
+                        bubbles: true,
+                        cancelable: true,
+                    }),
+                );
+        await painted();
+        assert(
+            stage.getBoundingClientRect().width < before &&
+                dialog.querySelector("output").value === "100%",
+            "Resizing refits the image at its current zoom",
+        );
+        const background = host.querySelector("[data-resource-expand]");
+        background.focus();
+        assert(
+            document.activeElement === background && dialog.matches(":popover-open"),
+            "Background controls take focus with the image open",
+        );
         surface.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, cancelable: true }));
         for (const type of ["mousedown", "auxclick"])
             assert(
@@ -224,11 +251,11 @@ window.testResourceExpand = async () => {
             "Touch cancellation ends the gesture",
         );
         pointer("pointerdown");
-        dialog.close();
+        dialog.querySelector("[data-close]").click();
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         assert(!dialog.isConnected && captured === undefined, "Closing releases an active drag");
     } finally {
-        if (dialog.open) dialog.close();
+        if (dialog.isConnected) dialog.querySelector("[data-close]").click();
         host.remove();
     }
 };

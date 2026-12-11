@@ -62,6 +62,7 @@ export type Block = {
     // Listing of all figures in the render context.
     | { type: "figures" }
     | { type: "pageContents"; file: string; recursive: boolean; title?: string }
+    | { type: "linkGraph"; file: string; title?: string }
     // Parsed schemath model. Keep the original source for the interactive source reader.
     | { type: "schemaGraph"; alt?: string; caption?: string; graph: SchemaModel; source?: string }
     // Parsed graphth model, with the original source preserving notes and ordering.

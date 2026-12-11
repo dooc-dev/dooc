@@ -320,12 +320,12 @@ describe("navGroupsHtml", () => {
         const html = navGroupsHtml("preview", fixtureSite(), "c");
         expect(
             html.startsWith(
-                '<div class="nav-list nav-root" id="nav-docs" data-parent=""><div class="nav-item open" data-doc-id="a">',
+                '<div class="nav-list nav-root" id="nav-docs" data-parent=""><div class="nav-item open" data-doc-id="a" data-reading-path="/a">',
             ),
         ).toBe(true);
         expect(html).toContain('<a class="nav-link" href="/a" title="A">');
         expect(html).toContain(
-            '<div class="nav-list nav-tree" data-parent="a" style="--nav-depth:2"><div class="nav-item open" data-doc-id="b">',
+            '<div class="nav-list nav-tree" data-parent="a" style="--nav-depth:2"><div class="nav-item open" data-doc-id="b" data-reading-path="/a/b">',
         );
         expect(html).toMatch(
             /<a class="nav-tree-link cur" href="\/a\/b\/c" title="C"><svg[^>]*class="nav-icon"/,
@@ -333,7 +333,7 @@ describe("navGroupsHtml", () => {
         // Only docs with children get an open/close toggle; only the branch containing the
         // current doc is open by default
         expect(html.match(/nav-tree-toggle/g)).toHaveLength(2);
-        expect(html).toContain('<div class="nav-item" data-doc-id="d">');
+        expect(html).toContain('<div class="nav-item" data-doc-id="d" data-reading-path="/d">');
     });
 
     it("edit mode shows titles without filenames and keeps metadata editing actions", () => {
@@ -369,9 +369,11 @@ describe("navGroupsHtml", () => {
     });
 
     it("with no docs, shows an empty root placeholder only in edit mode", () => {
-        expect(navGroupsHtml("preview", emptySite(), undefined)).toBe(
-            '<div class="nav-list nav-root" id="nav-docs" data-parent=""></div><div id="document-versions" hidden></div>',
+        const preview = navGroupsHtml("preview", emptySite());
+        expect(preview).toContain(
+            '<div class="nav-list nav-root" id="nav-docs" data-parent=""></div>',
         );
+        expect(preview).not.toContain('class="nav-create"');
         const edit = navGroupsHtml("edit", emptySite());
         expect(edit.match(/class="nav-create"/g)).toHaveLength(1);
         expect(edit).toContain('class="nav-create" type="button" data-parent=""');
@@ -811,7 +813,7 @@ describe("createBundleCache (client bundle + ETag)", () => {
 });
 
 describe("publishHtml (a single HTML file with everything embedded)", () => {
-    const site = siteFrom(compileSite(new URL("../../../dooc-docs", import.meta.url).pathname));
+    const site = siteFrom(compileSite(new URL("../../../", import.meta.url).pathname));
     const html = publishHtml(site, "window.graph = '</script>';");
 
     it("emits scripts, styles and pages directly through the publication asset sink", () => {
@@ -854,22 +856,29 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
         expect(html).not.toContain("indexedDB.open");
         expect(html).not.toContain("Add font file");
         expect(html).toContain("--reader-font");
-        expect(html).toContain('<button class="pbtn font-control"');
+        expect(html).toContain('<button id="sidebar-font" class="pbtn font-control"');
         expect(html).not.toContain('class="font-select"');
     });
 
-    it("opens the dooc home with its concept figure and editor startup guide", () => {
+    it("publishes the handbook README and the linked Getting Started guide", () => {
         expect(site.title).toBe("dooc");
         expect(html).toContain("<title>dooc</title>");
         expect(html).toContain('class="site-title" href="#/" title="dooc">dooc</a>');
         const home = /<template data-route=""[^>]*>(.*?)<\/template>/s.exec(html)?.[1] ?? "";
         expect(home).toContain('data-doc-figure-frame="svg"');
-        expect(home).toContain('id="getting-started"');
-        expect(home).toContain(
+        expect(home).toContain('id="start-a-project"');
+        expect(home).toContain('href="#/reference/install#install"');
+        const guide = /<template data-route="index"[^>]*>(.*?)<\/template>/s.exec(html)?.[1] ?? "";
+        expect(guide).toContain('id="getting-started"');
+        expect(guide).toContain(
             "<code>curl -fsSL https://github.com/dooc-dev/dooc/releases/latest/download/install.sh | sh</code>",
         );
-        expect(home).toContain("<code>dooc init\ndooc editor</code>");
-        expect(home).toContain('href="#/reference/install#install"');
+        const examples = [...guide.matchAll(/<code>([^<]*)<\/code>/g)].flatMap((match) =>
+            match[1]?.split("\n"),
+        );
+        expect(examples).toEqual(
+            expect.arrayContaining(["dooc init", "dooc editor run .", "http://localhost:3000/"]),
+        );
     });
 
     it("lists terms under Files, with sorting only on the list page", () => {
@@ -880,8 +889,9 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
             expect(list).toContain(`id="term-${encodeURIComponent(term.id)}"`);
         expect(list).toContain("data-dict-sort");
         const detail =
-            resourcesMain(site, "terms/contents%2Ftermth%2Fworkspace.termth")?.main ?? "";
-        expect(detail).toContain("[](contents/termth/workspace.termth)");
+            resourcesMain(site, "terms/dooc-docs%2Fcontents%2Ftermth%2Fworkspace.termth")?.main ??
+            "";
+        expect(detail).toContain("[](dooc-docs/contents/termth/workspace.termth)");
         expect(detail).toContain(
             "A folder containing Markdown documents, supporting files, and a navigation manifest.",
         );
@@ -889,10 +899,10 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
         expect(html.match(/<select data-dict-sort/g)).toHaveLength(1);
         expect(html).toContain('<template data-route="_files/terms"');
         expect(html).toContain(
-            'href="#/_files/terms#term-contents%252Ftermth%252Fworkspace.termth"',
+            'href="#/_files/terms#term-dooc-docs%252Fcontents%252Ftermth%252Fworkspace.termth"',
         );
         expect(list).toContain(
-            'href="/_files/terms#term-contents%252Ftermth%252Fworkspace.termth"',
+            'href="/_files/terms#term-dooc-docs%252Fcontents%252Ftermth%252Fworkspace.termth"',
         );
         expect(resourcesMain(site, "terms/missing")).toBeUndefined();
     });
@@ -959,7 +969,7 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
         const emptyGuide = {
             ...site,
             entries: site.entries.map((entry) =>
-                entry.sourceFile === "contents/md/embeds.md"
+                entry.sourceFile === "dooc-docs/contents/md/embeds.md"
                     ? { ...entry, body: "", blocks: [], toc: [] }
                     : entry,
             ),

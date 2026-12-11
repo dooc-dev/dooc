@@ -51,6 +51,6 @@ export type CompiledDoc = Frontmatter &
         /** Normalized Block AST (the blocks.ts contract). Consumers just map it to rendering. */
         blocks: Block[];
         toc: TocEntry[];
-        /** Referenced figures and terms. */
-        refs: { figures: string[]; terms: string[] };
+        /** Referenced figures, terms and local Markdown page paths. */
+        refs: { figures: string[]; terms: string[]; documents?: string[] };
     };

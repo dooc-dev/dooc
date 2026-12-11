@@ -58,11 +58,13 @@ export const mountThemePickers = (
     const target = (button: HTMLButtonElement): HTMLElement =>
         button.dataset.themePicker === "editor"
             ? root
-            : (button.closest<HTMLElement>(".preview-pane") ?? root);
+            : (button.closest<HTMLElement>(".preview-pane") ??
+              document.querySelector<HTMLElement>(".preview-pane.active") ??
+              root);
     const current = (button: HTMLButtonElement): string =>
         button.dataset.themePicker === "editor"
             ? (root.dataset.editorTheme ?? "auto")
-            : (target(button).dataset.theme ?? "auto");
+            : (target(button).dataset.previewTheme ?? target(button).dataset.theme ?? "auto");
     const sync = (): void => {
         for (const pane of document.querySelectorAll<HTMLElement>(".preview-pane")) {
             if (pane.classList.contains("resources-pane")) {
@@ -155,7 +157,9 @@ export const mountThemePickers = (
         const editor = trigger.dataset.themePicker === "editor";
         if (editor) root.dataset.editorTheme = value;
         else {
-            target(trigger).dataset.theme = value;
+            const pane = target(trigger);
+            if (pane.classList.contains("resources-pane")) pane.dataset.previewTheme = value;
+            else pane.dataset.theme = value;
             documentDefault = value;
         }
         try {
@@ -182,6 +186,7 @@ export const mountThemePickers = (
         if (!popup.matches(":popover-open")) trigger?.setAttribute("aria-expanded", "false");
     });
     document.addEventListener("docs:ui-language", sync);
+    document.addEventListener("dooc:document-changed", () => queueMicrotask(sync));
     new MutationObserver(sync).observe(root, {
         childList: true,
         subtree: true,

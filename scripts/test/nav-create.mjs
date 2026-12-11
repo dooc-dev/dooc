@@ -77,11 +77,31 @@ window.testNavCreate = async () => {
         );
 
         childTrigger.click();
-        menu.querySelector('[data-page-type="markdown"]').click();
+        const markdown = menu.querySelector('[data-page-type="markdown"]');
+        markdown.focus();
+        key("ArrowRight");
+        const markdownMenu = menu.querySelector("#nav-subformat-menu");
+        assert(
+            markdownMenu.matches(":popover-open") && document.activeElement.dataset.page === "New",
+            "Markdown opens its submenu with New focused",
+        );
+        assert(
+            [...markdownMenu.querySelectorAll("button")]
+                .map((button) => button.dataset.page)
+                .join(",") === "New,Import",
+            "New and Import are grouped under Markdown",
+        );
+        key("ArrowLeft");
+        assert(
+            !markdownMenu.matches(":popover-open") && document.activeElement === markdown,
+            "Leaving the submenu restores focus to Markdown",
+        );
+        markdown.click();
+        markdownMenu.querySelector('[data-page="New"]').click();
         let form = document.querySelector(".nav-new");
         assert(
             !form.querySelector("select") && document.activeElement === form.elements.title,
-            "Markdown goes straight to the title without a type selector",
+            "Markdown New focuses the page title",
         );
         form.elements.title.value = "Draft page";
         form.elements.title.dispatchEvent(new Event("input"));
@@ -225,6 +245,7 @@ window.testNavCreate = async () => {
             "Reopening the menu focuses Markdown",
         );
         document.activeElement.click();
+        markdownMenu.querySelector('[data-page="New"]').click();
         form = document.querySelector(".nav-new");
         form.querySelector(".nav-new-cancel").click();
         assert(

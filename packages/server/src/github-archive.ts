@@ -10,6 +10,7 @@ export const downloadGitHubArchive = async (
     url: string,
     folder: string,
     label: "workspace" | "documentation" = "workspace",
+    include?: (path: string) => boolean,
 ): Promise<Record<string, Uint8Array>> => {
     const title = label[0]?.toUpperCase() + label.slice(1);
     let received = 0;
@@ -78,6 +79,7 @@ export const downloadGitHubArchive = async (
             if (path.split("/").some((part) => part.startsWith("."))) return false;
             // Language configuration is executable and must not run from downloaded workspaces.
             if (path.toLowerCase() === "docs.config.mjs") return false;
+            if (include && !include(path)) return false;
             const key = path.normalize("NFC").toLowerCase();
             if (paths.has(key)) throw new Error(`Duplicate ${label} path`);
             paths.add(key);

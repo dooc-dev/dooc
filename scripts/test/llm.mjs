@@ -216,8 +216,12 @@ export async function testLlmChat(page, url, browserFiles) {
     });
     await page.goto(url);
     const openSaved = async () => {
-        await page.locator('select[name="mode"]').selectOption("saved");
-        await page.getByRole("button", { name: "Open workspace", exact: true }).click();
+        await page.locator("#editor-open-workspace").click();
+        await page.getByRole("tab", { name: "Saved", exact: true }).click();
+        await page
+            .getByRole("dialog")
+            .getByRole("button", { name: "Open workspace", exact: true })
+            .click();
     };
     if (browserFiles) {
         await page.evaluate(async (files) => {

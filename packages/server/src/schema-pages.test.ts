@@ -100,6 +100,7 @@ it("includes readable schema pages and their sources in standalone HTML from the
         expect(html).toContain("Shared status");
         expect(html).toContain('href="#/_files/file/schemas%2Fissue.json"');
         expect(html).toContain('data-route="_files/file/schemas%2Fissue.json"');
+        expect(html).toContain('data-route="_files/file/one.issue"');
         expect(html).not.toContain(root);
     }
 });

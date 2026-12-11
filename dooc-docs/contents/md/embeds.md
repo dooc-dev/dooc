@@ -2,20 +2,20 @@
 
 ## Previewers
 
-The file extension selects the previewer. The standard distribution supplies the previews below as mapped Web Components. The minimum reader displays Markdown and source links. [File viewers](contents/md/file-viewer-plugins.md)
+The file extension selects the previewer. The standard distribution supplies the previews below as mapped Web Components. The minimum reader displays Markdown and source links. [File viewers](dooc-docs/contents/md/file-viewer-plugins.md)
 
 | Previewer | Extensions                                                                                                                                                                                                               | Example                                          |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
-| Table     | `csv`, `tsv`                                                                                                                                                                                                             | [Tables](contents/md/embeds.md#tables)           |
-| Code      | `txt`, `log`, `json`, `yaml`, `yml`, `toml`, `xml`, `css`, `js`, `jsx`, `ts`, `tsx`, `mjs`, `cjs`, `py`, `rs`, `go`, `java`, `c`, `h`, `cpp`, `hpp`, `cs`, `rb`, `php`, `swift`, `kt`, `sh`, `bash`, `ps1`, `sql`, `tdl` | [Source code](contents/md/embeds.md#source-code) |
-| Markdown  | `md`, `markdown`                                                                                                                                                                                                         | [Blocks](contents/md/blocks.md)                  |
-| Image     | `svg`, `png`, `jpg`, `jpeg`, `webp`, `gif`                                                                                                                                                                               | [Media](contents/md/media.md)                    |
-| Video     | `mp4`, `webm`                                                                                                                                                                                                            | [Media](contents/md/media.md)                    |
-| HTML      | `html`, `htm`                                                                                                                                                                                                            | [Media](contents/md/media.md)                    |
-| PDF       | `pdf`                                                                                                                                                                                                                    | [Media](contents/md/media.md)                    |
-| DXF       | `dxf`                                                                                                                                                                                                                    | [Media](contents/md/media.md)                    |
+| Table     | `csv`, `tsv`                                                                                                                                                                                                             | [Tables](dooc-docs/contents/md/embeds.md#tables)           |
+| Code      | `txt`, `log`, `json`, `yaml`, `yml`, `toml`, `xml`, `css`, `js`, `jsx`, `ts`, `tsx`, `mjs`, `cjs`, `py`, `rs`, `go`, `java`, `c`, `h`, `cpp`, `hpp`, `cs`, `rb`, `php`, `swift`, `kt`, `sh`, `bash`, `ps1`, `sql`, `tdl` | [Source code](dooc-docs/contents/md/embeds.md#source-code) |
+| Markdown  | `md`, `markdown`                                                                                                                                                                                                         | [Blocks](dooc-docs/contents/md/blocks.md)                  |
+| Image     | `svg`, `png`, `jpg`, `jpeg`, `webp`, `gif`                                                                                                                                                                               | [Media](dooc-docs/contents/md/media.md)                    |
+| Video     | `mp4`, `webm`                                                                                                                                                                                                            | [Media](dooc-docs/contents/md/media.md)                    |
+| HTML      | `html`, `htm`                                                                                                                                                                                                            | [Media](dooc-docs/contents/md/media.md)                    |
+| PDF       | `pdf`                                                                                                                                                                                                                    | [Media](dooc-docs/contents/md/media.md)                    |
+| DXF       | `dxf`                                                                                                                                                                                                                    | [Media](dooc-docs/contents/md/media.md)                    |
 
-Block files (`.callouth`, `.graphth`, `.schemath`, `.termth`, `.mermaid`) and record files (`.issue` and other registered extensions) are covered in [Blocks](contents/md/blocks.md) and [Linked records](contents/md/records.md).
+Block files (`.callouth`, `.graphth`, `.schemath`, `.termth`, `.mermaid`) and record files (`.issue` and other registered extensions) are covered in [Blocks](dooc-docs/contents/md/blocks.md) and [Linked records](dooc-docs/contents/md/records.md).
 
 ## Fragments
 
@@ -31,41 +31,41 @@ Without `#H`, columns are numbered and every row is data. A line fragment always
 
 `![Release readiness](contents/csv/release.csv)`
 
-![Release readiness](contents/csv/release.csv)
+![Release readiness](dooc-docs/contents/csv/release.csv)
 
 `![Preview inventory](contents/tsv/inventory.tsv#H)`
 
-![Preview inventory](contents/tsv/inventory.tsv#H)
+![Preview inventory](dooc-docs/contents/tsv/inventory.tsv#H)
 
 `![](contents/csv/release.csv#L1-L2)`
 
-![](contents/csv/release.csv#L1-L2)
+![](dooc-docs/contents/csv/release.csv#L1-L2)
 
 ## Source code
 
 A whole file:
 
-![](contents/ts/preview.ts)
+![](dooc-docs/contents/ts/preview.ts)
 
 Lines 2 to 5 of a file, `![](contents/js/filter.js#L2-L5)`:
 
-![](contents/js/filter.js#L2-L5)
+![](dooc-docs/contents/js/filter.js#L2-L5)
 
-![](contents/py/report.py)
+![](dooc-docs/contents/py/report.py)
 
-![](contents/sh/check.sh)
+![](dooc-docs/contents/sh/check.sh)
 
 ## Structured data
 
 JSON, YAML, TOML, and XML use the code previewer.
 
-![](contents/json/workspace.json)
+![](dooc-docs/contents/json/workspace.json)
 
-![](contents/yaml/project.yaml)
+![](dooc-docs/contents/yaml/project.yaml)
 
-![](contents/toml/settings.toml)
+![](dooc-docs/contents/toml/settings.toml)
 
-![](contents/xml/feed.xml)
+![](dooc-docs/contents/xml/feed.xml)
 
 ## OpenAPI
 
@@ -73,16 +73,16 @@ Select the OpenAPI icon on a JSON or YAML block to browse operations and schemas
 
 Use the corner arrows on any code block to expand the source or its open API reference. Adjust the zoom with **+** and **−**, or select the percentage to reset it. Press Escape or select the close icon to return to the document.
 
-![Notes API description](contents/yaml/notes-api.yaml)
+![Notes API description](dooc-docs/contents/yaml/notes-api.yaml)
 
 ## URLs
 
 | Source                             | Result                                     |
 | ---------------------------------- | ------------------------------------------ |
-| `https://` URL matched by a plugin | [Plugin card](contents/md/plugins.md)      |
+| `https://` URL matched by a plugin | [Plugin card](dooc-docs/contents/md/plugins.md)      |
 | `https://` URL of a text file      | Remote source embed, fetched by the reader |
 | Any other URL                      | Stays a link                               |
 
-Use a public HTTPS file URL, such as a Git host's raw file URL. Git repository references such as `https://host/repo.git#ref:path` are not supported as embeds. To open a whole Git workspace, use [the CLI's `--repo` option](contents/md/cli.md#git-repositories).
+Use a public HTTPS file URL, such as a Git host's raw file URL. Git repository references such as `https://host/repo.git#ref:path` are not supported as embeds. To open a whole Git workspace, use [the CLI's `--repo` option](dooc-docs/contents/md/cli.md#git-repositories).
 
-URLs with credentials are rejected. `dooc build` keeps URL references by default, so the page fetches them when it is opened. `--url_preview embed` stores the fetched content in the file instead; static HTML selects embed mode automatically. See [Build output](contents/md/cli.md#build-output) for mode constraints and snapshot limits.
+URLs with credentials are rejected. `dooc reader embed` keeps URL references by default, so the page fetches them when it is opened. `--url-preview embed` stores the fetched content in the file instead; static HTML selects embed mode automatically. See [Build output](dooc-docs/contents/md/cli.md#build-output) for mode constraints and snapshot limits.

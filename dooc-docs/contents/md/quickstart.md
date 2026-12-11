@@ -1,4 +1,4 @@
-Create a page, embed a file, and share the result. To open a new workspace in the editor, follow [Getting Started](contents/md/index.md#getting-started).
+Create a page, embed a file, and share the result. To open a new workspace in the editor, follow [Getting Started](dooc-docs/contents/md/index.md#getting-started).
 
 ## Add your first page
 
@@ -16,7 +16,7 @@ This handbook keeps the team's decisions close to the work.
 - Review the page before sharing it.
 ```
 
-The tree provides the page title. Use headings inside the page for its sections. The [screen layout](contents/md/ux-layout.md) identifies the source editor and preview; [Using the editor](contents/md/editor.md) explains saving and diagnostics.
+The tree provides the page title. Use headings inside the page for its sections. The [screen layout](dooc-docs/contents/md/ux-layout.md) identifies the source editor and preview; [Using the editor](dooc-docs/contents/md/editor.md) explains saving and diagnostics.
 
 ## Add one source file
 
@@ -26,7 +26,7 @@ Upload a small text file through **Files**, or create one inside the workspace. 
 ![Review notes](contents/txt/review.txt)
 ```
 
-Replace the example path with the file you actually created. Paths resolve from the manifest's folder, not from the Markdown file. See [File embeds](contents/md/embeds.md) for tables, code and other formats.
+Replace the example path with the file you actually created. Paths resolve from the manifest's folder, not from the Markdown file. See [File embeds](dooc-docs/contents/md/embeds.md) for tables, code and other formats.
 
 ## Check and build
 
@@ -34,7 +34,7 @@ Save the page. In a terminal, run these commands from the project folder contain
 
 ```sh
 dooc check
-dooc build
+dooc reader embed
 ```
 
 Fix reported errors before building. Open `build/index.html` to review the result. It is a document snapshot; further source edits require another build.
@@ -43,8 +43,8 @@ Fix reported errors before building. Open `build/index.html` to review the resul
 
 | Next task | Guide |
 | --- | --- |
-| Add diagrams and reusable blocks | [Blocks](contents/md/blocks.md) |
-| Add a board of validated records | [Structured records](contents/md/subformats.md) |
-| Hand off editable source files | [Publish and integrate](contents/md/publishing.md) |
-| Open a realistic example | [Sample workspaces](contents/md/samples.md) |
-| Inspect syntax without a tutorial | [Reference](contents/md/reference.md) |
+| Add diagrams and reusable blocks | [Blocks](dooc-docs/contents/md/blocks.md) |
+| Add a board of validated records | [Structured records](dooc-docs/contents/md/subformats.md) |
+| Hand off editable source files | [Publish and integrate](dooc-docs/contents/md/publishing.md) |
+| Open a realistic example | [Sample workspaces](dooc-docs/contents/md/samples.md) |
+| Inspect syntax without a tutorial | [Reference](dooc-docs/contents/md/reference.md) |

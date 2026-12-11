@@ -1,26 +1,37 @@
-Workspace application commands use `--project <path>` and default to `./dooc.yaml`. Local folders, named manifests (`<name>.dooc.yaml`) and local `file://` URLs are accepted. Add `--repo <url>` to `run node` to resolve the project inside a Git clone. Document commands such as `check`, `build` and `zip` accept a positional manifest path. Run `dooc help` or `dooc <command> --help` for details.
+Run `dooc editor run` or `dooc reader run` from any directory and choose a workspace in the app. Pass `.` to open the current folder, or supply a folder, manifest or local `file://` URL. Launch options work on their own, for example `dooc editor run --port 4100`.
 
-`dooc editor` and `dooc reader` are aliases for `dooc editor run node --all` and `dooc reader run node --all`. They read `dooc.yaml` from the directory where the command is run and start the client, workspace server and MCP on port `3000`. Reader workspace and MCP operations remain read-only. Options are forwarded: `dooc editor --port 4000 --project docs/team.dooc.yaml` overrides the port and manifest, and `--no-mcp` disables MCP.
+| Source or service | Example |
+| --- | --- |
+| Local working folder | `dooc editor run ./handbook` |
+| Document inside a Git clone | `dooc editor run --repo https://example.com/team/docs.git handbook` |
+| Files on a running workspace server | `dooc reader run --workspace-url wss://workspace.example/` |
+| Optional presence for an editor | `dooc editor run ./handbook --collab-url wss://presence.example/presence/handbook` |
 
-Use `mise run docs` to edit `dooc-docs/` in place, or `mise run tmp` to try edits in a copy discarded on exit. Both start the editor and reader on ports `2000` and `2001` with application hot reload. The single-application tasks `mise run editor` and `mise run reader` open sample playgrounds. See [Development](contents/md/development.md).
+The app opens at `http://localhost:3000/`. Use `--port` to change its port. Passing a local path connects the app to that folder over a WebSocket at the same origin root. To also serve native HTTP MCP on a separate port, add `--mcp-port 4100`. Explicit native service options, such as `--mcp-transport stdio` and `--shared main`, default to the current folder's manifest. A remote workspace URL connects the client to that service.
 
-Use the explicit `build`/`run` form to choose components and runtimes. [App runtimes](contents/md/runtimes.md) describes these options and single-port routing.
+Use `mise run docs` to edit the root handbook in place, or `mise run tmp` to try edits in a copy discarded on exit. Both start the editor and reader on ports `2000` and `2001` with application hot reload. The single-application tasks `mise run editor` and `mise run reader` open sample playgrounds. See [Development](dooc-docs/contents/md/development.md).
+
+Use `dooc editor build` or `dooc reader build` for one portable HTML file. Add `--split` for a static site with separately served assets. To distribute a document, use `dooc reader embed` for HTML or `dooc reader embed --format zip` for its source files. [Application hosting](dooc-docs/contents/md/runtimes.md)
 
 ## Commands
 
+Run `dooc help` for the command tree. Use `dooc help editor run` for launch options and `dooc help editor build` for the build options. Each command also accepts `--help` and `-h`.
+
 | Command | Purpose |
 | --- | --- |
-| `dooc editor [options]` | Alias for `dooc editor run node --all [options]` |
-| `dooc reader [options]` | Alias for `dooc reader run node --all [options]` |
-| `dooc editor <build\|run> <node\|web> [components]` | Build or run selected editor components |
-| `dooc reader <build\|run> <node\|web> [components]` | Build or run selected read-only components |
+| `dooc editor build [--split] [--out <file-or-directory>]` | Build a portable editor or a static site for a CDN |
+| `dooc editor run [path] [options]` | Start the editor with an optional workspace |
+| `dooc reader build [--split] [--out <file-or-directory>]` | Build a portable reader or a static site for a CDN |
+| `dooc reader embed [dooc.yaml] [out-dir]` | Build the reading page as one file: `build/index.html` |
+| `dooc reader embed --format zip [dooc.yaml] [out-dir]` | Archive the workspace: `dist/bundle.zip` |
+| `dooc reader run [path] [options]` | Start the reader with an optional workspace |
+| `dooc editor run --collab-url <url>` | Prefill the presence server address. Available when building or running the editor. |
+| `dooc editor-collab-server [--host <address>] [--port <port>] [--client-origin <origin>]` | Relay live presence between editors in a shared room. [Editor presence](dooc-docs/contents/md/workspaces.md#editor-presence) |
 | `dooc init [path]` | Create a manifest without overwriting an existing one |
 | `dooc check [dooc.yaml]` | Print a JSON consistency report |
-| `dooc diff [<from>] [<to>]` | Compare saved files, document versions, or Git commits. Output text, JSON, HTML, or PDF. See [Document comparison](contents/md/diff.md). |
-| `dooc build [dooc.yaml] [out-dir]` | Build the reading page as one file: `build/index.html` |
-| `dooc zip [dooc.yaml] [out-dir]` | Archive the workspace: `dist/bundle.zip` |
-| `dooc editor run node --mcp --mcp-transport stdio` | Serve editable workspace operations over stdio |
-| `dooc reader run node --mcp --mcp-transport stdio` | Serve read-only published content over stdio |
+| `dooc diff [<from>] [<to>]` | Compare saved files, document versions, or Git commits. Output text, JSON, HTML, or PDF. See [Document comparison](dooc-docs/contents/md/diff.md). |
+| `dooc editor run --mcp-transport stdio` | Serve editable workspace operations over stdio |
+| `dooc reader run --mcp-transport stdio` | Serve read-only published content over stdio |
 | `dooc relay --stdio` | Connect a Desktop MCP host to a browser workspace |
 | `dooc relay --public-url <origin> --client-origin <origin>` | Host a browser MCP relay |
 | `dooc plugin pack <built-dir> [zip]` | Package a plugin |
@@ -33,43 +44,47 @@ Use the explicit `build`/`run` form to choose components and runtimes. [App runt
 | `dooc self update` | Update this dooc installation |
 | `dooc self docs` | Download documentation and open a local reader |
 | `dooc --version`, `dooc -v` | Print the installed dooc version |
-| `dooc help`, `dooc --help`, `dooc -h` | Show command help |
+| `dooc help [command] [subcommand]` | Show the command tree or a command’s options |
 
-Explicit application commands require at least one of `--client`, `--server`, or `--mcp`; `--all` selects all three. The shortcuts supply `run node --all` when no action or runtime is given. Runs default to port `3000` and bind to loopback. Document HTML defaults to `build/` and source ZIPs to `dist/` beside the manifest; named manifests use a subdirectory with the manifest name. Explicit relative output paths use the current working directory. Application builds default to `./dooc-<editor\|reader>-<node\|web>` and require an empty output directory.
+Application listeners bind to loopback. A portable application build writes `./dooc-editor.html` or `./dooc-reader.html` by default. A directory passed to `--out` receives `index.html`. The `--split` defaults are `./dooc-editor/` and `./dooc-reader/`, each containing `index.html` and `dooc-assets/`. Choose a fresh HTML entry point for each application build. Document HTML defaults to `build/` and source ZIPs to `dist/` beside the manifest. Named manifests use a subdirectory with the manifest name. Explicit relative output paths use the current working directory.
 
 ## Options
 
 | Command | Option | Effect |
 | --- | --- | --- |
-| `editor run node` | `--shared <branch>` | Record shared-workspace snapshots on the named branch; requires `--server` without `--mcp` |
-| `editor/reader run node` | `--repo <url>` | Resolve `--project` inside a Git clone; requires `--server` or `--mcp` |
-| `editor/reader run node` | `--tls-cert <pem> --tls-key <pem>` | Serve HTTPS and secure WebSockets |
-| `editor/reader run`, `editor/reader build`, `build` | `--viewers standard\|minimum` | Use the standard viewer set or bundle only Markdown |
-| `editor/reader … node` | `--reader-plugins <module>` | Load an explicit workspace plugin module |
-| `editor/reader … node` | `--server-url <ws-url>` | Set the client's workspace connection |
-| `reader` | `--versions <selection>` | Select published versions; default `latest`, or quote `*` for all |
-| `build`, `zip` | `--reader-plugins <module>` | Load a build plugin module |
-| `build`, `zip` | `--url_preview network\|embed` | Keep URL references (default) or capture remote embeds; static HTML uses `embed` |
-| `build` | `--mode static\|live` | Snapshot plugin cards or keep them fetching |
-| `build` | `--auth external` | Use host authentication for live HTML |
-| `build` | `--source-url <url>` | Set the base URL for record copy links |
-| `build` | `--download easy\|normal\|block` | Add resource downloads, keep browser defaults, or suppress in-page saving; default `normal` |
+| `editor run` | `--shared <branch>` | Record shared-workspace snapshots on the named branch. Starts the client and file service by default. |
+| `editor/reader run` | `--only <components>` | Select `client`, `server`, `mcp` or `web-mcp`. Use commas or repeat the option. |
+| `editor/reader build` | `--only <components>` | Select the browser client with `client` or include browser tools with `web-mcp`. |
+| `editor/reader build` | `--split` | Write `index.html`, scripts, styles and assets for static hosting. Use `--out <directory>` to choose the output directory. |
+| `editor/reader run` | `--repo <url>` | Resolve the positional workspace path inside a Git clone |
+| `editor/reader run` | `--tls-cert <pem> --tls-key <pem>` | Serve HTTPS and secure WebSockets |
+| `editor/reader run`, `editor/reader build`, `reader embed` | `--viewers standard\|minimum` | Use the standard viewer set or bundle only Markdown |
+| `editor/reader run` | `--reader-plugins <module>` | Load an explicit workspace plugin module |
+| `editor/reader run` client | `--workspace-url <url>` | Connect the client to a file workspace. |
+| `reader run`, `reader build` | `--versions <selection>` | Select published versions; default `latest`, or quote `*` for all |
+| `reader embed` | `--format html\|zip` | Choose document HTML (default) or a source archive. |
+| `reader embed` | `--reader-plugins <module>` | Load a build plugin module |
+| `reader embed` | `--url-preview network\|embed` | Keep URL references (default) or capture remote embeds; static HTML uses `embed` |
+| `reader embed` | `--mode static\|live` | Snapshot plugin cards or fetch them with the hosting page’s transport |
+| `reader embed` | `--source-url <url>` | Set the base URL for record copy links |
+| `reader embed` | `--download easy\|normal\|block` | Add resource downloads, keep browser defaults, or suppress in-page saving; default `normal` |
 | `check` | `--only render,languages,themes` | Select checks; repeat the flag or use commas; the manifest is always checked |
 | `check` | `--allow-shared-svg` | Allow identical SVG bytes across themes |
 | `check` | `--warnings-as-errors` | Fail on warnings |
-| `editor/reader … node --mcp` | `--mcp-transport stdio\|http` | Select Node MCP transport; default `http` |
+| `editor/reader run` | `--mcp-port <port>` | Serve native HTTP MCP on a separate, fixed port alongside the app. |
+| `editor/reader run` | `--mcp-transport stdio\|http` | Select the native MCP transport. Used alone, this runs just MCP. |
 
 | Environment variable | Effect |
 | --- | --- |
-| `DOOC_TLS_CERT`, `DOOC_TLS_KEY` | TLS defaults for `run node` |
-| `DOOC_READER_PLUGINS` | Reader-plugin default for `run node` |
+| `DOOC_TLS_CERT`, `DOOC_TLS_KEY` | TLS defaults for HTTP listeners |
+| `DOOC_READER_PLUGINS` | Reader-plugin default for local file services |
 | `DOOC_USER_DIR` | Move personal plugin logins and approvals from `~/.dooc/` |
 
-Explicit flags override their environment defaults. Builds require explicit plugin flags. See [App runtimes](contents/md/runtimes.md#component-options) for all component options.
+Explicit flags override their environment defaults. Builds require explicit plugin flags. See [Application hosting](dooc-docs/contents/md/runtimes.md#component-options) for all component options.
 
 ## Plugins and fonts
 
-`plugin add` and `plugin login` start a local editor on port `5179` by default and print browser login links. Keep the command running while signing in. Pass the manifest before a custom port: `dooc plugin login tracker ./dooc.yaml 5181`. See [Plugins](contents/md/plugins.md) for package installation and authentication.
+`plugin add` and `plugin login` start a local editor on port `5179` by default and print browser login links. Keep the command running while signing in. Pass the manifest before a custom port: `dooc plugin login tracker ./dooc.yaml 5181`. See [Plugins](dooc-docs/contents/md/plugins.md) for package installation and authentication.
 
 `plugin remove` takes the installed ZIP file name shown in the **Plugins** tool: `dooc plugin remove tracker.zip ./dooc.yaml`. It removes that ZIP from `.dooc/plugins/` and clears its workspace approval without executing plugin code or starting a server. Saved logins remain available to other workspaces; sign out before removing the plugin to disconnect the account. Named manifests are accepted, and the default manifest is `./dooc.yaml`.
 
@@ -80,39 +95,38 @@ Explicit flags override their environment defaults. Builds require explicit plug
 ```sh
 mkdir my-docs && cd my-docs
 dooc init
-dooc editor
+dooc editor run .
 dooc check
-dooc build
+dooc reader embed
 ```
 
-`dooc editor` keeps running while the editor is open. Save your changes and stop it with `Ctrl+C` before continuing, or run `check` and `build` in another terminal.
+`dooc editor run` keeps running while the editor is open. Save your changes and stop it with `Ctrl+C` before continuing, or run `dooc check` and `dooc reader embed` in another terminal.
 
 ## Git repositories
 
 ```sh
-dooc reader run node --client --server --project dooc-docs --repo https://github.com/dooc-dev/dooc.git
-dooc editor run node --client --server --project dooc-docs --repo https://github.com/dooc-dev/dooc.git
-dooc editor run node --client --server --project dooc-docs/dooc.yaml --repo https://github.com/dooc-dev/dooc.git
-dooc editor run node --client --server --project handbook --repo git@example.com:team/docs.git
+dooc reader run --repo https://github.com/dooc-dev/dooc.git
+dooc editor run --repo https://github.com/dooc-dev/dooc.git
+dooc editor run --repo git@example.com:team/docs.git handbook
 ```
 
-`--project` selects a folder or manifest; `--repo` supplies the repository's clone URL. A folder must contain `dooc.yaml`; an explicit path may select `<name>.dooc.yaml`. Omitting `--project` with `--repo` selects `dooc.yaml` at the repository root. HTTPS, HTTP, and SSH repositories on GitHub or other Git hosts use system Git and its configured credentials. Install Git before using remote sources. Use a clone URL, not a GitHub page URL, `owner/repo` shorthand, or a URL containing passwords, query parameters, or fragments.
+The path selects a folder or manifest inside the clone. A folder opens its `dooc.yaml`. An explicit path can select `<name>.dooc.yaml`. Omitting the path with `--repo` selects `dooc.yaml` at the repository root. HTTPS, HTTP and SSH repositories use system Git and its configured credentials. Use the repository's clone URL.
 
 Cloning opens the remote's default branch and retains the full Git repository, including history and the origin remote, so branch switching, commits, and pushes remain available. Use the editor's branch selector to open another branch.
 
-`editor run node` saves the clone under `$XDG_DATA_HOME/dooc/workspaces` or `~/.local/share/dooc/workspaces`. Repeating the same normalized clone URL reopens that clone without fetching, pulling, or resetting it. Different document paths selected with that URL share the clone and its working tree. Use the editor's Git tools or Git directly to fetch remote updates. `reader run node` creates a fresh temporary clone on each launch and removes it on exit.
+`editor` saves the clone under `$XDG_DATA_HOME/dooc/workspaces` or `~/.local/share/dooc/workspaces`. Repeating the same normalized clone URL reopens that clone without fetching, pulling, or resetting it. Different document paths selected with that URL share the clone and its working tree. Use the editor's Git tools or Git directly to fetch remote updates. `reader` creates a fresh temporary clone on each launch and removes it on exit.
 
 Remote sessions do not execute `docs.config.mjs`, activate workspace plugin ZIPs, or run configured external editor commands. An explicit local `--reader-plugins` module remains supported. Git hooks and checkout filters are disabled in saved clones; submodules are not initialized, and Git LFS content is not downloaded automatically. Documents that depend on these features need a locally prepared checkout opened without `--repo`.
 
-Without `--repo`, the path is local: `dooc editor run node --client --server --project ./dooc-docs`. Local folders, manifest paths, and local `file://` URLs open directly, without cloning or deleting the original files. With `--repo`, the document path must be relative and stay within the cloned repository.
+Without `--repo`, the path is local: `dooc editor run .`. Local folders, manifest paths, and local `file://` URLs open directly, without cloning or deleting the original files. With `--repo`, the document path must be relative and stay within the cloned repository.
 
 The terminal shows the local URL, operation logs, and Git clone progress. Other downloads show bytes and a percentage when the server supplies a size. Output is plain when redirected or when `NO_COLOR` is set. These messages go to stderr; JSON reports and MCP stdout stay machine-readable.
 
-See [Install](contents/md/install.md#open-the-documentation) for opening this documentation, [Update](contents/md/install.md#update) for installation-specific update behavior, [Development](contents/md/development.md) for source builds, and [Release](contents/md/release.md) for publishing.
+See [Install](dooc-docs/contents/md/install.md#open-the-documentation) for opening this documentation, [Update](dooc-docs/contents/md/install.md#update) for installation-specific update behavior, [Development](dooc-docs/contents/md/development.md) for source builds, and [Release](dooc-docs/contents/md/release.md) for publishing.
 
 ## Check report
 
-`dooc check` prints one JSON report and sets the exit code. Use it as the first step of a [pipeline](contents/md/ci.md).
+`dooc check` prints one JSON report and sets the exit code. Use it as the first step of a [pipeline](dooc-docs/contents/md/ci.md).
 
 | Check       | Verifies                                                      |
 | ----------- | ------------------------------------------------------------- |
@@ -132,31 +146,33 @@ The CLI first resolves Git-hosted child manifests, which can require Git and net
 
 ## Build output
 
-`dooc build` publishes the document; `dooc editor build` and `dooc reader build` produce application assets without copying documents. `dooc zip` collects authored dependencies such as child manifests, local pages, schemas, translations, theme variants, fonts and editor-tool definitions. Add `--url_preview embed` to capture supported remote embeds in the ZIP.
+`dooc reader embed` defaults to `--format html`. Add `--split` for a multi-file publication or use `--format zip` for workspace sources.
 
-`build` writes `<project>/build/index.html` and `zip` writes `<project>/dist/bundle.zip`. A named manifest (`<name>.dooc.yaml`) uses `build/<name>/` and `dist/<name>/`; an explicit output directory is used as it is. The entry point is replaced atomically. Split builds also write content-addressed files under `dooc-assets/`. The HTML folder can be served as it is: archives are written to a different folder, so serving it does not publish them. `build/` and `dist/` are not treated as project content.
+`dooc reader embed --format zip` collects authored dependencies such as child manifests, local pages, schemas, translations, theme variants, fonts and editor-tool definitions. Add `--url-preview embed` to capture supported remote embeds in the ZIP.
 
-| Build                              | Opens                 | URL embeds                                 |
-| ---------------------------------- | --------------------- | ------------------------------------------ |
-| `build`                            | As one file           | Fetched when opened                        |
-| `build --url_preview embed`        | Offline, as one file  | Stored in the file                         |
-| `build --mode live`                | With host integration | Fetched when opened                        |
-| `build --split`                    | From an HTTP(S) host  | Selected by `--url_preview`                |
-| `zip`                              | As a source workspace | Kept as URLs; embeds are not captured      |
-| `zip --url_preview embed`          | After unpacking       | Saved in the ZIP; references are rewritten |
+The default document outputs are `<project>/build/index.html` and `<project>/dist/bundle.zip`. A named manifest (`<name>.dooc.yaml`) uses `build/<name>/` and `dist/<name>/`; an explicit output directory is used as it is. The entry point is replaced atomically. Split builds also write content-addressed files under `dooc-assets/`. The HTML folder can be served as it is: archives are written to a different folder, so serving it does not publish them. `build/` and `dist/` are not treated as project content.
 
-`build` and `zip` default to `--url_preview network`: remote embeds are not captured unless you ask for it. Live HTML requires `network`. `--mode static` selects and requires `embed`. Modes apply only to HTML, and `--auth external` requires `--mode live`. The host connects live plugin requests through `window.dooc.setPluginTransport(request)`; the bundle provides no login UI or credentials. Build plugin modules must declare their plugins without a reader `setup` callback. See [Plugins](contents/md/plugins.md#plugins-in-a-build).
+| Command | Opens | URL embeds |
+| --- | --- | --- |
+| `reader embed` | As one file | Fetched when opened |
+| `reader embed --url-preview embed` | Offline, as one file | Stored in the file |
+| `reader embed --mode live` | With host integration | Fetched when opened |
+| `reader embed --split` | From an HTTP(S) host | Selected by `--url-preview` |
+| `reader embed --format zip` | As a source workspace | Kept as URLs |
+| `reader embed --format zip --url-preview embed` | After unpacking | Saved in the ZIP with updated references |
 
-Reader HTML also accepts `--download easy|normal|block` (MCP: `download`). The default `normal` hides download buttons and keeps right-click saving; `easy` adds buttons; `block` suppresses in-page downloads, context menus, save/print shortcuts, printed content and media dragging. It replaces `--easy-download`. This setting does not configure browser administrator policies or prevent saving through browser menus, native PDF viewers or developer tools. See [Download behavior](contents/md/publishing.md#choose-download-behavior).
+Both HTML and ZIP default to `--url-preview network`: remote embeds are not captured unless you ask for it. Live HTML requires `network`. `--mode static` selects and requires `embed`. Modes apply only to HTML. The host connects live plugin requests through `window.dooc.setPluginTransport(request)`; the bundle provides no login UI or credentials. Build plugin modules must declare their plugins without a reader `setup` callback. See [Plugins](dooc-docs/contents/md/plugins.md#plugins-in-a-build).
 
-Only embeds are captured; ordinary links stay links. Snapshots require public HTTPS without credentials or redirects. HTML snapshots capture the server's HTML and declarative assets without executing the source site's JavaScript or signing in. HTML network mode fetches content when opened; remote text requires CORS permission from its server. `zip` without `--url_preview embed` does not execute configuration or plugins, and does not capture remote embeds. Git-hosted child manifests are resolved before `build`, `zip` and `check`, including network-mode builds; this can require Git and network access. Their referenced source files are copied under `dooc-imports/` and included in source ZIPs. Authored manifest URLs are retained.
+For reader HTML, set `--download easy|normal|block` or use the MCP `download` parameter. The default `normal` hides download buttons and keeps right-click saving. Use `easy` to show download buttons or `block` to suppress in-page downloads, context menus, save and print shortcuts, printed content and media dragging. Browser menus, native PDF viewers, developer tools and browser administrator policies apply independently. [Download behavior](dooc-docs/contents/md/publishing.md#choose-download-behavior)
+
+Only embeds are captured; ordinary links stay links. Snapshots require public HTTPS without credentials or redirects. HTML snapshots capture the server's HTML and declarative assets without executing the source site's JavaScript or signing in. HTML network mode fetches content when opened; remote text requires CORS permission from its server. `reader embed --format zip` without `--url-preview embed` does not execute configuration or plugins, and does not capture remote embeds. Git-hosted child manifests are resolved before `reader embed` and `check`, including network-mode builds; this can require Git and network access. Their referenced source files are copied under `dooc-imports/` and included in source ZIPs. Authored manifest URLs are retained.
 
 Remote snapshot downloads are limited to 2 MiB per file and 64 MiB / 256 remote assets per build. These download limits do not impose a hosting quota on local source files or generated artifacts. Local builds do not apply dooc.page's per-file hosting limit; deployment limits belong to the destination. A failed download stops the build before the previous output is replaced.
 
-Reader application assets and document resources can be deployed separately: `dooc reader build web --client --server` builds the reader without copying documents, and a host integration supplies its workspace at runtime. `dooc build` defaults to one standalone HTML file. Use `--split` for a publication with separate pages, scripts, styles and deduplicated resource files. Pages load on navigation while the sidebar stays in place. JavaScript reuses the existing esbuild bundles and ESM diagram chunks; page HTML and styles are emitted as external files during rendering. Serve the complete output directory over HTTP(S), including when using `--mode static`. Opening a split publication with `file://` is not supported.
+Reader application assets and document resources can be deployed separately: `dooc reader build` builds the reader without copying documents, and a host integration supplies its workspace at runtime. `dooc reader embed` defaults to one standalone HTML file. Use `--split` for a publication with separate pages, scripts, styles and deduplicated resource files. Pages load on navigation while the sidebar stays in place. JavaScript reuses the existing esbuild bundles and ESM diagram chunks; page HTML and styles are emitted as external files during rendering. Serve the complete output directory over HTTP(S), including when using `--mode static`. Opening a split publication with `file://` is not supported.
 
 ```sh
-dooc build dooc.yaml ./publish --split --compress \
+dooc reader embed dooc.yaml ./publish --split --compress \
   --max-file-size 25MiB --max-build-size 100MiB \
   --warnings-as-errors
 ```
@@ -170,20 +186,21 @@ Additional assets are written before the entry point is switched. Unrelated file
 ## MCP server
 
 ```sh
-claude mcp add docs -- dooc editor run node --mcp --mcp-transport stdio --project /path/to/dooc.yaml
+claude mcp add docs -- dooc editor run --mcp-transport stdio /path/to/dooc.yaml
 ```
 
-Use `reader` for read-only access with the same publication selection as the reader application (`--versions`, default `latest`). Editor MCP reads and edits the working workspace. Transport does not change these permissions. `--mcp-transport http` is the default and serves `/mcp`; `stdio` reserves stdin/stdout for protocol messages and sends logs to stderr. With only `--mcp` selected, stdio opens no network port. Closing stdin stops the selected application components. Node builds preserve the transport in their launcher.
+Start native MCP with `editor run` or `reader run` and pass a workspace folder or manifest. The reader provides read-only access to the publication selected by `--versions` (default `latest`). The editor reads and edits the working files. Use `--reader-plugins` to supply a custom Git origin.
 
-The root `dooc mcp` command has been removed. Replace it with the editor or reader command above and pass the manifest with `--project`. Replace `--git-origin` with `--reader-plugins`; MCP uses the module's Git origin. The old `dooc mcp relay` command is now `dooc relay`. The following tool table describes editor MCP; reader MCP exposes read and check tools only.
+For HTTP, `dooc editor run . --mcp-port 4100` serves the app at `http://localhost:3000/` and MCP at `http://localhost:4100/mcp`. A stdio-only run uses stdin/stdout for protocol messages and stderr for logs. Closing stdin stops the process. The application build commands produce browser HTML. To connect an MCP client to an open browser workspace, see [Web MCP connections](dooc-docs/contents/md/web-mcp.md).
 
-| Area    | Tools                                                                                                  |
-| ------- | ------------------------------------------------------------------------------------------------------ |
-| Pages   | `list_docs`, `search_docs`, `read_doc`, `add_doc`, `write_doc`, `move_doc`, `rename_doc`, `delete_doc` |
-| Figures | `read_figure`, `add_figure`, `delete_figure`                                                           |
-| Files   | `list_files`, `read_file`, `write_file`, `upload_file`, `update_files`                                 |
-| Library | `list_resources`                                                                                       |
-| Fonts   | `list_fonts`, `add_font`, `delete_font`                                                                |
-| Output  | `check`, `build`, `zip`                                                                                |
-| Git     | `git`                                                                                                  |
-| History | `history`                                                                                              |
+| Native MCP tools | Reader and editor | Editor only |
+| --- | --- | --- |
+| Pages | `list_docs`, `search_docs`, `read_doc` | `add_doc`, `write_doc`, `move_doc`, `rename_doc`, `delete_doc` |
+| Figures | `read_figure` | `add_figure`, `delete_figure` |
+| Files | `list_files`, `read_file` | `write_file`, `upload_file`, `update_files` |
+| Library and project skills | `list_resources`, `skills` | — |
+| Fonts | `list_fonts` | `add_font`, `delete_font` |
+| Validation and output | `check` | `build`, `export` |
+| Git and history | — | `git`, `history` |
+
+For HTML, call `build` with `{"format":"html"}`. For a source ZIP, call `export` with `{}`. To capture supported remote embeds in a ZIP, call `build` with `{"format":"zip","url_preview":"embed"}`.

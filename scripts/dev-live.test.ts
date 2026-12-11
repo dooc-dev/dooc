@@ -25,7 +25,7 @@ vi.mock("node:http", () => ({
 }));
 
 const argv = process.argv;
-const docs = fileURLToPath(new URL("../dooc-docs", import.meta.url));
+const docs = fileURLToPath(new URL("../", import.meta.url));
 afterEach(() => {
     process.argv = argv;
     vi.restoreAllMocks();
@@ -70,7 +70,7 @@ it.each([
     }
 });
 
-it("shares one temporary copy between both processes and removes it on exit", async () => {
+it("starts all components for both products on one temporary copy and removes it on exit", async () => {
     process.argv = [process.execPath, "scripts/dev-live.ts", "tmp", "4900", "5000"];
     vi.spyOn(process, "on").mockReturnValue(process);
     const once = vi.spyOn(process, "once").mockReturnValue(process);
@@ -80,9 +80,9 @@ it("shares one temporary copy between both processes and removes it on exit", as
         expect(existsSync(temporary)).toBe(true);
         expect(temporary).not.toBe(docs);
         expect(vi.mocked(copyDocsWorkspace).mock.calls).toEqual([[docs, temporary]]);
-        expect(vi.mocked(spawn).mock.calls.map(([, args]) => args?.slice(-3))).toEqual([
-            ["editor", temporary, "4900"],
-            ["reader", temporary, "5000"],
+        expect(vi.mocked(spawn).mock.calls.map(([, args]) => args?.slice(-5))).toEqual([
+            ["editor", temporary, "4900", "--only", "web-mcp,mcp"],
+            ["reader", temporary, "5000", "--only", "web-mcp,mcp"],
         ]);
         expect(createDevWorkspace).not.toHaveBeenCalled();
     } finally {

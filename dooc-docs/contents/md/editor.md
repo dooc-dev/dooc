@@ -1,8 +1,8 @@
-Use `dooc editor run node --client --server` to work on pages, files and records. It opens a browser editor and keeps a local service running until you stop it with **Ctrl+C**. `dooc reader run node --client --server` opens the same document without editing controls. Both default to `http://localhost:3000/client/`.
+Use `dooc editor run` to start the editor or `dooc reader run` to start the read-only reader. Open the URL printed in the terminal and choose a workspace. The default is `http://localhost:3000/`. To open the current folder, use `dooc editor run .` or `dooc reader run .`. Press **Ctrl+C** to stop the service.
 
 ## Find your place
 
-The [screen layout](contents/md/ux-layout.md) shows the sidebar, preview panes and source editor. The [sidebar](contents/md/ux-sidebar.md) chooses content; the [editor header](contents/md/ux-header.md) chooses the active context and provides validation, save and view controls.
+The [screen layout](dooc-docs/contents/md/ux-layout.md) shows the sidebar, preview panes and source editor. The [sidebar](dooc-docs/contents/md/ux-sidebar.md) chooses content; the [editor header](dooc-docs/contents/md/ux-header.md) chooses the active context and provides validation, save and view controls.
 
 | Area | Use it to |
 | --- | --- |
@@ -20,7 +20,7 @@ Workspace tools start at the top of their preview pane, without the extra docume
 The host application can put its own actions below the editor's workspace tools. Give each button its SVG markup, a tooltip and a callback. For example, embed the editor in an iframe with an explicit `src` and add a button that returns to the host's projects page.
 
 ```html
-<iframe id="editor" src="https://docs.example.com/client/" title="Document editor"></iframe>
+<iframe id="editor" src="https://docs.example.com/" title="Document editor"></iframe>
 ```
 
 ```js
@@ -53,7 +53,7 @@ The card is also available as a Web Component. Call `defineEditorButtons()` from
 3. Use **Shift+Alt+F** to format and validate the page when you want to apply formatting.
 4. Save with **Ctrl+S**, or leave **Auto save** on. Wait for the saved state before closing the page.
 
-Errors never block saving a page. **Auto save** starts on and **Auto validate** starts off; both retain your choice. Validation checks a draft, saving writes source files, and [publishing](contents/md/publishing.md) creates an output artifact.
+Errors never block saving a page. **Auto save** starts on and **Auto validate** starts off; both retain your choice. Validation checks a draft, saving writes source files, and [publishing](dooc-docs/contents/md/publishing.md) creates an output artifact.
 
 Routine edits and successful saves do not show status messages. The save button indicates the current state; failed writes show an error so you can retry. Embedded file editors also show save notifications only when a write fails.
 
@@ -71,11 +71,11 @@ Tree edits rewrite `dooc.yaml`; hand edits to the manifest appear in the tree. R
 | --- | --- |
 | Add or move a page | Document tree |
 | Upload or reorganize source files | Files |
-| Copy a path for an embed | Files; see [File embeds](contents/md/embeds.md) |
+| Copy a path for an embed | Files; see [File embeds](dooc-docs/contents/md/embeds.md) |
 | Search pages and files | **Ctrl+F** |
 | Find blocks, terms and their uses | Library |
-| Edit a record or its schema | Subformats; see [Structured records](contents/md/subformats.md) |
-| Add a translation | Page language menu; see [Themes and languages](contents/md/variants.md) |
+| Edit a record or its schema | Subformats; see [Structured records](dooc-docs/contents/md/subformats.md) |
+| Add a translation | Page language menu; see [Themes and languages](dooc-docs/contents/md/variants.md) |
 
 ### Add files and reuse existing sources
 
@@ -83,7 +83,11 @@ Drag files onto the workspace card at the lower left, or open **Files** and choo
 
 Use **Default upload folder** in Files to register a project-relative path ahead of time. The project root is the initial destination. New folders are created when you confirm an import that needs them. If a device file matches an accessible project file by name and contents, the editor uses its existing path. When several paths match, choose the one you want.
 
-Drop an SVG on a page or site icon to use it. Click the icon to search project SVGs by path, preview them, or choose a file from your device. Drop Markdown on the document tree to add a page, or drop files in the Markdown editor or document preview to insert references. Registered pages become links and other sources become file embeds. You can also enter a project-relative path in the new Markdown page form. Editing a page writes to its source path.
+Under **+ → Markdown**, choose **New** to enter a title and project-relative file path, or **Import** to choose a `.md` or `.markdown` file from your device. The root and child add buttons use the same menu. Confirm the destination folder for a new copy. The editor opens the imported page. Choosing the same file again opens its existing page.
+
+You can also drag Markdown onto the document tree. As you drag, a temporary page row opens a space in the tree at the drop position. If the browser hides the filename during a device drag, the preview reads **Markdown page**. Hover near the top or bottom of a row to place a sibling, in the middle to preview an indented child, or over the final **+** to append at the root. Drop to keep that placement, or move out of the tree to clear the preview. Dragging an existing page moves its children with it. Direct Markdown drops use the default upload folder automatically and ask you to choose a path if several existing copies match.
+
+Drop a Markdown file or a Markdown page from the sidebar into the source editor to insert a link at the pointer, or onto its preview to insert at that pane's cursor. A link opens the page if it has a sidebar entry, or the project file preview otherwise. Other file types use their usual embeds. Drop an SVG on a page or site icon to use it. Click the icon to search project SVGs by path, preview them, or choose a file from your device.
 
 ### Remove sidebar entries and files
 
@@ -109,24 +113,26 @@ Keep search, file sizes, path copying, file opening, selection, drag moves, hist
 
 Use **Preview theme** in a preview pane to choose Auto, Light or Dark for that pane. **Reader font** changes the reading font; **Editor font** in the editor header's settings changes the source font. Font choices stay with the browser tab.
 
-Hover, focus or tap **Download page** in that row. The **HTML** shield and **Markdown** mark appear to its right. Choose one to save the current page. HTML opens as a standalone reading copy with local embeds. Markdown preserves the saved source. Save edits first to include them in either download.
+Choose **Download page** to open a floating card. The current page and its children start checked. Save your edits, choose the pages, then click **HTML** or **dooc ZIP** beside **Cancel**. The clicked icon spins while it prepares those pages. You can change the selection, start the other format, or keep working in the editor. The card stays open after saving. Drag its title to move it or its lower-right corner to resize it.
+
+An HTML export with one checked page opens in a compact reading view. With two or more checked pages, it opens in the regular offline Reader with a sidebar. A selected branch opens at its root. Separate branches open on a table of contents in sidebar order. A dooc ZIP contains the new `dooc.yaml`, source files and local dependencies.
 
 The outline stays compact in narrow and split panes. Use the arrow beside a heading to fold its section, including lower-level headings and their content, up to the next heading at the same or a higher level. Source-editor heading arrows use the same hierarchy. Selecting a folded heading in the outline reveals it.
 
-The [editor header](contents/md/ux-header.md) also controls split view, line wrapping, source mapping and Git change markers. Record pages offer a form or their YAML, JSON or TOML source; schemas offer a field builder or JSON source.
+The [editor header](dooc-docs/contents/md/ux-header.md) also controls split view, line wrapping, source mapping and Git change markers. Record pages offer a form or their YAML, JSON or TOML source; schemas offer a field builder or JSON source.
 
 ## Keep changes safe
 
 A file changed outside the editor is reloaded. If both the editor and the file changed, choose which edits to keep. Leaving an unsaved record or schema form prompts before discarding its changes.
 
-Drafts and undo history are not a backup. Save source changes before closing the page, and use [History](contents/md/workspaces.md#history) or Git for durable checkpoints.
+Drafts and undo history are not a backup. Save source changes before closing the page, and use [History](dooc-docs/contents/md/workspaces.md#history) or Git for durable checkpoints.
 
 ## Continue with a specific task
 
 | Task | Guide |
 | --- | --- |
-| Compare branches or open another workspace | [Workspaces and branches](contents/md/workspaces.md) |
-| Edit in browser storage or share an editing session | [Workspace storage and collaboration](contents/md/workspaces.md) |
-| Configure formatters and linters | [Code tools](contents/md/code-tools.md) |
-| Change preview or source-editor settings | [Editor header](contents/md/ux-header.md) |
-| Run client and workspace services independently | [App runtimes](contents/md/runtimes.md) |
+| Compare branches or open another workspace | [Workspaces and branches](dooc-docs/contents/md/workspaces.md) |
+| Edit in browser storage or share an editing session | [Workspace storage and collaboration](dooc-docs/contents/md/workspaces.md) |
+| Configure formatters and linters | [Code tools](dooc-docs/contents/md/code-tools.md) |
+| Change preview or source-editor settings | [Editor header](dooc-docs/contents/md/ux-header.md) |
+| Run client and workspace services independently | [Application hosting](dooc-docs/contents/md/runtimes.md) |

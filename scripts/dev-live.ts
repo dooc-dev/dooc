@@ -35,13 +35,12 @@ if (new Set(applications.map(({ port }) => Number(port))).size !== applications.
     throw new Error("Editor and reader need different ports");
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
-const docs = join(repository, "dooc-docs");
-let root = docs;
+let root = repository;
 let closePlayground: (() => void) | undefined;
 if (task === "tmp") {
     const temporary = mkdtempSync(join(tmpdir(), "dooc-docs-"));
     process.once("exit", () => rmSync(temporary, { recursive: true, force: true }));
-    copyDocsWorkspace(docs, temporary);
+    copyDocsWorkspace(repository, temporary);
     root = temporary;
     console.log(`Editing a temporary copy at ${root}. Edits are discarded on exit.`);
 } else if (task === "docs") {
@@ -87,6 +86,7 @@ const servers = applications.map(({ product, port }) =>
             product,
             root,
             port,
+            ...(task === "tmp" ? ["--only", "web-mcp,mcp"] : []),
         ],
         {
             cwd: repository,

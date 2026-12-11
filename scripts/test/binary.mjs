@@ -8,13 +8,15 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
     rmSync,
     writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { WebSocket } from "ws";
 
 const root = mkdtempSync(join(tmpdir(), "dooc-binary-"));
@@ -50,11 +52,12 @@ try {
         join(root, "content/guide.md"),
         "# Hello\n\n```js\nconst x = 1;\n```\n\n```graphth\n[a]: 書く\n[b]: 共有する\n[a] -> [b]\n```\n\n```mermaid\nflowchart LR\n A --> B\n```\n",
     );
-    run("build", "--url_preview=embed");
+    run("reader", "embed", "--url-preview=embed");
     assert.ok(!existsSync(join(root, "dist/bundle.zip")));
     const html = readFileSync(join(root, "build/index.html"), "utf8");
     run(
-        "build",
+        "reader",
+        "embed",
         "dooc.yaml",
         "split-output",
         "--split",
@@ -73,96 +76,105 @@ try {
             `Missing publication asset: ${file}`,
         );
     assert.throws(
-        () => run("build", "dooc.yaml", "split-output", "--max-file-size", "1KiB"),
+        () => run("reader", "embed", "dooc.yaml", "split-output", "--max-file-size", "1KiB"),
         /--max-file-size/,
     );
     assert.equal(readFileSync(join(root, "split-output/index.html"), "utf8"), splitHtml);
-    run("reader", "build", "web", "--client", "--server", "--out", "reader-web");
-    assert.ok(existsSync(join(root, "reader-web/assets/workspace-worker.js")));
-    assert.ok(!existsSync(join(root, "reader-web/assets/edit.js")));
-    const viewers = join(root, "reader-web/assets/viewers");
-    const catalog = JSON.parse(readFileSync(join(viewers, "catalog.json"), "utf8"));
+    const buildApp = (product, directory, ...flags) => {
+        run(product, "build", "--out", directory, ...flags);
+        assert.deepEqual(readdirSync(join(root, directory)), ["index.html"]);
+        const html = readFileSync(join(root, directory, "index.html"), "utf8");
+        const entries = JSON.parse(html.match(/id="dooc-application-files"[^>]*>([^<]+)/)[1]);
+        const bytes = gunzipSync(
+            Buffer.from(html.match(/id="dooc-application"[^>]*>([^<]+)/)[1], "base64"),
+        );
+        const files = new Map();
+        let offset = 0;
+        for (const [name, size] of entries) {
+            files.set(name, bytes.subarray(offset, offset + size));
+            offset += size;
+        }
+        assert.equal(offset, bytes.length);
+        assert.ok(files.has("/assets/client.js"));
+        assert.ok(files.has("/assets/workspace-worker.js"));
+        return files;
+    };
+    const reader = buildApp("reader", "reader-web");
+    assert.ok(!reader.has("/assets/edit.js"));
+    const catalog = JSON.parse(reader.get("/assets/viewers/catalog.json"));
     assert.deepEqual(catalog, JSON.parse(readFileSync("dist/viewers/catalog.json", "utf8")));
     for (const { name, url, sha256 } of catalog) {
-        assert.ok(existsSync(join(viewers, `${name}.js`)));
+        assert.ok(reader.has(`/assets/viewers/${name}.js`));
         assert.equal(
             createHash("sha256")
-                .update(readFileSync(join(viewers, url)))
+                .update(reader.get(posix.join("/assets/viewers", url)))
                 .digest("hex"),
             sha256,
         );
     }
     for (const product of ["editor", "reader"]) {
-        const output = `${product}-web-mcp`;
-        run(
+        const site = join(root, "cdn", product);
+        run(product, "build", "--split", "--viewers", "minimum", "--out", site);
+        const [release] = readdirSync(join(site, "dooc-assets"));
+        const assets = join(site, "dooc-assets", release);
+        assert.ok(
+            readFileSync(join(site, "index.html"), "utf8").includes(
+                `src="./dooc-assets/${release}/assets/client.js"`,
+            ),
+        );
+        assert.ok(existsSync(join(assets, "assets/workspace-worker.js")));
+        assert.equal(
+            JSON.parse(readFileSync(join(assets, "dooc-client.json"))).readOnly,
+            product === "reader",
+        );
+        const files = buildApp(
             product,
-            "build",
-            "web",
-            "--all",
+            `${product}-web-mcp`,
             "--relay-url",
             "https://relay.example",
-            "--out",
-            output,
         );
-        assert.ok(existsSync(join(root, output, "assets/mcp.js")));
-        assert.ok(existsSync(join(root, output, "assets/workspace-worker.js")));
-        assert.equal(
-            JSON.parse(readFileSync(join(root, output, "dooc-client.json"), "utf8")).relayUrl,
-            "https://relay.example",
-        );
+        assert.ok(files.has("/assets/mcp.js"));
+        assert.equal(JSON.parse(files.get("/dooc-client.json")).relayUrl, "https://relay.example");
     }
     assert.match(run("relay", "--help"), /DOOC_MCP_RELAY_SECRET/);
-    run("editor", "build", "node", "--all", "--out", "editor-node");
-    assert.match(
-        readFileSync(join(root, "editor-node/start.mjs"), "utf8"),
-        /@dooc-dev\/dooc\/runtime/,
-    );
-    assert.match(
-        readFileSync(join(root, "editor-node/client/index.html"), "utf8"),
-        /\/client\/assets\/client.js/,
-    );
-    assert.ok(!existsSync(join(root, "editor-node/client/assets/workspace-worker.js")));
+    assert.ok(buildApp("editor", "editor-app").has("/assets/edit.js"));
     assert.match(html, /data:font\/woff2;base64,/);
     assert.match(html, /Hello/);
     assert.match(html, /data-mermaid="pending"/);
-    run("zip");
+    run("reader", "embed", "--format", "zip");
     assert.equal(readFileSync(join(root, "build/index.html"), "utf8"), html);
     assert.ok(readFileSync(join(root, "dist/bundle.zip")).subarray(0, 2).equals(Buffer.from("PK")));
-    const rpc = execFileSync(
-        binary,
-        ["editor", "run", "node", "--mcp", "--mcp-transport", "stdio"],
-        {
-            ...options,
-            input: [
-                "{",
-                "null",
-                JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
-                JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-                JSON.stringify({
-                    jsonrpc: "2.0",
-                    id: 2,
-                    method: "tools/call",
-                    params: { name: "build", arguments: { format: "zip" } },
-                }),
-                JSON.stringify({
-                    jsonrpc: "2.0",
-                    id: 3,
-                    method: "tools/call",
-                    params: {
-                        name: "write_file",
-                        arguments: { file: "mcp.txt", content: "Created after build", base: null },
-                    },
-                }),
-                JSON.stringify({
-                    jsonrpc: "2.0",
-                    id: 4,
-                    method: "tools/call",
-                    params: { name: "read_file", arguments: { file: "mcp.txt" } },
-                }),
-                "",
-            ].join("\n"),
-        },
-    );
+    const rpc = execFileSync(binary, ["editor", "run", "--mcp-transport", "stdio"], {
+        ...options,
+        input: [
+            "{",
+            "null",
+            JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+            JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+            JSON.stringify({
+                jsonrpc: "2.0",
+                id: 2,
+                method: "tools/call",
+                params: { name: "build", arguments: { format: "zip" } },
+            }),
+            JSON.stringify({
+                jsonrpc: "2.0",
+                id: 3,
+                method: "tools/call",
+                params: {
+                    name: "write_file",
+                    arguments: { file: "mcp.txt", content: "Created after build", base: null },
+                },
+            }),
+            JSON.stringify({
+                jsonrpc: "2.0",
+                id: 4,
+                method: "tools/call",
+                params: { name: "read_file", arguments: { file: "mcp.txt" } },
+            }),
+            "",
+        ].join("\n"),
+    });
     const replies = rpc
         .trim()
         .split("\n")
@@ -196,7 +208,7 @@ try {
             });
             const readOutput = (data) => {
                 output += data;
-                const match = /http:\/\/localhost:\d+\/client\//.exec(output);
+                const match = /http:\/\/localhost:\d+\//.exec(output);
                 if (match) {
                     clearTimeout(timer);
                     resolveUrl(match[0].replace("localhost", "127.0.0.1"));
@@ -210,16 +222,17 @@ try {
     await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
     const port = probe.address().port;
     await new Promise((resolve) => probe.close(resolve));
-    const url = await startServer(
-        "editor",
-        "run",
-        "node",
-        "--all",
-        "--project",
-        join(root, "dooc.yaml"),
-        "--port",
-        String(port),
-    );
+    for (const product of ["editor", "reader"]) {
+        const url = await startServer(product, "run", "--port", String(port));
+        assert.equal(new URL(url).pathname, "/");
+        const settings = await (await fetch(new URL("dooc-client.json", url))).json();
+        assert.equal(settings.server, "");
+        assert.equal(settings.readOnly, product === "reader");
+        const exited = once(server, "exit");
+        server.kill();
+        await exited;
+    }
+    const url = await startServer("editor", "run", join(root, "dooc.yaml"), "--port", String(port));
     for (const path of [
         "guide",
         "assets/edit.js",
@@ -233,7 +246,7 @@ try {
         assert.equal(response.status, 200, path);
         assert.ok((await response.arrayBuffer()).byteLength > 0, path);
     }
-    socket = new WebSocket(`ws://127.0.0.1:${port}/server`, { origin: `http://localhost:${port}` });
+    socket = new WebSocket(`ws://127.0.0.1:${port}/`, { origin: `http://localhost:${port}` });
     await once(socket, "open");
     let nextId = 0;
     const request = async (path, body) => {

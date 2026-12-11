@@ -5,6 +5,7 @@ import type {
 } from "../../../plugins/src/index.js";
 import { extensionManifest, MAX_EXTENSION_BYTES } from "../../engine/src/core/extension-package.js";
 import { defaultViewerMap, PREVIEWERS } from "../../engine/src/core/previewers.js";
+import { clientPath } from "../../workspace/src/client-path.js";
 import {
     commitExtension,
     readBrowserExtension,
@@ -141,8 +142,7 @@ const installedTag = (name: string, release: InstalledViewer) =>
         },
         name === "table",
     );
-const bundledModuleUrl = (name: string) =>
-    `${globalThis.__doocClientBase ?? ""}/assets/viewers/${name}.js`;
+const bundledModuleUrl = (name: string) => clientPath(`/assets/viewers/${name}.js`);
 export const usesBundledMarkup = (name: string) => {
     const release = installed.get(name);
     if (!release) return true;
@@ -209,8 +209,7 @@ export const watchViewerPreferences = () =>
         } else if (event.key?.startsWith(prefix)) changed();
     });
 export const bundledCatalogUrl = () =>
-    new URL(`${globalThis.__doocClientBase ?? ""}/assets/viewers/catalog.json`, location.origin)
-        .href;
+    new URL(`${globalThis.__doocClientBase ?? ""}/assets/viewers/catalog.json`, location.href).href;
 const catalogResource = (value: string, base?: string) => {
     const url = new URL(value, base);
     const catalog = bundledCatalogUrl();
@@ -218,7 +217,12 @@ const catalogResource = (value: string, base?: string) => {
         url.href === catalog ||
         PREVIEWERS.some(({ id }) => url.href === new URL(`${id}.zip`, catalog).href);
     if (
-        (url.protocol !== "https:" && !(bundled && url.protocol === "http:")) ||
+        (url.protocol !== "https:" &&
+            !(
+                bundled &&
+                (url.protocol === "http:" ||
+                    (url.protocol === "file:" && globalThis.__doocClientAssets?.[url.pathname]))
+            )) ||
         url.username ||
         url.password
     )
@@ -226,7 +230,12 @@ const catalogResource = (value: string, base?: string) => {
     return url.href;
 };
 const download = async (url: string, limit: number) => {
-    const response = await fetch(catalogResource(url), {
+    const resource = new URL(catalogResource(url));
+    const embedded =
+        resource.origin === location.origin && resource.protocol === location.protocol
+            ? globalThis.__doocClientAssets?.[resource.pathname]
+            : undefined;
+    const response = await fetch(embedded ?? resource.href, {
         credentials: "omit",
         redirect: "error",
         referrerPolicy: "no-referrer",

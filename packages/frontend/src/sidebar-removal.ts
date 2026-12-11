@@ -4,7 +4,12 @@ import type {
     RemovalReview,
 } from "../../engine/src/compiler/sidebar-removal.js";
 import { escapeHtml } from "../../engine/src/core/escape-html.js";
-import { clientPath, workspacePath } from "../../workspace/src/client-path.js";
+import {
+    applicationHref,
+    clientPath,
+    workspacePage,
+    workspacePath,
+} from "../../workspace/src/client-path.js";
 import {
     workspaceConnection,
     workspaceFetch,
@@ -173,7 +178,7 @@ async function chooseRemoval(
     };
 }
 
-function confirmRemoval({ summary }: RemovalReview): Promise<string> {
+function confirmRemoval({ summary }: RemovalReview, signal?: AbortSignal): Promise<string> {
     const content = document.createElement("div");
     content.className = "removal-summary";
     const paths = (items: string[]) => items.map((path) => `<code>${escapeHtml(path)}</code>`);
@@ -198,11 +203,69 @@ function confirmRemoval({ summary }: RemovalReview): Promise<string> {
             ? group("referencedBy", "Affected referring pages", paths(summary.referencedBy.paths))
             : "",
     ].join("");
-    return showDialog(t("Confirm deletion"), content, [
-        { value: "back", label: t("Back") },
-        { value: "", label: t("Cancel") },
-        { value: "apply", label: t("Delete"), danger: true },
-    ]);
+    return showDialog(
+        t("Confirm deletion"),
+        content,
+        [
+            { value: "back", label: t("Back") },
+            { value: "", label: t("Cancel") },
+            { value: "apply", label: t("Delete"), danger: true },
+        ],
+        signal,
+    );
+}
+
+async function requestRemoval<T>(
+    workspace: string,
+    input: Record<string, unknown>,
+    signal?: AbortSignal,
+): Promise<T> {
+    const response = await workspaceFetch(
+        "/api/delete",
+        {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(input),
+            signal,
+        },
+        workspace,
+    );
+    const result = await response.json();
+    if (!response.ok) throw new Error(t(result.error ?? String(response.status)));
+    return result;
+}
+
+export async function deleteWebMcpDocument(
+    workspace: string,
+    id: string,
+    force: boolean,
+    signal: AbortSignal,
+) {
+    const plan = await requestRemoval<RemovalPreview>(workspace, { id, preview: true }, signal);
+    if (plan.hasChildren) throw new Error("This page has children.");
+    if (
+        sidebarWindow.__docsBeforeRemoval &&
+        !(await sidebarWindow.__docsBeforeRemoval(plan.entry, workspace))
+    )
+        throw new Error("Deletion cancelled.");
+    const selection = { id, selected: [id], files: "delete", force };
+    const review = await requestRemoval<RemovalReview>(
+        workspace,
+        { ...selection, revision: plan.structure, preview: true },
+        signal,
+    );
+    if (review.summary.referencedBy.count && !force)
+        throw new Error("Other pages reference this document. Set force to review the deletion.");
+    if ((await confirmRemoval(review, signal)) !== "apply") throw new Error("Deletion cancelled.");
+    signal.throwIfAborted();
+    const result = await requestRemoval<RemovalResult>(
+        workspace,
+        { ...selection, revision: review.revision, confirmation: review.confirmation },
+        signal,
+    );
+    await sidebarWindow.__docsAfterRemoval?.(result, workspace);
+    document.dispatchEvent(new Event("docs:files-changed"));
+    return { parent: result.parent, danglingRefs: result.danglingRefs };
 }
 
 export const mountSidebarRemoval = (): void => {
@@ -219,20 +282,8 @@ export const mountSidebarRemoval = (): void => {
         )
             return;
         busy = true;
-        const request = async (input: Record<string, unknown>) => {
-            const response = await workspaceFetch(
-                "/api/delete",
-                {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({ id, ...input }),
-                },
-                workspace,
-            );
-            const result = await response.json();
-            if (!response.ok) throw new Error(t(result.error ?? String(response.status)));
-            return result;
-        };
+        const request = <T>(input: Record<string, unknown>) =>
+            requestRemoval<T>(workspace, { id, ...input });
         try {
             const plan: RemovalPreview = await request({ preview: true });
             if (!item.isConnected || workspace !== workspaceId()) return;
@@ -270,7 +321,7 @@ export const mountSidebarRemoval = (): void => {
             if (sidebarWindow.__docsAfterRemoval)
                 await sidebarWindow.__docsAfterRemoval(result, workspace);
             else if (workspace === workspaceId()) {
-                const current = workspacePath(location.pathname);
+                const current = workspacePath(workspacePage().pathname);
                 const next = result.removed.paths.includes(current)
                     ? result.path
                     : result.moved[current];
@@ -285,7 +336,11 @@ export const mountSidebarRemoval = (): void => {
                     if (!response.ok || !main) throw new Error(t("Failed to load pane"));
                     main.innerHTML = data.html;
                     document.title = data.title;
-                    history.replaceState(null, "", clientPath(next) + location.search);
+                    history.replaceState(
+                        null,
+                        "",
+                        applicationHref(clientPath(next) + workspacePage().search),
+                    );
                     if (next === "/_manifest")
                         (await import("./manifest-ui.js")).mountManifest(
                             main.querySelector("#manifest-manager"),

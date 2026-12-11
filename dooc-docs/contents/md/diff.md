@@ -47,7 +47,7 @@ dooc diff latest --format pdf --out review.pdf
 dooc diff git:HEAD current --exit-code
 ```
 
-`--project` follows the existing workspace commands. A positional project path would conflict with version operands, so it is not accepted here. The format remains explicit; a file extension does not change the serializer. The initial command has no manual chapter selection, full-workspace export, Slack integration, or manifest configuration switches.
+Use `--project` to choose the workspace. The positional arguments select revisions. The format remains explicit; a file extension does not change the serializer. The initial command has no manual chapter selection, full-workspace export, Slack integration, or manifest configuration switches.
 
 ### Endpoint selection
 
@@ -163,7 +163,7 @@ Reading an attachment stays offline. Connecting to a review service is an explic
 
 A comment anchor records the service's validated repository/document binding, manifest, immutable revision or draft digest, old/new side, source path, content hash, source range, and quoted text with surrounding context. A line number, version number, or generated hunk ID alone is insufficient. Comments on removed text attach to the old side. Do not silently move an ambiguous anchor onto a later version; retain it as outdated or unresolved.
 
-Reuse the existing external-authentication and host-transport boundary described in [Publishing](contents/md/publishing.md). The configured review service owns authorization, login integration, and comment storage. An identity provider URL alone does not provide a comments API. Neither an embedded endpoint nor a matching digest grants permission to read a version or post a comment. Changing services requires a new validated binding and session; credentials do not transfer between destinations.
+Reuse the existing external-authentication and host-transport boundary described in [Publishing](dooc-docs/contents/md/publishing.md). The configured review service owns authorization, login integration, and comment storage. An identity provider URL alone does not provide a comments API. Neither an embedded endpoint nor a matching digest grants permission to read a version or post a comment. Changing services requires a new validated binding and session; credentials do not transfer between destinations.
 
 Local `file://` documents commonly have opaque origins under the browser's [same-origin policy](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy#file_origins). Offline reading is the initial guarantee. For connected review, use a trusted HTTPS host that opens the portable data with its authenticated transport. Do not promise that changing an authentication URL makes an arbitrary downloaded HTML file a valid OAuth client, and do not broadly allow credentialed `Origin: null` requests. A future local bridge would need a separate origin and authentication design.
 

@@ -32,7 +32,7 @@ The local handbook uses version **2.1.0**, the named reference uses **3.0.0**, a
 `raw.dooc.yaml` is a separate runnable manifest that uses the raw GitHub spelling of the project source. Open it from the repository root:
 
 ```sh
-dooc reader run node --client --server --project sample/dooc-sample-urls/raw.dooc.yaml
+dooc reader run sample/dooc-sample-urls/raw.dooc.yaml
 ```
 
 Its root contains:

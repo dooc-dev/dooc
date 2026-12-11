@@ -1,5 +1,5 @@
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
-import { type EditorState, StateEffect } from "@codemirror/state";
+import type { EditorState } from "@codemirror/state";
 import {
     Decoration,
     type DecorationSet,
@@ -34,7 +34,6 @@ export const editorCodeBlocks = (state: EditorState, language?: string) => {
     return blocks;
 };
 
-const repainted = StateEffect.define<null>();
 export const editorCodeHighlight = (language?: string, workspace = workspaceId()) =>
     ViewPlugin.fromClass(
         class {
@@ -116,7 +115,8 @@ export const editorCodeHighlight = (language?: string, workspace = workspaceId()
                         return;
                     // Tokens stay within individual lines, so empty lines retain CodeMirror's layout.
                     this.decorations = Decoration.set(marks, true);
-                    this.view.dispatch({ effects: repainted.of(null) });
+                    // Decorations belong to this view, including when several editors share a file.
+                    this.view.update([]);
                 } catch {
                     // Unsupported grammar features leave the source editable as plain text.
                 }

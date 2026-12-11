@@ -1,7 +1,7 @@
 import { type Document, isMap, isScalar, isSeq } from "yaml";
 import { fileExtension, localFile } from "./files.js";
 
-export const REFERENCE_LIBRARIES = ["urls", "url-previews", "skills", "toc"] as const;
+export const REFERENCE_LIBRARIES = ["urls", "url-previews", "skills", "toc", "link-graph"] as const;
 export type ReferenceLibrary = (typeof REFERENCE_LIBRARIES)[number];
 export interface FormatSources {
     folders?: string[];

@@ -1,7 +1,11 @@
 import git from "isomorphic-git";
 import { parseDoc } from "../../engine/src/compiler/dialect.js";
 import { projectRoot, readManifest, sectionManifest } from "../../engine/src/compiler/manifest.js";
-import { flattenTree } from "../../engine/src/core/content-metadata.js";
+import {
+    flattenTree,
+    isManifestFile,
+    MANIFEST_FILE,
+} from "../../engine/src/core/content-metadata.js";
 import {
     type DocumentRevision,
     latestVersionOnly,
@@ -25,6 +29,7 @@ import {
     persistFiles,
     readDirectory,
     replaceMemory,
+    type WorkspaceDirectory,
 } from "../../workspace/src/browser-storage.js";
 import { createBrowserVersions } from "../../workspace/src/browser-versions.js";
 import {
@@ -34,8 +39,7 @@ import {
 } from "../../workspace/src/editor-tools.js";
 import { fileOperation } from "../../workspace/src/file-operation.js";
 import type { GitState } from "../../workspace/src/git-types.js";
-import { callMcpTool } from "../../workspace/src/mcp.js";
-import { createMcpTools } from "../../workspace/src/mcp-tools.js";
+import { callBrowserMcpTool } from "../../workspace/src/mcp-tools.js";
 import { assertReadOnlyOperation } from "../../workspace/src/read-only.js";
 import { createWorkspaceServer } from "../../workspace/src/server.js";
 import { type ApplicationRequest, applicationRequest } from "./application-request.js";
@@ -50,7 +54,7 @@ declare const DOOC_MCP: boolean;
 declare const DOOC_MINIMUM_VIEWERS: boolean;
 const readOnly = typeof DOOC_READ_ONLY !== "undefined" && DOOC_READ_ONLY;
 const mcpEnabled = typeof DOOC_MCP !== "undefined" && DOOC_MCP;
-let directory: FileSystemDirectoryHandle;
+let directory: WorkspaceDirectory;
 let root: string;
 let app: ReturnType<typeof createDocumentApplication>;
 let driver: ReturnType<typeof createBrowserGit> | undefined;
@@ -59,6 +63,7 @@ let base = new Map<string, string | null>();
 let options: BrowserGitOptions = {};
 let queue: Promise<unknown> = Promise.resolve();
 let manifest = "dooc.yaml";
+let pendingDocuments: { paths: string[]; before: FileSnapshot } | undefined;
 let label = "Documents";
 let baseHead: string | undefined;
 let catalog: ReturnType<typeof createBrowserVersions>;
@@ -71,7 +76,10 @@ const makeApp = (path: string) => {
     const documentApp = createDocumentApplication(path, {
         prepareSources: (root) => prepareBrowserSources(root, options.corsProxy),
         scalarJs: async () => {
-            const response = await fetch(new URL("scalar.js", self.location.href));
+            const response = await fetch(
+                globalThis.__doocClientAssets?.["/assets/scalar.js"] ??
+                    new URL("scalar.js", self.location.href),
+            );
             if (!response.ok) throw new Error("Could not load the OpenAPI viewer.");
             return response.text();
         },
@@ -79,7 +87,10 @@ const makeApp = (path: string) => {
         downloadFontCss: async () => {
             const [font, license] = await Promise.all(
                 [defaultFontFile, "LICENSE.txt"].map((name) =>
-                    fetch(new URL(`fonts/${name}`, self.location.href)),
+                    fetch(
+                        globalThis.__doocClientAssets?.[`/assets/fonts/${name}`] ??
+                            new URL(`fonts/${name}`, self.location.href),
+                    ),
                 ),
             );
             if (!font?.ok || !license?.ok) throw new Error("Could not load the reader font.");
@@ -176,12 +187,64 @@ const configure = async () => {
     app.configure({ workspace: source, downloads: !readOnly });
 };
 
+function documentPaths(): string[] {
+    const paths: string[] = [];
+    const visit = (prefix: string) => {
+        for (const name of fs.readdirSync(join(repository, prefix)) as string[]) {
+            if (name === ".git" || name === ".dooc" || name === "node_modules") continue;
+            const path = join(prefix, name);
+            const stat = fs.lstatSync(join(repository, path));
+            if (stat.isDirectory()) visit(path);
+            else if (stat.isFile() && isManifestFile(name)) paths.push(path);
+        }
+    };
+    visit("");
+    return paths.sort((a, b) =>
+        a === MANIFEST_FILE ? -1 : b === MANIFEST_FILE ? 1 : a.localeCompare(b),
+    );
+}
+
+const openDocument = async (path: string, before: FileSnapshot) => {
+    manifest = path;
+    root = projectRoot(join(repository, manifest));
+    driver = fs.existsSync(`${repository}/.git`)
+        ? createBrowserGit(repository, options, label, (head, input) =>
+              gitDiffHtml(root, head, createBrowserVersions(repository, root), input),
+          )
+        : undefined;
+    app = makeApp(root);
+    catalog = createBrowserVersions(repository, root, basename(manifest), (root) =>
+        prepareBrowserSources(root, options.corsProxy),
+    );
+    await configure();
+    server.broadcast("phase", "storage");
+    if (!readOnly) await persistFiles(directory, before, memoryFiles(repository));
+    return {
+        label: source.protocol === "git" ? `${directory.name} / ${source.branch}` : directory.name,
+        manifest,
+        source,
+    };
+};
+
 const initialize = async (input: Record<string, unknown>) => {
+    if (pendingDocuments) {
+        const path = input.manifest;
+        if (typeof path !== "string" || !pendingDocuments.paths.includes(path))
+            throw new Error("Choose a document from this workspace");
+        const { before } = pendingDocuments;
+        pendingDocuments = undefined;
+        return openDocument(path, before);
+    }
     if (directory) throw new Error("Workspace is already open");
     if (readOnly && (input.create || input.clone || input.files))
         throw new Error("This workspace is read-only");
-    directory = input.directory as FileSystemDirectoryHandle;
-    if (!directory || directory.kind !== "directory") throw new Error("Choose a storage directory");
+    directory = input.directory as WorkspaceDirectory;
+    if (
+        !directory ||
+        (directory.kind !== "directory" && directory.kind !== "indexeddb") ||
+        typeof directory.name !== "string"
+    )
+        throw new Error("Choose a storage directory");
     options = (input.git ?? {}) as BrowserGitOptions;
     selectionText =
         readOnly && typeof input.versions === "string" ? input.versions : readOnly ? "latest" : "*";
@@ -236,25 +299,16 @@ const initialize = async (input: Record<string, unknown>) => {
             throw new Error(
                 "Linked Git worktrees require the Node server. Open a repository with its own .git directory.",
             );
-        root = projectRoot(`${repository}/${manifest}`);
-        driver = fs.existsSync(`${repository}/.git`)
-            ? createBrowserGit(repository, options, label, (head, input) =>
-                  gitDiffHtml(root, head, createBrowserVersions(repository, root), input),
-              )
-            : undefined;
-        app = makeApp(root);
-        catalog = createBrowserVersions(repository, root, manifest.split("/").at(-1), (root) =>
-            prepareBrowserSources(root, options.corsProxy),
-        );
-        await configure();
-        server.broadcast("phase", "storage");
-        if (!readOnly) await persistFiles(directory, before, memoryFiles(repository));
-        return {
-            label:
-                source.protocol === "git" ? `${directory.name} / ${source.branch}` : directory.name,
-            manifest,
-            source,
-        };
+        if (input.prepare) {
+            const paths = input.create ? [manifest] : documentPaths();
+            if (!paths.length)
+                throw new Error(
+                    "No document found. Choose a folder or repository containing dooc.yaml or <name>.dooc.yaml.",
+                );
+            pendingDocuments = { paths, before };
+            return { manifests: paths };
+        }
+        return await openDocument(manifest, before);
     } catch (error) {
         replaceMemory(repository, before);
         throw error;
@@ -291,15 +345,12 @@ const operations = {
     },
     ...(mcpEnabled
         ? {
-              mcp: (input: Record<string, unknown>) => {
-                  const operations = createMcpOperations(root);
-                  const tools = createMcpTools(
-                      (name, args) => operations[name]?.(args),
+              mcp: (input: Record<string, unknown>) =>
+                  callBrowserMcpTool(
+                      createMcpOperations(root),
+                      input,
                       readOnly || typeof input.revision === "string",
-                      true,
-                  );
-                  return callMcpTool(tools, input.name, input.args);
-              },
+                  ),
           }
         : {}),
     http: async (input: Record<string, unknown>) => {
@@ -451,7 +502,9 @@ const server = createWorkspaceServer(
                                 )) ||
                             (name === "http" &&
                                 input.method === "POST" &&
-                                !["/api/render", "/api/lint"].includes(String(input.url)))
+                                !["/api/render", "/api/lint", "/api/download/selection"].includes(
+                                    String(input.url),
+                                ))
                         )
                             server.broadcast("change", { kind: "content", files: changed });
                         return value;

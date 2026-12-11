@@ -1,17 +1,17 @@
-`dooc editor run node --client --server` places the sidebar on the left, one or two preview panes in the middle, and the source editor on the right. The diagram below follows that arrangement; toggle **Show area names** to show or hide the labels and their connecting lines.
+`dooc editor run` places the sidebar on the left, one or two preview panes in the middle, and the source editor on the right. The diagram below follows that arrangement; toggle **Show area names** to show or hide the labels and their connecting lines.
 
-![Editor screen layout](contents/html/ux-layout.html)
+![Editor screen layout](dooc-docs/contents/html/ux-layout.html)
 
 ## Read and edit layouts
 
 In a narrow window (820px or less), choose **Editor layout** in **View settings**. **Split layout** shows the document and source together. Drag the grip on the editor header up to fill the screen or down to leave only the header. Drag it back to restore the preview. With the grip focused, the up and down arrows adjust the height. Home collapses the editor and End expands it.
 
-**Separate pages** shows one view at a time. Swipe left to edit and right to read, or use **Read** and **Edit** beside the theme control. The same buttons move into the active page’s header. On the editing page, **Save** and **View settings** stay on that row. Open **View settings** for validation, chat, a second preview or another workspace. A wide window shows the preview and source side by side. Returning to a narrow window restores your selected layout and keeps your draft.
+**Separate pages** shows one view at a time. Swipe left to edit and right to read, or use the **Read** and **Edit** buttons. The same buttons move into the active page’s header. On the editing page, **Save** and **View settings** stay on that row. Open **View settings** for validation, chat, a second preview or another workspace. A wide window shows the preview and source side by side. Returning to a narrow window restores your selected layout and keeps your draft.
 
 ## Inspect an area
 
-- [Sidebar](contents/md/ux-sidebar.md) identifies the document tree and workspace tools.
-- [Editor header](contents/md/ux-header.md) identifies the controls above the source editor.
-- [Workspaces and branches](contents/md/workspaces.md#workspaces-and-branches) explains what each pane keeps when you change its workspace or branch.
+- [Sidebar](dooc-docs/contents/md/ux-sidebar.md) identifies the document tree and workspace tools.
+- [Editor header](dooc-docs/contents/md/ux-header.md) identifies the controls above the source editor.
+- [Workspaces and branches](dooc-docs/contents/md/workspaces.md#workspaces-and-branches) explains what each pane keeps when you change its workspace or branch.
 
-Follow [Edit and save a page](contents/md/editor.md#edit-and-save-a-page) to use these areas together.
+Follow [Edit and save a page](dooc-docs/contents/md/editor.md#edit-and-save-a-page) to use these areas together.

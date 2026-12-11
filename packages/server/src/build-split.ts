@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { assetReferences } from "../../engine/src/compiler/asset-references.js";
 import type { PublishOutput } from "../../frontend/src/document-application.js";
 import { compressMedia } from "./build-media.js";
+import { assetDirectory } from "./build-output.js";
 
 export interface SplitBuildOptions {
     split?: boolean;
@@ -95,7 +96,10 @@ export const splitBuild = async (
     graph: ReadonlyMap<string, Buffer> = new Map(),
 ): Promise<{ data: string; files: Map<string, Buffer>; warnings: string[] }> => {
     const files = new Map<string, Buffer>();
-    const sources = new Map<string, { source: string; extension: "html" | "js" | "css" }>();
+    const sources = new Map<
+        string,
+        { source: string; extension: "html" | "js" | "css" | "json" }
+    >();
     const warnings = new Set<string>();
     const put = (data: string | Buffer, extension: string): string => {
         const name = `dooc-assets/${hash(data)}.${extension}`;
@@ -104,10 +108,7 @@ export const splitBuild = async (
     };
     let graphEntry: string | undefined;
     if (graph.size) {
-        const digest = createHash("sha256");
-        for (const [name, data] of [...graph].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-            digest.update(`${name}\0${data.length}\0`).update(data);
-        const directory = `dooc-assets/${digest.digest("hex")}`;
+        const directory = assetDirectory(graph);
         for (const [name, data] of graph) files.set(`${directory}/${name}`, data);
         graphEntry = `./${directory}/schema-graph-global.js`;
     }
@@ -152,7 +153,8 @@ export const splitBuild = async (
     };
     assetReferences(html, "html", collect);
     for (const { source, extension } of sources.values())
-        if (extension !== "js") assetReferences(source, extension, collect);
+        if (extension === "html" || extension === "css")
+            assetReferences(source, extension, collect);
     for (const source of fontSources) assetReferences(`a{src:${source}}`, "css", collect);
     const replacements = new Map<string, string>();
     for (const [key, resource] of resources) {
@@ -182,7 +184,7 @@ export const splitBuild = async (
         let data = source;
         if (extension === "js") {
             for (const [before, after] of fonts) data = data.replaceAll(before, after);
-        } else {
+        } else if (extension !== "json") {
             data = assetReferences(source, extension, (url, embedded) => {
                 const next = replace(url, embedded);
                 return extension === "css" && next.startsWith("./dooc-assets/")

@@ -12,12 +12,12 @@ import { loadReaderPlugins } from "../plugin-config.js";
 import { publishHtml, siteFrom } from "../serve.js";
 import { createPluginRuntime } from "./runtime.js";
 
-const sample = new URL("../../../../dooc-docs/", import.meta.url);
+const sample = new URL("../../../../", import.meta.url);
 
 describe("sample plugin", () => {
     it("makes the mock reject incorrect PKCE proofs, code replay, and missing Bearer authentication", async () => {
         const module = await import(
-            new URL("../sample/examples/reader-plugins/mock.mjs", sample).href
+            new URL("sample/examples/reader-plugins/mock.mjs", sample).href
         );
         const mock = module.createSampleMock();
         const verifier = "a".repeat(43);
@@ -84,7 +84,7 @@ describe("sample plugin", () => {
 
     it("fetches matched service URLs and renders their returned data", async () => {
         const module = await import(
-            new URL("../sample/examples/reader-plugins/sample.mjs", sample).href
+            new URL("sample/examples/reader-plugins/sample.mjs", sample).href
         );
         const plugin: DataPlugin = module.createSamplePlugin({
             authorizationUrl: "https://example.com/authorize",
@@ -180,7 +180,7 @@ describe("sample plugin", () => {
 
     it("renders compact pull request details and escapes service values", async () => {
         const reader = await loadReaderPlugins(
-            fileURLToPath(new URL("../sample/examples/reader-plugins/index.mjs", sample)),
+            fileURLToPath(new URL("sample/examples/reader-plugins/index.mjs", sample)),
         );
         const plugin = reader.plugins[0];
         if (!plugin) throw new Error("Missing sample plugin");
@@ -217,13 +217,13 @@ describe("sample plugin", () => {
         const config = await loadDocsConfig(root);
         expect(config).not.toHaveProperty("plugins");
         const reader = await loadReaderPlugins(
-            fileURLToPath(new URL("../sample/examples/reader-plugins/index.mjs", sample)),
+            fileURLToPath(new URL("sample/examples/reader-plugins/index.mjs", sample)),
         );
         expect(reader).not.toHaveProperty("mounts");
         expect(reader.plugins.map((plugin) => plugin.id)).toEqual(["sample", "sample-auth"]);
         const compiled = createCompiler(root).compile();
         expect(compiled.errors).toEqual([]);
-        const source = compiled.sources.get("contents/md/plugins.md");
+        const source = compiled.sources.get("dooc-docs/contents/md/plugins.md");
         expect(source?.errors).toEqual([]);
         const output = publishHtml(siteFrom(compiled), "");
         expect(output).not.toContain('data-plugin="sample"');
@@ -232,12 +232,13 @@ describe("sample plugin", () => {
         expect(output).not.toMatch(/(?<![\w-])secret-token(?![\w-])/);
         const files = exportEntries(root).map((entry) => entry.name);
         expect(files).not.toContain("docs.config.mjs");
+        expect(files.filter((file) => file.startsWith("sample/"))).toEqual([]);
         expect(
             files.some((file) => /(?:mock|sample-plugin|plugin-card)\.(?:mjs|html)$/.test(file)),
         ).toBe(false);
-        expect(readFileSync(new URL("contents/md/plugins.md", sample), "utf8")).not.toContain(
-            "```plugin",
-        );
+        expect(
+            readFileSync(new URL("dooc-docs/contents/md/plugins.md", sample), "utf8"),
+        ).not.toContain("```plugin");
     });
 });
 

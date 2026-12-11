@@ -4,11 +4,13 @@
 
 ## ドキュメントの各章
 
+- [README.md](contents/md/README.md) — dooc のインストール、起動、公開の手順を確認する。
 - [Getting Started](contents/md/index.md#getting-started) — dooc をインストールしてエディターを起動する。
 - [Concept](contents/md/concept.md) — 書き手と読み手が同じ原本を使うという考え方を知る。
 - [Usage](contents/md/usage.md) — 執筆、編集、公開の手順を調べる。
 - [Specification](contents/md/reference.md) — 構文、設定、動作仕様を確認する。
 - [UseCases](contents/md/samples.md) — 障害対応や設計判断をサンプルでたどる。
+- [AGENTS.md](contents/md/AGENTS.md) — コーディングエージェント向けのリポジトリの作業ルールを読む。
 
 ## プレイグラウンドの実例
 

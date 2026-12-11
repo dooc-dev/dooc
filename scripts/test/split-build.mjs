@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { unzipSync } from "fflate";
 import { buildBundle, writeBuildOutput } from "../../dist/server/build.js";
 
 export async function testSplitBuild(page, root) {
@@ -86,7 +87,7 @@ export async function testSplitBuild(page, root) {
         const url = `http://127.0.0.1:${server.address().port}/published/v1/index.html#/guide`;
         await page.goto(url);
         await page.locator("main article").waitFor();
-        await page.locator('.page-actions [data-font-picker="reader"]').click();
+        await page.locator('#sidebar-display [data-font-picker="reader"]').click();
         const font = page.getByRole("menuitemradio", { name: "Project.woff2" });
         const family = await font.getAttribute("data-font-value");
         await font.click();
@@ -94,18 +95,19 @@ export async function testSplitBuild(page, root) {
             await page.locator("article [data-mermaid]").getAttribute("data-mermaid"),
             "pending",
         );
+        await page.getByRole("button", { name: "Download page" }).click();
+        const dialog = page.getByRole("dialog", { name: "Download document" });
         for (const [label, filename] of [
-            ["HTML (.html)", "guide.html"],
-            ["Markdown (.md)", "guide.md"],
+            ["HTML", "guide.html"],
+            ["dooc ZIP", "guide.zip"],
         ]) {
-            await page.getByRole("button", { name: "Download page" }).click();
             const [download] = await Promise.all([
                 page.waitForEvent("download"),
-                page.getByRole("link", { name: label }).click(),
+                dialog.getByRole("button", { name: label, exact: true }).click(),
             ]);
             assert.equal(download.suggestedFilename(), filename);
-            const saved = readFileSync(await download.path(), "utf8");
             if (filename.endsWith(".html")) {
+                const saved = readFileSync(await download.path(), "utf8");
                 assert.ok(saved.includes(`data:image/png;base64,${png}`));
                 assert.ok(saved.includes("data:font/woff2;base64,"));
                 assert.ok(saved.includes("SIL OPEN FONT LICENSE"));
@@ -121,7 +123,7 @@ export async function testSplitBuild(page, root) {
                 );
                 assert.ok(
                     await copy
-                        .locator("article")
+                        .locator("article:visible")
                         .evaluate(
                             (article, family) =>
                                 getComputedStyle(article).fontFamily.includes(family),
@@ -143,8 +145,40 @@ export async function testSplitBuild(page, root) {
                     1,
                 );
                 await copy.close();
-            } else assert.equal(saved, readFileSync(join(project, "content/guide.md"), "utf8"));
+            } else {
+                const zip = unzipSync(readFileSync(await download.path()));
+                assert.equal(
+                    new TextDecoder().decode(zip["content/guide.md"]),
+                    readFileSync(join(project, "content/guide.md"), "utf8"),
+                );
+            }
         }
+        await dialog.locator('input[value="next"]').check();
+        const [book] = await Promise.all([
+            page.waitForEvent("download"),
+            dialog.getByRole("button", { name: "HTML", exact: true }).click(),
+        ]);
+        const file = join(project, "downloaded-reader.html");
+        await book.saveAs(file);
+        const reader = await page.context().newPage();
+        const network = [];
+        await reader.route(/^https?:/, (route) => {
+            network.push(route.request().url());
+            return route.abort();
+        });
+        await reader.goto(pathToFileURL(file).href);
+        await reader.locator("#nav-docs a").filter({ hasText: /guide/i }).first().click();
+        await reader.getByRole("heading", { name: "First page" }).waitFor();
+        assert.ok(
+            await reader
+                .locator("article [data-mermaid] img")
+                .evaluate((img) => img.complete && img.naturalWidth > 0),
+        );
+        await reader.locator('#nav-docs a[href="#/next"]').click();
+        await reader.getByText("Second document content.", { exact: true }).waitFor();
+        assert.deepEqual(network, []);
+        await reader.close();
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
         await page.waitForFunction(() =>
             [...document.querySelectorAll("main img")].some((img) => img.naturalWidth === 1),
         );
@@ -183,7 +217,7 @@ export async function testSplitBuild(page, root) {
         await page.locator("#sidebar-toggle").click();
         assert.equal(await page.locator("#sidebar-toggle").getAttribute("aria-expanded"), "false");
         await page.locator("#sidebar-toggle").click();
-        await page.locator('#nav-groups a[href="#/third"]').click();
+        await page.locator('body:not(.sidebar-closed) #nav-groups a[href="#/third"]').click();
         await page.waitForFunction(() =>
             document.querySelector("main").textContent.includes("Third document content."),
         );
@@ -213,6 +247,14 @@ export async function testSplitBuild(page, root) {
         await page.waitForFunction(() =>
             document.querySelector("main").textContent.includes("Second document content."),
         );
+        await page.goto(url.replace("index.html#", "index.html?continuous#"));
+        await page.locator("main article").waitFor();
+        failed = nextFile.slice(2);
+        await page.locator("#continuous-reading").click();
+        const adjacent = page.locator('.reading-section[data-reading-path="/next"]');
+        await adjacent.scrollIntoViewIfNeeded();
+        await adjacent.getByRole("button", { name: "Retry" }).click();
+        await adjacent.getByText("Second document content.", { exact: true }).waitFor();
         return {
             files: files.size,
             bytes: bundle.bytes,

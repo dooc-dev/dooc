@@ -23,6 +23,9 @@ export const SUBFORMATS_ICON = glyph(
 export const LIBRARY_ICONS: Readonly<Record<string, string>> = {
     codeblocks: glyph('<path d="m7 6-4 4 4 4M13 6l4 4-4 4"/>'),
     toc: glyph('<path d="M4 3v13m0-10h4m-4 5h4m-4 5h4m3-10h6m-6 5h6m-6 5h6"/>'),
+    "link-graph": glyph(
+        '<circle cx="4" cy="10" r="2"/><circle cx="14" cy="4" r="2"/><circle cx="15" cy="15" r="2"/><path d="m6 9 6-4m-6 6 7 3m1-8 1 7"/>',
+    ),
     urls: glyph(
         '<path d="M8.5 11.5a3 3 0 0 0 4.2 0l3-3a3 3 0 0 0-4.2-4.2l-1 1M11.5 8.5a3 3 0 0 0-4.2 0l-3 3a3 3 0 0 0 4.2 4.2l1-1"/>',
     ),

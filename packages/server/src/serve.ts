@@ -147,6 +147,7 @@ const PREBUILT: Record<string, string> = {
     "manifest-client.ts": "manifest.global.js",
     "client-entry.ts": "client.global.js",
     "ui-client.ts": "ui.global.js",
+    "document-download-client.ts": "download.global.js",
     "code-highlight.ts": "code.global.js",
     "code-worker.ts": "code-worker.global.js",
     "published-plugins.ts": "plugins.global.js",
@@ -492,9 +493,11 @@ export const startServer = async (
                       ? "edit-client.ts"
                       : mode === "edit" && path === "/assets/manifest.js"
                         ? "manifest-client.ts"
-                        : path === "/assets/ui.js"
-                          ? "ui-client.ts"
-                          : undefined;
+                        : path === "/assets/download.js"
+                          ? "document-download-client.ts"
+                          : path === "/assets/ui.js"
+                            ? "ui-client.ts"
+                            : undefined;
         const graphName =
             path === "/assets/graph.js"
                 ? "schema-graph-global.js"

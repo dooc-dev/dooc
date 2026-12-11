@@ -1,10 +1,15 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
 it("ignores generated output at every workspace depth while keeping source inputs", () => {
     const generated = [
         "build/index.html",
         "dist/bundle.zip",
+        "dooc-editor.html",
+        "dooc-reader.html",
+        "dooc-editor/index.html",
+        "dooc-reader/assets/workspace-worker.js",
         "dooc-editor-node/server.mjs",
         "dooc-editor-web/index.html",
         "dooc-reader-node/server.mjs",
@@ -34,12 +39,12 @@ it("ignores generated output at every workspace depth while keeping source input
         "dooc-docs/contents/svg/icon-variants/solid.svg",
     ];
     const sources = [
-        "dooc-docs/dooc.yaml",
+        "dooc.yaml",
         "dooc-docs/contents/md/development.md",
         "dooc-docs/contents/png/editor.png",
         "dooc-docs/contents/svg/_site.svg",
         "dooc-docs/contents/html/architecture.html",
-        "dooc-docs/themes/dark/contents/svg/_site.svg",
+        "themes/dark/dooc-docs/contents/svg/_site.svg",
         "sample/dooc-sample-project/dooc.yaml",
         "sample/dooc-sample-project/contents/html/roadmap.html",
         "sample/dooc-sample-saas/contents/log/application.log",
@@ -65,4 +70,13 @@ it("ignores generated output at every workspace depth while keeping source input
             encoding: "utf8",
         }),
     ).toBe("");
+});
+
+it("keeps the handbook repository pages in sync with their originals", () => {
+    const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    const contents = "dooc-docs/contents";
+    const readme = read("README.md").replace("](LICENSE)", "](dooc-docs/contents/txt/LICENSE.txt)");
+    expect(read(`${contents}/md/README.md`)).toBe(readme);
+    expect(read(`${contents}/md/AGENTS.md`).replace(/^- /gm, "")).toBe(read("AGENTS.md"));
+    expect(read(`${contents}/txt/LICENSE.txt`)).toBe(read("LICENSE"));
 });

@@ -1,6 +1,92 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
+export async function testBrowserMcp(page, url) {
+    const calls = [];
+    page.on("request", (request) => {
+        if (new URL(request.url()).pathname.startsWith("/relay/")) calls.push(request.url());
+    });
+    await page.goto(url);
+    await page.locator("#editor-open-workspace").click();
+    await page.getByRole("tab", { name: "New workspace", exact: true }).click();
+    await page.getByLabel("Save in", { exact: true }).selectOption("browser");
+    const names = () =>
+        page.evaluate(async () =>
+            (await (document.modelContext ?? navigator.modelContext).getTools()).map(
+                (tool) => tool.name,
+            ),
+        );
+    assert.deepEqual(await names(), []);
+    await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Create workspace", exact: true })
+        .click();
+    await page.locator("#open-mcp").waitFor({ state: "attached" });
+    const call = (name, args) =>
+        page.evaluate(
+            async ({ name, args }) => {
+                const context = document.modelContext ?? navigator.modelContext;
+                const tool = (await context.getTools()).find((item) => item.name === name);
+                const result = await context.executeTool(
+                    tool,
+                    document.modelContext ? args : JSON.stringify(args),
+                );
+                return typeof result === "string" ? JSON.parse(result) : result;
+            },
+            { name, args },
+        );
+    const available = await names();
+    assert.ok(available.includes("write_doc"));
+    assert.ok(!available.includes("git"));
+    const { docs } = await call("list_docs", {});
+    const id = docs[0].id;
+    const content = "# Written through WebMCP\n";
+    assert.equal((await call("write_doc", { id, content })).id, id);
+    assert.equal((await call("read_doc", { id })).raw, content);
+    await page.getByRole("button", { name: "View settings", exact: true }).click();
+    await page.getByRole("button", { name: "MCP connection", exact: true }).click();
+    const dialog = page.locator("#mcp-dialog");
+    assert.match(await dialog.innerText(), /extensions can use the active workspace directly/);
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    const added = await call("add_doc", { id: "agent-note", title: "Agent note" });
+    assert.equal(typeof added.id, "string");
+    for (const approve of [false, true]) {
+        const deletion = call("delete_doc", { id: added.id });
+        const review = page.getByRole("dialog", { name: "Confirm deletion" });
+        await review
+            .getByRole("button", { name: approve ? "Delete" : "Cancel", exact: true })
+            .click();
+        const result = await deletion;
+        assert.equal(!!result.error, !approve);
+        assert.equal(
+            (await call("list_docs", {})).docs.some((doc) => doc.id === added.id),
+            !approve,
+        );
+    }
+    // A relay address and an older installation's last active project do not select a workspace.
+    await page.evaluate(() => {
+        const [saved] = JSON.parse(localStorage.getItem("dooc.browser.workspaces"));
+        localStorage.setItem("dooc.client.active", saved.id);
+    });
+    await page.route("**/dooc-client.json", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+            response,
+            json: { ...(await response.json()), relayUrl: new URL(url).origin },
+        });
+    });
+    await page.reload();
+    await page.locator("body[data-empty-editor] #editor-open-workspace:enabled").click();
+    await page.getByRole("tab", { name: "Saved", exact: true }).click();
+    await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Open workspace", exact: true })
+        .click();
+    await page.locator("#open-mcp").waitFor({ state: "attached" });
+    assert.equal((await call("read_doc", { id })).raw, content);
+    assert.deepEqual(calls, []);
+}
+
 export async function testWorkerModes(page, url, readOnly, mcp) {
     await page.goto(url);
     const result = await page.evaluate(
@@ -249,7 +335,8 @@ export async function testWorkspaceChooserTheme(page) {
             const chooser = page.locator(".workspace-dialog");
             await chooser.waitFor();
             assert.equal(await chooser.count(), 1);
-            await chooser.locator('select[name="mode"]').selectOption("new");
+            await chooser.getByRole("tab", { name: "New workspace", exact: true }).click();
+            await chooser.getByLabel("Save in", { exact: true }).selectOption("browser");
             const colors = await chooser.evaluate((dialog) => {
                 const panel = document.getElementById("panel");
                 const probe = document.createElement("span");
@@ -265,7 +352,7 @@ export async function testWorkspaceChooserTheme(page) {
                 const style = getComputedStyle(dialog);
                 const controls = [
                     ...dialog.querySelectorAll(
-                        'input[name="name"], select[name="mode"], button[name="cancel"]',
+                        'input[name="name"], select[name="destination"], button[name="cancel"]',
                     ),
                 ];
                 const submit = getComputedStyle(dialog.querySelector('button[type="submit"]'));
@@ -331,18 +418,40 @@ export async function testWorkspaceChooserTheme(page) {
     return results;
 }
 
-// Run against `dooc editor run web --client --server` using an isolated Playwright context.
+// Run against `dooc editor --only client` using an isolated Playwright context.
 export async function testBrowserWorkspace(page, url) {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(url);
-    await page.locator("select[name=mode]").selectOption("new");
+    await page.locator("#editor-open-workspace:enabled").waitFor();
+    for (const selector of ["#sidebar", ".preview-pane.active", "#panel", "#cm"])
+        assert.equal(await page.locator(selector).isVisible(), true);
+    assert.equal(await page.locator(".preview-content").innerText(), "");
+    assert.equal(await page.locator("#cm").innerText(), "");
+    assert.equal(await page.locator("#save").isDisabled(), true);
+    assert.equal(await page.locator("dialog[open], #nav-groups a, #client-start").count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem("dooc.browser.workspaces")), null);
+    await page.locator("#editor-open-workspace").click();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.locator(".workspace-dialog").waitFor({ state: "detached" });
+    assert.equal(
+        await page
+            .locator("#editor-open-workspace")
+            .evaluate((button) => button === document.activeElement),
+        true,
+    );
+    await page.locator("#editor-open-workspace").click();
+    await page.getByRole("tab", { name: "New workspace", exact: true }).click();
+    await page.getByLabel("Save in", { exact: true }).selectOption("browser");
     await page.locator("input[name=name]").fill("Browser fixture");
     await page.locator("summary").click();
     await page.locator("input[name=author]").fill("Test");
     await page.locator("input[name=email]").fill("test@example.com");
-    await page.getByRole("button", { name: "Open workspace", exact: true }).click();
+    await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Create workspace", exact: true })
+        .click();
     await page.waitForSelector("#cm .cm-content", { timeout: 90_000 });
     await page.waitForFunction(() => !document.querySelector("dialog[open]"));
     const manifest = await page.evaluate(async () => {
@@ -370,8 +479,12 @@ export async function testBrowserWorkspace(page, url) {
     });
     await page.waitForFunction(() => document.querySelector("#save")?.dataset.state === "saved");
     await page.reload();
-    await page.locator("select[name=mode]").selectOption("saved");
-    await page.getByRole("button", { name: "Open workspace", exact: true }).click();
+    await page.locator("#editor-open-workspace").click();
+    await page.getByRole("tab", { name: "Saved", exact: true }).click();
+    await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Open workspace", exact: true })
+        .click();
     await page.waitForSelector("#cm .cm-content", { timeout: 90_000 });
     assert.match(await editor.innerText(), /Durable client-only edit/);
     await page.evaluate(async () => {
@@ -755,8 +868,12 @@ export async function testBrowserWorkspace(page, url) {
     assert.match(await editor.innerText(), /Unsaved left/);
     page.once("dialog", (dialog) => dialog.accept());
     await page.reload();
-    await page.locator("select[name=mode]").selectOption("saved");
-    await page.getByRole("button", { name: "Open workspace", exact: true }).click();
+    await page.locator("#editor-open-workspace").click();
+    await page.getByRole("tab", { name: "Saved", exact: true }).click();
+    await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Open workspace", exact: true })
+        .click();
     await page.waitForSelector("#cm .cm-content", { timeout: 90_000 });
     await page.waitForFunction(
         () =>
@@ -797,9 +914,15 @@ export async function testSocketWorkspace(page, url, socket) {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(url);
     if (socket) {
-        await page.locator("select[name=mode]").selectOption("server");
+        await page.locator("#editor-open-workspace").click();
+        const remote = page.getByRole("tab", { name: "Server", exact: true });
+        if (await remote.isVisible()) await remote.click();
+        await page.getByRole("button", { name: "Connect", exact: true }).waitFor();
         await page.locator("input[name=server]").fill(socket);
-        await page.getByRole("button", { name: "Open workspace", exact: true }).click();
+        await page
+            .getByRole("dialog")
+            .getByRole("button", { name: "Connect", exact: true })
+            .click();
     }
     await page.waitForSelector("#cm .cm-content", { timeout: 30_000 });
     await page.evaluate(() => {

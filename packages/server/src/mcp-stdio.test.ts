@@ -24,12 +24,8 @@ const args = (product: string, root: string) => [
     "tsx",
     cli,
     product,
-    "run",
-    "node",
-    "--mcp",
     "--mcp-transport",
     "stdio",
-    "--project",
     root,
 ];
 const request = (id: number, method: string, params?: unknown) =>

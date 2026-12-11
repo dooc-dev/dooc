@@ -27,6 +27,7 @@ export const resourceTabs = (
                   ["url-previews", "URL previews"],
                   ["skills", "Skills"],
                   ["toc", "Table of contents"],
+                  ["link-graph", "Link graph"],
               ] as const
           )
               .filter(([key]) => libraries.includes(key))

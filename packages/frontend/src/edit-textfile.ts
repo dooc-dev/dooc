@@ -379,6 +379,7 @@ export const createTextfileEditors = (
                         spellcheck: "false",
                     }),
                     EditorView.updateListener.of((update) => {
+                        if (update.state === update.startState) return;
                         draft.state = update.state;
                         if (
                             draft.invalid &&
@@ -559,7 +560,7 @@ export const createTextfileEditors = (
                         current.error ||
                         current.validationMessage ||
                         t(
-                            current.operation === "read"
+                            current.operation === "read" && !current.state
                                 ? "Working…"
                                 : current.base === null
                                   ? remote
@@ -642,6 +643,10 @@ export const createTextfileEditors = (
             };
         },
         content: (file: string): string | undefined => drafts.get(file)?.state?.sliceDoc(),
+        openFileBase: (file: string): string | undefined => {
+            const draft = drafts.get(file);
+            return draft?.open && draft.listeners.size ? (draft.base ?? undefined) : undefined;
+        },
         snapshot: (file: string) => {
             const draft = draftFor(file);
             return { content: draft.state?.sliceDoc(), dirty: dirty(draft), error: draft.error };

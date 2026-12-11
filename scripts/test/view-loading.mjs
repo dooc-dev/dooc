@@ -62,14 +62,20 @@ window.testViewLoading = async () => {
     connect(null);
     const figure = { name: "large", file: "large.svg", kind: "svg", markup: "x".repeat(100_001) };
     document.querySelector("main").innerHTML =
-        `<div style="height:2000px"></div>${deferredFigureHtml(figure)}`;
+        `<div style="height:2000px"></div><figure class="fig">${deferredFigureHtml(figure)}</figure>`;
     document.querySelector("main").dataset.workspace = "preview-workspace";
     document.querySelector("main").scrollTop = 0;
     const originalFetch = window.fetch;
     let requests = 0;
-    window.fetch = async (_url, _init, workspace) => {
+    window.fetch = async (url, _init, workspace) => {
         assert(workspace === "preview-workspace", "Preview used the wrong workspace");
         requests++;
+        if (new URL(url, location.href).searchParams.get("file") === "wide.png") {
+            const canvas = document.createElement("canvas");
+            canvas.width = 1600;
+            canvas.height = 880;
+            return new Response(`<img src="${canvas.toDataURL()}" alt="Wide screenshot">`);
+        }
         if (requests === 1) return new Response("unavailable", { status: 503 });
         await new Promise((resolve) => {
             release = resolve;
@@ -100,7 +106,7 @@ window.testViewLoading = async () => {
             "Placeholder survived successful loading",
         );
         assert(
-            document.activeElement?.contains(document.querySelector("iframe")),
+            document.querySelector("figure").contains(document.activeElement),
             "Keyboard focus left the loaded preview",
         );
         release = undefined;
@@ -121,6 +127,18 @@ window.testViewLoading = async () => {
             document.querySelector("main").textContent === "Next page",
             "Late preview replaced the next page",
         );
+        const wide = { ...figure, file: "wide.png", kind: "image" };
+        document.querySelector("main").innerHTML =
+            `<figure class="fig">${deferredFigureHtml(wide)}</figure>`;
+        const frame = document.querySelector("figure");
+        await wait(() => frame.querySelector("img")?.naturalWidth === 1600);
+        const image = frame.querySelector("img");
+        for (const width of [640, 320]) {
+            frame.style.width = `${width}px`;
+            const box = image.getBoundingClientRect();
+            assert(box.width === width, "The deferred image exceeds the figure width");
+            assert(box.height === (width * 880) / 1600, "The deferred image lost its aspect ratio");
+        }
     } finally {
         window.fetch = originalFetch;
     }

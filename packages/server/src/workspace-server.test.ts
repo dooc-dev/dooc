@@ -133,7 +133,7 @@ it("exposes a read-only reader over the socket and closes active connections on 
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Missing port");
-    const socket = new WebSocket(`ws://127.0.0.1:${address.port}/server`, {
+    const socket = new WebSocket(`ws://127.0.0.1:${address.port}/`, {
         origin: "http://localhost:3000",
     });
     try {
@@ -355,18 +355,22 @@ it("serves only the socket, rejects foreign origins, isolates branches, and acce
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Missing port");
     const url = `http://127.0.0.1:${address.port}`;
-    const socket = new WebSocket(`${url.replace("http:", "ws:")}/server`, {
+    const socket = new WebSocket(`${url.replace("http:", "ws:")}/`, {
         origin: "http://localhost:3000",
     });
     try {
         expect((await fetch(`${url}/`)).status).toBe(404);
-        const rejected = new WebSocket(`${url.replace("http:", "ws:")}/server`, {
-            origin: "https://other.example",
-        });
-        await new Promise<void>((resolve, reject) => {
-            rejected.on("open", () => reject(new Error("Foreign origin accepted")));
-            rejected.on("error", () => resolve());
-        });
+        for (const [path, origin] of [
+            ["/", "https://other.example"],
+            ["/client", "http://localhost:3000"],
+            ["/server", "http://localhost:3000"],
+        ] as const) {
+            const rejected = new WebSocket(`${url.replace("http:", "ws:")}${path}`, { origin });
+            await new Promise<void>((resolve, reject) => {
+                rejected.once("open", () => reject(new Error(`Unexpected connection to ${path}`)));
+                rejected.once("error", () => resolve());
+            });
+        }
         await new Promise<void>((resolve, reject) => {
             if (socket.readyState === WebSocket.OPEN) resolve();
             else socket.on("open", resolve);

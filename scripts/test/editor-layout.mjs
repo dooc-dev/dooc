@@ -66,10 +66,8 @@ export async function testEditorLayout(page, root, start, open) {
     });
     const readPosition = await toolbar.boundingBox();
     assert.equal(await preview.locator("#editor-page-actions").count(), 1);
-    assert.equal(
-        await toolbar.locator("[data-theme-picker]").getAttribute("data-theme-picker"),
-        "document",
-    );
+    assert.equal(await toolbar.locator("[data-theme-picker]").count(), 0);
+    assert.equal(await page.locator("#sidebar-theme").isVisible(), true);
     await drag(175, 650, 175, 310);
     assert.equal(await panel.isVisible(), false);
     assert.ok(await page.locator(".preview-pane").evaluate((el) => el.scrollTop > 0));
@@ -79,10 +77,7 @@ export async function testEditorLayout(page, root, start, open) {
     assert.equal(await page.locator("#phead #editor-page-actions").count(), 1);
     assert.equal(await toolbar.evaluate((el) => el === window.layoutToolbar), true);
     assert.equal(await page.locator(".read-edit-switch").count(), 1);
-    assert.equal(
-        await toolbar.locator("[data-theme-picker]").getAttribute("data-theme-picker"),
-        "editor",
-    );
+    assert.equal(await toolbar.locator("[data-theme-picker]").count(), 0);
     assert.ok(Math.abs((await toolbar.boundingBox()).x - readPosition.x) <= 2);
     for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 844 });

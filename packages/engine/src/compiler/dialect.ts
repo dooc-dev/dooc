@@ -158,7 +158,8 @@ export const collectRefs = (
     for (const image of embeddedImages(root)) {
         try {
             const { file, kind } = parseFileEmbed(image.url, settings);
-            if (kind === "toc" || formatReference(file) !== undefined) continue;
+            if (kind === "toc" || kind === "link-graph" || formatReference(file) !== undefined)
+                continue;
             if (kind === "textfile") textfiles.push(file);
             else if (kind !== "external") figures.push(file);
         } catch {

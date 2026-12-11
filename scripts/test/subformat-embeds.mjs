@@ -112,9 +112,9 @@ const run = async (editable) => {
             "List mode overrides board defaults",
         );
         assert(
-            roots[3].querySelector(".subformat-card-meta").textContent.includes("Todo") &&
+            roots[3].querySelector(".subformat-list-value").textContent === "Todo" &&
                 roots[3]
-                    .querySelector(".subformat-card-meta")
+                    .querySelectorAll(".subformat-list-value")[1]
                     .textContent.includes('"owner": "Example"'),
             "Embedded lists show status and nested values as parameters",
         );
@@ -134,7 +134,9 @@ const run = async (editable) => {
         );
         chooseSetting(configured, "view", "list");
         assert(
-            configured.querySelector(".subformat-card-meta").textContent.trim() === "StatusTodo",
+            [...configured.querySelectorAll("thead th")].map((cell) => cell.textContent).join() ===
+                "Subject,Status,Actions" &&
+                configured.querySelector(".subformat-list-value").textContent === "Todo",
             "List parameters restrict displayed fields while keeping the configured heading",
         );
         configured.querySelector("[data-subformat-parameters]").click();
@@ -144,10 +146,10 @@ const run = async (editable) => {
                 .join();
         const initialFieldOrder = fieldOrder();
         configured.querySelector('[data-subformat-field="status"]').click();
-        assert(!configured.querySelector(".subformat-card-meta dt"), "Fields can be hidden");
+        assert(!configured.querySelector(".subformat-list-value"), "Fields can be hidden");
         configured.querySelector('[data-subformat-field="points"]').click();
         assert(
-            configured.querySelector(".subformat-card-meta dt").textContent === "Points" &&
+            configured.querySelector("thead th:nth-child(2)").textContent === "Points" &&
                 fieldOrder() === initialFieldOrder,
             "Changing query-configured field visibility keeps the menu order",
         );
@@ -245,12 +247,15 @@ const run = async (editable) => {
         parameterTrigger().click();
         parameterMenu().querySelector('[data-parameter="metadata"][data-move="up"]').click();
         assert(
-            roots[4].querySelector('[data-record-file="one.issue"] .subformat-card-meta dt')
-                .textContent === "Metadata" &&
-                roots[3].querySelector(".subformat-card-meta dt").textContent === "Status" &&
-                roots[4].querySelector('[data-record-file="two.issue"] .subformat-card-meta dt')
-                    .textContent === "Status",
-            "Each embed orders its own parameters and skips fields missing from a record",
+            roots[4].querySelector(".subformat-list-table thead th:nth-child(2)").textContent ===
+                "Metadata" &&
+                roots[3].querySelector(".subformat-list-table thead th:nth-child(2)")
+                    .textContent === "Status" &&
+                roots[4].querySelector('[data-record-file="two.issue"] .subformat-list-value')
+                    .textContent === "" &&
+                roots[4].querySelectorAll('[data-record-file="two.issue"] .subformat-list-value')[1]
+                    .textContent === "Done",
+            "Each embed orders its own columns and reserves empty cells for missing fields",
         );
         parameterMenu().hidePopover();
         chooseSetting(roots[4], "view", "card");
@@ -261,8 +266,8 @@ const run = async (editable) => {
         chooseSetting(roots[4], "group_by", "");
         chooseSetting(roots[4], "view", "list");
         assert(
-            roots[4].querySelector('[data-record-file="one.issue"] .subformat-card-meta dt')
-                .textContent === "Metadata",
+            roots[4].querySelector(".subformat-list-table thead th:nth-child(2)").textContent ===
+                "Metadata",
             "Embedded parameter order survives view changes",
         );
         chooseSetting(roots[0], "card_title", "status");
@@ -323,8 +328,8 @@ const run = async (editable) => {
             "Temporary sort choices survive unrelated preview edits",
         );
         assert(
-            roots[4].querySelector('[data-record-file="one.issue"] .subformat-card-meta dt')
-                .textContent === "Metadata",
+            roots[4].querySelector(".subformat-list-table thead th:nth-child(2)").textContent ===
+                "Metadata",
             "Parameter order survives unrelated preview edits",
         );
         collection.records[0].data.title = "Changed record";

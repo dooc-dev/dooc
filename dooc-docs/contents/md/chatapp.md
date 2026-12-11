@@ -1,4 +1,4 @@
-ChatApp is the message service of the [demo plugins](contents/md/plugins.md#demo-plugins).
+ChatApp is the message service of the [demo plugins](dooc-docs/contents/md/plugins.md#demo-plugins).
 
 ```text
 ![Release conversation](https://sample.dooc.invalid/messages/release-notes#message)

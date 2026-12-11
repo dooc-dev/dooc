@@ -18,6 +18,23 @@ export type FileSnapshot = {
 export const itemName = (item: FileItem): string =>
     typeof item === "string" ? (item.split("/").at(-1) as string) : item.name;
 
+export const MARKDOWN_EXTENSION = /\.(?:md|markdown)$/i;
+export const MARKDOWN_DRAG_TYPE = "application/x-dooc-markdown";
+
+/** Document sources use .md in the manifest. Keep the device file's bytes intact. */
+export const markdownSource = (item: FileItem): FileItem => {
+    if (
+        typeof item === "string" ||
+        item.name.endsWith(".md") ||
+        !MARKDOWN_EXTENSION.test(item.name)
+    )
+        return item;
+    return new File([item], item.name.replace(MARKDOWN_EXTENSION, ".md"), {
+        type: item.type,
+        lastModified: item.lastModified,
+    });
+};
+
 export const hasFileItems = (event: DragEvent): boolean =>
     !!event.dataTransfer?.types.some(
         (type) => type === "Files" || type === "application/x-dooc-files",
@@ -130,7 +147,7 @@ export const placeFiles = async (
     id: string,
     options: {
         directory?: string;
-        review?: boolean;
+        review?: "always" | "new" | "ambiguous";
         within?: string;
         progress?: (count: number) => void;
     } = {},
@@ -181,21 +198,63 @@ export const placeFiles = async (
             if (entry.matches.length === 1) entry.path = entry.matches[0];
         }
     }
-    const fresh = entries.filter((entry) => !entry.matches.length);
-    if (!options.review && entries.every((entry) => entry.path))
+    if (options.review !== "always" && entries.every((entry) => entry.path))
         return {
             paths: entries.map((entry) => entry.path as string),
             documents: snapshot.documents,
         };
-    for (const { item } of fresh)
-        if (item instanceof File && item.size > MAX_FILE_UPLOAD_BYTES)
+    for (const { item, matches } of entries)
+        if (!matches.length && item instanceof File && item.size > MAX_FILE_UPLOAD_BYTES)
             throw new Error(`${item.name}: ${t("File exceeds 64 MiB")}`);
     const preferred = options.directory ?? snapshot.layout.uploadDirectory ?? "";
-    const field = directoryForm(
-        snapshot,
-        preferred.startsWith(within) ? preferred : within.replace(/\/$/, ""),
-        id,
-    );
+    const initial = preferred.startsWith(within) ? preferred : within.replace(/\/$/, "");
+    const needsReview =
+        options.review !== "ambiguous" || entries.some((entry) => entry.matches.length > 1);
+    const directory = needsReview
+        ? await reviewFilePlacement(entries, snapshot, id, initial, within)
+        : initial;
+    if (directory === undefined) return;
+    const paths: string[] = [];
+    const errors: string[] = [];
+    for (const [index, entry] of entries.entries()) {
+        try {
+            if (entry.path) paths.push(entry.path);
+            else if (entry.item instanceof File) {
+                const file = entry.item;
+                const data = await new Promise<string>((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+                    reader.onerror = () => reject(reader.error);
+                    reader.readAsDataURL(file);
+                });
+                const result = await workspace.request<{ file: string }>("files", {
+                    action: "upload",
+                    name: file.name,
+                    data,
+                    directory: entry.directory?.value.trim().replace(/\/+$/, "") || directory,
+                });
+                paths.push(result.file);
+            }
+        } catch (error) {
+            errors.push(
+                `${itemName(entry.item)}: ${error instanceof Error ? error.message : String(error)}`,
+            );
+        }
+        options.progress?.(index + 1);
+    }
+    if (errors.length) await showNotice(errors.join("\n"));
+    return { paths, documents: snapshot.documents };
+};
+
+async function reviewFilePlacement(
+    entries: Placement[],
+    snapshot: FileSnapshot,
+    id: string,
+    initial: string,
+    within: string,
+): Promise<string | undefined> {
+    const fresh = entries.filter((entry) => !entry.matches.length);
+    const field = directoryForm(snapshot, initial, id);
     if (!fresh.length) field.form.querySelector("label")?.remove();
     const list = document.createElement("ul");
     list.className = "file-placement-list";
@@ -254,36 +313,5 @@ export const placeFiles = async (
         { value: "", label: t("Cancel") },
         { value: "apply", label: t("Add files"), valid },
     ]);
-    if (answer !== "apply") return;
-    const paths: string[] = [];
-    const errors: string[] = [];
-    for (const [index, entry] of entries.entries()) {
-        try {
-            if (entry.path) paths.push(entry.path);
-            else if (entry.item instanceof File) {
-                const file = entry.item;
-                const data = await new Promise<string>((resolve, reject) => {
-                    const reader = new FileReader();
-                    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
-                    reader.onerror = () => reject(reader.error);
-                    reader.readAsDataURL(file);
-                });
-                const result = await workspace.request<{ file: string }>("files", {
-                    action: "upload",
-                    name: file.name,
-                    data,
-                    directory:
-                        entry.directory?.value.trim().replace(/\/+$/, "") || field.directory(),
-                });
-                paths.push(result.file);
-            }
-        } catch (error) {
-            errors.push(
-                `${itemName(entry.item)}: ${error instanceof Error ? error.message : String(error)}`,
-            );
-        }
-        options.progress?.(index + 1);
-    }
-    if (errors.length) await showNotice(errors.join("\n"));
-    return { paths, documents: snapshot.documents };
-};
+    return answer === "apply" ? field.directory() : undefined;
+}

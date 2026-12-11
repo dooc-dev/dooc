@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { clientContentType } from "../../dist/server/static-client.js";
+
+const cli = fileURLToPath(new URL("../../dist/server/cli.js", import.meta.url));
+
+export async function testApplicationHtml(page, directory) {
+    mkdirSync(directory, { recursive: true });
+    const urls = {};
+    for (const product of ["editor", "reader"]) {
+        const file = join(directory, `dooc-${product}.html`);
+        execFileSync(process.execPath, [cli, product, "build"], { cwd: directory });
+        urls[product] = pathToFileURL(file).href;
+    }
+    assert.deepEqual(readdirSync(directory).sort(), ["dooc-editor.html", "dooc-reader.html"]);
+    const requests = new Set();
+    page.on("request", (request) => {
+        const url = new URL(request.url());
+        url.hash = "";
+        if (["file:", "http:", "https:"].includes(url.protocol)) requests.add(url.href);
+    });
+
+    await editAndReadWorkspace(page, urls);
+    const hosted = "http://localhost/dooc/apps/reader.html";
+    await page.route(hosted, (route) =>
+        route.fulfill({ path: fileURLToPath(urls.reader), contentType: "text/html" }),
+    );
+    await checkReaderNavigation(page, hosted);
+    assert.deepEqual([...requests].sort(), [...Object.values(urls), hosted].sort());
+}
+
+async function editAndReadWorkspace(page, urls) {
+    await page.goto(urls.editor);
+    await page.locator("#editor-open-workspace:enabled").click();
+    const chooser = page.locator(".workspace-dialog");
+    await chooser.getByRole("tab", { name: "New workspace" }).click();
+    await chooser.getByLabel("Save in").selectOption("browser");
+    await chooser.getByLabel("Workspace name", { exact: true }).fill("Portable handbook");
+    await chooser.locator("summary").click();
+    await chooser.locator("input[name=author]").fill("Test");
+    await chooser.locator("input[name=email]").fill("test@example.com");
+    await chooser.getByRole("button", { name: "Create workspace" }).click();
+    const editor = page.locator("#cm .cm-content");
+    await editor.fill("# Portable handbook\n\nSaved from the editor.\n");
+    await page.locator("#save").click();
+    await page.waitForFunction(() => document.querySelector("#save")?.dataset.state === "saved");
+    await page.evaluate(async () => {
+        const connection = window.__doocConnections.items.get(window.__doocConnections.active);
+        let state = await connection.client.request("git", { action: "read" });
+        for (const { path } of state.changes) {
+            await connection.client.request("git", {
+                action: "stage",
+                path,
+                version: state.version,
+            });
+            state = await connection.client.request("git", { action: "read" });
+        }
+        await connection.client.request("git", {
+            action: "commit",
+            message: "Publish handbook",
+            version: state.version,
+        });
+    });
+
+    const openSaved = async () => {
+        await chooser.getByRole("tab", { name: "Saved", exact: true }).click();
+        await chooser.getByRole("button", { name: "Open workspace" }).click();
+    };
+    await page.reload();
+    await page.locator("#editor-open-workspace:enabled").click();
+    await openSaved();
+    assert.match(await editor.innerText(), /Saved from the editor/);
+
+    await page.goto(urls.reader);
+    await chooser.waitFor();
+    assert.ok(
+        await page.evaluate(
+            async () => (await document.fonts.load("14px 'UDEV Gothic'")).length > 0,
+        ),
+    );
+    await openSaved();
+    await page.locator("body[data-dooc-reader]").waitFor();
+    assert.match(await page.locator("main").innerText(), /Saved from the editor/);
+    assert.equal(await editor.count(), 0);
+    assert.equal(new URL(page.url()).pathname, new URL(urls.reader).pathname);
+}
+
+async function checkReaderNavigation(page, hosted) {
+    await page.goto("about:blank");
+    await page.addInitScript(() => {
+        window.showDirectoryPicker = async ({ mode }) => {
+            if (mode !== "read") throw new Error("Reader requested write access");
+            const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle(
+                "handbook",
+                { create: true },
+            );
+            for (const [path, text] of [
+                [
+                    "dooc.yaml",
+                    "document: {title: Handbook, url: intro.md, children: [{document: {title: Guide, url: guide.md}}]}",
+                ],
+                ["intro.md", "# Introduction"],
+                ["guide.md", "# The second page"],
+            ]) {
+                const file = await directory.getFileHandle(path, { create: true });
+                const writer = await file.createWritable();
+                await writer.write(text);
+                await writer.close();
+            }
+            return directory;
+        };
+    });
+    await page.goto(`${hosted}#dooc-route=%`);
+    const openFolder = () =>
+        page.locator(".workspace-dialog").getByRole("button", { name: "Choose folder" }).click();
+    await openFolder();
+    await page.getByRole("link", { name: "Guide", exact: true }).first().click();
+    const secondPage = page.locator("main").getByRole("heading", { name: "The second page" });
+    await secondPage.waitFor();
+    assert.equal(new URL(page.url()).pathname, new URL(hosted).pathname);
+    await page.reload();
+    await openFolder();
+    await secondPage.waitFor();
+}
+
+export async function testSplitApplications(page, directory) {
+    mkdirSync(directory, { recursive: true });
+    for (const product of ["editor", "reader"])
+        execFileSync(process.execPath, [cli, product, "build", "--split"], { cwd: directory });
+
+    const prefix = "/releases/dooc/v1/";
+    const requested = new Set();
+    const missing = [];
+    const server = createServer((req, res) => {
+        const path = new URL(req.url, "http://localhost").pathname;
+        const name = path.slice(prefix.length) + (path.endsWith("/") ? "index.html" : "");
+        const file = join(directory, name);
+        if (!path.startsWith(prefix) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+            missing.push(path);
+            res.writeHead(404).end();
+            return;
+        }
+        requested.add(name);
+        res.writeHead(200, { "Content-Type": clientContentType(name) }).end(readFileSync(file));
+    });
+    await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+    });
+    try {
+        const base = `http://127.0.0.1:${server.address().port}${prefix}`;
+        const urls = { editor: `${base}dooc-editor/`, reader: `${base}dooc-reader/index.html` };
+        await editAndReadWorkspace(page, urls);
+        await checkReaderNavigation(page, urls.reader);
+        assert.deepEqual(missing, []);
+        for (const product of ["editor", "reader"]) {
+            const site = `dooc-${product}`;
+            assert.ok(requested.has(`${site}/index.html`));
+            const [release] = readdirSync(join(directory, site, "dooc-assets"));
+            for (const name of [
+                "dooc-client.json",
+                "assets/client.js",
+                "assets/workspace-worker.js",
+                "assets/application.css",
+                "assets/fonts/udev-gothic-regular.woff2",
+            ]) {
+                const file = `${site}/dooc-assets/${release}/${name}`;
+                assert.ok(requested.has(file), file);
+            }
+        }
+    } finally {
+        await new Promise((resolve) => {
+            server.close(resolve);
+            server.closeAllConnections();
+        });
+    }
+}

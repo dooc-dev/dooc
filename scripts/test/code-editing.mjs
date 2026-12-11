@@ -55,6 +55,8 @@ window.testCodeEditing = async () => {
         await editors.flush();
         assert(status.hidden, "Successful saves must not show a save message");
         assert(saves === 1 && content.endsWith("// Edited\n"), "Edits must still be saved");
+        assert(editors.openFileBase(file) === content, "The open preview must survive autosave");
+        assert(!Object.hasOwn(editors.previewFiles(), file), "Only unsaved text is sent to render");
         const saved = inner.state;
         await editors.reloadChanged([file]);
         await editors.reloadChanged([".git/HEAD"]);

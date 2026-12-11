@@ -1,4 +1,4 @@
-**Architecture accepted.** Trusted host file viewers run in the reader today. The sandbox runtime and its declarative `kit` API are planned. The existing service-plugin runtime uses its own trust and execution model. [File viewers](contents/md/file-viewer-plugins.md) and [Write a plugin](contents/md/plugin-dev.md)
+**Architecture accepted.** Trusted host file viewers run in the reader today. The sandbox runtime and its declarative `kit` API are planned. The existing service-plugin runtime uses its own trust and execution model. [File viewers](dooc-docs/contents/md/file-viewer-plugins.md) and [Write a plugin](dooc-docs/contents/md/plugin-dev.md)
 
 ## Decision
 
@@ -62,7 +62,7 @@ Host plugins have the browser and application authority of dooc. They may use th
 
 The Marketplace installs trusted host file viewers. The reader checks the prebuilt archive and its revision, and the user's install action authorizes the release. The planned sandbox loader will also validate its packages and will require an instance policy for network access.
 
-General host extensions are dependencies selected in trusted frontend build configuration. The distribution may lazy-load chunks of that code. The minimum reader includes the Markdown Web Component. The standard reader also registers image, table, code, media, diagram and record viewers. dooc uses the same extension map for shipped viewers and trusted Marketplace viewers. It assigns the selected component one `File`. A user's Install or Update action authorizes a Marketplace release in the browser. Exporting a document grants no code execution authority. [File viewers](contents/md/file-viewer-plugins.md)
+General host extensions are dependencies selected in trusted frontend build configuration. The distribution may lazy-load chunks of that code. The minimum reader includes the Markdown Web Component. The standard reader also registers image, table, code, media, diagram and record viewers. dooc uses the same extension map for shipped viewers and trusted Marketplace viewers. It assigns the selected component one `File`. A user's Install or Update action authorizes a Marketplace release in the browser. Exporting a document grants no code execution authority. [File viewers](dooc-docs/contents/md/file-viewer-plugins.md)
 
 Instantiate sandbox logic near the viewport, retain focused or actively edited instances, and bound the number of active instances using measured limits. Keep static output and reserved dimensions for unloaded or failed instances. Disposal ends execution; cooperative suspension alone does not enforce a resource limit. Do not merge independent authority boundaries to reduce memory use. Built-in static callouts and terms should not require a VM on every repaint.
 

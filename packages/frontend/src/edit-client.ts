@@ -45,7 +45,13 @@ import { CODE_LANGS, CODE_TEMPLATES } from "../../engine/src/core/taxonomy.js";
 import { isTermFile, termFileUrl } from "../../engine/src/core/term-reference.js";
 import type { HmrBridge } from "../../server/src/hmr.js";
 import { pageWorkspace } from "../../workspace/src/client.js";
-import { clientPath, workspacePath } from "../../workspace/src/client-path.js";
+import {
+    applicationHref,
+    clientPath,
+    workspaceLink,
+    workspacePage,
+    workspacePath,
+} from "../../workspace/src/client-path.js";
 import {
     selectWorkspace,
     workspaceConnection,
@@ -81,9 +87,16 @@ import { editorSetup } from "./edit-setup.js";
 import { hasSubformatFormDraft, recordInputDrafts, subformatForm } from "./edit-subformat-form.js";
 import { createTextfileEditors } from "./edit-textfile.js";
 import { CODE_BLOCK_NODE_NAMES, isEditingCodeBlock } from "./edit-validation.js";
-import { mountEditorLayout } from "./editor-layout.js";
+import { mountEditorSettings } from "./editor-layout.js";
+import { mountEditorPresence } from "./editor-presence.js";
 import { mountExtensions } from "./extensions-ui.js";
-import { droppedFiles, hasFileItems, itemName, placeFiles } from "./file-placement.js";
+import {
+    droppedFiles,
+    hasFileItems,
+    itemName,
+    MARKDOWN_EXTENSION,
+    placeFiles,
+} from "./file-placement.js";
 import { type FilePreview, type FilePreviewResults, fileReferences } from "./file-references.js";
 import { mountFileUpload } from "./file-upload.js";
 import { mountFileViewers } from "./file-viewer-host.js";
@@ -101,7 +114,7 @@ import { focusNavTree } from "./nav-focus.js";
 import { type NavigationProgress, readNavigationText, startNavLoading } from "./nav-loading.js";
 import { updateNav } from "./nav-update.js";
 import { mountPlugins } from "./plugins-ui.js";
-import { createPreviewUpdater } from "./preview-update.js";
+import { createPreviewUpdater, refreshLinkGraphs } from "./preview-update.js";
 import { mountResourceLibrary, restoreResourceFilters } from "./resource-library-ui.js";
 import { sidebarWindow } from "./sidebar-removal.js";
 import { hasSubformatDraft, showSubformatError } from "./subformats-ui.js";
@@ -273,7 +286,7 @@ delete boot.resource;
 let siteTitle = boot.siteTitle;
 let siteIcon = boot.siteIcon;
 const localeUrl = (path: string): string => {
-    const url = new URL(path, location.origin);
+    const url = new URL(path, workspacePage());
     url.searchParams.set("lang", boot.contentLanguage ?? boot.defaultLang);
     const revision = workspaceConnection()?.revision;
     if (revision) url.searchParams.set("version", revision.version);
@@ -1237,7 +1250,17 @@ const apply = (r: RenderSnapshot, keepLastValid = true): void => {
         ]),
     ];
     applyFilePreviews(r.filePreviews, keepLastValid ? errors : []);
-    if (errors.length && keepLastValid) return;
+    if (errors.length && keepLastValid) {
+        refreshLinkGraphs(mainEl, template.content);
+        return;
+    }
+    // Keep the saved source bound to its open editor while the file watcher catches up.
+    for (const viewer of template.content.querySelectorAll<HTMLElement>(
+        "dooc-file-view[data-file]:not([data-source])",
+    )) {
+        const source = textfiles.openFileBase(viewer.dataset.file ?? "");
+        if (source !== undefined) viewer.dataset.source = JSON.stringify(source);
+    }
     updatePreview(template.content);
     tagCorrespondence(r.blockLines ?? []);
     highlightPreviewForCursor();
@@ -1363,6 +1386,10 @@ const refreshNav = async (): Promise<void> => {
             document.querySelector(".nav-rename-form")
         )
             return;
+        if (document.querySelector("#nav-docs .nav-drop-preview")) {
+            document.addEventListener("docs:sidebar-drop-end", refreshNav, { once: true });
+            return;
+        }
         document.documentElement.style.setProperty("--project-accent", data.accentColor ?? "");
         const slot = document.querySelector<HTMLElement>("#site-icon-slot");
         if (slot && data.iconImages && slot.dataset.images !== data.iconImages) {
@@ -1387,7 +1414,11 @@ const refreshNav = async (): Promise<void> => {
                 if (link && resourceView.path !== workspacePath(link.pathname)) {
                     resourceView.path = workspacePath(link.pathname);
                     if (!pendingNavigationPath)
-                        history.replaceState(null, "", currentUrl(location.hash));
+                        history.replaceState(
+                            null,
+                            "",
+                            applicationHref(currentUrl(workspacePage().hash)),
+                        );
                 }
             }
             for (const pane of panes) {
@@ -1402,7 +1433,11 @@ const refreshNav = async (): Promise<void> => {
             if (currentPath !== boot.path) {
                 currentPath = boot.path;
                 if (!pendingNavigationPath)
-                    history.replaceState(null, "", currentUrl(location.hash));
+                    history.replaceState(
+                        null,
+                        "",
+                        applicationHref(currentUrl(workspacePage().hash)),
+                    );
             }
         }
         updateNavLocation();
@@ -1949,7 +1984,11 @@ const startRename = (id: string): void => {
                 }
                 if (active && boot === editingBoot) {
                     syncPane();
-                    history.replaceState(null, "", currentUrl(location.hash));
+                    history.replaceState(
+                        null,
+                        "",
+                        applicationHref(currentUrl(workspacePage().hash)),
+                    );
                 }
                 end();
                 setStatus(t("Renamed to {filename}", { filename: next }));
@@ -1981,22 +2020,29 @@ const insertDroppedFiles = async (
     const id = pane.workspace;
     try {
         const directory = manifestDirectory(target.origin);
-        const result = await placeFiles(droppedFiles(ev, id), id, { within: directory });
+        const items = droppedFiles(ev, id);
+        const markdown = items.every((item) => MARKDOWN_EXTENSION.test(itemName(item)));
+        const result = await placeFiles(items, id, {
+            within: directory,
+            review: markdown ? "ambiguous" : "new",
+        });
         if (!result?.paths.length) return;
         const active = activePane === pane && boot === target;
         const draft = pane.drafts.get(id);
         const current = active ? view.state : draft?.boot === target ? draft.state : undefined;
         if (!current) return;
+        const isLink = (path: string) =>
+            MARKDOWN_EXTENSION.test(path) || Object.hasOwn(result.documents, path);
         const links = result.paths.map((path) => {
             const url = termFileUrl(path.slice(directory.length));
             const label = itemName(path)
-                .slice(0, -3)
+                .replace(MARKDOWN_EXTENSION, "")
                 .replace(/([\\[\]])/g, "\\$1");
-            return Object.hasOwn(result.documents, path) ? `[${label}](${url})` : `![](${url})`;
+            return isLink(path) ? `[${label}](${url})` : `![](${url})`;
         });
         const position = Math.min(pos ?? current.selection.main.head, current.doc.length);
         const line = current.doc.lineAt(position);
-        const inline = result.paths.every((path) => Object.hasOwn(result.documents, path));
+        const inline = result.paths.every(isLink);
         const from = inline ? position : line.text.trim() ? line.to : line.from;
         const insert =
             (inline || !line.text.trim() ? "" : "\n\n") + links.join(inline ? " " : "\n\n");
@@ -2097,39 +2143,7 @@ bindToggle("opt-line-wrap", "docs-edit:line-wrap", true, (enabled) => {
     document.body.classList.toggle("line-wrap-off", !enabled);
     document.dispatchEvent(new Event("docs:line-wrap"));
 });
-const gear = $("gear");
-const gearButton = gear.querySelector<HTMLButtonElement>(":scope > button");
-const placeGearMenu = (): void => {
-    const { top, bottom } = gear.getBoundingClientRect();
-    const below = document.documentElement.clientHeight - bottom;
-    gear.classList.toggle("opens-up", top > below);
-    gear.style.setProperty("--gear-room", `${Math.max(top, below) - 12}px`);
-};
-const setGearOpen = (open: boolean): void => {
-    if (open) placeGearMenu();
-    gear.classList.toggle("open", open);
-    gearButton?.setAttribute("aria-expanded", String(open));
-};
-window.addEventListener("resize", () => {
-    if (gear.classList.contains("open")) placeGearMenu();
-});
-mountEditorLayout($<HTMLSelectElement>("editor-layout"), () => setGearOpen(false));
-gearButton?.addEventListener("click", () => {
-    setGearOpen(!gear.classList.contains("open"));
-});
-gear.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape") {
-        ev.preventDefault();
-        ev.stopPropagation();
-        setGearOpen(false);
-        gearButton?.focus();
-    }
-});
-document.addEventListener("click", (ev) => {
-    if (!gear.contains(ev.target as Node)) {
-        setGearOpen(false);
-    }
-});
+mountEditorSettings($("gear"));
 
 let leavingPage = false;
 const otherUnsaved = (): boolean =>
@@ -2161,7 +2175,7 @@ window.addEventListener("beforeunload", (ev) => {
 // display (cur + TOC). Non-doc routes and fetch failures fall back to normal navigation.
 let currentPath = boot.path;
 const resourceUrl = (path: string): string => {
-    const url = new URL(localeUrl(path), location.origin);
+    const url = new URL(localeUrl(path), workspacePage());
     url.searchParams.set("editor", boot.docId);
     return url.pathname + url.search + url.hash;
 };
@@ -2186,7 +2200,7 @@ const confirmLeave = async (all = false, activeApproved = false): Promise<boolea
 };
 const goToPage = (url: string): void => {
     leavingPage = true;
-    window.location.href = url;
+    window.location.href = applicationHref(url);
 };
 const leavePage = async (url: string): Promise<boolean> => {
     await saveTask;
@@ -2202,38 +2216,38 @@ const closeLanguageMenu = (): void => {
     languageMenu.hidden = true;
     languageButton?.setAttribute("aria-expanded", "false");
 };
-workspace.addEventListener("click", (event) => {
+document.addEventListener("click", (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>(".pane-language");
     if (!button) return;
-    const pane = panes.find((item) => item.element.contains(button));
-    if (!pane) return;
+    const pane = activePane;
     if (button === languageButton && !languageMenu.hidden) {
         closeLanguageMenu();
         return;
     }
-    void (async () => {
-        await activatePane(pane);
-        if (activePane !== pane) return;
-        closeLanguageMenu();
-        languageButton = button;
-        languageMenu.dataset.theme =
-            pane.element.dataset.theme ?? document.documentElement.dataset.theme ?? "auto";
-        languageMenu.hidden = false;
-        button.setAttribute("aria-expanded", "true");
-        const rect = button.getBoundingClientRect();
-        languageMenu.style.top = `${rect.bottom + 6}px`;
-        languageMenu.style.left = `${Math.max(8, Math.min(rect.right - languageMenu.offsetWidth, innerWidth - languageMenu.offsetWidth - 8))}px`;
-        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-            languageMenu.animate(
-                [
-                    { opacity: 0, transform: "translateY(-6px) scale(.98)" },
-                    { opacity: 1, transform: "none" },
-                ],
-                { duration: 140, easing: "cubic-bezier(.2, .8, .2, 1)" },
-            );
-        }
-        languageMenu.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
-    })();
+    closeLanguageMenu();
+    languageButton = button;
+    languageMenu.dataset.theme =
+        pane.element.dataset.theme ?? document.documentElement.dataset.theme ?? "auto";
+    languageMenu.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    const rect = button.getBoundingClientRect();
+    const below = innerHeight - rect.bottom;
+    languageMenu.style.maxHeight = "";
+    const above = below < languageMenu.offsetHeight + 12 && rect.top > below;
+    languageMenu.style.maxHeight = `${Math.max(48, Math.min(360, (above ? rect.top : below) - 14))}px`;
+    languageMenu.style.top = above ? "auto" : `${rect.bottom + 6}px`;
+    languageMenu.style.bottom = above ? `${innerHeight - rect.top + 6}px` : "auto";
+    languageMenu.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - languageMenu.offsetWidth - 8))}px`;
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        languageMenu.animate(
+            [
+                { opacity: 0, transform: "translateY(-6px) scale(.98)" },
+                { opacity: 1, transform: "none" },
+            ],
+            { duration: 140, easing: "cubic-bezier(.2, .8, .2, 1)" },
+        );
+    }
+    languageMenu.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
 });
 document.addEventListener("pointerdown", (event) => {
     if (
@@ -2545,7 +2559,7 @@ const closeResource = (): void => {
 const returnFromLlmPage = (): void => {
     closeResource();
     syncPane();
-    history.replaceState(null, "", currentUrl());
+    history.replaceState(null, "", applicationHref(currentUrl()));
 };
 interface FileEditor {
     file: string;
@@ -2554,12 +2568,24 @@ interface FileEditor {
     dispose: () => void;
 }
 let fileEditor: FileEditor | undefined;
+const refreshPresence = mountEditorPresence(() =>
+    JSON.stringify(
+        fileEditor?.file
+            ? ["file", fileEditor.file]
+            : [
+                  resourceView?.versionManifest ?? boot.origin ?? "",
+                  resourceView?.path ?? boot.path,
+                  boot.contentLanguage ?? boot.defaultLang,
+              ],
+    ),
+);
 const closeFileEditor = (): void => {
     fileEditor?.dispose();
     fileEditor?.element.remove();
     fileEditor = undefined;
     $("cm").hidden = false;
     document.body.classList.remove("textfile-open");
+    refreshPresence();
 };
 const confirmFileEditorLeave = async (): Promise<boolean> => {
     const editor = fileEditor;
@@ -2607,7 +2633,7 @@ const openFileEditor = async (file?: string, line?: number): Promise<void> => {
           ) ??
           `/_files/file/${encodeURIComponent(file)}`);
     const title = document.createElement(
-        page && page !== workspacePath(location.pathname) ? "a" : "span",
+        page && page !== workspacePath(workspacePage().pathname) ? "a" : "span",
     );
     if (title instanceof HTMLAnchorElement && page) title.href = page;
     title.className = "file-editor-title";
@@ -2629,6 +2655,7 @@ const openFileEditor = async (file?: string, line?: number): Promise<void> => {
             heading.remove();
         },
     };
+    refreshPresence();
 };
 const openSubformatEditor = async (form: HTMLFormElement): Promise<void> => {
     if (boot.readOnly) return;
@@ -2983,7 +3010,7 @@ const activatePane = async (pane: PreviewPane): Promise<void> => {
         if (removal) await reconcileRemoval(removal);
         pendingContentFiles = [];
         document.dispatchEvent(new Event("dooc:workspace-changed"));
-        history.replaceState(null, "", currentUrl());
+        history.replaceState(null, "", applicationHref(currentUrl()));
         void refreshNav();
     } finally {
         setPaneBusy(false);
@@ -3087,7 +3114,7 @@ const changeWorkspace = async (
         }
         pendingContentFiles = [];
         document.dispatchEvent(new Event("dooc:workspace-changed"));
-        history.replaceState(null, "", currentUrl());
+        history.replaceState(null, "", applicationHref(currentUrl()));
         void refreshNav();
         if (saved) {
             if (saved.dirty) void render();
@@ -3240,7 +3267,7 @@ const changeLanguage = async (language: string): Promise<void> => {
             return;
         }
         syncPane();
-        history.replaceState(null, "", currentUrl());
+        history.replaceState(null, "", applicationHref(currentUrl()));
         closeLanguageMenu();
         await refreshNav();
     } finally {
@@ -3478,7 +3505,9 @@ const openDoc = async (
             return;
         if (data.redirect) {
             location.assign(
-                data.redirect.startsWith("/") ? resourceUrl(data.redirect) : data.redirect,
+                applicationHref(
+                    data.redirect.startsWith("/") ? resourceUrl(data.redirect) : data.redirect,
+                ),
             );
             return;
         }
@@ -3549,8 +3578,9 @@ const navigateTo = async (path: string, hash = "", popped?: URL, reload = false)
     const complete = (): void => {
         completed = true;
         const url = currentUrl(hash);
-        if (!popped && location.pathname + location.search + location.hash !== url)
-            history.pushState(null, "", url);
+        const current = workspacePage();
+        if (!popped && current.pathname + current.search + current.hash !== url)
+            history.pushState(null, "", applicationHref(url));
         scrollToAnchor(hash);
         loading.finish(true);
     };
@@ -3612,7 +3642,7 @@ const navigateTo = async (path: string, hash = "", popped?: URL, reload = false)
         if (navigationController === controller) {
             pendingNavigationPath = undefined;
             if (popped && !completed && !signal.aborted)
-                history.replaceState(null, "", currentUrl());
+                history.replaceState(null, "", applicationHref(currentUrl()));
             workspace.removeAttribute("aria-busy");
             updateNavLocation();
         }
@@ -3656,7 +3686,7 @@ const reconcileRemoval = async (result: RemovalResult): Promise<void> => {
         }
     }
     await refreshNav();
-    history.replaceState(null, "", currentUrl(location.hash));
+    history.replaceState(null, "", applicationHref(currentUrl(workspacePage().hash)));
 };
 
 sidebarWindow.__docsBeforeRemoval = async (scope, workspace) => {
@@ -3717,9 +3747,9 @@ const docAction = async (id: string, action: string): Promise<void> => {
     }
 };
 (window as unknown as { __docsDocAction: typeof docAction }).__docsDocAction = docAction;
-const initialAction = new URL(location.href).searchParams.get("doc-action");
+const initialAction = workspacePage().searchParams.get("doc-action");
 if (initialAction) {
-    history.replaceState(null, "", localeUrl(currentPath + location.hash));
+    history.replaceState(null, "", applicationHref(localeUrl(currentPath + workspacePage().hash)));
     void docAction(boot.docId, initialAction);
 }
 
@@ -3745,7 +3775,7 @@ document.addEventListener("click", (ev) => {
     if (!a || a.target === "_blank" || a.hasAttribute("download")) {
         return;
     }
-    const url = new URL(a.href, location.href);
+    const url = workspaceLink(a);
     const path = workspacePath(url.pathname);
     if (url.origin !== location.origin || (!isDocPath(path) && !isResourcePath(path))) {
         if (url.protocol !== "http:" && url.protocol !== "https:") return;
@@ -3765,7 +3795,7 @@ const formatQuery = (url: URL): string => {
 
 // History navigation shares cancellation with clicks so stale responses cannot rewrite the URL.
 window.addEventListener("popstate", () => {
-    const target = new URL(location.href);
+    const target = workspacePage();
     const path = workspacePath(target.pathname);
     void navigateTo(
         path + (path.startsWith("/_format") ? formatQuery(target) : ""),
@@ -3880,7 +3910,7 @@ document.addEventListener("docs:llm-fold", (event) => {
 syncPane();
 mountDocumentVersions();
 if (initialResource) showResource(initialResource);
-if (location.hash) requestAnimationFrame(() => scrollToAnchor(location.hash));
+if (workspacePage().hash) requestAnimationFrame(() => scrollToAnchor(workspacePage().hash));
 
 // Initial tagging (set data-ln even when corr is off, so turning it ON later works immediately).
 tagCorrespondence(boot.blockLines ?? []);

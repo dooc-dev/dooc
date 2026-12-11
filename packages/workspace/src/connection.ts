@@ -9,6 +9,10 @@ export interface WorkspaceConnection {
     readOnly?: boolean;
     revision?: DocumentRevision;
     manifest?: string;
+    /** Lifetime of the MCP tools provided by this workspace's browser Worker. */
+    webMcpLifetime?: AbortSignal;
+    /** The connected file service offers the in-tab tool catalog for this workspace. */
+    serverWebMcp?: boolean;
     readonly branches?: readonly string[];
     client: WorkspaceClient;
     fetch(input: string | URL, init?: RequestInit): Promise<Response>;
@@ -64,7 +68,9 @@ export const openBranchWorkspace = async (
 
 export const selectWorkspace = (id: string): void => {
     if (id !== "local" && !connections().items.has(id)) throw new Error("Workspace is not open");
+    if (connections().active === id) return;
     connections().active = id;
+    globalThis.dispatchEvent?.(new Event("dooc:workspace-selected"));
 };
 
 /** Self-contained because the page renderer also embeds this in inline event handlers. */

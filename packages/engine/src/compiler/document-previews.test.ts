@@ -99,12 +99,12 @@ describe("DXF and PDF previews", () => {
     });
 
     it("keeps the sample drawing and ordinary PDF as separate figures", () => {
-        const compiled = compileSite(new URL("../../../../dooc-docs", import.meta.url).pathname);
+        const compiled = compileSite(new URL("../../../../", import.meta.url).pathname);
         expect(compiled.errors).toEqual([]);
-        const figures = compiled.docs.find(({ file }) => file === "contents/md/media.md")?.refs
-            .figures;
-        expect(figures).toContain(figureName("contents/dxf/mounting-plate.dxf"));
-        expect(figures).toContain(figureName("contents/pdf/meeting-notes.pdf"));
+        const figures = compiled.docs.find(({ file }) => file === "dooc-docs/contents/md/media.md")
+            ?.refs.figures;
+        expect(figures).toContain(figureName("dooc-docs/contents/dxf/mounting-plate.dxf"));
+        expect(figures).toContain(figureName("dooc-docs/contents/pdf/meeting-notes.pdf"));
         expect(pdf.toString()).toContain("Team meeting notes");
         expect(pdf.toString().toLowerCase()).not.toContain("mounting plate");
     });

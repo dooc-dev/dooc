@@ -73,7 +73,7 @@ export function mountLinkPreviews(
         if (!href) return;
         let url: URL;
         try {
-            url = new URL(href, location.href);
+            url = new URL(href, globalThis.__doocAppNavigation?.page ?? location.href);
         } catch {
             return;
         }
@@ -207,7 +207,9 @@ export function mountLinkPreviews(
         }
         const internal =
             url.origin === location.origin &&
-            (url.protocol !== "file:" || url.pathname === location.pathname);
+            (url.protocol !== "file:" ||
+                !!globalThis.__doocAppNavigation ||
+                url.pathname === location.pathname);
         try {
             if (internal) {
                 const routeHash = href.startsWith("#/");
@@ -291,9 +293,9 @@ export function mountLinkPreviews(
         if (
             !target?.closest("main") ||
             target.closest(
-                ".link-preview, dialog, .pane-actions, .page-actions, .resource-toolbar, .res-crumbs, .codeblk-head, .cm-editor, #file-editor, [contenteditable]:not([contenteditable=false])",
+                ".link-preview, .lg-node, dialog, .pane-actions, .page-actions, .resource-toolbar, .res-crumbs, .codeblk-head, .cm-editor, #file-editor, [contenteditable]:not([contenteditable=false])",
             ) ||
-            target.matches("[download], [data-resource-download]")
+            target.matches("[download], [data-resource-download], .resource-open-tab")
         )
             return;
         return target;

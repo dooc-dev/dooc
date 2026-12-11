@@ -6,9 +6,14 @@ Library collects references and project skills. Formats collects files and fence
 | --- | --- |
 | **Library → URLs** | Search the referenced URLs and follow their source locations |
 | **Library → URL previews** | Inspect embedded links and the pages that use them |
+| **Library → Link graph** | Follow the arrows between Markdown pages and select a page to open it |
 | **Library → Project skills** | Search for `review-playground`, expand its instructions, and open its source |
 | [Local integrations](contents/md/integrations.md) | Try fictional tickets, reviews, conversations, and sign-in with local mock data |
 | [Formats](contents/md/collections.md) | Browse source files, code blocks, media, diagrams, and tables |
+
+## Page links
+
+![Pages linking to or from Library](contents/md/library.md?library=link-graph)
 
 ## Link previews
 

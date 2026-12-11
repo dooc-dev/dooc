@@ -2,7 +2,12 @@ import { pageWorkspace } from "../../workspace/src/client.js";
 import { workspaceConnection, workspaceId } from "../../workspace/src/connection.js";
 import { showNotice } from "./edit-dialog.js";
 import { fileIcon, filesIcon, folderIcon } from "./file-icons.js";
-import { placeFiles, registerDirectory, type FileSnapshot as Snapshot } from "./file-placement.js";
+import {
+    MARKDOWN_DRAG_TYPE,
+    placeFiles,
+    registerDirectory,
+    type FileSnapshot as Snapshot,
+} from "./file-placement.js";
 import { fileTree, parentDirectory } from "./file-tree.js";
 import { openHistory } from "./history-ui.js";
 import { t } from "./i18n.js";
@@ -78,7 +83,7 @@ export const mountFiles = (
         const files = [...(picker.files ?? [])];
         picker.value = "";
         try {
-            await placeFiles(files, workspaceKey, { review: true });
+            await placeFiles(files, workspaceKey, { review: "always" });
             refreshFiles();
         } catch (error) {
             await showNotice(error instanceof Error ? error.message : String(error));
@@ -303,8 +308,11 @@ export const mountFiles = (
                 }
                 if (!selected.has(row.path)) select(row.path, e);
                 dragging = true;
-                e.dataTransfer?.setData("application/x-dooc-files", JSON.stringify([...selected]));
                 if (e.dataTransfer) {
+                    const paths = [...selected];
+                    e.dataTransfer.setData("application/x-dooc-files", JSON.stringify(paths));
+                    if (paths.every((path) => path.endsWith(".md")))
+                        e.dataTransfer.setData(MARKDOWN_DRAG_TYPE, "1");
                     e.dataTransfer.setData("application/x-dooc-workspace", workspaceKey);
                     e.dataTransfer.effectAllowed = "all";
                 }
