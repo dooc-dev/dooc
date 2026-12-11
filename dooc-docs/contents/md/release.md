@@ -10,7 +10,7 @@ Releases are published only by GitHub Actions, dispatched from a source checkout
 ## Before you release
 
 1. Commit and push everything to `main`. The workflow releases the remote `main` branch, not your working tree.
-2. Confirm the **Check** workflow passed for that commit with the command below.
+2. Confirm the **Check** workflow passed for that commit with the command below. It covers the build, unit and package checks, and the standalone and split-application Chromium scenarios. The developer pre-commit hook runs the full Chromium suite for staged application and test changes.
 3. Update the root handbook for the changes being released. `dooc reader run --repo …` serves the documentation from `main`, so it goes live with the push, not with the release.
 4. Confirm GitHub CLI is signed in to an account that may run the repository's workflows: `gh auth status`.
 5. Release `dooc-plugin` only when `plugins/` changed. Both workflows share one concurrency group, so two releases started together run one after the other.
@@ -32,7 +32,7 @@ If the command times out or is interrupted, the workflow keeps running. Inspect 
 
 ## What the dooc workflow does
 
-1. Builds and tests the standalone executable on Linux and macOS, x64 and arm64, with the new version already applied so each executable embeds the version it is released as. In parallel, a separate job bumps `package.json`, runs `pnpm check`, and packs the tested npm package.
+1. Builds and tests the standalone executable on Linux and macOS, x64 and arm64, with the new version already applied so each executable embeds the version it is released as. In parallel, a separate job bumps `package.json`, runs `pnpm run check:ci`, and packs the tested npm package.
 2. Waits for both validation jobs to succeed, then downloads the tested npm package, its versioned `package.json`, and the four executables. The publishing job uses that exact package without rebuilding it.
 3. Writes `SHA256SUMS` for the four archives.
 4. Commits `Release dooc-v<version>`, tags it, and pushes both atomically. Nothing is public before this step.
@@ -42,7 +42,7 @@ If the command times out or is interrupted, the workflow keeps running. Inspect 
 
 The plugin workflow tests the plugin runtime, verifies the packed SDK in a separate consumer, commits and tags the bumped `plugins/package.json`, and publishes to npm. It has no executables, GitHub release, or formula.
 
-Check runs cancel older runs for the same branch or pull request. Release runs remain serialized and never cancel an active release. Jobs that run the full test suite have 25 minutes. Each standalone binary job has 15 minutes, and the publishing job has 10 minutes. These limits start after GitHub assigns a runner.
+Check runs cancel older runs for the same branch or pull request. Release runs are serialized. The Check and release preparation jobs allow 25 minutes, each native release build allows 15 minutes, and the publishing job allows 10 minutes. Hosted runner availability can add queue time.
 
 ## After the release
 
@@ -60,7 +60,7 @@ Do not use **Re-run failed jobs** once the tag exists: the run would try to crea
 
 | Failed step                          | State                                                         | Recovery                                                                 |
 | ------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Binaries, `pnpm check`               | Nothing published                                             | Fix `main` and release again; the same version is reused                 |
+| Binaries, `pnpm run check:ci`        | Nothing published                                             | Fix `main` and release again; the same version is reused                 |
 | Commit and tag (push rejected)       | Nothing published; `main` moved during the run                | Release again                                                            |
 | Publish npm package                  | Tag and version commit exist; no package                      | Fix the cause and release again; the next version is published           |
 | Publish GitHub release               | npm has the version; curl and Homebrew still serve the old one | Release again                                                            |

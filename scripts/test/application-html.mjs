@@ -1,12 +1,36 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { chromium } from "playwright";
 import { clientContentType } from "../../dist/server/static-client.js";
 
 const cli = fileURLToPath(new URL("../../dist/server/cli.js", import.meta.url));
+
+for (const [name, run] of [
+    [
+        "Standalone editor and reader open from disk with all resources embedded",
+        testApplicationHtml,
+    ],
+    ["Split editor and reader work on a nested static host", testSplitApplications],
+]) {
+    test(name, { timeout: 120_000 }, async (t) => {
+        const directory = mkdtempSync(join(tmpdir(), "dooc-application-"));
+        t.after(() => rmSync(directory, { recursive: true, force: true }));
+        const browser = await chromium.launch();
+        t.after(() => browser.close());
+        const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+        page.setDefaultTimeout(30_000);
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        await run(page, directory);
+        assert.deepEqual(errors, [], "Browser scripts must not raise uncaught errors");
+    });
+}
 
 export async function testApplicationHtml(page, directory) {
     mkdirSync(directory, { recursive: true });

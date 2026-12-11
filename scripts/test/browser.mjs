@@ -14,7 +14,6 @@ import { parse } from "yaml";
 import { parseApplicationOptions, runApplication } from "../../dist/server/application.js";
 import { buildBundle } from "../../dist/server/build.js";
 import { createDevWorkspace } from "../dev-workspace.ts";
-import { testApplicationHtml, testSplitApplications } from "./application-html.mjs";
 import { testContinuousReading } from "./continuous-reading.mjs";
 import { testDocumentDownload } from "./document-download.mjs";
 import {
@@ -141,14 +140,6 @@ function browserTest(name, run, options = {}) {
         assert.deepEqual(errors, [], "Browser scripts must not raise uncaught errors");
     });
 }
-
-browserTest("Standalone editor and reader open from disk with all resources embedded", (page) =>
-    testApplicationHtml(page, join(root, "single-file-apps")),
-);
-
-browserTest("Split editor and reader work on a nested static host", (page) =>
-    testSplitApplications(page, join(root, "split-apps")),
-);
 
 browserTest("File viewers preserve layout, install, update, hot swap and publish offline", (page) =>
     testFileViewers(page, root, start, open, buildBundle),

@@ -58,7 +58,7 @@ jobs:
           npm version "$BUMP" --no-git-tag-version --ignore-scripts --package-lock=false
           echo "tag=dooc-v$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm check
+      - run: pnpm run check:ci
       - name: Pack tested npm package
         run: |
           mkdir -p build/packages

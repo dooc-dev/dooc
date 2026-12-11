@@ -7,6 +7,8 @@ Feature records describe implemented work and open gaps. [Release](dooc-docs/con
 ```sh
 mise install
 pnpm install --frozen-lockfile
+pnpm exec playwright install --with-deps chromium
+pnpm run hooks:install
 mise run docs
 ```
 
@@ -71,14 +73,17 @@ Run these commands from the repository root to open the handbook with local work
 ## Build and verify
 
 ```sh
-pnpm exec playwright install --with-deps chromium
 pnpm check
 mise run packed --help
 mise run binary
 ./build/bin/dooc --help
 ```
 
-`pnpm check` runs Biome, TypeScript, the production build, unit tests, Chromium browser tests, installer tests, npm package contents checks, and a packed plugin SDK consumer check. Install Chromium once after installing dependencies. To rerun only browser checks, use `pnpm build && pnpm test:browser`; each check uses an isolated browser context and disposable document workspaces. Check and release CI install Chromium before running the same suite. `pnpm test:package` verifies that the npm package includes runtime files without bundling documentation or sample workspaces. `mise run binary` builds and tests a standalone executable for the current machine. Binary CI builds and tests Linux (glibc) and macOS on x64 and arm64; Windows and musl Linux are not targets.
+`pnpm run hooks:install` enables the tracked pre-commit hook for this checkout. Commits that change application code, build inputs, tests, samples, themes or handbook assets run the full Chromium suite. The hook builds a temporary checkout from the staged files and installs the locked dependencies there. You can continue to keep unrelated edits in your working tree. Commits limited to handbook prose or the Homebrew formula skip the browser run.
+
+`pnpm check` runs Biome, TypeScript, the production build, unit tests, all Chromium scenarios, installer checks, npm package contents checks and a packed plugin SDK consumer check. To run the browser scenarios directly, use `pnpm build && pnpm test:browser`.
+
+Pushes, pull requests and release preparation run `pnpm run check:ci`. Its two Chromium scenarios open the packaged editor and reader from a standalone HTML file and from a nested static site. The release workflow also builds and tests native executables for Linux (glibc) and macOS on x64 and arm64. Use `mise run binary` to exercise the executable on your own machine.
 
 Production npm packages and standalone executables include runtime assets such as fonts, syntax grammars, and the Japanese proofreading dictionary. To read the handbook from a published installation, `dooc reader run --repo https://github.com/dooc-dev/dooc.git` clones the repository using system Git. `dooc self docs` downloads the root manifest, handbook contents, and themes from GitHub `main` into `<os.tmpdir()>/dooc-docs-<random>/`, without Git. Both readers remove their temporary workspace on exit and leave the invocation directory untouched. Edit pages in `dooc-docs/contents/` and register them in the root `dooc.yaml`.
 

@@ -13,8 +13,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  binaries:
-    uses: ./.github/workflows/binaries.yml
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -26,4 +24,4 @@ jobs:
           node-version: '22'
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm check
+      - run: pnpm run check:ci
