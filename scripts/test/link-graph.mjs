@@ -42,7 +42,7 @@ export async function testLinkGraph(page, root, start, open, buildBundle) {
     });
     await editor.focus();
     await page.keyboard.press("Control+End");
-    await page.keyboard.insertText("\n\n[Unsaved graph note](draft-only.md).");
+    await page.keyboard.insertText(" [Unsaved graph note](draft-only.md).");
     const view = page.locator("main .link-graph-view:visible");
     const svg = view.locator("svg[data-link-points]");
     const node = (file) => view.locator(`.lg-node[data-file="${file}"]`);
@@ -189,8 +189,9 @@ export async function testLinkGraph(page, root, start, open, buildBundle) {
     await overlay.waitFor({ state: "detached" });
     assert.ok(await missing.getByRole("button").evaluate((el) => el === document.activeElement));
     assert.match(await editor.innerText(), /Unsaved graph note/);
-    await editor.focus();
-    await page.keyboard.press("Control+z");
+    await editor.click();
+    await editor.press("Control+z");
+    assert.doesNotMatch(await editor.innerText(), /Unsaved graph note/);
     await node("draft-only.md").waitFor({ state: "detached" });
     await page.setViewportSize({ width: 390, height: 844 });
     await settled();

@@ -498,8 +498,11 @@ function attach(): void {
                 return;
             event.preventDefault();
             const url = workspaceLink(link);
-            if (connection.revision && !url.searchParams.has("version"))
+            if (connection.revision && !url.searchParams.has("version")) {
                 url.searchParams.set("version", connection.revision.version);
+                if (connection.manifest && !url.searchParams.has("manifest"))
+                    url.searchParams.set("manifest", connection.manifest);
+            }
             void render(connection, url.href, true).catch((error) => alert(errorText(error)));
         });
         window.onpopstate = () => {

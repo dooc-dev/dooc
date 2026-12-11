@@ -1961,9 +1961,10 @@ for (const product of ["editor", "reader"]) {
         writeFileSync(join(project, "parent.md"), "Parent content.\n");
         writeFileSync(
             join(project, "child/dooc.yaml"),
-            "version: { major: 4, minor: 0, patch: git }\ndocument: { title: Child, url: guide.md }\n",
+            "version: { major: 4, minor: 0, patch: git }\ndocument:\n  title: Child\n  url: guide.md\n  children:\n    - document: { title: Detail, url: detail.md }\n",
         );
         writeFileSync(join(project, "child/guide.md"), "Old child content.\n");
+        writeFileSync(join(project, "child/detail.md"), "Old child detail.\n");
         const git = (...args) => execFileSync("git", ["-C", project, ...args], { stdio: "pipe" });
         git("init", "-b", "main");
         git("config", "user.name", "Test");
@@ -1971,6 +1972,7 @@ for (const product of ["editor", "reader"]) {
         git("add", ".");
         git("commit", "-m", "Initial");
         writeFileSync(join(project, "child/guide.md"), "New child content.\n");
+        writeFileSync(join(project, "child/detail.md"), "New child detail.\n");
         git("add", ".");
         git("commit", "-m", "Update child");
         const url = await start(
@@ -1983,7 +1985,7 @@ for (const product of ["editor", "reader"]) {
         await page.waitForFunction(
             () => document.querySelector("#document-version-select")?.value === "1.0.0",
         );
-        await page.locator('#nav-groups a[href*="/child"]').click();
+        await page.locator("#nav-docs").getByRole("link", { name: "Child", exact: true }).click();
         await page.waitForFunction(
             () => document.querySelector("#document-version-select")?.value === "4.0.1",
         );
@@ -1991,7 +1993,8 @@ for (const product of ["editor", "reader"]) {
         else {
             await testDocumentVersionReader(page, false);
             assert.equal(new URL(page.url()).searchParams.get("manifest"), "child/dooc.yaml");
-            assert.match(await page.locator("main").innerText(), /Old child content/);
+            await page.reload();
+            await page.locator("main article").filter({ hasText: "Old child detail." }).waitFor();
         }
     });
 }

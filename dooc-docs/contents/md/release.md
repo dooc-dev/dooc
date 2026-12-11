@@ -42,7 +42,7 @@ If the command times out or is interrupted, the workflow keeps running. Inspect 
 
 The plugin workflow tests the plugin runtime, verifies the packed SDK in a separate consumer, commits and tags the bumped `plugins/package.json`, and publishes to npm. It has no executables, GitHub release, or formula.
 
-Check runs cancel older runs for the same branch or pull request. Release runs remain serialized and never cancel an active release. Build and validation jobs have a 15-minute execution limit; publishing has a 10-minute execution limit. These limits start after a runner is assigned and do not shorten GitHub's runner queue.
+Check runs cancel older runs for the same branch or pull request. Release runs remain serialized and never cancel an active release. Jobs that run the full test suite have 25 minutes. Each standalone binary job has 15 minutes, and the publishing job has 10 minutes. These limits start after GitHub assigns a runner.
 
 ## After the release
 

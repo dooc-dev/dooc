@@ -43,7 +43,7 @@ export async function testViewerStartup(page, url, theme, fail = false) {
     const painted = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     assert.equal(painted, theme === "dark" ? "rgb(16, 19, 22)" : "rgb(255, 255, 255)");
     assert.notEqual(background, theme === "dark" ? "rgb(255, 255, 255)" : "rgb(16, 19, 22)");
-    assert.equal(await page.locator("#nav-groups a").count(), 0);
+    assert.equal(await page.locator("#nav-docs a").count(), 0);
     releaseNavigation();
     await page.locator('#nav-groups a[title="Other"]').waitFor({ state: "attached" });
     assert.equal(await page.locator("#site-title").textContent(), "Guide");

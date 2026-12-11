@@ -21,7 +21,7 @@ window.testSidebarCollapse = async () => {
         const rows = [...root.querySelectorAll(".nav-row:has(> a)")].filter(visible);
         const icons = [
             ...root.querySelectorAll(
-                ".nav-doc-icon > svg, .doc-icon-frame, a > svg, .workspace-location > svg",
+                ".nav-doc-icon > svg, .doc-icon-frame, .nav-row > a > svg, .workspace-location > svg",
             ),
         ].filter(visible);
         const lines = [...root.querySelectorAll(".nav-item, .nav-row")]
@@ -41,7 +41,9 @@ window.testSidebarCollapse = async () => {
                 }),
             );
         return {
-            versionHeight: sidebar.querySelector("#document-versions")?.clientHeight ?? 0,
+            controlsHeight: [
+                ...root.querySelectorAll("#sidebar-display, #document-versions"),
+            ].reduce((sum, element) => sum + element.clientHeight, 0),
             rows: rows.map((element) => ({
                 element,
                 top: element.getBoundingClientRect().top,
@@ -85,7 +87,7 @@ window.testSidebarCollapse = async () => {
                     let value = expected[property];
                     if (key === "scroll" && expected.element.id === "nav-docs") {
                         if (property === "viewportHeight")
-                            value += before.versionHeight - after.versionHeight;
+                            value += before.controlsHeight - after.controlsHeight;
                         else if (
                             property === "height" &&
                             expected.height === expected.viewportHeight

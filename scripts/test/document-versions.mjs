@@ -182,9 +182,11 @@ export async function testDocumentVersionReader(page, latestOnly) {
         (version) => document.querySelector("#document-version-select")?.value === version,
         previous,
     );
-    const other = page.locator("#nav-groups a:not(.cur)").first();
+    const other = page.locator("#nav-docs a:not(.cur)").first();
     if (await other.count()) {
+        const destination = new URL(await other.getAttribute("href"), page.url());
         await other.click();
+        await page.waitForURL((url) => url.pathname === destination.pathname);
         await page
             .locator("#document-version-select option")
             .first()
