@@ -47,6 +47,9 @@ export async function testLinkGraph(page, root, start, open, buildBundle) {
     const svg = view.locator("svg[data-link-points]");
     const node = (file) => view.locator(`.lg-node[data-file="${file}"]`);
     await node("draft-only.md").getByRole("button").waitFor();
+    const draft = await editor.innerText();
+    await editor.press("Control+a");
+    await editor.press("Control+End");
     const overlay = page.locator("#panel > .link-graph-details");
     const dimensions = () =>
         svg.evaluate((el) => ({
@@ -119,6 +122,7 @@ export async function testLinkGraph(page, root, start, open, buildBundle) {
         await settled();
     };
     await testViewport();
+    assert.equal(await editor.innerText(), draft, "Panning preserves the focused editor's draft");
     const checkHover = async () => {
         await page.mouse.move(0, 0);
         const edges = svg.locator(".lg-edge");

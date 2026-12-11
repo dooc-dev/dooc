@@ -97,6 +97,7 @@ export function mountLinkGraphViewport(
         { passive: false },
     );
     let drag: { id: number; x: number; y: number } | undefined;
+    svg.tabIndex = -1;
     const endDrag = () => {
         if (!drag) return;
         const { id } = drag;
@@ -108,6 +109,8 @@ export function mountLinkGraphViewport(
     svg.addEventListener("pointerdown", (event) => {
         if (event.button !== 1 || drag) return;
         event.preventDefault();
+        // Middle-button paste goes to the focused element on Linux.
+        svg.focus({ preventScroll: true });
         cancelAnimationFrame(animation);
         animation = 0;
         target = camera;

@@ -9,10 +9,17 @@ export const testTouchLinkPreviews = async (page, url) => {
         session.send("Input.dispatchTouchEvent", { type, touchPoints: points });
     const point = async () => {
         await link.tap({ trial: true });
-        return link.evaluate((node) => {
-            const box = node.getClientRects()[0];
-            return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-        });
+        const position = await page.waitForFunction(
+            (node) => {
+                for (const box of node.getClientRects()) {
+                    const x = (Math.max(0, box.left) + Math.min(innerWidth, box.right)) / 2;
+                    const y = (Math.max(0, box.top) + Math.min(innerHeight, box.bottom)) / 2;
+                    if (node.contains(document.elementFromPoint(x, y))) return { x, y };
+                }
+            },
+            await link.elementHandle(),
+        );
+        return position.jsonValue();
     };
     const home = async () => {
         // A new touch surface avoids browser gestures and pending navigation from the prior case.
@@ -27,8 +34,8 @@ export const testTouchLinkPreviews = async (page, url) => {
         dialog = page.locator("dialog.link-preview");
         link = page.locator("main article a").filter({ hasText: /^Read the guide$/ });
         await page.goto(url);
-        await page.waitForFunction(() => document.body.dataset.linkPreviews !== undefined);
         await link.waitFor();
+        await page.waitForFunction(() => document.body.dataset.linkPreviews !== undefined);
         await page.evaluate(() => document.fonts.ready);
     };
     const hold = async () => {
