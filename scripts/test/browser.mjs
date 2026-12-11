@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -2651,7 +2651,7 @@ for (const product of ["editor", "reader"])
 
 browserTest("Socket workspace branches and unavailable workspaces", async (page) => {
     const project = join(root, "branches");
-    createDevWorkspace(project);
+    mkdirSync(project);
     const git = (...args) =>
         execFileSync("git", ["-C", project, ...args], {
             env: Object.fromEntries(
@@ -2659,7 +2659,22 @@ browserTest("Socket workspace branches and unavailable workspaces", async (page)
             ),
             stdio: "pipe",
         });
-    git("branch", "feature", "example");
+    git("init", "-b", "main");
+    git("config", "user.name", "Workspace Test");
+    git("config", "user.email", "fixture@dooc.invalid");
+    git("config", "commit.gpgsign", "false");
+    git("config", "core.hooksPath", devNull);
+    writeFileSync(
+        join(project, "dooc.yaml"),
+        "system: { default_lang: eng }\ndocument: { title: Guide, url: guide.md }\n",
+    );
+    const guide = join(project, "guide.md");
+    writeFileSync(guide, "# Workspace guide\n");
+    git("add", "dooc.yaml", "guide.md");
+    git("commit", "-m", "Create feature workspace");
+    git("branch", "feature");
+    writeFileSync(guide, "# Main workspace guide\n");
+    git("commit", "-am", "Update the main guide");
     git("switch", "-c", "unavailable");
     git("rm", "dooc.yaml");
     git("commit", "-m", "Remove workspace manifest");
