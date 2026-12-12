@@ -1,6 +1,121 @@
 import assert from "node:assert/strict";
 import { primaryArticle } from "./reading-surface.mjs";
 
+async function testFastScroll(page, pane, mode) {
+    // Keep an obsolete response pending even if its transport receives an abort.
+    await page.evaluate((published) => {
+        window.fastTurns = [];
+        document.addEventListener("docs:reading-moved", () =>
+            window.fastTurns.push(document.body.dataset.documentPath),
+        );
+        if (published) return;
+        const registry = window.__doocConnections;
+        const transport = registry?.items.get(registry.active) ?? window;
+        const fetch = transport.fetch.bind(transport);
+        const gate = new Promise((resolve) => {
+            window.releaseSkippedChapter = resolve;
+        });
+        const destination = new Promise((resolve) => {
+            window.releaseDestination = resolve;
+        });
+        transport.fetch = async (input, init) => {
+            const url = new URL(input, location.href);
+            const route = url.searchParams.get("route");
+            if (
+                ["/api/reading-page", "/api/page"].includes(url.pathname) &&
+                ["/index", "/guide/details"].includes(route)
+            ) {
+                const response = await fetch(input, { ...init, signal: undefined });
+                const body = await response.arrayBuffer();
+                if (route === "/index" && url.pathname === "/api/reading-page")
+                    window.skippedRequest = true;
+                await (route === "/index" ? gate : destination);
+                return new Response(body, { status: response.status, headers: response.headers });
+            }
+            return fetch(input, init);
+        };
+    }, mode === "standalone");
+    const length = await page.evaluate(() => history.length);
+    await pane.hover();
+    await page.mouse.wheel(0, 1);
+    const moveToCard = (path) =>
+        pane.evaluate(async (scroller, path) => {
+            const section = scroller.querySelector(`.reading-section[data-reading-path="${path}"]`);
+            const start = () =>
+                section.querySelector(
+                    ".reading-layout > :first-child, :scope > .reading-placeholder",
+                );
+            const line = scroller.getBoundingClientRect().top + 80;
+            scroller.scrollTop += start().getBoundingClientRect().top - line;
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+            const rows = [...document.querySelectorAll("#sidebar a.cur")];
+            return {
+                card:
+                    section.querySelector(".reading-placeholder")?.getBoundingClientRect().height >
+                    0,
+                row: rows.map((row) => row.closest("[data-reading-path]")?.dataset.readingPath),
+                document: document.body.dataset.documentPath,
+                top: start().getBoundingClientRect().top,
+            };
+        }, path);
+    const passing = await moveToCard("/index");
+    assert.equal(passing.card, true);
+    assert.deepEqual(passing.row, ["/index"]);
+    assert.equal(passing.document, "/guide");
+    if (mode !== "standalone") await page.waitForFunction(() => window.skippedRequest);
+    const landing = await moveToCard("/guide/details");
+    assert.equal(landing.card, true);
+    assert.ok(landing.row.length === 1 && ["/guide", "/guide/details"].includes(landing.row[0]));
+    let paragraphTop;
+    if (mode !== "standalone") {
+        const preview = pane.locator('[data-reading-path="/guide/details"] .reading-layout');
+        await preview.getByText("Details introduction.").waitFor();
+        const afterMap = preview.getByText("Details after the map.");
+        await afterMap.waitFor();
+        const card = preview.locator(".reading-placeholder");
+        const wave = () => card.evaluate((el) => getComputedStyle(el, "::after").animationName);
+        assert.equal(await wave(), "reading-wave");
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        assert.equal(await wave(), "none");
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        paragraphTop = await afterMap.evaluate((el) => {
+            const scroller = el.closest(".preview-pane, main");
+            scroller.scrollTop +=
+                el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 115;
+            return el.getBoundingClientRect().top;
+        });
+        assert.equal(await page.evaluate(() => document.body.dataset.documentPath), "/guide");
+        await page.evaluate(() => window.releaseDestination());
+    }
+    await page.waitForFunction(() => document.body.dataset.documentPath === "/guide/details");
+    await page.evaluate(async () => {
+        window.releaseSkippedChapter?.();
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+    });
+    const heading = pane.locator("article:not(.reading-section *) h1").first();
+    assert.equal(await heading.innerText(), "Details");
+    const anchor =
+        paragraphTop === undefined
+            ? heading
+            : pane.locator("article:not(.reading-section *)").getByText("Details after the map.");
+    assert.ok(
+        Math.abs((await anchor.boundingBox()).y - (paragraphTop ?? landing.top)) < 3,
+        "The content at the reading line stays in place as the layout is filled",
+    );
+    if (mode === "editor")
+        assert.match(await page.locator("#cm .cm-content").innerText(), /Details paragraph/);
+    assert.equal(
+        await pane.locator('[data-reading-path="/index"] .reading-placeholder').count(),
+        1,
+    );
+    assert.deepEqual(await page.evaluate(() => window.fastTurns), ["/guide/details"]);
+    assert.equal(await page.evaluate(() => history.length), length);
+    await page.locator('#sidebar [data-reading-path="/guide"] > .nav-row > a').click();
+    await page.waitForFunction(() => document.body.dataset.documentPath === "/guide");
+}
+
 export async function testContinuousReading(page, mode) {
     const editor = mode === "editor";
     const sidebar = page.locator("#sidebar");
@@ -32,6 +147,7 @@ export async function testContinuousReading(page, mode) {
     await page.getByRole("menuitemradio", { name: "Dark", exact: true }).click();
     assert.equal(await (editor ? pane : page.locator("html")).getAttribute("data-theme"), "dark");
 
+    await testFastScroll(page, pane, mode);
     if (mode !== "standalone") {
         const changeLanguage = async (language) => {
             if (editor) {
@@ -115,7 +231,7 @@ export async function testContinuousReading(page, mode) {
             section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 350;
     });
     await next
-        .locator("h1")
+        .locator("article:not(.reading-layout) h1")
         .filter({ hasText: /^Details$/ })
         .waitFor();
     const paragraph = await next.locator("article p").first().elementHandle();
@@ -134,7 +250,11 @@ export async function testContinuousReading(page, mode) {
     if (editor) {
         await page.waitForFunction(() => !!window.releaseReadingSource);
         await currentPage("/guide");
-        await selectedRow(guide);
+        await selectedRow(guide, "location");
+        await branch.click();
+        await selectedRow(sidebar.locator('[data-reading-path="/guide/details"] > .nav-row'));
+        await collapse(branch);
+        await selectedRow(guide, "location");
         await page.evaluate(() => {
             window.holdReadingSource = false;
             window.releaseReadingSource();
@@ -199,7 +319,9 @@ export async function testContinuousReading(page, mode) {
     await selectedRow(sidebar.locator("#sidebar-head"), "location");
     await rootToggle.click();
     await selectedRow(guide, "location");
-    await readInPreview();
+    // An embedded frame can chain a scroll to the pane without sending its wheel event to the host.
+    if (editor) await pane.hover();
+    else await readInPreview();
     await prev.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await currentPage("/");
     await selectedRow(sidebar.locator("#sidebar-head"));

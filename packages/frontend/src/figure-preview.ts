@@ -40,7 +40,11 @@ export function mountFigurePreviews(
             if (!response.ok) throw new Error(translate("Preview unavailable"));
             const html = await response.text();
             if (!host.isConnected) return;
-            host.outerHTML = html;
+            const content = document.createElement("div");
+            content.innerHTML = html;
+            const image = content.firstElementChild;
+            if (image instanceof HTMLImageElement) await image.decode();
+            if (host.isConnected) host.replaceWith(...content.childNodes);
         } catch (error) {
             if (!host.isConnected) return;
             status.textContent = error instanceof Error ? error.message : String(error);

@@ -3667,7 +3667,7 @@ const navigateTo = async (path: string, hash = "", popped?: URL, reload = false)
 (window as unknown as { __docsNavigate: typeof navigateTo }).__docsNavigate = navigateTo;
 
 workspace.addEventListener("docs:follow-chapter", async (event) => {
-    const { path, signal, activate } = (event as CustomEvent<ReadingFollow>).detail;
+    const { path, signal, activate, finished } = (event as CustomEvent<ReadingFollow>).detail;
     const pane = activePane;
     const original = boot;
     const available = () =>
@@ -3679,12 +3679,12 @@ workspace.addEventListener("docs:follow-chapter", async (event) => {
         !paneBusy &&
         !fileEditor &&
         !view.composing;
-    if (
-        !available() ||
-        (resourceView && (hasManifestDraft(resourceView.element) || hasSubformatDraft()))
-    )
-        return;
     try {
+        if (
+            !available() ||
+            (resourceView && (hasManifestDraft(resourceView.element) || hasSubformatDraft()))
+        )
+            return;
         const response = await localeFetch(`/api/page?route=${encodeURIComponent(path)}`, {
             signal,
         });
@@ -3726,6 +3726,8 @@ workspace.addEventListener("docs:follow-chapter", async (event) => {
         });
     } catch {
         if (available()) setStatus(t("Failed to load pane"), true);
+    } finally {
+        finished();
     }
 });
 

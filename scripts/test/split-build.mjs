@@ -32,7 +32,10 @@ export async function testSplitBuild(page, root) {
             "A paragraph before the diagram.\n\n".repeat(40) +
             "![Picture](figures/pixel.png)\n\n![Frame](figures/frame.html)\n\n```mermaid\ngraph TD\n A[First] --> B[Second]\n```\n\n```ts\nconst value = 1;\n```\n",
     );
-    writeFileSync(join(project, "content/next.md"), "# Second page\n\nSecond document content.\n");
+    writeFileSync(
+        join(project, "content/next.md"),
+        "# Second page\n\nSecond document content.\n\n![Map](figures/pixel.png)\n",
+    );
     writeFileSync(join(project, "content/third.md"), "# Third page\n\nThird document content.\n");
     const bundle = await buildBundle(project, {
         format: "html",
@@ -253,14 +256,26 @@ export async function testSplitBuild(page, root) {
         );
         await page.goto(url.replace("index.html#", "index.html?continuous#"));
         await page.locator("main article").waitFor();
+        const layoutFile = await page
+            .locator('template[data-reading-layout="next"]')
+            .getAttribute("data-src");
+        delayed = layoutFile.slice(2);
+        const layoutRequested = new Promise((resolve) => {
+            started = resolve;
+        });
         failed = nextFile.slice(2);
         await page.getByRole("button", { name: "Single page", exact: true }).click();
         const adjacent = page.locator('.reading-section[data-reading-path="/next"]');
         const skeleton = adjacent.locator(".reading-placeholder");
         await adjacent.scrollIntoViewIfNeeded();
         const retry = adjacent.getByRole("button", { name: "Retry" });
-        await retry.waitFor();
-        assert.equal(await skeleton.isVisible(), false);
+        await Promise.all([layoutRequested, retry.waitFor()]);
+        release();
+        await adjacent.locator(".reading-layout").getByText("Second document content.").waitFor();
+        assert.equal(
+            await skeleton.evaluate((el) => getComputedStyle(el, "::after").animationName),
+            "none",
+        );
         delayed = nextFile.slice(2);
         const retrying = new Promise((resolve) => {
             started = resolve;
@@ -271,7 +286,10 @@ export async function testSplitBuild(page, root) {
         assert.equal(await skeleton.isVisible(), true);
         assert.ok((await skeleton.boundingBox()).height >= 80);
         release();
-        await adjacent.getByText("Second document content.", { exact: true }).waitFor();
+        await adjacent
+            .locator("article:not(.reading-layout)")
+            .getByText("Second document content.", { exact: true })
+            .waitFor();
         assert.equal(await skeleton.count(), 0);
         assert.equal(await adjacent.getAttribute("aria-busy"), null);
         const requestsBeforeTurn = requests.filter((file) => file === nextFile.slice(2)).length;

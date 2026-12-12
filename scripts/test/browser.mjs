@@ -517,8 +517,12 @@ document:
         for (const name of ["Home", "Guide", "Details", "Index"])
             writeFileSync(
                 join(project, `${name.toLowerCase()}.md`),
-                `# ${name}\n\n${(`${name} paragraph.\n\n`).repeat(35)}\n## Shared heading\n`,
+                `# ${name}\n\n${["Details", "Index"].includes(name) ? `${name} introduction.\n\n![Map](map.svg)\n\n${name} after the map.\n\n` : ""}${(`${name} paragraph.\n\n`).repeat(35)}\n## Shared heading\n`,
             );
+        writeFileSync(
+            join(project, "map.svg"),
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120"><path d="M0 60h320" stroke="gray"/></svg>',
+        );
         writeFileSync(
             join(project, "example.html"),
             "<html><body><h1>Example</h1><p>A linked file page.</p></body></html>",

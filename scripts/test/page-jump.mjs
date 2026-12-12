@@ -125,16 +125,26 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
         await tick(page);
         await page.keyboard.up("Space");
         await settled("Gamma");
-        const heading = await article.locator("h1").boundingBox();
-        const viewport = await pane.boundingBox();
-        assert.ok(Math.abs(heading.y - viewport.y) < 150, "The last page opens at its heading");
     } else {
+        // A queued document refresh can share the frame in which the hash router positions a page.
+        await page.evaluate(() => {
+            const refresh = () => {
+                if (location.hash !== "#/gamma") return;
+                document.removeEventListener("docs:before-page-shown", refresh);
+                document.dispatchEvent(new Event("dooc:document-changed"));
+            };
+            document.addEventListener("docs:before-page-shown", refresh);
+        });
         await page.keyboard.down("Space");
         await page.keyboard.press("ArrowDown");
         await page.keyboard.press("ArrowDown");
         await page.keyboard.up("Space");
         await settled("Gamma");
     }
+    await tick(page);
+    const heading = await article.locator("h1").boundingBox();
+    const viewport = await pane.boundingBox();
+    assert.ok(Math.abs(heading.y - viewport.y) < 150, "The last page opens at its heading");
     await move("ArrowDown", "Gamma");
     await move("ArrowLeft", "Home");
 

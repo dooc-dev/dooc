@@ -11,6 +11,7 @@ import {
     type DraftContext,
 } from "../../engine/src/compiler/compile.js";
 import { figureName, loadFigures } from "../../engine/src/compiler/figures.js";
+import { createFileCache } from "../../engine/src/compiler/file-cache.js";
 import { filesSnapshot, updateFiles } from "../../engine/src/compiler/files.js";
 import { loadProjectFonts, type ProjectFont } from "../../engine/src/compiler/fonts.js";
 import {
@@ -36,7 +37,11 @@ import {
     siteIconAssets,
     squareSvg,
 } from "../../engine/src/compiler/icons.js";
-import { ignoredFiles, withIgnoredFilesCache } from "../../engine/src/compiler/ignored-files.js";
+import {
+    assertNotIgnored,
+    ignoredFiles,
+    withIgnoredFilesCache,
+} from "../../engine/src/compiler/ignored-files.js";
 import {
     contentLanguageCode,
     contentLanguages,
@@ -203,6 +208,7 @@ import {
     READER_TABLE_CSS,
     readerNavLink,
 } from "./reader-parts.js";
+import { readingLayout } from "./reading-layout.js";
 import { mountPanelResize } from "./resize.js";
 import {
     mountDownloadBlock,
@@ -507,6 +513,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
     // has been loaded.
     let siteLanguages = DEFAULT_SITE_LANGUAGES;
     let compiler = createCompiler(root);
+    const layoutCache = createFileCache<string>();
     const ops = createDocOps(root);
 
     /** Compile result → reader Site (shared by the server's per-request path and one-off publish). */
@@ -1884,11 +1891,42 @@ body[data-client-loading] main #client-loading:not(:has(~ #client-start:not([hid
 body[data-empty-editor] main[aria-busy="true"] .preview-content:empty::after {
   content: ""; display: block; box-sizing: border-box; max-width: 860px; height: clamp(90px, 16vh, 144px);
   margin: 0 auto; border: 1px solid var(--doc-border); border-radius: 8px; color: var(--doc-border-2);
-  background: linear-gradient(currentColor 0 0) 20px 28% / 35% 8px no-repeat,
+  --reading-card-lines: linear-gradient(currentColor 0 0) 20px 28% / 35% 8px no-repeat,
     linear-gradient(currentColor 0 0) 20px 52% / 72% 6px no-repeat,
     linear-gradient(currentColor 0 0) 20px 70% / 55% 6px no-repeat var(--doc-bg-2);
+  background: var(--reading-card-lines);
 }
 .reading-section:not([aria-busy="true"]) > .reading-placeholder { display: none; }
+.reading-layout .reading-placeholder { margin-block: 14px; height: clamp(96px, calc(var(--reading-rows, 12) * 1lh), 52vh); content-visibility: auto; }
+.reading-layout h1 { border-left: 3px solid var(--doc-accent); padding-left: 12px; margin: 40px 0 12px; }
+.reading-layout > :is(h1,h2,h3,h4,h5,h6):first-child { margin-top: 0; }
+.reading-layout li > p:only-child { margin: 0; }
+.reading-placeholder, .figure-placeholder, .fig:has(> iframe[data-doc-figure-frame]:not([data-theme-ready])) { overflow: hidden; position: relative; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root { --reading-wave-band: linear-gradient(225deg, transparent 35%, rgb(255 255 255 / .12) 43%, rgb(255 255 255 / var(--reading-glint, .58)) 50%, rgb(255 255 255 / .12) 57%, transparent 65%); }
+  .reading-section[aria-busy="true"][data-reading-visible] .reading-placeholder::after, .figure-placeholder[aria-busy="true"]::after,
+  html[data-theme] .fig:has(> iframe[data-doc-figure-frame]:not([data-theme-ready]))::after,
+  [data-mermaid="rendering"]:not(:has(svg))::after {
+    content: ""; pointer-events: none; position: absolute; inset: -36% -22%;
+    background: var(--reading-wave-band);
+    animation: reading-wave 1.65s ease-in-out infinite;
+  }
+  main[aria-busy="true"]:not(:has(> :not(.page-actions, noscript)))::after,
+  body[data-client-loading] main #client-loading:not(:has(~ #client-start:not([hidden])))::after,
+  body[data-empty-editor] main[aria-busy="true"] .preview-content:empty::after {
+    background: var(--reading-wave-band) 0% 100% / 240% 240% no-repeat, var(--reading-card-lines);
+    animation: reading-shell-wave 1.65s ease-in-out infinite;
+  }
+  @keyframes reading-shell-wave {
+    to { background-position: 100% 0%, 20px 28%, 20px 52%, 20px 70%; }
+  }
+  [data-theme="dark"] { --reading-glint: .20; }
+  [data-mermaid="rendering"] { position: relative; overflow: hidden; }
+  @keyframes reading-wave {
+    from { transform: translate(76%, -48%); }
+    to { transform: translate(-76%, 48%); }
+  }
+}
 .reading-page-title { margin: 0 0 12px; color: var(--doc-fg); font: 600 18px/1.35 var(--reader-font, system-ui, sans-serif); }
 .reading-page-title a { color: inherit; text-decoration: none; }
 .reading-page-title a:is(:hover, :focus-visible) { text-decoration: underline; }
@@ -5011,9 +5049,9 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
     loading?.finish(true);
     if (actions) main.prepend(actions);
     const target = anchor && document.getElementById(anchor);
+    if (target) target.scrollIntoView(); else main.scrollTo(0, 0);
     requestAnimationFrame(() => {
-      if (target) target.scrollIntoView(); else main.scrollTo(0, 0);
-      document.dispatchEvent(new Event("docs:page-shown"));
+      if (request === navigation) document.dispatchEvent(new Event("docs:page-shown"));
     });
   };
   window.addEventListener("hashchange", show);
@@ -5043,16 +5081,22 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
         site = { ...site, ctx: { ...site.ctx } };
         site.ctx.fileView = fileViews(site, false);
         const publishedSite = { ...site, title };
-        const pages: { route: string; title: string; main: string; redirect?: string }[] =
-            site.entries.map((e) => ({
-                route: docPath(site.entries, e.id).slice(1),
-                title: docDisplayName(e.frontmatter, e.id),
-                main: entryMain(site, e),
-                redirect:
-                    docHref(site.entries, e.id, true) !== docPath(site.entries, e.id)
-                        ? docHref(site.entries, e.id, true)
-                        : undefined,
-            }));
+        const pages: {
+            route: string;
+            title: string;
+            main: string;
+            layout?: string;
+            redirect?: string;
+        }[] = site.entries.map((e) => ({
+            route: docPath(site.entries, e.id).slice(1),
+            title: docDisplayName(e.frontmatter, e.id),
+            main: entryMain(site, e),
+            layout: isContentPage(e) && e.body ? readingLayout(e.body) : undefined,
+            redirect:
+                docHref(site.entries, e.id, true) !== docPath(site.entries, e.id)
+                    ? docHref(site.entries, e.id, true)
+                    : undefined,
+        }));
         const first = pages[0]?.route ?? "";
         for (const config of site.subformats ?? []) {
             const route = subformatSchemaPath(config.ext).slice(1);
@@ -5145,7 +5189,13 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
             .map((p) => {
                 const content = toHashLinks(p.main, p.route);
                 const source = output?.asset(content, "html");
-                return `<template data-route="${escapeHtml(p.route)}" data-title="${escapeHtml(pageTitle("preview", p.title, publishedSite))}"${p.redirect ? ` data-redirect="${escapeHtml(p.redirect)}"` : ""}${source ? ` data-src="${escapeHtml(source)}"` : ""}>${source ? "" : content}</template>`;
+                const route = escapeHtml(p.route);
+                const layout = p.layout
+                    ? output
+                        ? `<template data-reading-layout="${route}" data-src="${escapeHtml(output.asset(p.layout, "html"))}"></template>`
+                        : `<template data-reading-layout="${route}">${p.layout}</template>`
+                    : "";
+                return `<template data-route="${route}" data-title="${escapeHtml(pageTitle("preview", p.title, publishedSite))}"${p.redirect ? ` data-redirect="${escapeHtml(p.redirect)}"` : ""}${source ? ` data-src="${escapeHtml(source)}"` : ""}>${source ? "" : content}</template>${layout}`;
             })
             .join("");
         return toHashLinks(
@@ -6374,6 +6424,38 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             return;
         }
 
+        if (req.method === "GET" && path === "/api/reading-layout") {
+            const manifest = readManifest(root);
+            const nodes = flattenTree(manifest.tree);
+            const id = resolveDocPath(nodes, requestUrl.searchParams.get("route") ?? "/");
+            const entry = nodes.find((node) => node.id === id);
+            let html = "";
+            if (entry && isContentPage(entry)) {
+                const file = sourceDocFile(entry.id, manifest.files);
+                try {
+                    assertNotIgnored(root, file);
+                    let selected = textfilePath(root, file);
+                    if (
+                        existsSync(selected) &&
+                        locale !== contentLanguageCode(manifest.defaultLang ?? DEFAULT_LANG)
+                    ) {
+                        const translation = translationFile(file, locale, entry.origin);
+                        const translated = textfilePath(root, translation);
+                        if (
+                            existsSync(translated) &&
+                            !ignoredFiles(root, [translation]).has(translation)
+                        )
+                            selected = translated;
+                    }
+                    html = layoutCache.get(selected, readingLayout);
+                } catch {
+                    // Missing Markdown still gets the full page's diagnostics.
+                }
+            }
+            res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+            res.end(html);
+            return;
+        }
         if (req.method === "GET" && path === "/api/nav") {
             const site = loadNavigation(locale, requestUrl.searchParams.get("current"));
             const params = new URL(req.url ?? "/", "http://localhost").searchParams;

@@ -1,5 +1,5 @@
 import type { workspaceFetch } from "../../workspace/src/connection.js";
-import type { focusNavTree } from "./nav-focus.js";
+import type { focusNavTree, ReadingNavRoot } from "./nav-focus.js";
 
 type ReadingMode = "joined" | "compact" | "separate";
 
@@ -7,6 +7,7 @@ export interface ReadingFollow {
     path: string;
     signal: AbortSignal;
     activate: (swap: () => void, changesSurface?: boolean) => void;
+    finished: () => void;
 }
 
 /** Embedded in both workspace pages and published readers. */
@@ -70,7 +71,7 @@ export function mountContinuousReading(
             if (cached && surface.contains(cached)) return cached;
             const first =
                 surface.querySelector("article > :not(.doc-title, .errors)") ??
-                surface.querySelector(":scope > :not(.reading-page-title, .reading-placeholder)");
+                surface.querySelector(":scope > :not(.reading-page-title)");
             if (first) anchors.set(surface, first);
             return first ?? surface;
         };
@@ -92,6 +93,7 @@ export function mountContinuousReading(
                           path,
                           manifest: node.dataset.documentManifest ?? "",
                           linkOnly: node.hasAttribute("data-reading-link"),
+                          markdown: !node.matches("[data-subformat-nav], [data-root-resource]"),
                           link,
                           title: link.textContent?.trim() || link.title,
                       },
@@ -112,6 +114,7 @@ export function mountContinuousReading(
             entries.map((entry) => [
                 entry.path,
                 entry.linkOnly,
+                entry.markdown,
                 entry.link.href,
                 entry.title,
                 entry.manifest,
@@ -143,9 +146,107 @@ export function mountContinuousReading(
                 (template) => [`/${template.dataset.route}`, template],
             ),
         );
+        const layoutTemplates = new Map(
+            [
+                ...document.querySelectorAll<HTMLTemplateElement>("template[data-reading-layout]"),
+            ].map((template) => [`/${template.dataset.readingLayout}`, template]),
+        );
+        const layoutRequests = new Map<HTMLElement, AbortController>();
+        const layoutDone = new WeakSet<HTMLElement>();
+        const cancelLayout = (section: HTMLElement) => {
+            layoutRequests.get(section)?.abort();
+            layoutRequests.delete(section);
+        };
         const restoreAnchors = new WeakMap<HTMLElement, () => void>();
         const loaded = new WeakSet<HTMLElement>();
         const renderedPages = new WeakMap<HTMLElement, string>();
+        const bodyBlocks = (surface: HTMLElement) =>
+            articleOf(surface).querySelectorAll(":scope > :not(.doc-title, .errors)");
+        const readingAnchor = (surface: HTMLElement) => {
+            const layout = surface.querySelector(".reading-layout");
+            if (!layout) return { element: contentAnchor(surface), index: -1 };
+            const blocks = layout.children;
+            const line = readingLine();
+            let low = 0;
+            let high = blocks.length;
+            while (low + 1 < high) {
+                const mid = (low + high) >>> 1;
+                if ((blocks[mid]?.getBoundingClientRect().top ?? Infinity) <= line) low = mid;
+                else high = mid;
+            }
+            return { element: blocks[low] ?? surface, index: low };
+        };
+        const afterAnchor = (surface: HTMLElement, index: number) =>
+            (index >= 0 ? bodyBlocks(surface)[index] : undefined) ?? contentAnchor(surface);
+        const updateSection = (section: HTMLElement, update: () => void) => {
+            const rect = section.getBoundingClientRect();
+            const above = rect.bottom <= readingLine();
+            const anchor =
+                !above && readingInput && surfaces[atReadingLine()] === section
+                    ? readingAnchor(section)
+                    : undefined;
+            const anchorTop = anchor?.element.getBoundingClientRect().top;
+            const scroll = scroller.scrollTop;
+            update();
+            if (above || (anchor && anchorTop !== undefined)) {
+                const delta =
+                    anchor && anchorTop !== undefined
+                        ? afterAnchor(section, anchor.index).getBoundingClientRect().top - anchorTop
+                        : section.getBoundingClientRect().height - rect.height;
+                scroller.scrollTop = scroll + delta;
+                // Preserve a user's delta if layout changed before the pending scroll event.
+                lastScrollTop += scroller.scrollTop - scroll;
+            }
+            scheduleMark();
+        };
+        const loadLayout = async (section: HTMLElement) => {
+            const entry = sections.get(section);
+            if (
+                !entry?.markdown ||
+                loaded.has(section) ||
+                layoutDone.has(section) ||
+                layoutRequests.has(section)
+            )
+                return;
+            const template = layoutTemplates.get(entry.path);
+            if (published && !template) return;
+            const requestController = new AbortController();
+            layoutRequests.set(section, requestController);
+            const signal = requestController.signal;
+            try {
+                let html: string;
+                if (template && !template.dataset.src) html = template.innerHTML;
+                else {
+                    const query = new URLSearchParams({ route: entry.path, lang: language });
+                    const response = template?.dataset.src
+                        ? await fetch(template.dataset.src, { signal })
+                        : await request(`/api/reading-layout?${query}`, { signal }, workspace);
+                    if (signal.aborted || !response.ok) return;
+                    html = await response.text();
+                }
+                if (signal.aborted || !section.isConnected) return;
+                layoutDone.add(section);
+                if (!html) return;
+                const placeholder = section.querySelector(":scope > .reading-placeholder");
+                if (!placeholder) return;
+                updateSection(section, () => {
+                    placeholder.outerHTML = html;
+                    const title = section.querySelector<HTMLElement>(".reading-page-title");
+                    const first = section.querySelector(".reading-layout")?.firstElementChild;
+                    if (
+                        title &&
+                        first?.matches("h1,h2") &&
+                        first.textContent?.trim() === entry.title
+                    )
+                        title.hidden = true;
+                });
+            } catch {
+                // The complete page and its retry action work without a preliminary layout.
+            } finally {
+                if (layoutRequests.get(section) === requestController)
+                    layoutRequests.delete(section);
+            }
+        };
         const prepareContent = (
             section: HTMLElement,
             entry: (typeof entries)[number],
@@ -215,9 +316,39 @@ export function mountContinuousReading(
                     }
                 });
         };
+        const visibleSections = new Set<HTMLElement>();
+        let loading: { section: HTMLElement; controller: AbortController } | undefined;
+        let loadTimer = 0;
+        let settleTimer = 0;
+        const cancelLoad = () => {
+            loading?.controller.abort();
+            loading = undefined;
+        };
+        const scheduleLoad = (delay = 100) => {
+            if (!loadTimer && !loading && !settleTimer && visibleSections.size && !signal.aborted)
+                loadTimer = window.setTimeout(loadVisible, delay);
+        };
+        const loadVisible = () => {
+            loadTimer = 0;
+            if (signal.aborted || settleTimer || loading) return;
+            if (scroller.closest('main[aria-busy="true"]')) {
+                scheduleLoad();
+                return;
+            }
+            const current = surfaces[atReadingLine()];
+            const section =
+                current && visibleSections.has(current)
+                    ? current
+                    : visibleSections.values().next().value;
+            if (section) void load(section);
+        };
         const load = async (section: HTMLElement): Promise<void> => {
             const entry = sections.get(section);
             if (!entry) return;
+            cancelLoad();
+            const requestController = new AbortController();
+            const signal = requestController.signal;
+            loading = { section, controller: requestController };
             section.setAttribute("aria-busy", "true");
             try {
                 const template = templates.get(entry.path);
@@ -228,6 +359,7 @@ export function mountContinuousReading(
                     const response = template?.dataset.src
                         ? await fetch(template.dataset.src, { signal })
                         : await request(`/api/reading-page?${query}`, { signal }, workspace);
+                    if (signal.aborted) return;
                     if (!response.ok) throw new Error(String(response.status));
                     html = await response.text();
                     if (!signal.aborted && template) {
@@ -236,21 +368,18 @@ export function mountContinuousReading(
                     }
                 }
                 if (signal.aborted || !section.isConnected) return;
-                const previous = section.getBoundingClientRect();
-                const top = scroller.scrollTop;
-                const above = previous.bottom <= readingLine();
-                const label = section.firstElementChild;
-                section.innerHTML = html;
-                section.removeAttribute("aria-busy");
-                if (pane) renderedPages.set(section, html);
-                prepareContent(section, entry, label);
-                loaded.add(section);
-                scheduleMark();
-                if (above) {
-                    scroller.scrollTop =
-                        top + section.getBoundingClientRect().height - previous.height;
-                    lastScrollTop = scroller.scrollTop;
-                }
+                cancelLayout(section);
+                updateSection(section, () => {
+                    const label = section.querySelector<HTMLElement>(
+                        ":scope > .reading-page-title",
+                    );
+                    if (label) label.hidden = false;
+                    section.innerHTML = html;
+                    section.removeAttribute("aria-busy");
+                    if (pane) renderedPages.set(section, html);
+                    prepareContent(section, entry, label);
+                    loaded.add(section);
+                });
             } catch {
                 if (signal.aborted) return;
                 section.removeAttribute("aria-busy");
@@ -265,46 +394,36 @@ export function mountContinuousReading(
                     "click",
                     () => {
                         retry.remove();
+                        visibleSections.add(section);
+                        observer.observe(section);
+                        void loadLayout(section);
                         void load(section);
                     },
                     { once: true },
                 );
                 section.append(retry);
+            } finally {
+                // A superseded transport can finish after its replacement has already started.
+                if (loading?.controller === requestController) {
+                    loading = undefined;
+                    visibleSections.delete(section);
+                    if (loaded.has(section)) observer.unobserve(section);
+                    scheduleLoad(16);
+                }
             }
-        };
-        const visibleSections = new Set<HTMLElement>();
-        let loading = false;
-        let loadTimer = 0;
-        const scheduleLoad = () => {
-            clearTimeout(loadTimer);
-            loadTimer = 0;
-            if (!loading && visibleSections.size && !signal.aborted)
-                loadTimer = window.setTimeout(loadVisible, 100);
-        };
-        const loadVisible = async () => {
-            loadTimer = 0;
-            if (scroller.closest('main[aria-busy="true"]')) {
-                scheduleLoad();
-                return;
-            }
-            loading = true;
-            for (const section of visibleSections) {
-                if (signal.aborted || scroller.closest('main[aria-busy="true"]')) break;
-                visibleSections.delete(section);
-                observer.unobserve(section);
-                await load(section);
-                await new Promise(requestAnimationFrame);
-            }
-            loading = false;
-            if (visibleSections.size) scheduleLoad();
         };
         const observer = new IntersectionObserver(
             (changes) => {
                 for (const change of changes) {
                     const section = change.target as HTMLElement;
-                    if (change.isIntersecting) visibleSections.add(section);
+                    const visible = change.isIntersecting && section.isConnected;
+                    section.toggleAttribute("data-reading-visible", visible);
+                    if (visible && section.hasAttribute("aria-busy")) visibleSections.add(section);
                     else visibleSections.delete(section);
+                    if (visible) void loadLayout(section);
+                    else cancelLayout(section);
                 }
+                if (loading && !visibleSections.has(loading.section)) cancelLoad();
                 scheduleLoad();
             },
             { root: scroller },
@@ -370,9 +489,29 @@ export function mountContinuousReading(
         let timer = 0;
         let scrollFrame = 0;
         let lastScrollTop = scroller.scrollTop;
+        let lastScrollTime = performance.now();
         let readingInput = false;
+        let scrollIntent = editorResume?.path === path;
         let candidate = selected;
-        const nav = document.getElementById("nav-groups");
+        const nav: ReadingNavRoot | null = document.getElementById("nav-groups");
+        const clearTarget = (restore = false) => {
+            if (!nav?.readingTarget) return;
+            delete nav.readingTarget;
+            const current = entries[selected];
+            if (
+                restore &&
+                current &&
+                current.path === document.body.dataset.documentPath &&
+                (!pane || pane.classList.contains("active")) &&
+                !scroller.closest('main[aria-busy="true"]')
+            )
+                focusPage(nav, current.link, true);
+        };
+        const cancelFollow = () => {
+            clearTimeout(timer);
+            follow?.abort();
+            follow = undefined;
+        };
         const move = (
             to: HTMLElement & { moveBefore?: (node: Node, before: Node | null) => void },
             node: Node,
@@ -392,12 +531,16 @@ export function mountContinuousReading(
                 !entry ||
                 !previous ||
                 signal.aborted ||
+                settleTimer ||
                 scroller.closest('main[aria-busy="true"]') ||
                 atReadingLine() !== index
             )
                 return;
-            const anchor = contentAnchor(section);
-            const top = anchor.getBoundingClientRect().top;
+            const anchor = readingAnchor(section);
+            const top = anchor.element.getBoundingClientRect().top;
+            clearTarget();
+            cancelLayout(section);
+            if (loading?.section === section) cancelLoad();
             if (changesSurface || primary.matches(".pane-resource")) {
                 editorResume = { path: entry.path, offset: top };
                 stop();
@@ -454,25 +597,40 @@ export function mountContinuousReading(
             swap();
             scroller.dispatchEvent(new Event("docs:reading-moved", { bubbles: true }));
             scroller.scrollTop +=
-                (anchor.isConnected ? anchor : contentAnchor(primary)).getBoundingClientRect().top -
-                top;
+                (anchor.element.isConnected
+                    ? anchor.element
+                    : afterAnchor(primary, anchor.index)
+                ).getBoundingClientRect().top - top;
             lastScrollTop = scroller.scrollTop;
             scheduleMark();
+            scheduleLoad();
         };
         const mark = () => {
             scrollFrame = 0;
             if (!readingInput || scroller.closest('main[aria-busy="true"]')) return;
             const index = atReadingLine();
             const entry = entries[index];
-            if (!entry) return;
+            const section = surfaces[index];
+            if (!entry || !section) return;
             if (candidate !== index) {
                 candidate = index;
-                clearTimeout(timer);
-                follow?.abort();
-                if (pane && index !== selected && !entry.linkOnly) {
-                    const request = new AbortController();
-                    follow = request;
-                    timer = window.setTimeout(() => {
+                cancelFollow();
+                if (index === selected || entry.linkOnly) clearTarget(true);
+                else if (nav) {
+                    nav.readingTarget = entry.link;
+                    focusPage(nav, entry.link, true);
+                }
+                if (loading && loading.section !== section && section.hasAttribute("aria-busy")) {
+                    cancelLoad();
+                    scheduleLoad(0);
+                }
+            }
+            if (settleTimer) return;
+            if (pane && index !== selected && !entry.linkOnly && !follow) {
+                const request = new AbortController();
+                follow = request;
+                timer = window.setTimeout(
+                    () => {
                         pane.dispatchEvent(
                             new CustomEvent<ReadingFollow>("docs:follow-chapter", {
                                 bubbles: true,
@@ -483,14 +641,26 @@ export function mountContinuousReading(
                                         if (!request.signal.aborted)
                                             promote(index, swap, changesSurface);
                                     },
+                                    finished: () => {
+                                        if (
+                                            !request.signal.aborted &&
+                                            index !== selected &&
+                                            atReadingLine() === index
+                                        ) {
+                                            clearTarget(true);
+                                            candidate = selected;
+                                            readingInput = false;
+                                            scrollIntent = false;
+                                        }
+                                    },
                                 },
                             }),
                         );
-                    }, 90);
-                }
+                    },
+                    Math.max(0, 90 - (performance.now() - lastScrollTime)),
+                );
             }
-            const section = surfaces[index];
-            if (!pane && index !== selected && section && loaded.has(section)) {
+            if (!pane && index !== selected && loaded.has(section)) {
                 promote(index, () => {
                     const route = new URL(entry.link.href);
                     const navigation = globalThis.__doocAppNavigation;
@@ -521,19 +691,36 @@ export function mountContinuousReading(
         const scheduleMark = () => {
             if (!scrollFrame) scrollFrame = requestAnimationFrame(mark);
         };
-        const startReading = () => {
-            readingInput = true;
+        const armScroll = () => {
+            scrollIntent = true;
         };
+        const startReading = () => {
+            armScroll();
+            readingInput = true;
+            scheduleMark();
+        };
+        scroller.addEventListener("pointerenter", armScroll, { signal });
         scroller.addEventListener("wheel", startReading, { passive: true, signal });
         scroller.addEventListener("touchmove", startReading, { passive: true, signal });
         document.addEventListener(
             "pointerdown",
             (event) => {
                 const target = event.target;
-                readingInput =
-                    target instanceof Element &&
+                if (!(target instanceof Element)) return;
+                if (
+                    (target.closest("#sidebar") && !target.closest("a[href]")) ||
+                    target.closest(".reading-section > button")
+                )
+                    return;
+                scrollIntent =
                     scroller.contains(target) &&
                     !target.closest("a, button, input, select, textarea, [contenteditable=true]");
+                if (!scrollIntent) {
+                    readingInput = false;
+                    cancelFollow();
+                    clearTarget(true);
+                    candidate = selected;
+                }
             },
             { capture: true, signal },
         );
@@ -548,16 +735,42 @@ export function mountContinuousReading(
                         event.key,
                     )
                 )
-                    startReading();
+                    armScroll();
             },
             { signal },
         );
         scroller.addEventListener(
             "scroll",
             () => {
-                if (scroller.scrollTop === lastScrollTop) return;
+                const distance = Math.abs(scroller.scrollTop - lastScrollTop);
+                if (!distance) return;
+                // Wheel events inside a file iframe can scroll this pane without bubbling out.
+                if (
+                    scrollIntent ||
+                    (!readingInput &&
+                        scroller.matches(":hover") &&
+                        scroller.querySelector("iframe"))
+                )
+                    readingInput = true;
+                const now = performance.now();
+                const elapsed = Math.max(16, now - lastScrollTime);
+                lastScrollTime = now;
                 lastScrollTop = scroller.scrollTop;
-                if (loadTimer) scheduleLoad();
+                const height = scroller.clientHeight;
+                if (readingInput && (distance > height / 2 || distance / elapsed > height / 450)) {
+                    if (!settleTimer) {
+                        cancelLoad();
+                        cancelFollow();
+                        clearTimeout(loadTimer);
+                        loadTimer = 0;
+                    }
+                    clearTimeout(settleTimer);
+                    settleTimer = window.setTimeout(() => {
+                        settleTimer = 0;
+                        scheduleMark();
+                        scheduleLoad(0);
+                    }, 120);
+                }
                 scheduleMark();
             },
             { signal, passive: true },
@@ -582,7 +795,7 @@ export function mountContinuousReading(
                     ?.closest(".reading-section")
                     ?.querySelector(`#${CSS.escape(link.dataset.readingAnchor ?? "")}`);
                 if (!heading || link?.hasAttribute("data-toc-target")) return;
-                readingInput = true;
+                scrollIntent = true;
                 event.preventDefault();
                 heading.dispatchEvent(new Event("docs:reveal-section", { bubbles: true }));
                 heading.scrollIntoView({ block: "start" });
@@ -596,8 +809,12 @@ export function mountContinuousReading(
             anchor: () => contentAnchor(surfaces[atReadingLine()] ?? primary),
             close() {
                 controller.abort();
-                follow?.abort();
-                clearTimeout(timer);
+                cancelLoad();
+                cancelFollow();
+                for (const controller of layoutRequests.values()) controller.abort();
+                layoutRequests.clear();
+                clearTarget(true);
+                clearTimeout(settleTimer);
                 clearTimeout(loadTimer);
                 cancelAnimationFrame(scrollFrame);
                 observer.disconnect();
@@ -659,6 +876,8 @@ export function mountContinuousReading(
         attributeFilter: [
             "data-reading-path",
             "data-reading-link",
+            "data-subformat-nav",
+            "data-root-resource",
             "data-document-manifest",
             "href",
         ],

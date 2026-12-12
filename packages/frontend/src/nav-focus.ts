@@ -1,6 +1,8 @@
+export type ReadingNavRoot = HTMLElement & { readingTarget?: HTMLAnchorElement };
+
 /** Project the current page onto the visible document tree. Only explicit navigation reveals ancestors. */
 export const focusNavTree = (
-    root: HTMLElement | null,
+    root: ReadingNavRoot | null,
     target?: string | HTMLAnchorElement | null,
     scrolling = false,
 ): HTMLAnchorElement | null => {
@@ -23,6 +25,7 @@ export const focusNavTree = (
     };
     let selected: HTMLAnchorElement | null;
     if (typeof target === "string") {
+        delete root.readingTarget;
         const url = new URL(target, location.href);
         const base = globalThis.__doocClientBase;
         const path = url.hash.startsWith("#/")
@@ -40,7 +43,8 @@ export const focusNavTree = (
                     (!url.hash.startsWith("#/") || link.hash.split("#")[1]?.split("?")[0] === path),
             ) ??
             null;
-    } else if (target !== undefined) selected = target;
+    } else if (root.readingTarget?.isConnected) selected = root.readingTarget;
+    else if (target !== undefined) selected = target;
     else {
         selected = marked.find((link) => link.classList.contains("cur")) ?? null;
         if (!selected || selected.getAttribute("aria-current") === "location")
