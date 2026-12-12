@@ -235,6 +235,9 @@ export async function testGitConsole(page, root, start) {
         await host.locator(".git-feedback").getByRole("button", { name: "Pull requests" }).click();
         await row.locator('.git-pr-open[aria-expanded="true"]:focus').waitFor();
         const revision = row.locator(".git-pr-head > summary");
+        const guideDiff = row
+            .locator(".git-review-file summary")
+            .getByText("guide.md", { exact: true });
         await revision.filter({ hasText: prs[0].headCommit.slice(0, 7) }).waitFor();
         assert.equal(await form.count(), 0);
         assert.equal(await host.getByRole("heading", { name: "Pull requests" }).count(), 0);
@@ -244,7 +247,7 @@ export async function testGitConsole(page, root, start) {
         await revision.filter({ hasText: committed.slice(0, 7) }).waitFor();
         await row.getByText("Files changed", { exact: true }).click();
         await row.getByRole("button", { name: "Next" }).click();
-        await row.locator(".git-review-file summary").click();
+        await guideDiff.click();
         await row.getByText("+Reviewed text.", { exact: true }).waitFor();
         const previousPatch = await row.locator(".git-diff").elementHandle();
         writeFileSync(join(repo, "notes.md"), "Updated notes outside the editor\n");
@@ -278,7 +281,7 @@ export async function testGitConsole(page, root, start) {
         await row.getByText(updated, { exact: true }).waitFor();
         assert.notEqual(updated, git("rev-parse", "HEAD").trim());
         await row.getByRole("button", { name: "Next" }).click();
-        await row.locator(".git-review-file summary").click();
+        await guideDiff.click();
         await row.getByText("+Reviewed text.", { exact: true }).waitFor();
         assert.equal(
             await host.locator(".git-review-link").getAttribute("href"),

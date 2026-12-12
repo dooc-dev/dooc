@@ -6,7 +6,7 @@ type ReadingMode = "joined" | "compact" | "separate";
 export interface ReadingFollow {
     path: string;
     signal: AbortSignal;
-    activate: (swap: () => void) => void;
+    activate: (swap: () => void, changesSurface?: boolean) => void;
 }
 
 /** Embedded in both workspace pages and published readers. */
@@ -27,8 +27,7 @@ export function mountContinuousReading(
         separate: "joined",
     };
     let mode: ReadingMode = "joined";
-    let resume: { path: string; offset: number } | undefined;
-    let editorResume: typeof resume;
+    let editorResume: { path: string; offset: number } | undefined;
     try {
         const saved = localStorage.getItem(preference);
         if (saved === "0" || saved === "separate") mode = "separate";
@@ -39,9 +38,7 @@ export function mountContinuousReading(
               primary: HTMLElement;
               path: string;
               key: string;
-              visible: () =>
-                  | { link: HTMLAnchorElement; path: string; anchor: Element; offset: number }
-                  | undefined;
+              anchor: () => Element;
               close: () => void;
           }
         | undefined;
@@ -53,25 +50,31 @@ export function mountContinuousReading(
         const main = document.querySelector("main");
         const pane = editor ? main?.querySelector<HTMLElement>(".preview-pane.active") : null;
         const scroller = pane ?? main;
-        const primary = pane
+        const initial = pane
             ? pane.querySelector<HTMLElement>(
                   ":scope > .preview-content:not([hidden]), :scope > .pane-resource:not([hidden])",
               )
             : main?.querySelector<HTMLElement>(
                   ":scope > :not(.page-actions, .reading-neighbors, noscript)",
               );
-        const path = editor ? document.body.dataset.documentPath : main?.dataset.readingPath;
-        // The reader finishes its normal navigation before restoring the position in this chapter.
-        const primaryTop = () =>
-            (primary?.querySelector("article") ?? primary)?.getBoundingClientRect().top ?? 0;
-        if (mode === "separate" && resume && scroller && path === resume.path) {
-            scroller.scrollTop += primaryTop() - resume.offset;
-            resume = undefined;
-        }
-        if (mode === "separate" || !scroller?.clientHeight || !primary || !path) {
+        const path = document.body.dataset.documentPath;
+        if (mode === "separate" || !scroller?.clientHeight || !initial || !path) {
             stop();
             return;
         }
+        let primary = initial;
+        const articleOf = (surface: HTMLElement) => surface.querySelector("article") ?? surface;
+        const anchors = new WeakMap<HTMLElement, Element>();
+        const contentAnchor = (surface: HTMLElement) => {
+            const cached = anchors.get(surface);
+            if (cached && surface.contains(cached)) return cached;
+            const first =
+                surface.querySelector("article > :not(.doc-title, .errors)") ??
+                surface.querySelector(":scope > :not(.reading-page-title, .reading-placeholder)");
+            if (first) anchors.set(surface, first);
+            return first ?? surface;
+        };
+        const primaryTop = () => articleOf(primary).getBoundingClientRect().top;
         const pages = [
             ...document.querySelectorAll<HTMLElement>(
                 "#nav-docs[data-reading-path], #nav-docs [data-reading-path]",
@@ -87,6 +90,7 @@ export function mountContinuousReading(
                 ? [
                       {
                           path,
+                          manifest: node.dataset.documentManifest ?? "",
                           linkOnly: node.hasAttribute("data-reading-link"),
                           link,
                           title: link.textContent?.trim() || link.title,
@@ -105,12 +109,17 @@ export function mountContinuousReading(
         const key = JSON.stringify([
             workspace,
             language,
-            entries.map((entry) => [entry.path, entry.linkOnly, entry.link.href, entry.title]),
+            entries.map((entry) => [
+                entry.path,
+                entry.linkOnly,
+                entry.link.href,
+                entry.title,
+                entry.manifest,
+            ]),
         ]);
         if (stream?.primary === primary && stream.path === path && stream.key === key) {
             if (scroller.dataset.continuous !== mode) {
-                const anchor =
-                    stream.visible()?.anchor ?? primary.querySelector("article") ?? primary;
+                const anchor = stream.anchor();
                 const top = anchor.getBoundingClientRect().top;
                 scroller.dataset.continuous = mode;
                 scroller.scrollTop += anchor.getBoundingClientRect().top - top;
@@ -135,6 +144,7 @@ export function mountContinuousReading(
             ),
         );
         const restoreAnchors = new WeakMap<HTMLElement, () => void>();
+        const loaded = new WeakSet<HTMLElement>();
         const renderedPages = new WeakMap<HTMLElement, string>();
         const prepareContent = (
             section: HTMLElement,
@@ -145,7 +155,7 @@ export function mountContinuousReading(
             const set = (el: Element, attribute: string, value: string) => {
                 const previous = el.getAttribute(attribute);
                 if (previous === value) return;
-                if (pane) original.push([el, attribute, previous]);
+                original.push([el, attribute, previous]);
                 el.setAttribute(attribute, value);
             };
             const firstBlock = section.querySelector("article > :not(.doc-title, .errors)");
@@ -234,6 +244,8 @@ export function mountContinuousReading(
                 section.removeAttribute("aria-busy");
                 if (pane) renderedPages.set(section, html);
                 prepareContent(section, entry, label);
+                loaded.add(section);
+                scheduleMark();
                 if (above) {
                     scroller.scrollTop =
                         top + section.getBoundingClientRect().height - previous.height;
@@ -313,7 +325,7 @@ export function mountContinuousReading(
             sections.set(section, entry);
             return section;
         };
-        // Chapter order stays fixed when an editor promotes a neighboring section.
+        // Chapter order stays fixed as the current page moves through the stream.
         const surfaces = entries.map((entry, index) => {
             if (index === selected) return primary;
             const section = createSection(entry);
@@ -336,7 +348,8 @@ export function mountContinuousReading(
         const previousTop = primaryTop();
         scroller.dataset.continuous = mode;
         primary.before(before);
-        primary.after(after);
+        if (pane) primary.after(after);
+        else scroller.append(after);
         const offset = primaryTop() - previousTop;
         scroller.scrollTop += offset;
 
@@ -346,31 +359,19 @@ export function mountContinuousReading(
             let high = surfaces.length;
             while (low + 1 < high) {
                 const mid = (low + high) >>> 1;
-                const top =
-                    mid === selected
-                        ? primaryTop()
-                        : (surfaces[mid]?.getBoundingClientRect().top ?? Infinity);
-                if (top <= y) low = mid;
+                const page = surfaces[mid];
+                // The first content block stays in place when the page toolbar moves.
+                if (page && contentAnchor(page).getBoundingClientRect().top <= y) low = mid;
                 else high = mid;
             }
             return low;
-        };
-        const visible = () => {
-            const index = atReadingLine();
-            if (index === selected) return;
-            const section = surfaces[index];
-            const entry = entries[index];
-            if (!section || !entry) return;
-            const anchor = section.querySelector("article") ?? section;
-            const { link, path } = entry;
-            return { link, path, anchor, offset: anchor.getBoundingClientRect().top };
         };
         let follow: AbortController | undefined;
         let timer = 0;
         let scrollFrame = 0;
         let lastScrollTop = scroller.scrollTop;
-        let readingInput = !pane;
-        let marked = selected;
+        let readingInput = false;
+        let candidate = selected;
         const nav = document.getElementById("nav-groups");
         const move = (
             to: HTMLElement & { moveBefore?: (node: Node, before: Node | null) => void },
@@ -380,8 +381,8 @@ export function mountContinuousReading(
             if (to.moveBefore) to.moveBefore(node, reference);
             else to.insertBefore(node, reference);
         };
-        // Move the boundary around the editable pane without rebuilding the chapters on either side.
-        const promote = (index: number, followSignal: AbortSignal, swap: () => void) => {
+        // Keep neighboring chapters and the paragraph under the reading line in place.
+        const promote = (index: number, swap: () => void, changesSurface = false) => {
             const section = surfaces[index];
             const entry = entries[index];
             const previous = entries[selected];
@@ -390,15 +391,16 @@ export function mountContinuousReading(
                 !section ||
                 !entry ||
                 !previous ||
-                followSignal.aborted ||
+                signal.aborted ||
+                scroller.closest('main[aria-busy="true"]') ||
                 atReadingLine() !== index
             )
                 return;
-            const top = (section.querySelector("article") ?? section).getBoundingClientRect().top;
-            if (primary.matches(".pane-resource")) {
+            const anchor = contentAnchor(section);
+            const top = anchor.getBoundingClientRect().top;
+            if (changesSurface || primary.matches(".pane-resource")) {
                 editorResume = { path: entry.path, offset: top };
                 stop();
-                focusPage(nav, entry.link, true);
                 swap();
                 refresh();
                 return;
@@ -417,9 +419,15 @@ export function mountContinuousReading(
                 while (before.lastChild && before.lastChild !== section)
                     move(after, before.lastChild, after.firstChild);
             }
-            while (primary.firstChild) move(demoted, primary.firstChild);
+            if (pane) {
+                while (primary.firstChild) move(demoted, primary.firstChild);
+            } else {
+                while (before.nextSibling && before.nextSibling !== after)
+                    move(demoted, before.nextSibling);
+            }
             prepareContent(demoted, previous, title);
-            if (section.querySelector("article")) {
+            loaded.add(demoted);
+            if (loaded.has(section)) {
                 section.querySelector(":scope > .reading-page-title")?.remove();
                 restoreAnchors.get(section)?.();
                 const original = renderedPages.get(section);
@@ -430,7 +438,9 @@ export function mountContinuousReading(
                             detail: original,
                         }),
                     );
-                while (section.firstChild) move(primary, section.firstChild);
+                if (!pane) primary = section.firstElementChild as HTMLElement;
+                while (section.firstChild)
+                    move(pane ? primary : scroller, section.firstChild, pane ? null : after);
             }
             observer.unobserve(section);
             sections.delete(section);
@@ -440,10 +450,13 @@ export function mountContinuousReading(
             surfaces[index] = primary;
             selected = index;
             stream.path = entry.path;
+            stream.primary = primary;
             swap();
-            pane?.dispatchEvent(new Event("docs:reading-moved", { bubbles: true }));
-            delete scroller.dataset.readingNeighbor;
-            scroller.scrollTop += primaryTop() - top;
+            scroller.dispatchEvent(new Event("docs:reading-moved", { bubbles: true }));
+            scroller.scrollTop +=
+                (anchor.isConnected ? anchor : contentAnchor(primary)).getBoundingClientRect().top -
+                top;
+            lastScrollTop = scroller.scrollTop;
             scheduleMark();
         };
         const mark = () => {
@@ -452,12 +465,10 @@ export function mountContinuousReading(
             const index = atReadingLine();
             const entry = entries[index];
             if (!entry) return;
-            if (marked !== index) {
-                marked = index;
+            if (candidate !== index) {
+                candidate = index;
                 clearTimeout(timer);
                 follow?.abort();
-                focusPage(nav, entry.link, true);
-                scroller.toggleAttribute("data-reading-neighbor", index !== selected);
                 if (pane && index !== selected && !entry.linkOnly) {
                     const request = new AbortController();
                     follow = request;
@@ -468,12 +479,39 @@ export function mountContinuousReading(
                                 detail: {
                                     path: entry.path,
                                     signal: request.signal,
-                                    activate: (swap) => promote(index, request.signal, swap),
+                                    activate: (swap, changesSurface) => {
+                                        if (!request.signal.aborted)
+                                            promote(index, swap, changesSurface);
+                                    },
                                 },
                             }),
                         );
                     }, 90);
                 }
+            }
+            const section = surfaces[index];
+            if (!pane && index !== selected && section && loaded.has(section)) {
+                promote(index, () => {
+                    const route = new URL(entry.link.href);
+                    const navigation = globalThis.__doocAppNavigation;
+                    if (!published) {
+                        const current = navigation?.page ?? new URL(location.href);
+                        for (const key of ["lang", "version", "manifest"]) {
+                            const value = current.searchParams.get(key);
+                            if (value !== null && !route.searchParams.has(key))
+                                route.searchParams.set(key, value);
+                        }
+                    }
+                    history.replaceState(history.state, "", navigation?.href(route) ?? route.href);
+                    document.body.dataset.documentPath = entry.path;
+                    document.body.dataset.documentManifest = entry.manifest;
+                    const title = templates.get(entry.path)?.dataset.title;
+                    if (title || scroller.hasAttribute("data-use-page-title"))
+                        document.title = title ?? entry.title;
+                    focusPage(nav, entry.link, true);
+                    document.dispatchEvent(new Event("dooc:document-changed"));
+                    document.dispatchEvent(new Event("docs:page-shown"));
+                });
             }
             if (pane && index === selected)
                 pane.dispatchEvent(
@@ -483,40 +521,37 @@ export function mountContinuousReading(
         const scheduleMark = () => {
             if (!scrollFrame) scrollFrame = requestAnimationFrame(mark);
         };
-        if (pane) {
-            const startReading = () => {
-                readingInput = true;
-            };
-            pane.addEventListener("wheel", startReading, { passive: true, signal });
-            pane.addEventListener("touchmove", startReading, { passive: true, signal });
-            document.addEventListener(
-                "pointerdown",
-                (event) => {
-                    const target = event.target;
-                    readingInput =
-                        target instanceof Element &&
-                        pane.contains(target) &&
-                        !target.closest(
-                            "a, button, input, select, textarea, [contenteditable=true]",
-                        );
-                },
-                { capture: true, signal },
-            );
-            document.addEventListener(
-                "keydown",
-                (event) => {
-                    if (
-                        event.target instanceof Node &&
-                        pane.contains(event.target) &&
-                        [" ", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(
-                            event.key,
-                        )
+        const startReading = () => {
+            readingInput = true;
+        };
+        scroller.addEventListener("wheel", startReading, { passive: true, signal });
+        scroller.addEventListener("touchmove", startReading, { passive: true, signal });
+        document.addEventListener(
+            "pointerdown",
+            (event) => {
+                const target = event.target;
+                readingInput =
+                    target instanceof Element &&
+                    scroller.contains(target) &&
+                    !target.closest("a, button, input, select, textarea, [contenteditable=true]");
+            },
+            { capture: true, signal },
+        );
+        document.addEventListener(
+            "keydown",
+            (event) => {
+                if (
+                    event.target instanceof Node &&
+                    (scroller.contains(event.target) ||
+                        (!pane && event.target === document.body)) &&
+                    [" ", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(
+                        event.key,
                     )
-                        startReading();
-                },
-                { signal },
-            );
-        }
+                )
+                    startReading();
+            },
+            { signal },
+        );
         scroller.addEventListener(
             "scroll",
             () => {
@@ -558,7 +593,7 @@ export function mountContinuousReading(
             key,
             path,
             primary,
-            visible,
+            anchor: () => contentAnchor(surfaces[atReadingLine()] ?? primary),
             close() {
                 controller.abort();
                 follow?.abort();
@@ -566,16 +601,10 @@ export function mountContinuousReading(
                 clearTimeout(loadTimer);
                 cancelAnimationFrame(scrollFrame);
                 observer.disconnect();
-                if (nav) delete nav.dataset.readingHref;
-                const marker = document.querySelector("#sidebar [data-reading-current]");
-                marker?.removeAttribute("data-reading-current");
-                if (marker?.getAttribute("aria-current") === "location")
-                    marker.removeAttribute("aria-current");
                 const top = primaryTop();
                 before.remove();
                 after.remove();
                 delete scroller.dataset.continuous;
-                delete scroller.dataset.readingNeighbor;
                 if (primary.isConnected) {
                     const offset = primaryTop() - top;
                     scroller.scrollTop += offset;
@@ -583,7 +612,8 @@ export function mountContinuousReading(
             },
         };
         if (editorResume?.path === path) {
-            scroller.scrollTop += primaryTop() - editorResume.offset;
+            scroller.scrollTop +=
+                contentAnchor(primary).getBoundingClientRect().top - editorResume.offset;
             lastScrollTop = scroller.scrollTop;
             editorResume = undefined;
         }
@@ -610,14 +640,11 @@ export function mountContinuousReading(
     syncButton();
     toggle.addEventListener("click", () => {
         mode = nextMode[mode];
-        const destination = !editor && mode === "separate" ? stream?.visible() : undefined;
-        resume = destination;
         syncButton();
         try {
             localStorage.setItem(preference, mode);
         } catch {}
         refresh();
-        destination?.link.click();
     });
     document.addEventListener("docs:before-page-shown", stop);
     document.addEventListener("docs:page-shown", schedule);
@@ -629,7 +656,12 @@ export function mountContinuousReading(
         characterData: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ["data-reading-path", "data-reading-link", "href"],
+        attributeFilter: [
+            "data-reading-path",
+            "data-reading-link",
+            "data-document-manifest",
+            "href",
+        ],
     });
     document.addEventListener("change", (event) => {
         const select = event.target;

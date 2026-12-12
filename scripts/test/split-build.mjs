@@ -274,6 +274,38 @@ export async function testSplitBuild(page, root) {
         await adjacent.getByText("Second document content.", { exact: true }).waitFor();
         assert.equal(await skeleton.count(), 0);
         assert.equal(await adjacent.getAttribute("aria-busy"), null);
+        const requestsBeforeTurn = requests.filter((file) => file === nextFile.slice(2)).length;
+        await page.locator("main").hover();
+        await page.mouse.wheel(0, 1);
+        await adjacent
+            .locator("article h1")
+            .first()
+            .evaluate((heading) => {
+                const scroller = heading.closest("main");
+                const line =
+                    scroller.getBoundingClientRect().top + Math.min(scroller.clientHeight / 3, 120);
+                scroller.scrollTop += heading.getBoundingClientRect().top - line + 2;
+            });
+        await page.waitForFunction(
+            () => document.body.dataset.documentPath === "/next" && location.hash === "#/next",
+        );
+        await page.evaluate(
+            () =>
+                new Promise((resolve) =>
+                    requestAnimationFrame(() => requestAnimationFrame(resolve)),
+                ),
+        );
+        assert.equal(
+            new URL(page.url()).hash,
+            "#/next",
+            "The page stays selected after its sticky toolbar moves",
+        );
+        await page.locator('#nav-groups a.cur[aria-current="page"][href="#/next"]').waitFor();
+        assert.equal(await page.locator("#sidebar a.cur").count(), 1);
+        assert.equal(
+            requests.filter((file) => file === nextFile.slice(2)).length,
+            requestsBeforeTurn,
+        );
         return {
             files: files.size,
             bytes: bundle.bytes,

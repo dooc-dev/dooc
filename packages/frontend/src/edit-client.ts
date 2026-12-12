@@ -1151,8 +1151,8 @@ const post = async (url: string): Promise<DraftResponse> => {
 
 // Keep the active page, its live title and the ancestor breadcrumb in sync.
 let pendingNavigationPath: string | undefined;
-const updateNavLocation = (): void => {
-    const header = $("site-title");
+const updateNavLocation = (scrolling = false): void => {
+    const header = $<HTMLAnchorElement>("site-title");
     if (!header.querySelector("form") && header.textContent !== (siteTitle ?? "dooc"))
         header.textContent = header.title = siteTitle ?? "dooc";
     header.dataset.title = siteTitle ?? "";
@@ -1160,9 +1160,6 @@ const updateNavLocation = (): void => {
         header.dataset.jumpUrl = boot.rootJump;
     else delete header.dataset.jumpUrl;
     const rootCurrent = (resourceView?.path ?? boot.path) === "/";
-    header.classList.toggle("cur", rootCurrent);
-    if (rootCurrent) header.setAttribute("aria-current", "page");
-    else header.removeAttribute("aria-current");
     const logo = $<HTMLImageElement>("site-icon");
     logo.hidden = !siteIcon;
     if (siteIcon) logo.src = siteIcon;
@@ -1171,6 +1168,7 @@ const updateNavLocation = (): void => {
     document.title =
         resourceView?.title ??
         (docTitle === siteTitle ? docTitle : `${docTitle} — ${siteTitle ?? "dooc editor"}`);
+    let tool: HTMLAnchorElement | null = null;
     for (const link of document.querySelectorAll<HTMLAnchorElement>(
         "#nav-manifest a, #nav-files a, #nav-git a, #nav-library a, #nav-format a, #nav-subformats a, #nav-extensions a",
     )) {
@@ -1191,9 +1189,7 @@ const updateNavLocation = (): void => {
                     !/^\/_files\/(codeblocks|urls|url-previews|skills|dictionary|code)$/.test(
                         resourceView.path,
                     ));
-        link.classList.toggle("cur", current);
-        if (current) link.setAttribute("aria-current", "page");
-        else link.removeAttribute("aria-current");
+        if (current) tool = link;
     }
     const item = rootCurrent
         ? undefined
@@ -1204,40 +1200,25 @@ const updateNavLocation = (): void => {
           : document.querySelector<HTMLElement>(
                 `#nav-groups .nav-item[data-doc-id="${CSS.escape(boot.docId)}"]`,
             );
-    const cur = item?.querySelector(":scope > .nav-row > a");
-    for (const a of document.querySelectorAll("#nav-docs .nav-row > a")) {
-        a.classList.toggle("cur", a === cur);
-        if (a === cur) a.setAttribute("aria-current", "page");
-        else a.removeAttribute("aria-current");
-    }
+    const cur = item?.querySelector<HTMLAnchorElement>(":scope > .nav-row > a");
     // Reflect the current title (empty -> id, like the server's docDisplayName).
     const label = cur?.querySelector(".nav-label");
     if (cur && label && !resourceView) {
         if (label.textContent !== docTitle) label.textContent = docTitle;
         if (cur.getAttribute("title") !== docTitle) cur.setAttribute("title", docTitle);
     }
-    const nav = $("nav-groups");
-    const readingHref = nav.dataset.readingHref;
-    if (readingHref && !pendingNavigationPath) {
-        const link = rootCurrent ? header : cur;
-        focusNavTree(
-            nav,
-            link instanceof HTMLAnchorElement && link.href === readingHref ? link : readingHref,
-            true,
-        );
-        return;
-    }
-    if (!readingHref)
-        for (
-            let it = item?.parentElement?.closest(".nav-item");
-            it;
-            it = it.parentElement?.closest(".nav-item")
-        )
-            it.classList.add("open");
-    focusNavTree(nav, pendingNavigationPath ? localeUrl(pendingNavigationPath) : undefined);
+    focusNavTree(
+        $("nav-groups"),
+        pendingNavigationPath
+            ? localeUrl(pendingNavigationPath)
+            : rootCurrent
+              ? header
+              : (cur ?? tool),
+        scrolling,
+    );
 };
 
-const apply = (r: RenderSnapshot, keepLastValid = true): void => {
+const apply = (r: RenderSnapshot, keepLastValid = true, scrolling = false): void => {
     if (r.frontmatter && boot.baseTitle === undefined) applyFm(r.frontmatter);
     if (view.state.field(gitBaseState) !== r.gitBase) {
         boot.gitBase = r.gitBase;
@@ -1280,7 +1261,7 @@ const apply = (r: RenderSnapshot, keepLastValid = true): void => {
     updatePreview(template.content);
     tagCorrespondence(r.blockLines ?? []);
     highlightPreviewForCursor();
-    updateNavLocation();
+    updateNavLocation(scrolling);
     applyUiLanguage();
 };
 
@@ -2355,7 +2336,12 @@ const setPaneBusy = (busy: boolean): void => {
     }
 };
 const stateKey = (value: Boot): string =>
-    JSON.stringify([activePane.id, activePane.workspace, value.contentLanguage, value.file]);
+    JSON.stringify([
+        activePane.id,
+        activePane.workspace,
+        value.contentLanguage,
+        value.file || value.path,
+    ]);
 const capturePane = (): void => {
     activePane.draft = {
         boot,
@@ -2920,7 +2906,7 @@ const openLibraryFile = async (file: string): Promise<void> => {
         await showNotice(error instanceof Error ? error.message : String(error));
     }
 };
-const showResource = (resource: ResourcePage): void => {
+const showResource = (resource: ResourcePage, scrolling = false): void => {
     if (resource.path === "/_llm" && !llmToggle.checked) {
         returnFromLlmPage();
         return;
@@ -2988,7 +2974,7 @@ const showResource = (resource: ResourcePage): void => {
     );
     void refreshResourcePreview();
     closeLanguageMenu();
-    updateNavLocation();
+    updateNavLocation(scrolling);
     applyUiLanguage();
 };
 let resourceRevision = 0;
@@ -3488,6 +3474,7 @@ const swapDoc = (data: PageResponse, remember = true, following = false): void =
             origin: boot.origin,
         },
         false,
+        following,
     );
     if (!following) activePane.element.scrollTop = 0;
     syncPane();
@@ -3694,7 +3681,6 @@ workspace.addEventListener("docs:follow-chapter", async (event) => {
         !view.composing;
     if (
         !available() ||
-        isResourcePath(path) ||
         (resourceView && (hasManifestDraft(resourceView.element) || hasSubformatDraft()))
     )
         return;
@@ -3704,7 +3690,16 @@ workspace.addEventListener("docs:follow-chapter", async (event) => {
         });
         if (!response.ok || !available()) return;
         const data = (await response.json()) as PageResponse | ResourcePage | { redirect: string };
-        if (!("boot" in data) || !data.boot.file || data.boot.path !== path || !available()) return;
+        if (!available() || "redirect" in data) return;
+        if ("path" in data) {
+            if (data.path === path)
+                activate(() => {
+                    showResource(data, true);
+                    history.replaceState(history.state, "", applicationHref(currentUrl()));
+                }, true);
+            return;
+        }
+        if (data.boot.path !== path) return;
         await saveTask;
         if (!available()) return;
         if (dirty && autosaveEl.checked && !conflictPending) await save(true);

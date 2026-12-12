@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { primaryArticle } from "./reading-surface.mjs";
 
 export async function testContinuousReading(page, mode) {
     const editor = mode === "editor";
@@ -64,9 +65,22 @@ export async function testContinuousReading(page, mode) {
     const prev = pane.locator('.reading-section[data-reading-path="/"]');
     const guide = sidebar.locator('.nav-item[data-reading-path="/guide"] > .nav-row');
     const branch = guide.locator(".nav-tree-toggle");
-    if ((await branch.getAttribute("aria-expanded")) === "true") await branch.click();
-    const activeSource = (path) =>
-        page.waitForFunction((path) => document.body.dataset.documentPath === path, path);
+    const collapse = async (toggle) => {
+        while ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
+    };
+    await collapse(branch);
+    const article = page.locator(primaryArticle);
+    const currentPage = async (path) => {
+        await page.waitForFunction((path) => document.body.dataset.documentPath === path, path);
+        const url = new URL(page.url());
+        assert.equal(mode === "standalone" ? url.hash.slice(1) : url.pathname, path);
+        if (mode !== "standalone") assert.equal(url.searchParams.get("lang"), "eng");
+    };
+    const selectedRow = async (row, kind = "page") => {
+        await row.locator(`a.cur[aria-current="${kind}"]`).waitFor();
+        assert.equal(await sidebar.locator("a.cur").count(), 1);
+        assert.equal(await sidebar.locator("a[aria-current]").count(), 1);
+    };
     const historyLength = await page.evaluate(() => history.length);
     const untouched = await pane
         .locator('.reading-section[data-reading-path="/index"]')
@@ -104,40 +118,49 @@ export async function testContinuousReading(page, mode) {
         .locator("h1")
         .filter({ hasText: /^Details$/ })
         .waitFor();
+    const paragraph = await next.locator("article p").first().elementHandle();
+    const focus = await page.evaluateHandle(() => document.activeElement);
+    await paragraph.evaluate((element) => {
+        document.addEventListener(
+            "docs:before-reading-move",
+            () => {
+                window.beforeTurn = element.getBoundingClientRect().top;
+            },
+            { capture: true, once: true },
+        );
+    });
     await pane.hover();
     await page.mouse.wheel(0, 500);
-    await guide.locator('a[data-reading-current][aria-current="location"]').waitFor();
-    assert.equal(await branch.getAttribute("aria-expanded"), "false");
     if (editor) {
         await page.waitForFunction(() => !!window.releaseReadingSource);
-        const paragraph = await next.locator("article p").first().elementHandle();
-        const focus = await page.evaluateHandle(() => document.activeElement);
-        const before = await next
-            .locator("article")
-            .evaluate((el) => el.getBoundingClientRect().top);
+        await currentPage("/guide");
+        await selectedRow(guide);
         await page.evaluate(() => {
             window.holdReadingSource = false;
             window.releaseReadingSource();
             delete window.releaseReadingSource;
         });
-        await activeSource("/guide/details");
-        const after = await pane
-            .locator(":scope > .preview-content article")
-            .evaluate((el) => el.getBoundingClientRect().top);
-        assert.ok(
-            Math.abs(after - before) < 3,
-            `Source activation moved the preview by ${after - before}px`,
-        );
+    }
+    await currentPage("/guide/details");
+    await selectedRow(guide, "location");
+    assert.equal(await branch.getAttribute("aria-expanded"), "false");
+    const shift = await paragraph.evaluate(
+        (el) => el.getBoundingClientRect().top - window.beforeTurn,
+    );
+    assert.ok(Math.abs(shift) < 3, `Page turn moved the preview by ${shift}px`);
+    assert.equal(
+        await paragraph.evaluate((el) => el.isConnected && !el.closest(".reading-section")),
+        true,
+    );
+    assert.equal(await focus.evaluate((el) => el === document.activeElement), true);
+    assert.equal(await untouched.evaluate((el) => el.isConnected), true);
+    assert.equal(await page.evaluate(() => history.length), historyLength);
+    await pane
+        .locator(":scope > :is(.pane-actions, .page-actions) .toc-current")
+        .filter({ hasText: /^Details$/ })
+        .waitFor();
+    if (editor) {
         assert.match(await page.locator("#cm .cm-content").innerText(), /Details paragraph/);
-        await pane
-            .locator(":scope > .pane-actions .toc-current")
-            .filter({ hasText: /^Details$/ })
-            .waitFor();
-        assert.equal(await untouched.evaluate((el) => el.isConnected), true);
-        assert.equal(await paragraph.evaluate((el) => !!el.closest(".preview-content")), true);
-        assert.equal(await focus.evaluate((el) => el === document.activeElement), true);
-        assert.equal(await page.evaluate(() => history.length), historyLength);
-        assert.equal(await branch.getAttribute("aria-expanded"), "false");
         const sourceTop = await page.locator("#cm .cm-scroller").evaluate((el) => el.scrollTop);
         await pane
             .locator(":scope > .preview-content article p")
@@ -149,35 +172,47 @@ export async function testContinuousReading(page, mode) {
         );
     }
     await branch.click();
-    await sidebar.locator("a[data-reading-current]").filter({ hasText: "Details" }).waitFor();
+    const detailsRow = sidebar.locator('[data-reading-path="/guide/details"] > .nav-row');
+    await selectedRow(detailsRow);
+    const detailsBranch = detailsRow.locator(".nav-tree-toggle");
+    await collapse(detailsBranch);
+    await readInPreview();
+    const exampleRow = sidebar
+        .locator(".nav-row")
+        .filter({ has: page.getByText("Example", { exact: true }) });
+    const examplePath = await exampleRow.evaluate(
+        (row) => row.closest("[data-reading-path]").dataset.readingPath,
+    );
+    const example = pane.locator(`.reading-section[data-reading-path="${examplePath}"]`);
+    await example.evaluate((section) => section.scrollIntoView({ block: "start" }));
+    await currentPage(examplePath);
+    await selectedRow(detailsRow, "location");
+    assert.equal(await detailsBranch.getAttribute("aria-expanded"), "false");
+    await collapse(branch);
+    await selectedRow(guide, "location");
     await branch.click();
-    await guide.locator("a[data-reading-current]").waitFor();
+    await selectedRow(detailsRow, "location");
+    await detailsBranch.click();
+    await selectedRow(exampleRow);
     const rootToggle = sidebar.locator("[data-nav-root-toggle]");
-    while ((await rootToggle.getAttribute("aria-expanded")) === "true") await rootToggle.click();
-    await sidebar.locator("#site-title[data-reading-current]").waitFor();
+    await collapse(rootToggle);
+    await selectedRow(sidebar.locator("#sidebar-head"), "location");
     await rootToggle.click();
-    await guide.locator("a[data-reading-current]").waitFor();
+    await selectedRow(guide, "location");
     await readInPreview();
     await prev.evaluate((el) => el.scrollIntoView({ block: "start" }));
-    await pane
-        .locator("h1")
-        .filter({ hasText: /^Home$/ })
-        .waitFor();
+    await currentPage("/");
+    await selectedRow(sidebar.locator("#sidebar-head"));
+    const guideSection = pane.locator('.reading-section[data-reading-path="/guide"]');
+    await readInPreview();
+    await guideSection.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await currentPage("/guide");
+    await selectedRow(guide);
     const ids = await pane.locator("h2[id]").evaluateAll((headings) => headings.map((h) => h.id));
     assert.equal(new Set(ids).size, ids.length);
-    if (!editor)
-        await prev.evaluate((el) => {
-            el.scrollIntoView({ block: "start" });
-            el.closest(".preview-pane, main").scrollTop += 180;
-        });
     if (editor) {
-        await activeSource("/");
-        const guideSection = pane.locator('.reading-section[data-reading-path="/guide"]');
-        await guideSection.evaluate((el) => el.scrollIntoView({ block: "start" }));
-        await activeSource("/guide");
         assert.match(await page.locator("#cm .cm-content").innerText(), /Guide paragraph/);
         assert.equal(await page.locator("#save").getAttribute("data-state"), "pending");
-        // Inspect the actual restored editor document, including text below the visual viewport.
         await page.locator("#cm .cm-content").press("Control+End");
         assert.match(await page.locator("#cm .cm-content").innerText(), /Draft kept while reading/);
     }
@@ -185,11 +220,11 @@ export async function testContinuousReading(page, mode) {
         await pane
             .locator(".reading-section")
             .evaluateAll((els) => els.map((e) => e.dataset.readingPath)),
-        ["/", "/guide/details", "/index"],
+        ["/", "/guide/details", examplePath, "/index"],
     );
 
     const divider = pane.locator(".reading-divider").first();
-    assert.equal(await pane.locator('.reading-divider[aria-hidden="true"]').count(), 3);
+    assert.equal(await pane.locator('.reading-divider[aria-hidden="true"]').count(), 4);
     assert.equal(await pane.locator(".reading-before > .reading-divider:last-child").count(), 1);
     assert.equal(await pane.locator(".reading-before > .reading-divider:first-child").count(), 0);
     assert.equal(await pane.locator(".reading-after > .reading-divider:first-child").count(), 1);
@@ -223,13 +258,13 @@ export async function testContinuousReading(page, mode) {
     assert.equal(full.rule, "1px");
     assert.ok(full.centered);
     assert.ok(full.gap >= 20);
-    const article = await (editor ? primary : prev.locator("article")).elementHandle();
-    const top = await article.evaluate((el) => el.getBoundingClientRect().top);
+    const active = await article.elementHandle();
+    const top = await active.evaluate((el) => el.getBoundingClientRect().top);
     await toggle.press("Space");
     const compactIcon = await verifyMode("compact", "Joined pages (compact)");
     assert.notEqual(compactIcon, joinedIcon);
-    assert.ok(await article.evaluate((el) => el.isConnected), "Reuse the loaded chapter");
-    assert.ok(Math.abs((await article.evaluate((el) => el.getBoundingClientRect().top)) - top) < 3);
+    assert.ok(await active.evaluate((el) => el.isConnected), "Reuse the loaded chapter");
+    assert.ok(Math.abs((await active.evaluate((el) => el.getBoundingClientRect().top)) - top) < 3);
     assert.ok((await pageGap()) < joinedGap, "Compact mode reduces the gap between articles");
     const short = await boundary();
     assert.equal(short.rule, "0px");
@@ -257,15 +292,38 @@ export async function testContinuousReading(page, mode) {
             await new Promise(requestAnimationFrame);
             await new Promise(requestAnimationFrame);
         });
-        await activeSource("/guide");
+        await currentPage("/guide");
         assert.equal(await page.locator("dialog[open]").count(), 0);
+    }
+    if (!editor) {
+        await readInPreview();
+        await next.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await currentPage("/guide/details");
     }
     await toggle.click();
     const separateIcon = await verifyMode("separate", "Single page");
     assert.equal(new Set([joinedIcon, compactIcon, separateIcon]).size, 3);
     await page.waitForFunction(() => !document.querySelector(".reading-neighbors"));
-    if (!editor)
-        await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Home");
+    await currentPage(editor ? "/guide" : "/guide/details");
+    if (!editor) {
+        await selectedRow(guide, "location");
+        assert.equal(await article.locator("h1").innerText(), "Details");
+        assert.equal(await page.evaluate(() => history.length), historyLength);
+        // A page-relative command starts from the actual child represented by the closed row.
+        await article.locator("p").first().click();
+        await page.keyboard.down("Space");
+        await page.keyboard.press("ArrowLeft");
+        await page.keyboard.up("Space");
+        await currentPage("/guide");
+        await page.goBack();
+        await currentPage("/guide/details");
+        await page.reload();
+        await currentPage("/guide/details");
+        await article
+            .locator("h1")
+            .filter({ hasText: /^Details$/ })
+            .waitFor();
+    }
     if (editor) {
         await page.locator("#cm .cm-content").press("Control+End");
         assert.match(await page.locator("#cm .cm-content").innerText(), /Draft kept while reading/);

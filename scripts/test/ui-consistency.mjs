@@ -52,8 +52,16 @@ window.testUiConsistency = async () => {
         document.body.append(tree);
         const rootToggle = document.querySelector("[data-nav-root-toggle]");
         const rootHidden = rootToggle.hidden;
+        const sidebarPage = document.querySelector("#sidebar a.cur");
         try {
-            focusNavTree(tree);
+            assert(
+                focusNavTree(tree) === tree.querySelector("a.cur"),
+                "The tree finds its own selected page",
+            );
+            assert(
+                document.querySelector("#sidebar a.cur") === sidebarPage,
+                "Updating a separate tree preserves the sidebar selection",
+            );
             assert(
                 rootToggle.hidden === rootHidden,
                 "A separate tree leaves the root control alone",

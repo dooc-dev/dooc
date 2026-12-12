@@ -837,7 +837,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
     const isLinkedEntry = (entry: NavigationEntry): boolean =>
         !!entry.included || !!(entry.url && ["link", "redirect"].includes(pageUrlKind(entry.url)));
     const readingAttributes = (path: string, entry: NavigationEntry): string =>
-        `data-reading-path="${escapeHtml(path)}"${entry.url && ["link", "redirect"].includes(pageUrlKind(entry.url)) ? " data-reading-link" : ""}`;
+        `data-reading-path="${escapeHtml(path)}"${entry.origin ? ` data-document-manifest="${escapeHtml(entry.origin)}"` : ""}${entry.url && ["link", "redirect"].includes(pageUrlKind(entry.url)) ? " data-reading-link" : ""}`;
     const docLinks = (site: NavigationSite, html: string): string =>
         html.replace(/href="\/([a-z0-9][a-z0-9-]*)(?=["?#])/g, (whole, id: string) => {
             const entry = site.entries.find((entry) => entry.id === id);
@@ -1906,12 +1906,8 @@ body[data-empty-editor] main[aria-busy="true"] .preview-content:empty::after {
   content: ""; width: clamp(14px, 4%, 32px); border-top: 2px solid currentColor; }
 @media (forced-colors: active) { .reading-placeholder { border-color: GrayText; } .reading-divider { color: CanvasText; border-color: CanvasText; } }
 main[data-continuous], .preview-pane[data-continuous] { padding-bottom: 24px; }
-#sidebar a[data-reading-current] { box-shadow: inset 2px 0 var(--c-accent); color: var(--c-accent); }
-.nav-doc-row:has(> a[data-reading-current]) > .nav-doc-icon,
-#sidebar-head:has(#site-title[data-reading-current]) #site-icon-slot { color: var(--c-accent); }
-body.sidebar-closed #sidebar-head:has(#site-title[data-reading-current]) #site-icon-slot {
-  box-shadow: -3px 0 var(--c-accent); }
-[data-continuous][data-reading-neighbor] > :is(.page-actions, .pane-actions) > .page-controls { visibility: hidden; }
+#sidebar-head:has(#site-title.cur) #site-icon-slot { color: var(--c-accent); }
+body.sidebar-closed #sidebar-head:has(#site-title.cur) #site-icon-slot { box-shadow: -3px 0 var(--c-accent); }
 body[data-client-loading] .pbtn { visibility: hidden; }
 body[data-empty-editor] .pbtn:disabled { opacity: .45; cursor: default; }
 #client-loading { color: var(--c-fg-muted); font: 13px/1.5 var(--font-sans); }
@@ -4256,7 +4252,7 @@ ${fontCss(Boolean(opts.publish))}${CSS}${mode === "edit" ? EDIT_CSS : ""}`;
 <div id="preview-panes"${opts.currentRes !== undefined ? " hidden" : ""}><section class="preview-pane active" aria-label="Active pane" data-i18n-aria-label="Active pane"><div class="pane-actions"></div><div class="preview-content">${opts.main}</div></section></div></main>`
                 : mode === "edit" && opts.currentRes !== undefined
                   ? `<main class="resources-pane">${opts.main}</main>`
-                  : `<main tabindex="-1" data-reading-path="${currentDocument ? escapeHtml(docPath(site.entries, currentDocument.id)) : ""}"><div class="page-actions"></div>${opts.main}</main>`;
+                  : `<main tabindex="-1"${pageTitle("preview", "", site) ? "" : " data-use-page-title"}><div class="page-actions"></div>${opts.main}</main>`;
         const graphScript = output?.graph
             ? `<script type="module" src="${escapeHtml(output.graph)}"></script>`
             : opts.publish
@@ -4271,7 +4267,7 @@ ${script(`var __name = (f) => f;
 ${selectionSearch ? "if (!document.documentElement.dataset.theme) " : ""}(${initializeThemes.toString()})(${JSON.stringify(site.themes)});
 (${mountFigureFrames.toString()})(document);`)}
 ${stylesheet}</head>
-<body${opts.client === "loading" ? " data-client-loading" : emptyEditor ? " data-empty-editor" : ""}${!opts.publish && mode === "preview" ? " data-viewer-read-only" : ""}${opts.publish ? "" : ` data-viewer-scope="${viewerProject}" data-viewer-records="${escapeHtml((site.subformats ?? []).map(({ ext }) => ext).join(","))}"`}${site.previews?.viewers === "minimum" ? " data-minimum" : ""}${mode === "edit" ? ` data-draft-project="${escapeHtml(root)}"` : ""} data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : "/")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}"${emptyEditor ? "" : ' href="/"'}${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" && !emptyEditor ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a>${rootEdit}<button class="nav-tree-toggle" type="button"${emptyEditor ? " disabled" : ""} data-nav-root-toggle aria-controls="nav-docs" aria-expanded="true" aria-label="Toggle ${siteTitle}">${DISCLOSURE_ICON}</button><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div>${editorButtons}<div id="nav-status" role="status" aria-live="polite"></div></div></nav>${languageMenu}${main}${opts.aside ?? ""}
+<body${opts.client === "loading" ? " data-client-loading" : emptyEditor ? " data-empty-editor" : ""}${!opts.publish && mode === "preview" ? " data-viewer-read-only" : ""}${opts.publish ? "" : ` data-viewer-scope="${viewerProject}" data-viewer-records="${escapeHtml((site.subformats ?? []).map(({ ext }) => ext).join(","))}"`}${site.previews?.viewers === "minimum" ? " data-minimum" : ""}${mode === "edit" ? ` data-draft-project="${escapeHtml(root)}"` : ""} data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : mode === "edit" ? "/" : "")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}"${emptyEditor ? "" : ' href="/"'}${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" && !emptyEditor ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a>${rootEdit}<button class="nav-tree-toggle" type="button"${emptyEditor ? " disabled" : ""} data-nav-root-toggle aria-controls="nav-docs" aria-expanded="true" aria-label="Toggle ${siteTitle}">${DISCLOSURE_ICON}</button><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div>${editorButtons}<div id="nav-status" role="status" aria-live="polite"></div></div></nav>${languageMenu}${main}${opts.aside ?? ""}
 `;
         const sidebarScripts = `(${mountSidebarTooltips.toString()})();
 (${mountCollapsedSidebarNavigation.toString()})();`;
@@ -4416,8 +4412,8 @@ ${
   };
   const refresh = async () => {
     if (window.__docsRefreshNav) return window.__docsRefreshNav();
-    const cur = document.querySelector("#nav-groups .nav-row a.cur");
-    const id = (cur && cur.closest(".nav-item").dataset.docId) || "";
+    const cur = focusPage(document.getElementById("nav-groups"));
+    const id = (cur && cur.closest(".nav-item")?.dataset.docId) || "";
     const currentLocation = globalThis.__doocAppNavigation?.page ?? location;
     const pathname = currentLocation.pathname.slice((globalThis.__doocClientBase ?? "").length) || "/";
     const rp = pathname.startsWith("/_library") ? pathname.slice(1) : ["/_manifest", "/_git", "/_extensions", "/_llm", "/_subformats", "/_format"].includes(pathname) ? pathname.slice(1) : pathname.startsWith("/_files") ? pathname.slice(8).replace(/^\\/|\\/$/g, "") : null;
@@ -5009,7 +5005,8 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
     if (request !== navigation) return;
     document.dispatchEvent(new Event("docs:before-page-shown"));
     main.removeAttribute("aria-busy");
-    main.dataset.readingPath = "/" + route;
+    document.body.dataset.documentPath = "/" + route;
+    document.body.dataset.documentManifest = document.querySelector('#sidebar [data-reading-path="' + CSS.escape("/" + route) + '"]')?.dataset.documentManifest ?? "";
     main.innerHTML = page.innerHTML;
     loading?.finish(true);
     if (actions) main.prepend(actions);

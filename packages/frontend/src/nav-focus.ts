@@ -1,102 +1,108 @@
-/** Reflect explicit navigation or the reading position within the user's open branches. */
+/** Project the current page onto the visible document tree. Only explicit navigation reveals ancestors. */
 export const focusNavTree = (
     root: HTMLElement | null,
-    target?: string | HTMLAnchorElement,
-    reading = false,
-): void => {
-    if (!root) return;
-    const selected = typeof target === "object" ? target : undefined;
-    let href = typeof target === "string" ? target : selected?.href;
-    if (href !== undefined) {
-        if (reading) root.dataset.readingHref = href;
-        else delete root.dataset.readingHref;
+    target?: string | HTMLAnchorElement | null,
+    scrolling = false,
+): HTMLAnchorElement | null => {
+    if (!root) return null;
+    const sidebar = root.closest("#sidebar");
+    const title = sidebar?.querySelector<HTMLAnchorElement>("#site-title") ?? null;
+    const marked = [
+        ...root.querySelectorAll<HTMLAnchorElement>(".nav-row > a:is(.cur, [aria-current])"),
+    ];
+    if (title?.matches(".cur, [aria-current]")) marked.push(title);
+    const documentList = root.querySelector<HTMLElement>("#nav-docs");
+    const linkForPath = (path?: string) => {
+        if (!path) return null;
+        if (path === documentList?.dataset.readingPath) return title;
+        return (
+            documentList?.querySelector<HTMLAnchorElement>(
+                `[data-reading-path="${CSS.escape(path)}"] > .nav-row > a`,
+            ) ?? null
+        );
+    };
+    let selected: HTMLAnchorElement | null;
+    if (typeof target === "string") {
+        const url = new URL(target, location.href);
+        const base = globalThis.__doocClientBase;
+        const path = url.hash.startsWith("#/")
+            ? url.hash.slice(1).split(/[?#]/)[0]
+            : base && url.pathname.startsWith(`${base}/`)
+              ? url.pathname.slice(base.length)
+              : url.pathname;
+        selected =
+            (url.origin === location.origin ? linkForPath(path) : null) ??
+            [title, ...root.querySelectorAll<HTMLAnchorElement>(".nav-row > a[href]")].find(
+                (link) =>
+                    link &&
+                    link.origin === url.origin &&
+                    link.pathname === url.pathname &&
+                    (!url.hash.startsWith("#/") || link.hash.split("#")[1]?.split("?")[0] === path),
+            ) ??
+            null;
+    } else if (target !== undefined) selected = target;
+    else {
+        selected = marked.find((link) => link.classList.contains("cur")) ?? null;
+        if (!selected || selected.getAttribute("aria-current") === "location")
+            selected = linkForPath(document.body.dataset.documentPath) ?? selected;
     }
-    const following = root.dataset.readingHref;
-    href ??= following;
-    if (selected) {
-        for (const link of document.querySelectorAll(
-            "#site-title.cur, #nav-groups .nav-row > a.cur",
-        )) {
-            if (link === selected) continue;
-            link.classList.remove("cur");
-            link.removeAttribute("aria-current");
-        }
-        selected.classList.add("cur");
-        selected.setAttribute("aria-current", "page");
-    } else if (href !== undefined) {
-        const target = new URL(href, location.href);
-        for (const link of document.querySelectorAll<HTMLAnchorElement>(
-            "#site-title, #nav-groups .nav-row > a[href]",
-        )) {
-            const url = new URL(link.href, location.href);
-            const current =
-                url.origin === target.origin &&
-                url.pathname === target.pathname &&
-                (!target.hash.startsWith("#/") ||
-                    url.hash.split("#")[1]?.split("?")[0] ===
-                        target.hash.split("#")[1]?.split("?")[0]);
-            link.classList.toggle("cur", current);
-            if (current) link.setAttribute("aria-current", "page");
-            else link.removeAttribute("aria-current");
-            if (current && !following)
-                for (
-                    let item = link.closest(".nav-item")?.parentElement?.closest(".nav-item");
-                    item;
-                    item = item.parentElement?.closest(".nav-item")
-                )
-                    item.classList.add("open");
-        }
-    }
-    const current = root.querySelector(".nav-row > a.cur")?.closest<HTMLElement>("[data-doc-id]");
+    const current = selected?.closest<HTMLElement>(".nav-item[data-doc-id]");
     const path: HTMLElement[] = [];
     for (
         let item = current;
         item;
-        item = item.parentElement?.closest<HTMLElement>("[data-doc-id]")
-    ) {
+        item = item.parentElement?.closest<HTMLElement>(".nav-item[data-doc-id]")
+    )
         path.unshift(item);
+
+    for (const ancestor of path.slice(0, -1)) {
+        // A disclosure without a page link has to reveal its selected descendant.
+        if (
+            typeof target === "string" ||
+            (!scrolling && !ancestor.querySelector(":scope > .nav-row > a"))
+        )
+            ancestor.classList.add("open");
     }
-    const documentList = root.querySelector<HTMLElement>("#nav-docs");
-    let visible = current;
-    if (following) {
-        visible = documentList?.hidden
-            ? undefined
-            : (path.find((item) => !item.classList.contains("open")) ?? current);
-    }
+    const visible = path.find((item) => !item.classList.contains("open")) ?? current;
     const row = visible?.querySelector<HTMLElement>(":scope > .nav-row");
-    const marker = following
-        ? (row?.querySelector("a") ?? document.getElementById("site-title"))
-        : null;
-    const previous = document.querySelector("#sidebar [data-reading-current]");
-    if (previous !== marker) {
-        previous?.removeAttribute("data-reading-current");
-        if (previous?.getAttribute("aria-current") === "location")
-            previous.removeAttribute("aria-current");
-        marker?.setAttribute("data-reading-current", "");
+    const marker =
+        current && documentList?.hidden
+            ? title
+            : (row?.querySelector<HTMLAnchorElement>("a") ?? selected);
+    for (const link of marked) {
+        if (link === marker) continue;
+        link.classList.remove("cur");
+        link.removeAttribute("aria-current");
     }
-    if (marker && !marker.classList.contains("cur"))
-        marker.setAttribute("aria-current", "location");
-    const id = visible?.dataset.docId ?? "";
+    if (marker) {
+        marker.classList.add("cur");
+        marker.setAttribute("aria-current", marker === selected ? "page" : "location");
+    }
+    const id = marker?.closest<HTMLElement>(".nav-item")?.dataset.docId ?? "";
     const focusChanged = root.dataset.focusedDoc !== id;
     if (focusChanged) {
         root.dataset.focusedDoc = id;
-        row?.scrollIntoView({
-            block: "nearest",
-            behavior:
-                reading && !matchMedia("(prefers-reduced-motion: reduce)").matches
-                    ? "smooth"
-                    : "instant",
-        });
+        if (marker !== title)
+            row?.scrollIntoView({
+                block: "nearest",
+                behavior:
+                    scrolling && !matchMedia("(prefers-reduced-motion: reduce)").matches
+                        ? "smooth"
+                        : "instant",
+            });
     }
-    // Scroll tracking only changes the selection. Disclosures and resize update tree geometry.
-    if (reading) return;
+    if (scrolling && !focusChanged) return selected;
     // Keep the same ancestry while the sidebar moves between its preferred width and the icon rail.
     const width =
         Number.parseFloat(getComputedStyle(root).getPropertyValue("--sidebar-width")) ||
         root.clientWidth;
-    if (!width) return;
-    const indent = 48 + Math.max(0, path.length - 2) * 29;
-    const ancestors = new Set(path.length > 2 && width < indent + 150 ? path.slice(0, -1) : []);
+    if (!width) return selected;
+    const displayed = visible && marker !== title ? path.slice(0, path.indexOf(visible) + 1) : [];
+    const indent = 48 + Math.max(0, displayed.length - 2) * 29;
+    const ancestors = new Set(
+        displayed.length > 2 && width < indent + 150 ? displayed.slice(0, -1) : [],
+    );
+    if (scrolling && !ancestors.size && !root.querySelector(".nav-ancestor")) return selected;
     const items = [...root.querySelectorAll<HTMLElement>(".nav-item[data-doc-id]")];
     for (const item of items) {
         item.classList.toggle("nav-ancestor", ancestors.has(item));
@@ -105,7 +111,7 @@ export const focusNavTree = (
         const level = Number(item.parentElement?.style.getPropertyValue("--nav-depth") || 1);
         list.style.setProperty("--nav-depth", String(ancestors.has(item) ? 2 : level + 1));
     }
-    if (!following && focusChanged) for (const item of ancestors) item.classList.add("open");
+    if (scrolling) return selected;
     const preview = root.querySelector(".nav-drop-preview");
     for (const item of items) {
         const list = item.querySelector<HTMLElement>(":scope > .nav-list");
@@ -113,7 +119,7 @@ export const focusNavTree = (
             list.inert = !item.classList.contains("open") && !(preview && list.contains(preview));
     }
     const rootToggle = documentList
-        ? document.querySelector<HTMLElement>("[data-nav-root-toggle]")
+        ? sidebar?.querySelector<HTMLElement>("[data-nav-root-toggle]")
         : null;
     if (rootToggle) rootToggle.hidden = !documentList?.querySelector(".nav-item[data-doc-id]");
     for (const button of [
@@ -140,9 +146,8 @@ export const focusNavTree = (
             .__docsTranslate;
         button.title = translate?.(action) ?? action;
         const label =
-            item?.querySelector(":scope > .nav-row > a")?.textContent ??
-            document.getElementById("site-title")?.textContent ??
-            "";
+            item?.querySelector(":scope > .nav-row > a")?.textContent ?? title?.textContent ?? "";
         button.setAttribute("aria-label", `${button.title}: ${label.trim()}`);
     }
+    return selected;
 };

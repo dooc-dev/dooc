@@ -99,7 +99,11 @@ export const mountPageJump = (select: typeof focusNavTree): void => {
             return;
         event.preventDefault();
         jumped = true;
-        const selected = current();
+        const marker = current();
+        const selected =
+            marker?.getAttribute("aria-current") === "location"
+                ? select(document.getElementById("nav-groups"))
+                : marker;
         const item = selected?.closest<HTMLElement>(".nav-item[data-doc-id]");
         const link = (item: Element | null | undefined) =>
             item?.querySelector<HTMLAnchorElement>(":scope > .nav-row > a[href]");

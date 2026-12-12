@@ -19,11 +19,19 @@ export const updateReaderPage = (next: Document): boolean => {
     const nextMain = next.querySelector("main");
     if (!main || !nextMain) return false;
     document.dispatchEvent(new Event("docs:before-page-shown"));
-    main.dataset.readingPath = nextMain.dataset.readingPath ?? "";
     const owner = window as unknown as {
         __docsHmr?: Partial<HmrBridge>;
         __docsNavRestore?: () => void;
     };
+    for (const name of [
+        "documentManifest",
+        "documentPath",
+        "contentLanguage",
+        "viewerRecords",
+        "viewerScope",
+    ])
+        document.body.dataset[name] = next.body.dataset[name] ?? "";
+    main.toggleAttribute("data-use-page-title", nextMain.hasAttribute("data-use-page-title"));
     document.title = next.title;
     document.documentElement.style.setProperty(
         "--project-accent",
@@ -53,14 +61,6 @@ export const updateReaderPage = (next: Document): boolean => {
         updateNav(nav, nextNav.innerHTML);
         owner.__docsNavRestore?.();
     }
-    for (const name of [
-        "documentManifest",
-        "documentPath",
-        "contentLanguage",
-        "viewerRecords",
-        "viewerScope",
-    ])
-        document.body.dataset[name] = next.body.dataset[name] ?? "";
     document.dispatchEvent(new Event("dooc:document-changed"));
     document.dispatchEvent(new Event("docs:page-shown"));
     return true;

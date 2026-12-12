@@ -506,7 +506,11 @@ document:
         title: Guide
         url: guide.md
         children:
-          - document: { title: Details, url: details.md }
+          - document:
+              title: Details
+              url: details.md
+              children:
+                - document: { title: Example, url: example.html }
     - document: { title: Index, url: index.md }
 `,
         );
@@ -515,6 +519,10 @@ document:
                 join(project, `${name.toLowerCase()}.md`),
                 `# ${name}\n\n${(`${name} paragraph.\n\n`).repeat(35)}\n## Shared heading\n`,
             );
+        writeFileSync(
+            join(project, "example.html"),
+            "<html><body><h1>Example</h1><p>A linked file page.</p></body></html>",
+        );
         mkdirSync(join(project, "locales/jpn"), { recursive: true });
         for (const name of ["guide", "details"])
             writeFileSync(
