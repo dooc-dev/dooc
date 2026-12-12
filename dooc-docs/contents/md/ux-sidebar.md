@@ -2,7 +2,7 @@ The sidebar chooses what to open and which workspace tools to use. The document 
 
 The controls above **Version** change the preview theme, reader font and available page language. In a split editor, select a pane first to change its preview settings.
 
-Turn on **Continuous reading** above the editor’s **Dev** card or below **Version** in the reader. Scroll up or down to read adjacent pages in document-tree order, including pages inside collapsed branches. The editor keeps your source and draft open while you read. Select a page in the sidebar to edit it. The reading mode is remembered in this browser.
+The icon beside **Aa** cycles through **Joined pages**, **Joined pages (compact)** and **Single page**. Joined pages is the default. Scroll through pages in document-tree order, including pages inside collapsed branches. Compact mode reduces the gap and marks each page boundary with a short inward stroke at either edge of the text. While the text loads, a placeholder card appears below the chapter title. The text replaces the card when ready. The browser remembers your choice. In the editor, scrolling preserves your draft. Select a page in the sidebar to edit it.
 
 Selecting a page highlights it immediately while its content loads. You can open or close branches and select another page during loading; the last selection wins. Reader navigation preserves the sidebar and its open branches. Branches and the sidebar expand and collapse smoothly, with movement disabled when reduced motion is requested.
 

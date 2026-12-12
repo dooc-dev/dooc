@@ -53,7 +53,8 @@ export async function testRootContents(page, root, start, open) {
     );
     const url = await start("editor", "node", dir);
     await open(page, url);
-    const contents = page.locator('main:visible [data-library="toc"]:visible').last();
+    const selectedToc = 'main [data-library="toc"]:not(.reading-neighbors *)';
+    const contents = page.locator(`${selectedToc}:visible`).last();
     await contents.getByRole("link", { name: "Linux" }).waitFor();
     assert.equal(await contents.locator("ul ul a").count(), 1);
     const footer = page.locator("#nav-tools");
@@ -68,10 +69,12 @@ export async function testRootContents(page, root, start, open) {
     await pencil.click();
     await dialog.getByRole("checkbox").uncheck();
     await save();
-    await page.waitForFunction(() =>
-        [...document.querySelectorAll("main [data-library=toc]")].some(
-            (el) => el.checkVisibility() && el.querySelectorAll("a").length === 1,
-        ),
+    await page.waitForFunction(
+        (selector) =>
+            [...document.querySelectorAll(selector)].some(
+                (el) => el.checkVisibility() && el.querySelectorAll("a").length === 1,
+            ),
+        selectedToc,
     );
     await contents.getByRole("link", { name: "Guide" }).click();
     await contents.getByRole("link", { name: "Setup" }).waitFor();
@@ -83,7 +86,7 @@ export async function testRootContents(page, root, start, open) {
     await page.waitForFunction(
         () => location.pathname.endsWith("/") && !!document.querySelector("#cm .cm-content"),
     );
-    assert.equal(await page.locator("main:visible [data-library=toc]:visible").count(), 0);
+    assert.equal(await contents.count(), 0);
     const editor = page.locator("#cm .cm-content");
     await editor.fill("# Welcome");
     await page.locator("#save").click();

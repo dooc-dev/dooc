@@ -6,6 +6,7 @@ import { unzipSync } from "fflate";
 import { parse } from "yaml";
 import { compileSite } from "../../dist/engine/compiler/compile.js";
 import { buildBundle } from "../../dist/server/build.js";
+import { primaryArticle } from "./reading-surface.mjs";
 
 export async function testDocumentDownload(page, root, start, open, publication) {
     const project = join(root, `download-${publication}`);
@@ -66,7 +67,10 @@ document:
     const button = (name) => dialog.getByRole("button", { name, exact: true });
     const select = async (names) => {
         if (!(await dialog.isVisible()))
-            await page.getByRole("button", { name: "Download page" }).click();
+            await page
+                .getByRole("button", { name: "Download page" })
+                .and(page.locator(":not(.reading-neighbors *)"))
+                .click();
         await toggle("Select all").check();
         await toggle("Select all").uncheck();
         for (const name of names) await toggle(name).check();
@@ -238,11 +242,12 @@ document:
     writeFileSync(file, html);
     const reader = await page.context().newPage();
     await reader.goto(pathToFileURL(file).href);
+    const article = reader.locator(primaryArticle);
     assert.equal(await reader.title(), "Table of contents");
-    assert.deepEqual(
-        await reader.locator("article:visible [data-library=toc] a").allTextContents(),
-        ["Guide", "Notes"],
-    );
+    assert.deepEqual(await article.locator("[data-library=toc] a").allTextContents(), [
+        "Guide",
+        "Notes",
+    ]);
     const nav = reader.locator("#sidebar");
     assert.ok(await nav.isVisible());
     assert.equal(await nav.locator("#site-title").innerText(), "Table of contents");
@@ -256,9 +261,7 @@ document:
     await reader.locator("#sidebar-toggle").press("Enter");
     await reader.locator('#sidebar-toggle[aria-expanded="true"]').waitFor();
     await nav.getByRole("link", { name: "Notes", exact: true }).click();
-    const note = reader
-        .locator("main article:visible")
-        .getByText("Other selected section.", { exact: true });
+    const note = article.getByText("Other selected section.", { exact: true });
     await note.waitFor();
     assert.equal(await nav.locator('[aria-current="page"]').innerText(), "Notes");
     await reader.goBack();
@@ -268,19 +271,16 @@ document:
     await note.waitFor();
     await reader.getByRole("button", { name: "Close search" }).click();
     await reader.goBack();
-    await reader
-        .locator("article:visible")
-        .getByRole("link", { name: "Guide", exact: true })
-        .click();
+    await article.getByRole("link", { name: "Guide", exact: true }).click();
     const [attachment] = await Promise.all([
         reader.waitForEvent("download"),
-        reader.getByRole("link", { name: "attachment" }).click(),
+        article.getByRole("link", { name: "attachment" }).click(),
     ]);
     assert.equal(readFileSync(await attachment.path(), "utf8"), "Attachment contents\r\n");
-    await reader.getByRole("link", { name: "Definition" }).click();
+    await article.getByRole("link", { name: "Definition" }).click();
     await reader.locator("main article #word").waitFor();
     assert.equal(await nav.locator('[aria-current="page"]').innerText(), "Glossary");
-    const embedded = reader.locator("article:visible iframe[data-doc-figure-frame]");
+    const embedded = article.locator("iframe[data-doc-figure-frame]");
     await embedded.contentFrame().locator("img").waitFor();
     assert.ok(
         await embedded
@@ -293,19 +293,13 @@ document:
                     img.naturalWidth > 0,
             ),
     );
-    await reader
-        .locator("article:visible")
-        .getByRole("link", { name: "Examples", exact: true })
-        .click();
+    await article.getByRole("link", { name: "Examples", exact: true }).click();
     await reader.locator("main article #examples").waitFor();
-    await reader.getByRole("link", { name: "Widget", exact: true }).first().click();
-    await reader
-        .locator("article:visible .term-definition")
-        .getByText("A portable example")
-        .waitFor();
+    await article.getByRole("link", { name: "Widget", exact: true }).first().click();
+    await article.locator(".term-definition").getByText("A portable example").waitFor();
     await reader.goBack();
     await reader.goBack();
-    await reader.getByRole("link", { name: "Back to guide" }).click();
+    await article.getByRole("link", { name: "Back to guide" }).click();
     await reader.waitForFunction(() => document.title === "Guide");
     await reader.close();
     await select(["Guide"]);

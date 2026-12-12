@@ -24,6 +24,10 @@ main:not(.editor-workspace):has(> .link-graph-page:not([hidden])),
 .link-graph-page:not([hidden]), .link-graph-page > .fig { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .link-graph-page > .fig { margin: 0; }
 .link-graph-page > .fig > .link-graph-view { flex: 1; height: 0; }
+main[data-continuous]:has(> .link-graph-page:not([hidden])),
+#preview-panes .preview-pane[data-continuous]:has(.preview-content:not([hidden]) > .link-graph-page) { display: block; }
+main[data-continuous] > .link-graph-page, .preview-pane[data-continuous] > .preview-content:has(> .link-graph-page) { height: 100%; }
+.reading-section .link-graph-page { height: min(65dvh, 640px); }
 body.edit:not([data-editor-page="edit"]):has(#preview-panes:not(.split) .preview-content:not([hidden]) > .link-graph-page)
     #panel:not(:has(> .link-graph-details)) { display: none; }
 .lg-edge { fill: none; stroke: color-mix(in srgb, var(--doc-fg-3) 54%, transparent); stroke-width: 1.15; }

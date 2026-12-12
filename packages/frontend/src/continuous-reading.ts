@@ -1,27 +1,39 @@
 import type { workspaceFetch } from "../../workspace/src/connection.js";
 import type { focusNavTree } from "./nav-focus.js";
 
+type ReadingMode = "joined" | "compact" | "separate";
+
 /** Embedded in both workspace pages and published readers. */
 export function mountContinuousReading(
     request: typeof workspaceFetch,
     published: boolean,
     focusPage: typeof focusNavTree,
+    layouts: Record<ReadingMode, { label: string; icon: string }>,
 ): void {
     const toggle = document.querySelector<HTMLButtonElement>("#continuous-reading");
     const tree = document.getElementById("nav-docs");
     if (!toggle || !tree) return;
     const editor = document.body.classList.contains("edit");
     const preference = "docs:continuous-reading";
-    let enabled = false;
+    const nextMode: Record<ReadingMode, ReadingMode> = {
+        joined: "compact",
+        compact: "separate",
+        separate: "joined",
+    };
+    let mode: ReadingMode = "joined";
     let resume: { path: string; offset: number } | undefined;
     try {
-        enabled = localStorage.getItem(preference) === "1";
+        const saved = localStorage.getItem(preference);
+        if (saved === "0" || saved === "separate") mode = "separate";
+        else if (saved === "compact") mode = "compact";
     } catch {}
     let stream:
         | {
               primary: HTMLElement;
               key: string;
-              visible: () => { link: HTMLAnchorElement; path: string; offset: number } | undefined;
+              visible: () =>
+                  | { link: HTMLAnchorElement; path: string; anchor: Element; offset: number }
+                  | undefined;
               close: () => void;
           }
         | undefined;
@@ -44,11 +56,11 @@ export function mountContinuousReading(
         // The reader finishes its normal navigation before restoring the position in this chapter.
         const primaryTop = () =>
             (primary?.querySelector("article") ?? primary)?.getBoundingClientRect().top ?? 0;
-        if (!enabled && resume && scroller && path === resume.path) {
+        if (mode === "separate" && resume && scroller && path === resume.path) {
             scroller.scrollTop += primaryTop() - resume.offset;
             resume = undefined;
         }
-        if (!enabled || !scroller?.clientHeight || !primary || !path) {
+        if (mode === "separate" || !scroller?.clientHeight || !primary || !path) {
             stop();
             return;
         }
@@ -76,7 +88,7 @@ export function mountContinuousReading(
         });
         const selected = entries.findIndex((entry) => entry.path === path);
         const current = entries[selected];
-        if (!current || entries.length < 2) {
+        if (!current || current.linkOnly || entries.length < 2) {
             stop();
             return;
         }
@@ -88,7 +100,16 @@ export function mountContinuousReading(
             language,
             entries.map((entry) => [entry.path, entry.linkOnly, entry.link.href, entry.title]),
         ]);
-        if (stream?.primary === primary && stream.key === key) return;
+        if (stream?.primary === primary && stream.key === key) {
+            if (scroller.dataset.continuous !== mode) {
+                const anchor =
+                    stream.visible()?.anchor ?? primary.querySelector("article") ?? primary;
+                const top = anchor.getBoundingClientRect().top;
+                scroller.dataset.continuous = mode;
+                scroller.scrollTop += anchor.getBoundingClientRect().top - top;
+            }
+            return;
+        }
         stop();
 
         const controller = new AbortController();
@@ -99,6 +120,7 @@ export function mountContinuousReading(
             scroller.getBoundingClientRect().top + Math.min(scroller.clientHeight / 3, 120);
         before.className = after.className = "reading-neighbors";
         before.classList.add("reading-before");
+        after.classList.add("reading-after");
         const sections = new Map<HTMLElement, (typeof entries)[number]>();
         const templates = new Map(
             [...document.querySelectorAll<HTMLTemplateElement>("template[data-route]")].map(
@@ -207,16 +229,30 @@ export function mountContinuousReading(
                 section.append(retry);
             }
         };
+        const visibleSections = new Set<HTMLElement>();
+        let loading = false;
+        const loadVisible = async () => {
+            if (loading) return;
+            loading = true;
+            for (const section of visibleSections) {
+                if (signal.aborted) break;
+                visibleSections.delete(section);
+                observer.unobserve(section);
+                await load(section);
+                await new Promise(requestAnimationFrame);
+            }
+            loading = false;
+        };
         const observer = new IntersectionObserver(
             (changes) => {
                 for (const change of changes) {
-                    if (!change.isIntersecting || signal.aborted) continue;
                     const section = change.target as HTMLElement;
-                    observer.unobserve(section);
-                    void load(section);
+                    if (change.isIntersecting) visibleSections.add(section);
+                    else visibleSections.delete(section);
                 }
+                void loadVisible();
             },
-            { root: scroller, rootMargin: "65% 0px" },
+            { root: scroller },
         );
         entries.forEach((entry, index) => {
             if (index === selected) return;
@@ -233,14 +269,22 @@ export function mountContinuousReading(
             title.append(link);
             section.append(title);
             sections.set(section, entry);
-            (index < selected ? before : after).append(section);
+            const divider = document.createElement("div");
+            divider.className = "reading-divider";
+            divider.setAttribute("aria-hidden", "true");
+            if (index < selected) before.append(section, divider);
+            else after.append(divider, section);
             const template = templates.get(entry.path);
             if (entry.linkOnly || (published && (!template || template.dataset.redirect))) return;
             section.setAttribute("aria-busy", "true");
+            const placeholder = document.createElement("div");
+            placeholder.className = "reading-placeholder";
+            placeholder.setAttribute("aria-hidden", "true");
+            section.append(placeholder);
             observer.observe(section);
         });
         const previousTop = primaryTop();
-        scroller.dataset.continuous = "";
+        scroller.dataset.continuous = mode;
         primary.before(before);
         primary.after(after);
         const offset = primaryTop() - previousTop;
@@ -251,13 +295,15 @@ export function mountContinuousReading(
             const point = document.elementFromPoint(rect.left + rect.width / 2, readingLine());
             const section = point?.closest<HTMLElement>(".reading-section");
             const entry = section && sections.get(section);
-            if (section && entry)
+            if (section && entry) {
+                const anchor = section.querySelector("article") ?? section;
                 return {
                     link: entry.link,
                     path: entry.path,
-                    offset: (section.querySelector("article") ?? section).getBoundingClientRect()
-                        .top,
+                    anchor,
+                    offset: anchor.getBoundingClientRect().top,
                 };
+            }
         };
         let marked: HTMLAnchorElement | undefined;
         const mark = () => {
@@ -326,14 +372,25 @@ export function mountContinuousReading(
             refresh();
         });
     };
-    toggle.setAttribute("aria-pressed", String(enabled));
+    const syncButton = () => {
+        const { label, icon } = layouts[mode];
+        toggle.dataset.readingMode = mode;
+        toggle.innerHTML = icon;
+        toggle.dataset.i18nTitle = toggle.dataset.i18nAriaLabel = label;
+        toggle.title =
+            (window as Window & { __docsTranslate?: (key: string) => string }).__docsTranslate?.(
+                label,
+            ) ?? label;
+        toggle.setAttribute("aria-label", toggle.title);
+    };
+    syncButton();
     toggle.addEventListener("click", () => {
-        const destination = !editor && enabled ? stream?.visible() : undefined;
+        mode = nextMode[mode];
+        const destination = !editor && mode === "separate" ? stream?.visible() : undefined;
         resume = destination;
-        enabled = !enabled;
-        toggle.setAttribute("aria-pressed", String(enabled));
+        syncButton();
         try {
-            localStorage.setItem(preference, enabled ? "1" : "0");
+            localStorage.setItem(preference, mode);
         } catch {}
         refresh();
         destination?.link.click();
@@ -348,7 +405,7 @@ export function mountContinuousReading(
         characterData: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ["data-reading-path", "data-reading-link"],
+        attributeFilter: ["data-reading-path", "data-reading-link", "href"],
     });
     document.addEventListener("change", (event) => {
         const select = event.target;

@@ -85,6 +85,10 @@ export async function testSplitBuild(page, root) {
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
         const url = `http://127.0.0.1:${server.address().port}/published/v1/index.html#/guide`;
+        // Exercise explicit page navigation before enabling adjacent-page loading below.
+        await page.addInitScript(() => {
+            if (window === window.top) localStorage.setItem("docs:continuous-reading", "separate");
+        });
         await page.goto(url);
         await page.locator("main article").waitFor();
         await page.locator('#sidebar-display [data-font-picker="reader"]').click();
@@ -250,11 +254,26 @@ export async function testSplitBuild(page, root) {
         await page.goto(url.replace("index.html#", "index.html?continuous#"));
         await page.locator("main article").waitFor();
         failed = nextFile.slice(2);
-        await page.locator("#continuous-reading").click();
+        await page.getByRole("button", { name: "Single page", exact: true }).click();
         const adjacent = page.locator('.reading-section[data-reading-path="/next"]');
+        const skeleton = adjacent.locator(".reading-placeholder");
         await adjacent.scrollIntoViewIfNeeded();
-        await adjacent.getByRole("button", { name: "Retry" }).click();
+        const retry = adjacent.getByRole("button", { name: "Retry" });
+        await retry.waitFor();
+        assert.equal(await skeleton.isVisible(), false);
+        delayed = nextFile.slice(2);
+        const retrying = new Promise((resolve) => {
+            started = resolve;
+        });
+        await retry.click();
+        await retrying;
+        assert.equal(await adjacent.getAttribute("aria-busy"), "true");
+        assert.equal(await skeleton.isVisible(), true);
+        assert.ok((await skeleton.boundingBox()).height >= 80);
+        release();
         await adjacent.getByText("Second document content.", { exact: true }).waitFor();
+        assert.equal(await skeleton.count(), 0);
+        assert.equal(await adjacent.getAttribute("aria-busy"), null);
         return {
             files: files.size,
             bytes: bundle.bytes,

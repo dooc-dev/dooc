@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { primaryArticle } from "./reading-surface.mjs";
 
 async function testCollapsedIconPaint(page) {
     const icons = await page
@@ -211,7 +212,7 @@ export async function testCollapsedPageClicks(page) {
         "The second press stays closed",
     );
     await page.mouse.up({ clickCount: 2 });
-    const heading = page.locator("main article h1");
+    const heading = page.locator(primaryArticle).locator("h1");
     await heading.filter({ hasText: /^Beta$/ }).waitFor();
     const links = ["Beta"];
     const files = sidebar.locator("#nav-files a");

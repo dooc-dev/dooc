@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { primaryArticle } from "./reading-surface.mjs";
 
 const tick = (page) =>
     page.evaluate(
@@ -10,25 +11,29 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
     await page.waitForFunction(() => typeof window.__docsNavOpen === "function");
     const surface = editor ? ".preview-pane.active" : "main";
     const pane = page.locator(surface);
-    await pane.locator("article p").first().click();
+    const article = page.locator(primaryArticle);
+    await article.locator("p").first().click();
     const selected = () => page.locator("#site-title.cur, #nav-groups a.cur").innerText();
     const settled = async (name) => {
         await page
             .waitForFunction(
-                ({ surface, name }) =>
-                    document.querySelector(`${surface} article h1`)?.textContent === name &&
+                ({ primaryArticle, name }) =>
+                    document.querySelector(`${primaryArticle} h1`)?.textContent === name &&
                     !document.querySelector("main[aria-busy=true]"),
-                { surface, name },
+                { primaryArticle, name },
             )
             .catch(async (error) => {
-                const state = await page.evaluate(() => ({
-                    url: location.href,
-                    title: document.querySelector("main article h1")?.textContent,
-                    selection: document.querySelector("#site-title.cur, #nav-groups a.cur")
-                        ?.outerHTML,
-                    focus: document.activeElement?.outerHTML.slice(0, 500),
-                    busy: document.querySelector("main")?.getAttribute("aria-busy"),
-                }));
+                const state = await page.evaluate(
+                    (selector) => ({
+                        url: location.href,
+                        title: document.querySelector(`${selector} h1`)?.textContent,
+                        selection: document.querySelector("#site-title.cur, #nav-groups a.cur")
+                            ?.outerHTML,
+                        focus: document.activeElement?.outerHTML.slice(0, 500),
+                        busy: document.querySelector("main")?.getAttribute("aria-busy"),
+                    }),
+                    primaryArticle,
+                );
                 throw new Error(`Expected ${name}: ${JSON.stringify(state)}`, { cause: error });
             });
         assert.equal(await selected(), name === "Home" ? "Handbook" : name);
@@ -120,7 +125,9 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
         await tick(page);
         await page.keyboard.up("Space");
         await settled("Gamma");
-        assert.equal(await pane.evaluate((element) => element.scrollTop), 0);
+        const heading = await article.locator("h1").boundingBox();
+        const viewport = await pane.boundingBox();
+        assert.ok(Math.abs(heading.y - viewport.y) < 150, "The last page opens at its heading");
     } else {
         await page.keyboard.down("Space");
         await page.keyboard.press("ArrowDown");
@@ -133,7 +140,7 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
 
     if (!(await page.locator("body").evaluate((body) => body.classList.contains("sidebar-closed"))))
         await page.locator("#sidebar-toggle").click();
-    await pane.locator("article p").first().click();
+    await article.locator("p").first().click();
     await move("ArrowRight", "Alpha");
     assert(
         await page.locator("body").evaluate((body) => body.classList.contains("sidebar-closed")),
@@ -141,7 +148,7 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
     await move("ArrowLeft", "Home");
     await page.locator("#sidebar-toggle").click();
     await page.locator("body:not(.sidebar-closed)").waitFor();
-    await pane.locator("article p").first().click();
+    await article.locator("p").first().click();
     await pane.evaluate((element) => {
         element.scrollTop = 0;
     });
@@ -168,7 +175,7 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
     assert.equal(await page.locator("#page-jump-input").inputValue(), " ");
     assert.equal(await selected(), "Handbook");
     await page.locator("#page-jump-input").evaluate((element) => element.remove());
-    await pane.locator("article p").first().click();
+    await article.locator("p").first().click();
     await page.keyboard.down("Space");
     await page.evaluate(() => window.dispatchEvent(new Event("blur")));
     await page.keyboard.press("ArrowRight");
@@ -176,7 +183,7 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
     assert.equal(await selected(), "Handbook", "Blur clears a held Space");
     await page.keyboard.down("Space");
     await page.locator("#site-title").focus();
-    await pane.locator("article p").first().click();
+    await article.locator("p").first().click();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.up("Space");
     assert.equal(await selected(), "Handbook", "Leaving the reading pane clears a held Space");
@@ -191,12 +198,12 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
 
     await page.locator("#split-preview").click();
     await page.waitForFunction(() => document.querySelectorAll(".preview-pane").length === 2);
-    await pane.locator("article p").first().click();
+    await article.locator("p").first().click();
     await move("ArrowRight", "Alpha");
     assert.equal(await page.locator(".preview-pane:not(.active) article h1").textContent(), "Home");
     await page.locator(".preview-pane:not(.active) article p").first().click();
-    await pane
-        .locator("article h1")
+    await article
+        .locator("h1")
         .filter({ hasText: /^Home$/ })
         .waitFor();
     await pane.focus();
@@ -212,7 +219,7 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
         .filter({ hasText: "space+矢印 page jump" })
         .waitFor();
     await page.locator("#opt-page-jump").uncheck();
-    await pane.locator("article p").first().click();
+    await article.locator("p").first().click();
     await page.keyboard.down("Space");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.up("Space");
@@ -236,7 +243,7 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
         );
     await page.screenshot({ path: "/tmp/dooc-page-jump-mobile.png" });
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await pane.locator("article p").first().click();
+    await article.locator("p").first().click();
     await page.emulateMedia({ reducedMotion: "reduce" });
     await move("ArrowRight", "Alpha");
     await page.emulateMedia({ reducedMotion: "no-preference" });

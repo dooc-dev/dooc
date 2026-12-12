@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { primaryArticle } from "./reading-surface.mjs";
 
 export async function testViewerStartup(page, url, theme, fail = false) {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -35,6 +36,16 @@ export async function testViewerStartup(page, url, theme, fail = false) {
     });
     await page.goto(url);
     await page.locator("#client-loading").filter({ hasText: "Loading navigation…" }).waitFor();
+    const loadingCard = () =>
+        page.locator("#client-loading").evaluate((status) => {
+            const style = getComputedStyle(status, "::after");
+            return (
+                style.content !== "none" &&
+                style.display === "block" &&
+                parseFloat(style.height) >= 80
+            );
+        });
+    assert.equal(await loadingCard(), true);
     assert.equal(await page.locator("#sidebar").isVisible(), true);
     assert.equal(await page.locator("main article").count(), 0);
     const background = await page
@@ -50,6 +61,7 @@ export async function testViewerStartup(page, url, theme, fail = false) {
     assert.equal(await page.locator("main article").count(), 0);
     if (fail) {
         await page.locator("#retry-document").waitFor();
+        assert.equal(await loadingCard(), false);
         assert.equal(
             await page.locator("#client-loading").textContent(),
             "Could not load the document. Retry.",
@@ -68,10 +80,10 @@ export async function testViewerStartup(page, url, theme, fail = false) {
             await page.locator('#sidebar-toggle[aria-expanded="true"]').waitFor();
         }
         await page.locator('#nav-groups a[title="Other"]').click();
-        await page.locator("main article").filter({ hasText: "Other body." }).waitFor();
+        await page.locator(primaryArticle).filter({ hasText: "Other body." }).waitFor();
         releasePage();
         await page.waitForLoadState("networkidle");
-        assert.match(await page.locator("main article").textContent(), /Other body\./);
+        assert.match(await page.locator(primaryArticle).textContent(), /Other body\./);
     }
     assert.equal(await page.locator("#client-loading").count(), 0);
     assert.equal(await page.locator(".workspace-dialog").count(), 0);

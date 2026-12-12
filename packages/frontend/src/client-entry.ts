@@ -524,6 +524,9 @@ async function render(
     pageRequest = controller;
     const previous = workspaceConnection();
     const target = new URL(url, workspacePage());
+    const emptyPreview =
+        !rendered && emptyEditor ? document.querySelector("main.editor-workspace") : null;
+    emptyPreview?.setAttribute("aria-busy", "true");
     const main =
         rendered &&
         settings.readOnly &&
@@ -628,7 +631,10 @@ async function render(
         if (main) focusNavTree(document.getElementById("nav-groups"), workspacePage().href);
         throw error;
     } finally {
-        if (request === navigation) main?.removeAttribute("aria-busy");
+        if (request === navigation) {
+            main?.removeAttribute("aria-busy");
+            emptyPreview?.removeAttribute("aria-busy");
+        }
         loading?.finish();
     }
 }

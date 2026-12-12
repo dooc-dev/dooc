@@ -18,7 +18,7 @@ export function mountSidebarTooltips(): void {
         return row
             ? row.querySelector(":scope > a, :scope > .nav-create")
             : target.closest(
-                  "#sidebar-toggle, #sidebar-display > .pbtn, #continuous-reading, .workspace-location, .version-select > input[aria-expanded=false]",
+                  "#sidebar-toggle, #sidebar-display > .pbtn, .workspace-location, .version-select > input[aria-expanded=false]",
               );
     };
     let active: HTMLElement | null = null;

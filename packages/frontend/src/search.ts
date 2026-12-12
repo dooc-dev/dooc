@@ -311,9 +311,9 @@ export const mountSearch = (
                     ? null
                     : target.anchor
                       ? document.getElementById(target.anchor)
-                      : (document.querySelector(".resources-pane article") ??
-                        document.querySelector(".preview-pane.active article") ??
-                        document.querySelector("main article"));
+                      : document.querySelector(
+                            "main article:not(.reading-neighbors *, .preview-pane:not(.active) *, [hidden], [hidden] *)",
+                        );
             if (!element && ++tries < 50) return;
             clearInterval(flashing);
             pending = undefined;

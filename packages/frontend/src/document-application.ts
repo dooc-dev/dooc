@@ -1508,6 +1508,26 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
     const FONT_ICON = icon(
         '<path d="M2.5 15 7 4l4.5 11M4 11h6M13 10.5c0-2.5 5-2.5 5 0V15M18 12h-2.5c-3.5 0-3.5 4 0 3L18 13.5"/>',
     );
+    const readingLayouts = {
+        joined: {
+            label: "Joined pages",
+            icon: icon(
+                '<rect x="4" y="2.5" width="12" height="15" rx="1.5"/><path d="M4 10h12M7 6h5M7 14h5"/>',
+            ),
+        },
+        compact: {
+            label: "Joined pages (compact)",
+            icon: icon(
+                '<rect x="4" y="2.5" width="12" height="15" rx="1.5"/><path d="M7 6.5h6M4 10h3m6 0h3M7 13.5h6"/>',
+            ),
+        },
+        separate: {
+            label: "Single page",
+            icon: icon(
+                '<rect x="4" y="2.5" width="12" height="6" rx="1.5"/><rect x="4" y="11.5" width="12" height="6" rx="1.5"/>',
+            ),
+        },
+    };
     const SELECT_ICON = icon('<path d="m5 7 5 5 5-5"/>', 12);
     const editorLayoutIcon = icon(
         '<rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M3 10h14"/>',
@@ -1744,19 +1764,7 @@ body.sidebar-closed #sidebar-toggle svg { visibility: hidden; }
 .reader-language { position: relative; }
 .reader-language select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .reader-language:focus-within, #continuous-reading:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
-#continuous-reading { flex: none; display: flex; align-items: center; gap: 8px; min-height: 32px;
-  margin: 4px 8px 0; padding: 4px 8px; border: 0; border-radius: 5px; color: var(--c-fg-muted);
-  background: transparent; font: 13px/1.35 var(--font-sans); text-align: left; cursor: pointer; }
-#continuous-reading > svg { flex: none; }
-#continuous-reading:hover { background: var(--c-raised); }
-#continuous-reading[aria-pressed=true] { color: var(--c-accent); }
-.reading-switch { flex: none; margin-left: auto; width: 24px; height: 14px; padding: 2px; border-radius: 8px; background: var(--c-fg-faint); }
-.reading-switch::after { content: ""; display: block; width: 10px; height: 10px; border-radius: 50%; background: var(--c-bg0); }
-[aria-pressed=true] > .reading-switch { background: var(--c-accent); }
-[aria-pressed=true] > .reading-switch::after { margin-left: auto; }
 body.sidebar-closed #sidebar-display { flex-direction: column; gap: 0; margin-inline: 0; }
-body.sidebar-closed #continuous-reading { justify-content: center; margin-inline: 4px; padding-inline: 0; }
-body.sidebar-closed #continuous-reading > span { display: none; }
 #nav-groups:has(> #nav-docs[hidden]):not(:has(.nav-drop-preview))::before { content: ""; flex: 1; }
 body.sidebar-closed [data-root-source], body[data-version-read-only=true] [data-root-source] { display: none; }
 .root-source-fields { display: grid; gap: 12px; }
@@ -1869,14 +1877,34 @@ main { flex: 1; min-width: 0; padding: 20px 24px 50vh; }
 main:not(.editor-workspace) { height: 100dvh; overflow: auto; overscroll-behavior: contain; }
 main:has(> .page-actions:not(:empty)):not(:has(> .subformat-page [data-subformat-page])) { padding-top: 0; }
 :is(.page-actions, .pane-actions):empty { display: none; }
-.reading-section { max-width: 860px; margin: 0 auto; padding-block: 20px; border-top: 1px solid var(--c-line-soft); }
-.reading-section[aria-busy=true] { min-height: min(50vh, 320px); }
+.reading-section { max-width: 860px; margin: 0 auto; padding-block: 20px; }
+/* Empty pages reserve a visible card while their text is loading. */
+.reading-placeholder, main[aria-busy="true"]:not(:has(> :not(.page-actions, noscript)))::after,
+body[data-client-loading] main #client-loading:not(:has(~ #client-start:not([hidden])))::after,
+body[data-empty-editor] main[aria-busy="true"] .preview-content:empty::after {
+  content: ""; display: block; box-sizing: border-box; max-width: 860px; height: clamp(90px, 16vh, 144px);
+  margin: 0 auto; border: 1px solid var(--doc-border); border-radius: 8px; color: var(--doc-border-2);
+  background: linear-gradient(currentColor 0 0) 20px 28% / 35% 8px no-repeat,
+    linear-gradient(currentColor 0 0) 20px 52% / 72% 6px no-repeat,
+    linear-gradient(currentColor 0 0) 20px 70% / 55% 6px no-repeat var(--doc-bg-2);
+}
+.reading-section:not([aria-busy="true"]) > .reading-placeholder { display: none; }
 .reading-page-title { margin: 0 0 12px; color: var(--doc-fg); font: 600 18px/1.35 var(--reader-font, system-ui, sans-serif); }
 .reading-page-title a { color: inherit; text-decoration: none; }
 .reading-page-title a:is(:hover, :focus-visible) { text-decoration: underline; }
 .reading-section > button { margin-inline-start: 12px; }
 .reading-neighbors:empty { display: none; }
-.reading-before:not(:empty) { max-width: 860px; margin: 0 auto 16px; border-bottom: 1px solid var(--c-line-soft); }
+.reading-after:not(:empty) { display: contents; }
+.reading-after > .reading-section:last-child, [data-continuous] > :has(+ .reading-after:empty),
+[data-continuous] > dooc-file-view:has(+ .reading-after:empty) article { min-block-size: 100%; }
+.reading-divider { max-width: 860px; margin: clamp(20px, 4vh, 40px) auto; border-top: 1px solid var(--doc-border-2); }
+[data-continuous="compact"] .reading-section { padding-block: 4px; }
+[data-continuous="compact"] .reading-page-title { margin-bottom: 4px; }
+[data-continuous="compact"] .reading-divider { display: flex; align-items: center; justify-content: space-between;
+  box-sizing: border-box; height: 10px; margin: 4px auto; border-top: 0; border-inline: 2px solid currentColor; color: var(--c-fg-faint); }
+[data-continuous="compact"] .reading-divider::before, [data-continuous="compact"] .reading-divider::after {
+  content: ""; width: clamp(14px, 4%, 32px); border-top: 2px solid currentColor; }
+@media (forced-colors: active) { .reading-placeholder { border-color: GrayText; } .reading-divider { color: CanvasText; border-color: CanvasText; } }
 main[data-continuous], .preview-pane[data-continuous] { padding-bottom: 24px; }
 #sidebar a[data-reading-current] { box-shadow: inset 2px 0 var(--c-accent); color: var(--c-accent); }
 [data-continuous][data-reading-neighbor] > :is(.page-actions, .pane-actions) > .page-controls { visibility: hidden; }
@@ -3489,13 +3517,13 @@ body.edit .nav-row { cursor: grab; }
             : !published && languages.length > 1
               ? `<label class="pbtn reader-language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}<select aria-label="Change language" data-i18n-aria-label="Change language">${languages.map((code) => `<option value="${escapeHtml(code)}"${code === site.contentLanguage ? " selected" : ""}>${escapeHtml(contentLanguages.find((language) => language.code === code)?.name ?? code)}</option>`).join("")}</select></label>`
               : "";
-        const display = `<div id="sidebar-display">${languageControl}<button id="sidebar-theme" class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}${editor || published ? "" : `<a class="pbtn" id="nav-extensions" data-scope="${viewerProject}" href="/_extensions" aria-label="Plugins" title="Plugins">${PLUGINS_ICON}</a>`}</div>`;
-        const reading = `<button type="button" id="continuous-reading" aria-label="Continuous reading" data-i18n-aria-label="Continuous reading" aria-pressed="false" title="Continuous reading" data-i18n-title="Continuous reading"${empty ? " disabled" : ""}>${icon('<rect x="3" y="2.5" width="14" height="6" rx="1"/><rect x="3" y="11.5" width="14" height="6" rx="1"/>', 16)}<span data-i18n="Continuous reading">Continuous reading</span><span class="reading-switch" aria-hidden="true"></span></button>`;
+        const { label, icon: joinedIcon } = readingLayouts.joined;
+        const reading = `<button type="button" id="continuous-reading" class="pbtn" data-reading-mode="joined" aria-label="${label}" data-i18n-aria-label="${label}" title="${label}" data-i18n-title="${label}"${empty ? " disabled" : ""}>${joinedIcon}</button>`;
+        const display = `<div id="sidebar-display">${languageControl}<button id="sidebar-theme" class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}${reading}${editor || published ? "" : `<a class="pbtn" id="nav-extensions" data-scope="${viewerProject}" href="/_extensions" aria-label="Plugins" title="Plugins">${PLUGINS_ICON}</a>`}</div>`;
         const html =
             list(rootPage?.id, 0) +
             display +
             '<div id="document-versions" hidden></div>' +
-            reading +
             (mode === "edit"
                 ? `<template data-page-libraries>${escapeHtml(JSON.stringify([...REFERENCE_LIBRARIES].filter((view) => !site.entries.some((entry) => entry.library === view))))}</template><template data-page-subformats>${escapeHtml(JSON.stringify((site.subformats ?? []).map((format) => ({ ext: format.ext, added: site.entries.some((entry) => entry.subformat?.ext === format.ext) }))))}</template>${navFilesHtml(site, currentRes)}`
                 : "");
@@ -4367,7 +4395,7 @@ void (${mountFontPickers.toString()})(${createFontSettings.toString()}, projectF
   new ResizeObserver(() => focusPage(nav)).observe(document.getElementById("sidebar-head"));
 })();
 (${mountPageJump.toString()})(focusPage);
-(${mountContinuousReading.toString()})(${workspaceFetch.toString()}, ${!!opts.publish}, focusPage);
+(${mountContinuousReading.toString()})(${workspaceFetch.toString()}, ${!!opts.publish}, focusPage, ${JSON.stringify(readingLayouts)});
 ${
     mode === "edit"
         ? `(() => {

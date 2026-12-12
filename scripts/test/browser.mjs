@@ -32,6 +32,7 @@ import { testTouchLinkPreviews } from "./link-preview-touch.mjs";
 import { testLlmCardTouch, testLlmChat } from "./llm.mjs";
 import { testEmptyManifestSettings, testManifestSettings } from "./manifest-settings.mjs";
 import { testPageJump } from "./page-jump.mjs";
+import { primaryArticle } from "./reading-surface.mjs";
 import {
     testCollapsedPageClicks,
     testSidebarDisclosure,
@@ -202,7 +203,7 @@ for (const product of ["editor", "reader"])
 for (const mode of ["editor", "reader"])
     browserTest(`Playground home opens feature and collection pages (${mode})`, async (page) => {
         await open(page, urls[mode], mode === "editor");
-        const article = page.locator("main article").first();
+        const article = page.locator(primaryArticle);
         const sections = [
             "README.md",
             "Getting Started",
@@ -629,7 +630,10 @@ browserTest("Document roots, included editors and standalone redirects", async (
         "https://example.com/",
     );
     assert.match(await page.locator("main").textContent(), /Reference/);
-    assert.deepEqual(await page.locator("main h1:visible").allTextContents(), []);
+    assert.deepEqual(
+        await page.locator(primaryArticle).locator("h1:visible").allTextContents(),
+        [],
+    );
     await page
         .locator("#nav-groups a")
         .filter({ hasText: /^Reference$/ })
@@ -659,7 +663,7 @@ browserTest("Document roots, included editors and standalone redirects", async (
         const file = join(root, redirect ? "redirect.html" : "index.html");
         writeFileSync(file, result.data);
         await page.goto(pathToFileURL(file).href);
-        await page.locator("main article").waitFor();
+        await page.locator(primaryArticle).waitFor();
         if (redirect) {
             await page.waitForURL((current) => current.hash === "#/child");
             assert.match(await page.locator("main").textContent(), /Child content/);
@@ -668,7 +672,10 @@ browserTest("Document roots, included editors and standalone redirects", async (
             await page.waitForURL((current) => current.hash === "#/child");
         } else {
             assert.match(await page.locator("main").textContent(), /Reference/);
-            assert.deepEqual(await page.locator("main h1:visible").allTextContents(), []);
+            assert.deepEqual(
+                await page.locator(primaryArticle).locator("h1:visible").allTextContents(),
+                [],
+            );
             assert.equal(new URL(page.url()).hash, "");
             await page.locator('#site-title.cur[aria-current="page"]').waitFor();
             await page
@@ -1310,7 +1317,7 @@ for (const product of ["editor", "reader", "static"]) {
             await open(page, pathToFileURL(file).href, false);
         } else await open(page, await start(product, "node", project), product === "editor");
         const header = page.locator(product === "editor" ? ".pane-actions" : ".page-actions");
-        const article = page.locator("main article");
+        const article = page.locator(primaryArticle);
         const fold = (id) => article.locator(`#${id} > .section-fold`);
         await header.locator(".toc-current").waitFor();
         const downloadPage = async (toolbar, format) => {
@@ -1360,30 +1367,27 @@ for (const product of ["editor", "reader", "static"]) {
                 (bar.closest(".preview-pane") ?? document.documentElement).dataset.theme = "dark";
             });
             const appearance = (doc) =>
-                doc
-                    .locator("main article")
-                    .first()
-                    .evaluate((el) => {
-                        const value = (selector, keys) => {
-                            const style = getComputedStyle(el.querySelector(selector));
-                            return keys.map((key) => style.getPropertyValue(key));
-                        };
-                        return [
-                            getComputedStyle(el).maxWidth,
-                            getComputedStyle(el).fontFamily,
-                            value("h1", [
-                                "font-size",
-                                "font-weight",
-                                "border-left-color",
-                                "border-left-width",
-                            ]),
-                            value("h2", ["margin-top", "border-bottom-width"]),
-                            value("p", ["line-height", "color"]),
-                            value("th", ["background-color", "padding", "font-size"]),
-                            value(".codeblk", ["border-left-color", "border-left-width"]),
-                            value("pre", ["font-family", "background-color"]),
-                        ];
-                    });
+                doc.locator(primaryArticle).evaluate((el) => {
+                    const value = (selector, keys) => {
+                        const style = getComputedStyle(el.querySelector(selector));
+                        return keys.map((key) => style.getPropertyValue(key));
+                    };
+                    return [
+                        getComputedStyle(el).maxWidth,
+                        getComputedStyle(el).fontFamily,
+                        value("h1", [
+                            "font-size",
+                            "font-weight",
+                            "border-left-color",
+                            "border-left-width",
+                        ]),
+                        value("h2", ["margin-top", "border-bottom-width"]),
+                        value("p", ["line-height", "color"]),
+                        value("th", ["background-color", "padding", "font-size"]),
+                        value(".codeblk", ["border-left-color", "border-left-width"]),
+                        value("pre", ["font-family", "background-color"]),
+                    ];
+                });
             const shown = await appearance(page);
             const html = await downloadPage(header, "HTML");
             assert.equal(html.suggestedFilename(), "guide.html");
@@ -2111,7 +2115,10 @@ for (const mode of ["editor", "reader"]) {
         await title.waitFor();
         assert.equal(await title.textContent(), "task");
         assert.equal(await title.locator("img.doc-icon, svg.nav-icon").count(), 1);
-        assert.deepEqual(await page.locator("main h1:visible").allTextContents(), []);
+        assert.deepEqual(
+            await page.locator("main h1:not(.reading-neighbors *):visible").allTextContents(),
+            [],
+        );
         if (mode === "editor") {
             assert.equal(await page.locator(".subformat-schema-link").count(), 0);
             await title.click();

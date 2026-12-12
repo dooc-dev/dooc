@@ -43,7 +43,7 @@ export async function testLinkGraph(page, root, start, open, buildBundle) {
     await editor.focus();
     await page.keyboard.press("Control+End");
     await page.keyboard.insertText(" [Unsaved graph note](draft-only.md).");
-    const view = page.locator("main .link-graph-view:visible");
+    const view = page.locator("main .link-graph-view:visible:not(.reading-neighbors *)");
     const svg = view.locator("svg[data-link-points]");
     const node = (file) => view.locator(`.lg-node[data-file="${file}"]`);
     await node("draft-only.md").getByRole("button").waitFor();
@@ -62,9 +62,9 @@ export async function testLinkGraph(page, root, start, open, buildBundle) {
         }));
     const settled = () =>
         page.waitForFunction(() => {
-            const svg = [...document.querySelectorAll("main svg[data-link-points]")].find(
-                (el) => el.clientWidth,
-            );
+            const svg = [
+                ...document.querySelectorAll("main svg[data-link-points]:not(.reading-section *)"),
+            ].find((el) => el.clientWidth);
             return (
                 svg &&
                 Math.abs(svg.clientWidth - svg.viewBox.baseVal.width) <= 1 &&
@@ -102,9 +102,11 @@ export async function testLinkGraph(page, root, start, open, buildBundle) {
         await page.mouse.wheel(0, -180);
         const waitWidth = (width) =>
             page.waitForFunction((n) => {
-                const svg = [...document.querySelectorAll("main svg[data-link-points]")].find(
-                    (el) => el.clientWidth,
-                );
+                const svg = [
+                    ...document.querySelectorAll(
+                        "main svg[data-link-points]:not(.reading-section *)",
+                    ),
+                ].find((el) => el.clientWidth);
                 return svg && Math.abs(svg.viewBox.baseVal.width - n) < 0.1;
             }, width);
         await waitWidth(pan.width * Math.exp(-0.36));
@@ -244,7 +246,10 @@ export async function testLinkGraph(page, root, start, open, buildBundle) {
     await guide.click();
     await page.waitForURL((url) => url.hash === "#/page-0");
     await page.goBack();
-    await page.getByRole("button", { name: "Download page" }).click();
+    await page
+        .getByRole("button", { name: "Download page" })
+        .and(page.locator(":not(.reading-neighbors *)"))
+        .click();
     const card = page.getByRole("dialog", { name: "Download document" });
     await card.getByRole("checkbox", { name: "Select all" }).check();
     const [saved] = await Promise.all([
