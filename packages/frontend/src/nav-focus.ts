@@ -1,7 +1,29 @@
-/** Keep the selected path open and compress its indentation in narrow trees. */
-export const focusNavTree = (root: HTMLElement | null, href?: string): void => {
+/** Reflect explicit navigation or the reading position within the user's open branches. */
+export const focusNavTree = (
+    root: HTMLElement | null,
+    target?: string | HTMLAnchorElement,
+    reading = false,
+): void => {
     if (!root) return;
+    const selected = typeof target === "object" ? target : undefined;
+    let href = typeof target === "string" ? target : selected?.href;
     if (href !== undefined) {
+        if (reading) root.dataset.readingHref = href;
+        else delete root.dataset.readingHref;
+    }
+    const following = root.dataset.readingHref;
+    href ??= following;
+    if (selected) {
+        for (const link of document.querySelectorAll(
+            "#site-title.cur, #nav-groups .nav-row > a.cur",
+        )) {
+            if (link === selected) continue;
+            link.classList.remove("cur");
+            link.removeAttribute("aria-current");
+        }
+        selected.classList.add("cur");
+        selected.setAttribute("aria-current", "page");
+    } else if (href !== undefined) {
         const target = new URL(href, location.href);
         for (const link of document.querySelectorAll<HTMLAnchorElement>(
             "#site-title, #nav-groups .nav-row > a[href]",
@@ -16,7 +38,7 @@ export const focusNavTree = (root: HTMLElement | null, href?: string): void => {
             link.classList.toggle("cur", current);
             if (current) link.setAttribute("aria-current", "page");
             else link.removeAttribute("aria-current");
-            if (current)
+            if (current && !following)
                 for (
                     let item = link.closest(".nav-item")?.parentElement?.closest(".nav-item");
                     item;
@@ -34,6 +56,40 @@ export const focusNavTree = (root: HTMLElement | null, href?: string): void => {
     ) {
         path.unshift(item);
     }
+    const documentList = root.querySelector<HTMLElement>("#nav-docs");
+    let visible = current;
+    if (following) {
+        visible = documentList?.hidden
+            ? undefined
+            : (path.find((item) => !item.classList.contains("open")) ?? current);
+    }
+    const row = visible?.querySelector<HTMLElement>(":scope > .nav-row");
+    const marker = following
+        ? (row?.querySelector("a") ?? document.getElementById("site-title"))
+        : null;
+    const previous = document.querySelector("#sidebar [data-reading-current]");
+    if (previous !== marker) {
+        previous?.removeAttribute("data-reading-current");
+        if (previous?.getAttribute("aria-current") === "location")
+            previous.removeAttribute("aria-current");
+        marker?.setAttribute("data-reading-current", "");
+    }
+    if (marker && !marker.classList.contains("cur"))
+        marker.setAttribute("aria-current", "location");
+    const id = visible?.dataset.docId ?? "";
+    const focusChanged = root.dataset.focusedDoc !== id;
+    if (focusChanged) {
+        root.dataset.focusedDoc = id;
+        row?.scrollIntoView({
+            block: "nearest",
+            behavior:
+                reading && !matchMedia("(prefers-reduced-motion: reduce)").matches
+                    ? "smooth"
+                    : "instant",
+        });
+    }
+    // Scroll tracking only changes the selection. Disclosures and resize update tree geometry.
+    if (reading) return;
     // Keep the same ancestry while the sidebar moves between its preferred width and the icon rail.
     const width =
         Number.parseFloat(getComputedStyle(root).getPropertyValue("--sidebar-width")) ||
@@ -49,19 +105,13 @@ export const focusNavTree = (root: HTMLElement | null, href?: string): void => {
         const level = Number(item.parentElement?.style.getPropertyValue("--nav-depth") || 1);
         list.style.setProperty("--nav-depth", String(ancestors.has(item) ? 2 : level + 1));
     }
-    const id = current?.dataset.docId ?? "";
-    if (root.dataset.focusedDoc !== id) {
-        root.dataset.focusedDoc = id;
-        for (const item of ancestors) item.classList.add("open");
-        current?.querySelector(":scope > .nav-row")?.scrollIntoView({ block: "nearest" });
-    }
+    if (!following && focusChanged) for (const item of ancestors) item.classList.add("open");
     const preview = root.querySelector(".nav-drop-preview");
     for (const item of items) {
         const list = item.querySelector<HTMLElement>(":scope > .nav-list");
         if (list)
             list.inert = !item.classList.contains("open") && !(preview && list.contains(preview));
     }
-    const documentList = root.querySelector<HTMLElement>("#nav-docs");
     const rootToggle = documentList
         ? document.querySelector<HTMLElement>("[data-nav-root-toggle]")
         : null;

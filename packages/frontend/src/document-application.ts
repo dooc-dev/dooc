@@ -1907,6 +1907,10 @@ body[data-empty-editor] main[aria-busy="true"] .preview-content:empty::after {
 @media (forced-colors: active) { .reading-placeholder { border-color: GrayText; } .reading-divider { color: CanvasText; border-color: CanvasText; } }
 main[data-continuous], .preview-pane[data-continuous] { padding-bottom: 24px; }
 #sidebar a[data-reading-current] { box-shadow: inset 2px 0 var(--c-accent); color: var(--c-accent); }
+.nav-doc-row:has(> a[data-reading-current]) > .nav-doc-icon,
+#sidebar-head:has(#site-title[data-reading-current]) #site-icon-slot { color: var(--c-accent); }
+body.sidebar-closed #sidebar-head:has(#site-title[data-reading-current]) #site-icon-slot {
+  box-shadow: -3px 0 var(--c-accent); }
 [data-continuous][data-reading-neighbor] > :is(.page-actions, .pane-actions) > .page-controls { visibility: hidden; }
 body[data-client-loading] .pbtn { visibility: hidden; }
 body[data-empty-editor] .pbtn:disabled { opacity: .45; cursor: default; }

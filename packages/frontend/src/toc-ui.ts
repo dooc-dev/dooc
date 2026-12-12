@@ -17,13 +17,16 @@ export function mountToc(doc: Document): () => void {
         });
     };
     const resize = new ResizeObserver(schedule);
+    const unmount = (toolbar: HTMLElement) => {
+        const state = mounted.get(toolbar);
+        if (!state) return;
+        state.dispose();
+        resize.unobserve(state.article);
+        mounted.delete(toolbar);
+    };
     const initialize = (): void => {
-        for (const [toolbar, { article, dispose }] of mounted)
-            if (!toolbar.isConnected || !article.isConnected) {
-                dispose();
-                resize.unobserve(article);
-                mounted.delete(toolbar);
-            }
+        for (const [toolbar, { article }] of mounted)
+            if (!toolbar.isConnected || !article.isConnected) unmount(toolbar);
         for (const toolbar of doc.querySelectorAll<HTMLElement>("article > .doc-title")) {
             if (mounted.has(toolbar)) continue;
             const article = toolbar.closest("article");
@@ -177,6 +180,18 @@ export function mountToc(doc: Document): () => void {
     };
     const observer = new MutationObserver(initialize);
     observer.observe(doc.documentElement, { childList: true, subtree: true });
+    doc.addEventListener(
+        "docs:before-reading-move",
+        (event) => {
+            if (event.target instanceof Element)
+                for (const toolbar of event.target.querySelectorAll<HTMLElement>(
+                    "article > .doc-title",
+                ))
+                    unmount(toolbar);
+        },
+        { signal: controller.signal },
+    );
+    doc.addEventListener("docs:reading-moved", initialize, { signal: controller.signal });
     doc.addEventListener("scroll", schedule, {
         capture: true,
         passive: true,

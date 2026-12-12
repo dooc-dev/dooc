@@ -3,6 +3,12 @@ import type { focusNavTree } from "./nav-focus.js";
 
 type ReadingMode = "joined" | "compact" | "separate";
 
+export interface ReadingFollow {
+    path: string;
+    signal: AbortSignal;
+    activate: (swap: () => void) => void;
+}
+
 /** Embedded in both workspace pages and published readers. */
 export function mountContinuousReading(
     request: typeof workspaceFetch,
@@ -22,6 +28,7 @@ export function mountContinuousReading(
     };
     let mode: ReadingMode = "joined";
     let resume: { path: string; offset: number } | undefined;
+    let editorResume: typeof resume;
     try {
         const saved = localStorage.getItem(preference);
         if (saved === "0" || saved === "separate") mode = "separate";
@@ -30,6 +37,7 @@ export function mountContinuousReading(
     let stream:
         | {
               primary: HTMLElement;
+              path: string;
               key: string;
               visible: () =>
                   | { link: HTMLAnchorElement; path: string; anchor: Element; offset: number }
@@ -86,7 +94,7 @@ export function mountContinuousReading(
                   ]
                 : [];
         });
-        const selected = entries.findIndex((entry) => entry.path === path);
+        let selected = entries.findIndex((entry) => entry.path === path);
         const current = entries[selected];
         if (!current || current.linkOnly || entries.length < 2) {
             stop();
@@ -95,12 +103,11 @@ export function mountContinuousReading(
         const workspace = pane?.dataset.workspace;
         const language = pane?.dataset.language ?? document.body.dataset.contentLanguage ?? "";
         const key = JSON.stringify([
-            path,
             workspace,
             language,
             entries.map((entry) => [entry.path, entry.linkOnly, entry.link.href, entry.title]),
         ]);
-        if (stream?.primary === primary && stream.key === key) {
+        if (stream?.primary === primary && stream.path === path && stream.key === key) {
             if (scroller.dataset.continuous !== mode) {
                 const anchor =
                     stream.visible()?.anchor ?? primary.querySelector("article") ?? primary;
@@ -127,6 +134,77 @@ export function mountContinuousReading(
                 (template) => [`/${template.dataset.route}`, template],
             ),
         );
+        const restoreAnchors = new WeakMap<HTMLElement, () => void>();
+        const renderedPages = new WeakMap<HTMLElement, string>();
+        const prepareContent = (
+            section: HTMLElement,
+            entry: (typeof entries)[number],
+            label: Element | null,
+        ) => {
+            const original: [Element, string, string | null][] = [];
+            const set = (el: Element, attribute: string, value: string) => {
+                const previous = el.getAttribute(attribute);
+                if (previous === value) return;
+                if (pane) original.push([el, attribute, previous]);
+                el.setAttribute(attribute, value);
+            };
+            const firstBlock = section.querySelector("article > :not(.doc-title, .errors)");
+            if (
+                label &&
+                !(firstBlock?.matches("h1,h2") && firstBlock.textContent?.trim() === entry.title)
+            )
+                section.prepend(label);
+            // A section link keeps its shareable URL even when two documents use the same slug.
+            const ids = new Map<string, string>();
+            for (const node of section.querySelectorAll<HTMLElement>(
+                ":is(h1,h2,h3,h4,h5,h6,legend,.term-description)[id]",
+            )) {
+                const scoped = `reading-${entry.path}-${node.id}`;
+                ids.set(node.id, scoped);
+                set(node, "id", scoped);
+            }
+            for (const link of section.querySelectorAll<HTMLElement>(
+                "[data-toc-target], [aria-describedby], [aria-labelledby]",
+            )) {
+                for (const attribute of [
+                    "data-toc-target",
+                    "aria-describedby",
+                    "aria-labelledby",
+                ]) {
+                    const value = link.getAttribute(attribute);
+                    if (value)
+                        set(
+                            link,
+                            attribute,
+                            value
+                                .split(/\s+/)
+                                .map((id) => ids.get(id) ?? id)
+                                .join(" "),
+                        );
+                }
+            }
+            for (const link of section.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
+                const href = link.getAttribute("href") ?? "";
+                const anchor = href.startsWith("#/")
+                    ? href.split("#")[1]?.split("?")[0] === entry.path
+                        ? href.split("#")[2]
+                        : ""
+                    : href.slice(1);
+                if (!anchor) continue;
+                if (!href.startsWith("#/")) set(link, "href", entry.link.href.split("#")[0] + href);
+                try {
+                    const id = decodeURIComponent(anchor);
+                    set(link, "data-reading-anchor", ids.get(id) ?? id);
+                } catch {}
+            }
+            if (original.length)
+                restoreAnchors.set(section, () => {
+                    for (const [el, attribute, previous] of original) {
+                        if (previous === null) el.removeAttribute(attribute);
+                        else el.setAttribute(attribute, previous);
+                    }
+                });
+        };
         const load = async (section: HTMLElement): Promise<void> => {
             const entry = sections.get(section);
             if (!entry) return;
@@ -147,67 +225,20 @@ export function mountContinuousReading(
                         delete template.dataset.src;
                     }
                 }
-                if (signal.aborted) return;
+                if (signal.aborted || !section.isConnected) return;
                 const previous = section.getBoundingClientRect();
                 const top = scroller.scrollTop;
                 const above = previous.bottom <= readingLine();
                 const label = section.firstElementChild;
                 section.innerHTML = html;
                 section.removeAttribute("aria-busy");
-                const firstBlock = section.querySelector("article > :not(.doc-title, .errors)");
-                if (
-                    label &&
-                    !(
-                        firstBlock?.matches("h1,h2") &&
-                        firstBlock.textContent?.trim() === entry.title
-                    )
-                )
-                    section.prepend(label);
-                // A section link keeps its shareable URL even when two documents use the same slug.
-                const ids = new Map<string, string>();
-                for (const node of section.querySelectorAll<HTMLElement>(
-                    ":is(h1,h2,h3,h4,h5,h6,legend,.term-description)[id]",
-                )) {
-                    const scoped = `reading-${entry.path}-${node.id}`;
-                    ids.set(node.id, scoped);
-                    node.id = scoped;
-                }
-                for (const link of section.querySelectorAll<HTMLElement>(
-                    "[data-toc-target], [aria-describedby], [aria-labelledby]",
-                )) {
-                    for (const attribute of [
-                        "data-toc-target",
-                        "aria-describedby",
-                        "aria-labelledby",
-                    ]) {
-                        const value = link.getAttribute(attribute);
-                        if (value)
-                            link.setAttribute(
-                                attribute,
-                                value
-                                    .split(/\s+/)
-                                    .map((id) => ids.get(id) ?? id)
-                                    .join(" "),
-                            );
-                    }
-                }
-                for (const link of section.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
-                    const href = link.getAttribute("href") ?? "";
-                    const anchor = href.startsWith("#/")
-                        ? href.split("#")[1]?.split("?")[0] === entry.path
-                            ? href.split("#")[2]
-                            : ""
-                        : href.slice(1);
-                    if (!anchor) continue;
-                    if (!href.startsWith("#/")) link.href = entry.link.href.split("#")[0] + href;
-                    try {
-                        const id = decodeURIComponent(anchor);
-                        link.dataset.readingAnchor = ids.get(id) ?? id;
-                    } catch {}
-                }
-                if (above)
+                if (pane) renderedPages.set(section, html);
+                prepareContent(section, entry, label);
+                if (above) {
                     scroller.scrollTop =
                         top + section.getBoundingClientRect().height - previous.height;
+                    lastScrollTop = scroller.scrollTop;
+                }
             } catch {
                 if (signal.aborted) return;
                 section.removeAttribute("aria-busy");
@@ -231,17 +262,29 @@ export function mountContinuousReading(
         };
         const visibleSections = new Set<HTMLElement>();
         let loading = false;
+        let loadTimer = 0;
+        const scheduleLoad = () => {
+            clearTimeout(loadTimer);
+            loadTimer = 0;
+            if (!loading && visibleSections.size && !signal.aborted)
+                loadTimer = window.setTimeout(loadVisible, 100);
+        };
         const loadVisible = async () => {
-            if (loading) return;
+            loadTimer = 0;
+            if (scroller.closest('main[aria-busy="true"]')) {
+                scheduleLoad();
+                return;
+            }
             loading = true;
             for (const section of visibleSections) {
-                if (signal.aborted) break;
+                if (signal.aborted || scroller.closest('main[aria-busy="true"]')) break;
                 visibleSections.delete(section);
                 observer.unobserve(section);
                 await load(section);
                 await new Promise(requestAnimationFrame);
             }
             loading = false;
+            if (visibleSections.size) scheduleLoad();
         };
         const observer = new IntersectionObserver(
             (changes) => {
@@ -250,12 +293,11 @@ export function mountContinuousReading(
                     if (change.isIntersecting) visibleSections.add(section);
                     else visibleSections.delete(section);
                 }
-                void loadVisible();
+                scheduleLoad();
             },
             { root: scroller },
         );
-        entries.forEach((entry, index) => {
-            if (index === selected) return;
+        const createSection = (entry: (typeof entries)[number]) => {
             const section = document.createElement("section");
             section.className = "reading-section";
             section.dataset.readingPath = entry.path;
@@ -269,19 +311,27 @@ export function mountContinuousReading(
             title.append(link);
             section.append(title);
             sections.set(section, entry);
+            return section;
+        };
+        // Chapter order stays fixed when an editor promotes a neighboring section.
+        const surfaces = entries.map((entry, index) => {
+            if (index === selected) return primary;
+            const section = createSection(entry);
             const divider = document.createElement("div");
             divider.className = "reading-divider";
             divider.setAttribute("aria-hidden", "true");
             if (index < selected) before.append(section, divider);
             else after.append(divider, section);
             const template = templates.get(entry.path);
-            if (entry.linkOnly || (published && (!template || template.dataset.redirect))) return;
+            if (entry.linkOnly || (published && (!template || template.dataset.redirect)))
+                return section;
             section.setAttribute("aria-busy", "true");
             const placeholder = document.createElement("div");
             placeholder.className = "reading-placeholder";
             placeholder.setAttribute("aria-hidden", "true");
             section.append(placeholder);
             observer.observe(section);
+            return section;
         });
         const previousTop = primaryTop();
         scroller.dataset.continuous = mode;
@@ -290,33 +340,193 @@ export function mountContinuousReading(
         const offset = primaryTop() - previousTop;
         scroller.scrollTop += offset;
 
-        const visible = () => {
-            const rect = scroller.getBoundingClientRect();
-            const point = document.elementFromPoint(rect.left + rect.width / 2, readingLine());
-            const section = point?.closest<HTMLElement>(".reading-section");
-            const entry = section && sections.get(section);
-            if (section && entry) {
-                const anchor = section.querySelector("article") ?? section;
-                return {
-                    link: entry.link,
-                    path: entry.path,
-                    anchor,
-                    offset: anchor.getBoundingClientRect().top,
-                };
+        const atReadingLine = () => {
+            const y = readingLine();
+            let low = 0;
+            let high = surfaces.length;
+            while (low + 1 < high) {
+                const mid = (low + high) >>> 1;
+                const top =
+                    mid === selected
+                        ? primaryTop()
+                        : (surfaces[mid]?.getBoundingClientRect().top ?? Infinity);
+                if (top <= y) low = mid;
+                else high = mid;
             }
+            return low;
         };
-        let marked: HTMLAnchorElement | undefined;
+        const visible = () => {
+            const index = atReadingLine();
+            if (index === selected) return;
+            const section = surfaces[index];
+            const entry = entries[index];
+            if (!section || !entry) return;
+            const anchor = section.querySelector("article") ?? section;
+            const { link, path } = entry;
+            return { link, path, anchor, offset: anchor.getBoundingClientRect().top };
+        };
+        let follow: AbortController | undefined;
+        let timer = 0;
+        let scrollFrame = 0;
+        let lastScrollTop = scroller.scrollTop;
+        let readingInput = !pane;
+        let marked = selected;
+        const nav = document.getElementById("nav-groups");
+        const move = (
+            to: HTMLElement & { moveBefore?: (node: Node, before: Node | null) => void },
+            node: Node,
+            reference: Node | null = null,
+        ) => {
+            if (to.moveBefore) to.moveBefore(node, reference);
+            else to.insertBefore(node, reference);
+        };
+        // Move the boundary around the editable pane without rebuilding the chapters on either side.
+        const promote = (index: number, followSignal: AbortSignal, swap: () => void) => {
+            const section = surfaces[index];
+            const entry = entries[index];
+            const previous = entries[selected];
+            if (
+                !stream ||
+                !section ||
+                !entry ||
+                !previous ||
+                followSignal.aborted ||
+                atReadingLine() !== index
+            )
+                return;
+            const top = (section.querySelector("article") ?? section).getBoundingClientRect().top;
+            if (primary.matches(".pane-resource")) {
+                editorResume = { path: entry.path, offset: top };
+                stop();
+                focusPage(nav, entry.link, true);
+                swap();
+                refresh();
+                return;
+            }
+            for (const page of [primary, section])
+                page.dispatchEvent(new Event("docs:before-reading-move", { bubbles: true }));
+            const demoted = createSection(previous);
+            const title = demoted.firstElementChild;
+            title?.remove();
+            if (index > selected) {
+                before.append(demoted);
+                while (after.firstChild && after.firstChild !== section)
+                    move(before, after.firstChild);
+            } else {
+                after.prepend(demoted);
+                while (before.lastChild && before.lastChild !== section)
+                    move(after, before.lastChild, after.firstChild);
+            }
+            while (primary.firstChild) move(demoted, primary.firstChild);
+            prepareContent(demoted, previous, title);
+            if (section.querySelector("article")) {
+                section.querySelector(":scope > .reading-page-title")?.remove();
+                restoreAnchors.get(section)?.();
+                const original = renderedPages.get(section);
+                if (original)
+                    section.dispatchEvent(
+                        new CustomEvent("docs:reading-content", {
+                            bubbles: true,
+                            detail: original,
+                        }),
+                    );
+                while (section.firstChild) move(primary, section.firstChild);
+            }
+            observer.unobserve(section);
+            sections.delete(section);
+            visibleSections.delete(section);
+            section.remove();
+            surfaces[selected] = demoted;
+            surfaces[index] = primary;
+            selected = index;
+            stream.path = entry.path;
+            swap();
+            pane?.dispatchEvent(new Event("docs:reading-moved", { bubbles: true }));
+            delete scroller.dataset.readingNeighbor;
+            scroller.scrollTop += primaryTop() - top;
+            scheduleMark();
+        };
         const mark = () => {
-            const link = visible()?.link;
-            if (marked === link) return;
-            marked?.removeAttribute("data-reading-current");
-            marked = link;
-            marked?.setAttribute("data-reading-current", "");
-            if (!editor && !scroller.hasAttribute("aria-busy"))
-                focusPage(document.getElementById("nav-groups"), (link ?? current.link).href);
-            scroller.toggleAttribute("data-reading-neighbor", !!link);
+            scrollFrame = 0;
+            if (!readingInput || scroller.closest('main[aria-busy="true"]')) return;
+            const index = atReadingLine();
+            const entry = entries[index];
+            if (!entry) return;
+            if (marked !== index) {
+                marked = index;
+                clearTimeout(timer);
+                follow?.abort();
+                focusPage(nav, entry.link, true);
+                scroller.toggleAttribute("data-reading-neighbor", index !== selected);
+                if (pane && index !== selected && !entry.linkOnly) {
+                    const request = new AbortController();
+                    follow = request;
+                    timer = window.setTimeout(() => {
+                        pane.dispatchEvent(
+                            new CustomEvent<ReadingFollow>("docs:follow-chapter", {
+                                bubbles: true,
+                                detail: {
+                                    path: entry.path,
+                                    signal: request.signal,
+                                    activate: (swap) => promote(index, request.signal, swap),
+                                },
+                            }),
+                        );
+                    }, 90);
+                }
+            }
+            if (pane && index === selected)
+                pane.dispatchEvent(
+                    new CustomEvent("docs:reading-line", { bubbles: true, detail: readingLine() }),
+                );
         };
-        scroller.addEventListener("scroll", mark, { signal, passive: true });
+        const scheduleMark = () => {
+            if (!scrollFrame) scrollFrame = requestAnimationFrame(mark);
+        };
+        if (pane) {
+            const startReading = () => {
+                readingInput = true;
+            };
+            pane.addEventListener("wheel", startReading, { passive: true, signal });
+            pane.addEventListener("touchmove", startReading, { passive: true, signal });
+            document.addEventListener(
+                "pointerdown",
+                (event) => {
+                    const target = event.target;
+                    readingInput =
+                        target instanceof Element &&
+                        pane.contains(target) &&
+                        !target.closest(
+                            "a, button, input, select, textarea, [contenteditable=true]",
+                        );
+                },
+                { capture: true, signal },
+            );
+            document.addEventListener(
+                "keydown",
+                (event) => {
+                    if (
+                        event.target instanceof Node &&
+                        pane.contains(event.target) &&
+                        [" ", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(
+                            event.key,
+                        )
+                    )
+                        startReading();
+                },
+                { signal },
+            );
+        }
+        scroller.addEventListener(
+            "scroll",
+            () => {
+                if (scroller.scrollTop === lastScrollTop) return;
+                lastScrollTop = scroller.scrollTop;
+                if (loadTimer) scheduleLoad();
+                scheduleMark();
+            },
+            { signal, passive: true },
+        );
         scroller.addEventListener(
             "click",
             (event) => {
@@ -337,6 +547,7 @@ export function mountContinuousReading(
                     ?.closest(".reading-section")
                     ?.querySelector(`#${CSS.escape(link.dataset.readingAnchor ?? "")}`);
                 if (!heading || link?.hasAttribute("data-toc-target")) return;
+                readingInput = true;
                 event.preventDefault();
                 heading.dispatchEvent(new Event("docs:reveal-section", { bubbles: true }));
                 heading.scrollIntoView({ block: "start" });
@@ -345,12 +556,21 @@ export function mountContinuousReading(
         );
         stream = {
             key,
+            path,
             primary,
             visible,
             close() {
                 controller.abort();
+                follow?.abort();
+                clearTimeout(timer);
+                clearTimeout(loadTimer);
+                cancelAnimationFrame(scrollFrame);
                 observer.disconnect();
-                marked?.removeAttribute("data-reading-current");
+                if (nav) delete nav.dataset.readingHref;
+                const marker = document.querySelector("#sidebar [data-reading-current]");
+                marker?.removeAttribute("data-reading-current");
+                if (marker?.getAttribute("aria-current") === "location")
+                    marker.removeAttribute("aria-current");
                 const top = primaryTop();
                 before.remove();
                 after.remove();
@@ -362,7 +582,11 @@ export function mountContinuousReading(
                 }
             },
         };
-        mark();
+        if (editorResume?.path === path) {
+            scroller.scrollTop += primaryTop() - editorResume.offset;
+            lastScrollTop = scroller.scrollTop;
+            editorResume = undefined;
+        }
     }
     let frame = 0;
     const schedule = () => {

@@ -533,6 +533,16 @@ document:
         }
         await open(page, url, mode === "editor");
         await testContinuousReading(page, mode);
+        if (mode === "editor") {
+            assert.match(
+                readFileSync(join(project, "guide.md"), "utf8"),
+                /Draft kept while reading/,
+            );
+            assert.doesNotMatch(
+                readFileSync(join(project, "details.md"), "utf8"),
+                /Draft kept while reading/,
+            );
+        }
     });
 }
 

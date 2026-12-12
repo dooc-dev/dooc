@@ -3,11 +3,7 @@ import { build } from "esbuild";
 
 async function choose(page, id, value) {
     await page.locator(`#${id}`).locator("..").locator("input").click();
-    await page.locator(`#${id}-picker button`).evaluateAll((buttons, value) => {
-        const option = buttons.find((button) => button.dataset.value === value);
-        if (!option) throw new Error(`Missing picker option: ${value}`);
-        option.click();
-    }, value);
+    await page.locator(`#${id}-picker button[data-value=${JSON.stringify(value)}]`).click();
 }
 
 export async function testDocumentVersionLayout(page) {

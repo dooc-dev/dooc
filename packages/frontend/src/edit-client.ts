@@ -59,6 +59,7 @@ import {
     workspaceFetch,
     workspaceId,
 } from "../../workspace/src/connection.js";
+import type { ReadingFollow } from "./continuous-reading.js";
 import { mountDocumentVersions } from "./document-versions-ui.js";
 import { codeFileButtons } from "./edit-code-file.js";
 import { editorCodeHighlight } from "./edit-code-highlight.js";
@@ -313,6 +314,12 @@ type ResourceView = ResourcePage & { element: HTMLElement; dispose?: () => void 
 let resourceView: ResourceView | undefined;
 let mainEl = workspace.querySelector(".preview-content") as HTMLElement;
 const patchPreview = createPreviewUpdater(mainEl);
+workspace.addEventListener("docs:reading-content", (event) => {
+    if (!(event.target instanceof HTMLElement)) return;
+    const template = document.createElement("template");
+    template.innerHTML = (event as CustomEvent<string>).detail;
+    patchPreview.remember(event.target, template.content);
+});
 const updatePreview = (fragment: DocumentFragment): void => {
     patchPreview(mainEl, fragment);
 };
@@ -446,6 +453,7 @@ const setDirty = (v: boolean): void => {
             hasManifestDraft() ||
             hasSubformatDraft() ||
             [...textfileWorkspaces.values()].some((files) => files.hasUnsavedChanges()) ||
+            panes.some((pane) => pane.readingDrafts?.size) ||
             panes.some((pane) =>
                 [...pane.drafts.values()].some(
                     (draft) =>
@@ -1208,17 +1216,25 @@ const updateNavLocation = (): void => {
         if (label.textContent !== docTitle) label.textContent = docTitle;
         if (cur.getAttribute("title") !== docTitle) cur.setAttribute("title", docTitle);
     }
-    for (
-        let it = item?.parentElement?.closest(".nav-item");
-        it;
-        it = it.parentElement?.closest(".nav-item")
-    ) {
-        it.classList.add("open");
+    const nav = $("nav-groups");
+    const readingHref = nav.dataset.readingHref;
+    if (readingHref && !pendingNavigationPath) {
+        const link = rootCurrent ? header : cur;
+        focusNavTree(
+            nav,
+            link instanceof HTMLAnchorElement && link.href === readingHref ? link : readingHref,
+            true,
+        );
+        return;
     }
-    focusNavTree(
-        $("nav-groups"),
-        pendingNavigationPath ? localeUrl(pendingNavigationPath) : undefined,
-    );
+    if (!readingHref)
+        for (
+            let it = item?.parentElement?.closest(".nav-item");
+            it;
+            it = it.parentElement?.closest(".nav-item")
+        )
+            it.classList.add("open");
+    focusNavTree(nav, pendingNavigationPath ? localeUrl(pendingNavigationPath) : undefined);
 };
 
 const apply = (r: RenderSnapshot, keepLastValid = true): void => {
@@ -2149,6 +2165,7 @@ let leavingPage = false;
 const otherUnsaved = (): boolean =>
     hasManifestDraft() ||
     hasSubformatDraft() ||
+    panes.some((pane) => pane.readingDrafts?.size) ||
     [...textfileWorkspaces.values()].some((files) => files.hasUnsavedChanges()) ||
     panes.some((pane) =>
         [...pane.drafts.values()].some(
@@ -2304,6 +2321,12 @@ interface PreviewPane {
     workspace: string;
     draft?: PaneDraft;
     drafts: Map<string, PaneDraft>;
+    readingDrafts?: Map<
+        string,
+        Pick<PaneDraft, "boot" | "baseRaw" | "conflictPending" | "html" | "blockLines"> & {
+            workspace: string;
+        }
+    >;
     pendingWorkspace?: string;
 }
 const paneHost = $("preview-panes");
@@ -3340,13 +3363,14 @@ $("split-preview").addEventListener("click", () => {
                 const other = panes.find((pane) => pane !== activePane);
                 if (
                     other &&
-                    [...other.drafts.values()].some(
-                        (draft) =>
-                            draft.dirty ||
-                            (draft.fileEditor?.element.dataset.dirty === "true" &&
-                                !draft.fileEditor.element.dataset.cached) ||
-                            (draft.resource && hasManifestDraft(draft.resource.element)),
-                    ) &&
+                    (other.readingDrafts?.size ||
+                        [...other.drafts.values()].some(
+                            (draft) =>
+                                draft.dirty ||
+                                (draft.fileEditor?.element.dataset.dirty === "true" &&
+                                    !draft.fileEditor.element.dataset.cached) ||
+                                (draft.resource && hasManifestDraft(draft.resource.element)),
+                        )) &&
                     !(await confirmDialog(
                         t("Close pane and discard its unsaved changes?"),
                         t("Discard changes"),
@@ -3419,14 +3443,17 @@ $("split-preview").addEventListener("click", () => {
 // Editor history belongs to a pane, workspace, language and file.
 const docStates = new Map<string, EditorState>();
 
-const swapDoc = (data: PageResponse, remember = true): void => {
+const swapDoc = (data: PageResponse, remember = true, following = false): void => {
     const prevKey = stateKey(boot);
     activePane.drafts.delete(activePane.workspace);
     activePane.draft = undefined;
-    boot = data.boot;
+    const key = stateKey(data.boot);
+    const draft = activePane.readingDrafts?.get(key);
+    activePane.readingDrafts?.delete(key);
+    boot = draft?.boot ?? data.boot;
     siteTitle = boot.siteTitle;
     siteIcon = boot.siteIcon;
-    baseRaw = boot.baseRaw;
+    baseRaw = draft?.baseRaw ?? boot.baseRaw;
     applySpellcheckLang();
     rebuildCompletions();
     // Recreate the whole state (with dispatch, undo history would stay linked to the previous
@@ -3436,36 +3463,37 @@ const swapDoc = (data: PageResponse, remember = true): void => {
     // (discarded unsaved edits / external change), replacing it with the disk content is recorded
     // as one step, so undo can go back to it too.
     if (remember) docStates.set(prevKey, view.state);
-    const cached = docStates.get(stateKey(boot));
+    const cached = docStates.get(key);
     view.setState(cached ?? EditorState.create({ doc: boot.body, extensions: editorExtensions() }));
-    if (cached && cached.doc.toString() !== boot.body) {
+    if (cached && !draft && cached.doc.toString() !== boot.body) {
         suppressChange = true;
         view.dispatch({ changes: { from: 0, to: cached.doc.length, insert: boot.body } });
     }
     updateLanguageControls();
     applyUiLanguage();
     document.title = data.title;
-    setDirty(false);
-    conflictPending = false;
+    setDirty(!!draft);
+    conflictPending = draft?.conflictPending ?? false;
     setStatus("");
     renderRevision++;
     apply(
         {
-            html: data.html,
+            html: draft?.html ?? data.html,
             gitBase: boot.gitBase,
             errors: data.errors,
             toc: data.toc,
-            blockLines: boot.blockLines,
+            blockLines: draft?.blockLines ?? boot.blockLines,
             filePreviews: boot.filePreviews,
             previews: boot.previews,
             origin: boot.origin,
         },
         false,
     );
-    activePane.element.scrollTop = 0;
+    if (!following) activePane.element.scrollTop = 0;
     syncPane();
     const unsavedFiles = Object.keys(textfiles.previewFiles());
-    if (unsavedFiles.length) schedulePreview(unsavedFiles);
+    if (draft || unsavedFiles.length) schedulePreview(unsavedFiles);
+    if (draft && autosaveEl.checked) autosave();
     markValidationPending();
     validateSoon();
 };
@@ -3651,6 +3679,79 @@ const navigateTo = async (path: string, hash = "", popped?: URL, reload = false)
 };
 (window as unknown as { __docsNavigate: typeof navigateTo }).__docsNavigate = navigateTo;
 
+workspace.addEventListener("docs:follow-chapter", async (event) => {
+    const { path, signal, activate } = (event as CustomEvent<ReadingFollow>).detail;
+    const pane = activePane;
+    const original = boot;
+    const available = () =>
+        !signal.aborted &&
+        event.target === pane.element &&
+        pane === activePane &&
+        boot === original &&
+        !pendingNavigationPath &&
+        !paneBusy &&
+        !fileEditor &&
+        !view.composing;
+    if (
+        !available() ||
+        isResourcePath(path) ||
+        (resourceView && (hasManifestDraft(resourceView.element) || hasSubformatDraft()))
+    )
+        return;
+    try {
+        const response = await localeFetch(`/api/page?route=${encodeURIComponent(path)}`, {
+            signal,
+        });
+        if (!response.ok || !available()) return;
+        const data = (await response.json()) as PageResponse | ResourcePage | { redirect: string };
+        if (!("boot" in data) || !data.boot.file || data.boot.path !== path || !available()) return;
+        await saveTask;
+        if (!available()) return;
+        if (dirty && autosaveEl.checked && !conflictPending) await save(true);
+        if (!available()) return;
+        // Capture only a dirty chapter. Clean chapters use the usual per-file undo history.
+        const draft = dirty
+            ? {
+                  boot,
+                  baseRaw,
+                  conflictPending,
+                  html: mainEl.innerHTML,
+                  blockLines: lastBlockLines,
+                  workspace: pane.workspace,
+              }
+            : undefined;
+        activate(() => {
+            if (draft) {
+                pane.readingDrafts ??= new Map();
+                pane.readingDrafts.set(stateKey(boot), draft);
+            }
+            if (resourceView) closeResource();
+            swapDoc(data, true, true);
+            history.replaceState(history.state, "", applicationHref(currentUrl()));
+        });
+    } catch {
+        if (available()) setStatus(t("Failed to load pane"), true);
+    }
+});
+
+let lastReadingBlock: Corr | undefined;
+workspace.addEventListener("docs:reading-line", (event) => {
+    if (event.target !== activePane.element || !ranges.length || fileEditor) return;
+    const y = (event as CustomEvent<number>).detail;
+    let low = 0;
+    let high = ranges.length;
+    while (low + 1 < high) {
+        const mid = (low + high) >>> 1;
+        if ((ranges[mid]?.el.getBoundingClientRect().top ?? Infinity) <= y) low = mid;
+        else high = mid;
+    }
+    const block = ranges[low];
+    if (!block || block === lastReadingBlock) return;
+    lastReadingBlock = block;
+    const at = view.state.doc.line(Math.max(1, Math.min(block.ln, view.state.doc.lines))).from;
+    view.dispatch({ effects: EditorView.scrollIntoView(at, { y: "nearest" }) });
+});
+
 const reconcileRemoval = async (result: RemovalResult): Promise<void> => {
     const resource = resourceView?.path;
     const lostDoc = result.removed.ids.includes(boot.docId);
@@ -3706,6 +3807,17 @@ sidebarWindow.__docsBeforeRemoval = async (scope, workspace) => {
         }
     }
     for (const pane of panes) {
+        if (
+            [...(pane.readingDrafts?.values() ?? [])].some(
+                (draft) => draft.workspace === workspace && scope.ids.includes(draft.boot.docId),
+            ) &&
+            !(await confirmDialog(
+                t("You have unsaved changes. Discard them and leave?"),
+                t("Discard changes"),
+                true,
+            ))
+        )
+            return false;
         const draft = pane.drafts.get(workspace);
         if (draft && draft.boot !== boot && scope.ids.includes(draft.boot.docId) && draft.dirty) {
             await showNotice(t("Save the changes in the other pane before removing this entry."));
@@ -3723,6 +3835,11 @@ sidebarWindow.__docsBeforeRemoval = async (scope, workspace) => {
 };
 sidebarWindow.__docsAfterRemoval = async (result, workspace) => {
     for (const pane of panes) {
+        for (const [key, draft] of pane.readingDrafts ?? []) {
+            if (draft.workspace !== workspace) continue;
+            if (result.removed.ids.includes(draft.boot.docId)) pane.readingDrafts?.delete(key);
+            else draft.boot.path = result.moved[draft.boot.path] ?? draft.boot.path;
+        }
         const draft = pane.drafts.get(workspace);
         if (draft && draft.boot !== boot) {
             if (

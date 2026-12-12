@@ -5,6 +5,10 @@ export async function testContinuousReading(page, mode) {
     const sidebar = page.locator("#sidebar");
     const toggle = sidebar.locator("#sidebar-display > #sidebar-font + #continuous-reading");
     const pane = page.locator(editor ? ".preview-pane.active" : "main");
+    const readInPreview = async () => {
+        await pane.hover();
+        await page.mouse.wheel(0, 1);
+    };
     const verifyMode = async (value, label) => {
         await sidebar
             .locator(`#continuous-reading[data-reading-mode="${value}"][aria-label="${label}"]`)
@@ -58,6 +62,35 @@ export async function testContinuousReading(page, mode) {
     }
     const next = pane.locator('.reading-section[data-reading-path="/guide/details"]');
     const prev = pane.locator('.reading-section[data-reading-path="/"]');
+    const guide = sidebar.locator('.nav-item[data-reading-path="/guide"] > .nav-row');
+    const branch = guide.locator(".nav-tree-toggle");
+    if ((await branch.getAttribute("aria-expanded")) === "true") await branch.click();
+    const activeSource = (path) =>
+        page.waitForFunction((path) => document.body.dataset.documentPath === path, path);
+    const historyLength = await page.evaluate(() => history.length);
+    const untouched = await pane
+        .locator('.reading-section[data-reading-path="/index"]')
+        .elementHandle();
+    if (editor)
+        await page.evaluate(() => {
+            const registry = window.__doocConnections;
+            const connection = registry.items.get(registry.active);
+            const fetch = connection.fetch.bind(connection);
+            window.holdReadingSource = true;
+            connection.fetch = async (...args) => {
+                const response = await fetch(...args);
+                const url = new URL(args[0], location.href);
+                if (
+                    window.holdReadingSource &&
+                    url.pathname === "/api/page" &&
+                    url.searchParams.get("route") === "/guide/details"
+                )
+                    await new Promise((resolve) => {
+                        window.releaseReadingSource = resolve;
+                    });
+                return response;
+            };
+        });
     await next.waitFor({ state: "attached" });
     const primary = pane.locator("h1").filter({ hasText: /^Guide$/ });
     assert.equal(await primary.count(), 1);
@@ -73,29 +106,87 @@ export async function testContinuousReading(page, mode) {
         .waitFor();
     await pane.hover();
     await page.mouse.wheel(0, 500);
-    await sidebar
-        .locator("a[data-reading-current]")
-        .filter({ hasText: "Details" })
-        .waitFor({ state: "attached" });
-    await prev.scrollIntoViewIfNeeded();
-    await prev
+    await guide.locator('a[data-reading-current][aria-current="location"]').waitFor();
+    assert.equal(await branch.getAttribute("aria-expanded"), "false");
+    if (editor) {
+        await page.waitForFunction(() => !!window.releaseReadingSource);
+        const paragraph = await next.locator("article p").first().elementHandle();
+        const focus = await page.evaluateHandle(() => document.activeElement);
+        const before = await next
+            .locator("article")
+            .evaluate((el) => el.getBoundingClientRect().top);
+        await page.evaluate(() => {
+            window.holdReadingSource = false;
+            window.releaseReadingSource();
+            delete window.releaseReadingSource;
+        });
+        await activeSource("/guide/details");
+        const after = await pane
+            .locator(":scope > .preview-content article")
+            .evaluate((el) => el.getBoundingClientRect().top);
+        assert.ok(
+            Math.abs(after - before) < 3,
+            `Source activation moved the preview by ${after - before}px`,
+        );
+        assert.match(await page.locator("#cm .cm-content").innerText(), /Details paragraph/);
+        await pane
+            .locator(":scope > .pane-actions .toc-current")
+            .filter({ hasText: /^Details$/ })
+            .waitFor();
+        assert.equal(await untouched.evaluate((el) => el.isConnected), true);
+        assert.equal(await paragraph.evaluate((el) => !!el.closest(".preview-content")), true);
+        assert.equal(await focus.evaluate((el) => el === document.activeElement), true);
+        assert.equal(await page.evaluate(() => history.length), historyLength);
+        assert.equal(await branch.getAttribute("aria-expanded"), "false");
+        const sourceTop = await page.locator("#cm .cm-scroller").evaluate((el) => el.scrollTop);
+        await pane
+            .locator(":scope > .preview-content article p")
+            .nth(32)
+            .evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await page.waitForFunction(
+            (top) => document.querySelector("#cm .cm-scroller").scrollTop > top + 40,
+            sourceTop,
+        );
+    }
+    await branch.click();
+    await sidebar.locator("a[data-reading-current]").filter({ hasText: "Details" }).waitFor();
+    await branch.click();
+    await guide.locator("a[data-reading-current]").waitFor();
+    const rootToggle = sidebar.locator("[data-nav-root-toggle]");
+    while ((await rootToggle.getAttribute("aria-expanded")) === "true") await rootToggle.click();
+    await sidebar.locator("#site-title[data-reading-current]").waitFor();
+    await rootToggle.click();
+    await guide.locator("a[data-reading-current]").waitFor();
+    await readInPreview();
+    await prev.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await pane
         .locator("h1")
         .filter({ hasText: /^Home$/ })
         .waitFor();
     const ids = await pane.locator("h2[id]").evaluateAll((headings) => headings.map((h) => h.id));
     assert.equal(new Set(ids).size, ids.length);
-    await prev.evaluate((el) => {
-        el.scrollIntoView({ block: "start" });
-        el.closest(".preview-pane, main").scrollTop += 180;
-    });
+    if (!editor)
+        await prev.evaluate((el) => {
+            el.scrollIntoView({ block: "start" });
+            el.closest(".preview-pane, main").scrollTop += 180;
+        });
+    if (editor) {
+        await activeSource("/");
+        const guideSection = pane.locator('.reading-section[data-reading-path="/guide"]');
+        await guideSection.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await activeSource("/guide");
+        assert.match(await page.locator("#cm .cm-content").innerText(), /Guide paragraph/);
+        assert.equal(await page.locator("#save").getAttribute("data-state"), "pending");
+        // Inspect the actual restored editor document, including text below the visual viewport.
+        await page.locator("#cm .cm-content").press("Control+End");
+        assert.match(await page.locator("#cm .cm-content").innerText(), /Draft kept while reading/);
+    }
     assert.deepEqual(
         await pane
             .locator(".reading-section")
             .evaluateAll((els) => els.map((e) => e.dataset.readingPath)),
         ["/", "/guide/details", "/index"],
     );
-    if (editor)
-        assert.match(await page.locator("#cm .cm-content").innerText(), /Draft kept while reading/);
 
     const divider = pane.locator(".reading-divider").first();
     assert.equal(await pane.locator('.reading-divider[aria-hidden="true"]').count(), 3);
@@ -132,7 +223,7 @@ export async function testContinuousReading(page, mode) {
     assert.equal(full.rule, "1px");
     assert.ok(full.centered);
     assert.ok(full.gap >= 20);
-    const article = await prev.locator("article").elementHandle();
+    const article = await (editor ? primary : prev.locator("article")).elementHandle();
     const top = await article.evaluate((el) => el.getBoundingClientRect().top);
     await toggle.press("Space");
     const compactIcon = await verifyMode("compact", "Joined pages (compact)");
@@ -151,14 +242,36 @@ export async function testContinuousReading(page, mode) {
         ),
     );
     assert.ok(short.gap < full.gap);
+    if (editor) {
+        await readInPreview();
+        await page.evaluate(() => {
+            window.holdReadingSource = true;
+        });
+        await next.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await page.waitForFunction(() => !!window.releaseReadingSource);
+        await primary.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await guide.locator("a.cur").waitFor();
+        await page.evaluate(async () => {
+            window.holdReadingSource = false;
+            window.releaseReadingSource();
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+        });
+        await activeSource("/guide");
+        assert.equal(await page.locator("dialog[open]").count(), 0);
+    }
     await toggle.click();
     const separateIcon = await verifyMode("separate", "Single page");
     assert.equal(new Set([joinedIcon, compactIcon, separateIcon]).size, 3);
     await page.waitForFunction(() => !document.querySelector(".reading-neighbors"));
     if (!editor)
         await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Home");
-    if (editor)
+    if (editor) {
+        await page.locator("#cm .cm-content").press("Control+End");
         assert.match(await page.locator("#cm .cm-content").innerText(), /Draft kept while reading/);
+        await page.locator("#save").click();
+        await page.locator('#save[data-state="saved"]').waitFor();
+    }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator("body.sidebar-closed").waitFor();
     assert.equal(await toggle.isVisible(), true);

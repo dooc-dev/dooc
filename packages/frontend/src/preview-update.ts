@@ -47,12 +47,19 @@ const syncViewerSource = (current: Element, next: Element): void => {
 export const createPreviewUpdater = (root: ParentNode) => {
     // Compare source markup before interactive cards and diagrams mutate their DOM.
     const markup = new WeakMap<Element, string>();
-    const remember = (source: ParentNode): void => {
-        for (const block of source.querySelector("article")?.children ?? [])
-            markup.set(block, blockMarkup(block));
+    const remember = (source: ParentNode, original?: ParentNode): void => {
+        const blocks = source.querySelector("article")?.children;
+        const originals = original?.querySelector("article")?.children ?? blocks;
+        if (!blocks || !originals || blocks.length !== originals.length) return;
+        for (let index = 0; index < blocks.length; index++) {
+            const block = blocks[index];
+            const initial = originals[index];
+            if (block && initial && block.localName === initial.localName)
+                markup.set(block, blockMarkup(initial));
+        }
     };
     remember(root);
-    return (target: HTMLElement, source: ParentNode): void => {
+    const update = (target: HTMLElement, source: ParentNode): void => {
         const current = target.querySelector("article");
         const next = source.querySelector("article");
         const previousViewer = target.querySelector<
@@ -122,4 +129,5 @@ export const createPreviewUpdater = (root: ParentNode) => {
             cursor = block.nextElementSibling;
         }
     };
+    return Object.assign(update, { remember });
 };
