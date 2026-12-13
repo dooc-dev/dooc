@@ -30,6 +30,26 @@ it("reports working changes to HEAD-tracked files under the browser manifest fol
     fs.writeFileSync(`${root}/docs/notes.md`, new Uint8Array([0, 255]));
     expect(await driver.changedTrackedFiles("docs")).toEqual(new Set(["map.png"]));
 });
+it("commits without a settings form and respects an existing repository identity", async () => {
+    const repo = { fs, dir: root };
+    await git.init({ ...repo, defaultBranch: "main" });
+    const driver = createBrowserGit(root, {});
+    const commit = async (message: string) => {
+        fs.writeFileSync(`${root}/page.md`, message);
+        await git.add({ ...repo, filepath: "page.md" });
+        await driver.execute({
+            action: "commit",
+            message,
+            version: (await driver.state()).version,
+        });
+        const { commit } = await git.readCommit({ ...repo, oid: (await driver.state()).head });
+        return commit.author;
+    };
+    expect(await commit("First draft")).toMatchObject({ name: "dooc", email: "dooc@localhost" });
+    await git.setConfig({ ...repo, path: "user.name", value: "Writer" });
+    await git.setConfig({ ...repo, path: "user.email", value: "writer@example.com" });
+    expect(await commit("Review")).toMatchObject({ name: "Writer", email: "writer@example.com" });
+});
 it("stages selected files, guards stale edits, commits and shows staged plus working changes", async () => {
     fs.mkdirSync(root, { recursive: true });
     await git.init({ fs, dir: root, defaultBranch: "main" });
@@ -65,6 +85,16 @@ it("stages selected files, guards stale edits, commits and shows staged plus wor
     ]);
     await run({ action: "unstage", path: "a.md" });
     expect((await driver.state()).changes[0]?.index).toBe(" ");
+});
+
+it("directs unsupported remote configurations to the workspace server", async () => {
+    await git.init({ fs, dir: root, defaultBranch: "main" });
+    for (const url of ["https://user@example.invalid/repo.git", "git@example.invalid:repo.git"]) {
+        const driver = createBrowserGit(root, { url });
+        await expect(
+            driver.execute({ action: "fetch", version: (await driver.state()).version }),
+        ).rejects.toThrow("Use the workspace server");
+    }
 });
 
 it("sends tokens only to the selected Git origin and requires an explicit proxy", () => {
@@ -129,6 +159,19 @@ it.each([
             ...input,
         });
     const before = memoryFiles(root);
+    expect(await run("checkConflicts", { compare: true })).toMatchObject({
+        diff: {
+            files: 3,
+            additions: 2,
+            deletions: 2,
+            patch: expect.stringContaining("+incoming"),
+            changes: [
+                { path: "a.md", kind: "updated", start: 0 },
+                { path: "removed", kind: "deleted" },
+                { path: "new", kind: "new" },
+            ],
+        },
+    });
     expect(await run("checkConflicts")).toEqual({
         incoming,
         dates: { current: "2026-01-05T02:34:56", incoming: "2026-01-03T17:23:45" },
@@ -154,4 +197,146 @@ it.each([
         head,
         incoming,
     ]);
+});
+
+it.each([
+    true,
+    false,
+])("materializes all files for a clean browser merge (fast forward %s)", async (fastForward) => {
+    const author = { name: "Test", email: "test@example.com" };
+    const repo = { fs, dir: root };
+    fs.mkdirSync(root, { recursive: true });
+    await git.init({ ...repo, defaultBranch: "main" });
+    const add = async (filepath: string) => {
+        fs.writeFileSync(`${root}/${filepath}`, filepath);
+        await git.add({ ...repo, filepath });
+        return git.commit({ ...repo, message: filepath, author });
+    };
+    await add("base");
+    await git.branch({ ...repo, ref: "topic", checkout: true });
+    const incoming = await add("other");
+    await git.checkout({ ...repo, ref: "main" });
+    if (!fastForward) await add("ours");
+    const driver = createBrowserGit(root, { author });
+    const { head, version } = await driver.state();
+    const pair = { branch: "topic", target: "main", version };
+    expect(await driver.execute({ action: "checkConflicts", ...pair })).toEqual({
+        incoming,
+        files: [],
+    });
+    expect(fs.existsSync(`${root}/other`)).toBe(false);
+    await driver.execute({ action: "resolveConflicts", ...pair, incoming, resolutions: [] });
+    expect(await driver.state()).toMatchObject({
+        head,
+        mergeHead: incoming,
+        changes: [{ path: "other", index: "A" }],
+    });
+    expect(fs.readFileSync(`${root}/base`, "utf8")).toBe("base");
+    expect(fs.readFileSync(`${root}/other`, "utf8")).toBe("other");
+    if (!fastForward) expect(fs.readFileSync(`${root}/ours`, "utf8")).toBe("ours");
+    await driver.execute({
+        action: "commit",
+        message: "merge",
+        version: (await driver.state()).version,
+    });
+    expect(
+        await driver.execute({
+            action: "checkConflicts",
+            ...pair,
+            version: (await driver.state()).version,
+        }),
+    ).toMatchObject({ alreadyMerged: true });
+});
+
+it("marks a partial browser patch even when it is the last file", async () => {
+    const repo = { fs, dir: root };
+    const author = { name: "Test", email: "test@example.com" };
+    await git.init({ ...repo, defaultBranch: "main" });
+    await git.commit({ ...repo, author, message: "base" });
+    await git.branch({ ...repo, ref: "topic", checkout: true });
+    for (const filepath of ["a", "b"]) {
+        fs.writeFileSync(`${root}/${filepath}`, "x".repeat(60_000));
+        await git.add({ ...repo, filepath });
+    }
+    await git.commit({ ...repo, author, message: "long lines" });
+    await git.checkout({ ...repo, ref: "main" });
+    const driver = createBrowserGit(root, { author });
+    const result = await driver.execute({
+        action: "checkConflicts",
+        target: "main",
+        branch: "topic",
+        version: (await driver.state()).version,
+        compare: true,
+    });
+    expect(result).toMatchObject({
+        diff: {
+            additions: 2,
+            limited: true,
+            changes: [
+                { path: "a", start: 0 },
+                { path: "b", end: 100_000, truncated: true },
+            ],
+        },
+    });
+});
+
+it("tracks a fetched browser ref and rejects stale, active and unmerged local deletions", async () => {
+    const repo = { fs, dir: root };
+    const author = { name: "Test", email: "test@example.com" };
+    fs.mkdirSync(root, { recursive: true });
+    await git.init({ ...repo, defaultBranch: "main" });
+    const oid = await git.commit({ ...repo, message: "base", author });
+    const ref = "refs/remotes/origin/test/docs";
+    await git.writeRef({ ...repo, ref, value: oid });
+    const driver = createBrowserGit(root, { url: "https://example.invalid/repo.git" });
+    const run = async (action: string, input = {}) =>
+        driver.execute({ action, version: (await driver.state()).version, ...input });
+    const tip = { branch: "test/docs", oid };
+    expect(((await run("branches")) as GitState).branchActions).toEqual({
+        fetch: true,
+        origin: [tip],
+        removable: [],
+    });
+    await run("trackBranch", tip);
+    expect((await driver.state()).branches).toContain(tip.branch);
+    expect(await git.getConfig({ ...repo, path: "branch.test/docs.remote" })).toBe("origin");
+    await expect(run("deleteBranch", { branch: "main", oid })).rejects.toThrow(
+        "Repository changed",
+    );
+    await expect(run("deleteBranch", { ...tip, oid: "stale" })).rejects.toThrow(
+        "Repository changed",
+    );
+    await run("deleteBranch", tip);
+    expect((await driver.state()).branches).toEqual(["main"]);
+    expect(await git.resolveRef({ ...repo, ref })).toBe(oid);
+    await git.branch({ ...repo, ref: "topic", checkout: true });
+    const other = await git.commit({ ...repo, message: "other", author });
+    await git.checkout({ ...repo, ref: "main" });
+    await expect(run("deleteBranch", { branch: "topic", oid: other })).rejects.toThrow("unmerged");
+});
+
+it("auto commits saved browser files only on non-default branches", async () => {
+    const repo = { fs, dir: root };
+    await git.init({ ...repo, defaultBranch: "main" });
+    const path = "guide.md";
+    fs.writeFileSync(`${root}/${path}`, "base");
+    await git.add({ ...repo, filepath: path });
+    const author = { name: "Test", email: "test@example.com" };
+    await git.commit({ ...repo, author, message: "Initial" });
+    const driver = createBrowserGit(root, { author });
+    const save = async () => {
+        const { branch, version } = await driver.state();
+        return driver.execute({ action: "autoCommit", branch, version, path, content: "saved" });
+    };
+    fs.writeFileSync(`${root}/${path}`, "saved");
+    await expect(save()).rejects.toThrow();
+    fs.writeFileSync(`${root}/${path}`, "base");
+    await git.branch({ ...repo, ref: "topic", checkout: true });
+    fs.writeFileSync(`${root}/${path}`, "external");
+    await expect(save()).rejects.toThrow();
+    fs.writeFileSync(`${root}/${path}`, "saved");
+    fs.writeFileSync(`${root}/notes.txt`, "other");
+    await save();
+    expect(await driver.base(path)).toBe("saved");
+    expect((await driver.state()).changes.map(({ path }) => path)).toEqual(["notes.txt"]);
 });

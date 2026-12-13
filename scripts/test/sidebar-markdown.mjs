@@ -308,9 +308,9 @@ export async function testSidebarMarkdown(page, root, start, open) {
 export async function testWebSidebarMarkdown(page, url) {
     await page.goto(url);
     await page.locator("#editor-open-workspace").click();
-    await page.getByRole("tab", { name: "New workspace" }).click();
-    await page.getByLabel("Save in", { exact: true }).selectOption("browser");
-    await page.getByRole("dialog").getByRole("button", { name: "Create workspace" }).click();
+    await page.getByRole("tab", { name: "New" }).click();
+    await page.getByRole("radio", { name: "Browser storage" }).check();
+    await page.getByRole("dialog").getByRole("button", { name: "Create project" }).click();
     await page.locator("#cm .cm-content").waitFor();
     await page.locator("#ui-language").selectOption("jpn", { force: true });
     await pick(

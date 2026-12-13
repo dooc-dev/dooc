@@ -37,10 +37,25 @@ it("copies the current documentation sources into independent editable sessions"
         writeFileSync(join(docs, "dooc.yaml"), "document: {}\n");
         writeFileSync(join(docs, contents, "deleted.md"), "Deleted from disk");
         execFileSync("git", ["-C", parent, "add", "checkout"]);
-        const manifest = "document: { title: Working copy }\n";
+        const pages = ["editor", "markdown", "media", "quickstart"];
+        const manifest = [
+            "document:",
+            "  title: Working copy",
+            "  children:",
+            ...pages.map(
+                (page) => `    - document: { title: ${page}, url: ${contents}/md/${page}.md }`,
+            ),
+            "",
+        ].join("\n");
         writeFileSync(join(docs, "dooc.yaml"), manifest);
         rmSync(join(docs, contents, "deleted.md"));
         writeFileSync(join(docs, contents, "new.md"), "Untracked page");
+        mkdirSync(join(docs, contents, "md"));
+        for (const page of [...pages, "workspaces", "AGENTS"])
+            writeFileSync(
+                join(docs, contents, "md", `${page}.md`),
+                `Introduction to ${page}.\n\n## Details\n\nOriginal body.\n`,
+            );
         writeFileSync(join(docs, contents, "local.txt"), "Ignored local state");
         symlinkSync(join(docs, contents, "new.md"), join(docs, contents, "linked.md"));
         symlinkSync(join(parent, ".gitignore"), join(docs, contents, "outside.md"));
@@ -48,7 +63,78 @@ it("copies the current documentation sources into independent editable sessions"
         writeFileSync(join(docs, contents, "assets", "label.txt"), "Source label");
         symlinkSync(join(docs, contents, "assets"), join(docs, contents, "linked-assets"), "dir");
 
-        copyDocsWorkspace(docs, first);
+        const drafts = copyDocsWorkspace(docs, first);
+        const git = (...args: string[]) =>
+            execFileSync("git", ["-C", first, ...args], { encoding: "utf8" }).trim();
+        expect(git("branch", "--show-current")).toBe("main");
+        expect(git("status", "--porcelain")).toBe("");
+        expect(git("remote")).toBe("origin");
+        expect(git("remote", "get-url", "origin")).toBe(join(first, ".git", "demo-origin.git"));
+        expect(git("symbolic-ref", "refs/remotes/origin/HEAD")).toBe("refs/remotes/origin/main");
+        expect(git("rev-list", "--count", "test..origin/test")).toBe("1");
+        expect(git("branch", "--list", "example")).toBe("");
+        expect(git("branch", "-r", "--list", "origin/example")).toBe("origin/example");
+        const files = drafts.toSorted();
+        expect(files).toHaveLength(3);
+        for (const file of files) {
+            expect(pages).toContain(basename(file, ".md"));
+            expect(git("show", `main:${file}`)).toBe(readFileSync(join(docs, file), "utf8").trim());
+            expect(git("show", `test:${file}`)).toMatch(
+                /\n1\. .+\n2\. .+\n\n## Details\n\nOriginal body\.$/,
+            );
+            expect(git("show", `review:${file}`)).toMatch(
+                /\n- .+\n- .+\n\n## Details\n\nOriginal body\.$/,
+            );
+        }
+        for (const [target, incoming] of [
+            ["main", "test"],
+            ["main", "review"],
+            ["test", "review"],
+            ["main", "origin/example"],
+            ["test", "origin/example"],
+            ["review", "origin/example"],
+            ["main", "origin/test"],
+        ] as const) {
+            const changes = git("diff", "--no-renames", "--name-status", target, incoming).split(
+                "\n",
+            );
+            const source = incoming.replace("origin/", "");
+            expect(changes).toContain(`A\tmerge-examples/${source}/checklist.md`);
+            expect(changes).toContain(`D\tmerge-examples/${source}/reminder.md`);
+            expect(changes).toContain(`M\tmerge-examples/${source}/plan.md`);
+            expect(changes.filter((row) => row.startsWith("A\t"))).toHaveLength(3);
+            expect(changes.filter((row) => row.startsWith("D\t"))).toHaveLength(3);
+            expect(changes.filter((row) => row.startsWith("M\t"))).toHaveLength(5);
+
+            const conflicts = spawnSync(
+                "git",
+                [
+                    "-C",
+                    first,
+                    "merge-tree",
+                    "--write-tree",
+                    "--name-only",
+                    "--no-messages",
+                    target,
+                    incoming,
+                ],
+                { encoding: "utf8" },
+            );
+            expect(conflicts.status).toBe(1);
+            const [tree, ...paths] = conflicts.stdout.trim().split("\n");
+            expect(paths).toEqual(files);
+            const merged = git("ls-tree", "--name-only", "-r", String(tree)).split("\n");
+            for (const branch of [target, source]) {
+                const folder = `merge-examples/${branch}`;
+                expect(merged).toContain(`${folder}/checklist.md`);
+                expect(merged).toContain(`${folder}/pages.md`);
+                expect(merged).not.toContain(`${folder}/reminder.md`);
+                expect(git("show", `${tree}:${folder}/plan.md`)).toContain("Ready for review");
+            }
+            for (const file of files)
+                expect(git("show", `${tree}:${file}`).match(/^<<<<<<< /gm)).toHaveLength(1);
+        }
+        expect(existsSync(join(docs, "merge-examples"))).toBe(false);
         expect(existsSync(join(first, "package.json"))).toBe(false);
         expect(readFileSync(join(first, "dooc.yaml"), "utf8")).toBe(manifest);
         expect(readFileSync(join(first, contents, "new.md"), "utf8")).toBe("Untracked page");

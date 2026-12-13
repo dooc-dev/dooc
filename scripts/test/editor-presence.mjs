@@ -27,16 +27,15 @@ export async function testWebPresence(page, url) {
             };
         }, endpoint);
         await page.goto(url);
-        const create = async (name) => {
+        const create = async () => {
             await page.locator("#editor-open-workspace:enabled").click();
-            const chooser = page.getByRole("dialog", { name: "Open a workspace" });
-            await chooser.getByRole("tab", { name: "New workspace" }).click();
-            await chooser.getByLabel("Save in", { exact: true }).selectOption("browser");
-            await chooser.getByLabel("Workspace name", { exact: true }).fill(name);
-            await chooser.getByRole("button", { name: "Create workspace" }).click();
+            const chooser = page.getByRole("dialog", { name: "Open project" });
+            await chooser.getByRole("tab", { name: "New" }).click();
+            await chooser.getByRole("radio", { name: "Browser storage" }).check();
+            await chooser.getByRole("button", { name: "Create project" }).click();
             await chooser.waitFor({ state: "detached" });
         };
-        await create("Handbook");
+        await create();
         let dialog = await dialogFor(page);
         assert.equal(await dialog.getByLabel("Presence server URL").inputValue(), endpoint);
         assert.equal(await dialog.getByLabel("Your name").inputValue(), "Mina");
@@ -48,7 +47,15 @@ export async function testWebPresence(page, url) {
             .filter({ hasText: "No other editors" })
             .waitFor();
         const closed = connections[0].waitForEvent("close");
-        await create("Other workspace");
+        await create();
+        assert.deepEqual(
+            await page.evaluate(() =>
+                JSON.parse(localStorage.getItem("dooc.browser.workspaces")).map(
+                    (item) => item.name,
+                ),
+            ),
+            ["My documents", "My documents 2"],
+        );
         await closed;
         await page.waitForFunction(() => new Set(window.presenceWorkspaces).size === 2);
         assert.equal(await page.locator("#editor-presence-status").isHidden(), true);
@@ -141,7 +148,7 @@ export async function testEditorPresence(page, root, start, open) {
         await source.click();
         await page.keyboard.insertText(" Saved offline.");
         await page.keyboard.press("Control+s");
-        await page.locator('#save[data-state="saved"]').waitFor();
+        await page.locator('#save[data-state="saved"]').waitFor({ state: "attached" });
         assert.match(readFileSync(join(first, "home.md"), "utf8"), /Saved offline/);
         assert.doesNotMatch(readFileSync(join(second, "home.md"), "utf8"), /Saved offline/);
         relay = await startEditorCollabServer({ token, origins, port });

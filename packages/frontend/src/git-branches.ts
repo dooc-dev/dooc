@@ -1,15 +1,12 @@
+import { pageWorkspace } from "../../workspace/src/client.js";
 import { workspaceConnection, workspaceId } from "../../workspace/src/connection.js";
 import type { GitState } from "../../workspace/src/git-types.js";
 import { connectServer } from "../../workspace/src/socket-connection.js";
+import { showDialog, showNotice } from "./edit-dialog.js";
 import { t } from "./i18n.js";
+import { unusedBranches } from "./workspace-options.js";
 
-export const openWorkspaceBranch = async (
-    branch: string,
-    create = false,
-    workspace = workspaceId(),
-    pane?: string,
-    source = workspace,
-): Promise<void> => {
+export const resolveWorkspaceBranch = async (branch: string, create: boolean, source: string) => {
     const connection =
         workspaceConnection(source) ??
         (source === "local"
@@ -19,12 +16,72 @@ export const openWorkspaceBranch = async (
               )
             : undefined);
     if (!connection?.openBranch) throw new Error(t("Open a workspace to switch branches."));
-    const next = await connection.openBranch(branch, create);
+    return connection.openBranch(branch, create);
+};
+
+export const openWorkspaceBranch = async (
+    branch: string,
+    create = false,
+    workspace = workspaceId(),
+    pane?: string,
+    source = workspace,
+): Promise<void> => {
+    const next = await resolveWorkspaceBranch(branch, create, source);
     document.dispatchEvent(
         new CustomEvent("dooc:select-workspace", {
             detail: { id: next.id, from: workspace, pane },
         }),
     );
+};
+
+export const manageBranches = async (workspace: string, action: "fetch" | "delete") => {
+    const client = pageWorkspace(workspace);
+    const read = () => client.request<GitState>("git", { action: "branches" });
+    const fetch = action === "fetch";
+    let state = await read();
+    if (fetch) {
+        await client.request("git", { action: "fetch", version: state.version });
+        state = await read();
+    }
+    const tips = unusedBranches(
+        workspace,
+        (fetch ? state.branchActions?.origin : state.branchActions?.removable) ?? [],
+    );
+    if (!tips.length) {
+        await showNotice(t(fetch ? "No new branches on origin." : "No unused local branches."));
+        return;
+    }
+    const body = document.createElement("div");
+    const label = document.createElement("label");
+    label.textContent = t("Branch name");
+    const select = document.createElement("select");
+    for (const { branch } of tips)
+        select.add(new Option(fetch ? `origin/${branch}` : branch, branch));
+    label.append(select);
+    const hint = document.createElement("p");
+    hint.textContent = t(
+        fetch
+            ? "Create a local tracking branch without switching workspaces."
+            : "Only the local branch will be deleted. The branch on origin will be kept.",
+    );
+    body.append(label, hint);
+    const answer = showDialog(t(fetch ? "Fetch from origin" : "Delete local branch"), body, [
+        { value: "", label: t("Cancel") },
+        {
+            value: "confirm",
+            label: t(fetch ? "Get branch" : "Delete local branch"),
+            danger: !fetch,
+        },
+    ]);
+    body.closest("dialog")?.classList.add("branch-creation");
+    if ((await answer) !== "confirm" || workspaceId() !== workspace) return;
+    const tip = unusedBranches(workspace, tips).find(({ branch }) => branch === select.value);
+    if (!tip) throw new Error(t("Repository changed. Reload before continuing."));
+    await client.request("git", {
+        action: fetch ? "trackBranch" : "deleteBranch",
+        version: state.version,
+        ...tip,
+    });
 };
 
 export const updateWorkspaceLocation = (state: GitState): void => {

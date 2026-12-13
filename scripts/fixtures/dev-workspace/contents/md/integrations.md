@@ -30,7 +30,9 @@ Reader-provided plugins are listed separately from installed ZIP packages. To tr
 
 ## MCP and export
 
-Each task prints its MCP URL. The editor defaults to port 2000 and the reader to port 2001. Pass `--port 4900` to change the selected application's port. Editor MCP includes editing tools. Reader MCP exposes read tools only and rejects writes. Connect your MCP client to the endpoint with the permissions you need. In the editor, open **View settings → MCP connection** for the browser connection options. Connecting an external assistant is a separate action; the sample contains no assistant credentials.
+`mise run editor` and `mise run reader` each start an independent playground. The editor defaults to port 2000 and the reader to port 2001. Pass `--port 4900` to change the application's port. The editor includes in-tab WebMCP. Open **MCP connection** beside **Page layout** in the left sidebar to change modes.
+
+For native HTTP MCP, run `mise run tmp` from the repository root. It starts both applications on a shared, disposable copy of the handbook. Use the MCP URL printed beside **Editor** for editing tools or the one beside **Reader** for read-only tools. See [Development](contents/md/development.md#set-up-and-run) for port options.
 
 After starting `mise run editor`, use its generated workspace to archive the source or build a reader.
 
@@ -39,4 +41,4 @@ mise run dooc reader embed --format zip build/dev/editor/dooc.yaml build/playgro
 mise run dooc reader embed build/dev/editor/dooc.yaml build/playground-reader
 ```
 
-The source export keeps the local files, themes, translations, font, grammar, and editor-tool configuration. External plugin URLs stay references unless an explicitly configured build plugin supplies snapshots. [Publishing](contents/md/publishing.md) covers static, live, Node, and browser outputs.
+The source export keeps the local files, themes, translations, font, grammar and editor-tool configuration. External plugin URLs stay references unless an explicitly configured build plugin supplies snapshots. [Publishing](contents/md/publishing.md) covers HTML snapshots, source ZIPs and live workspaces.

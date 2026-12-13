@@ -373,6 +373,125 @@ const conflictingBranches = () => {
     return { ...repo, file, pair, check };
 };
 
+it("compares committed tips including automatically merged files", async () => {
+    const { act, pair } = conflictingBranches();
+    const { diff } = (await act("checkConflicts", { ...pair, compare: true })) as BranchConflicts;
+    expect(diff).toMatchObject({ files: 2, additions: 4, deletions: 3 });
+    expect(
+        diff?.changes.map(({ path, kind, start, end }) => [
+            path,
+            kind,
+            diff.patch.slice(start, end),
+        ]),
+    ).toEqual([
+        ["docs/doc name.md", "updated", expect.stringContaining("-current")],
+        ["other.md", "new", expect.stringContaining("+new file")],
+    ]);
+    expect(diff?.patch).toContain("+new file");
+    expect(diff?.patch).toContain("-current");
+});
+
+it("keeps file patches aligned for empty, binary and deleted files", async () => {
+    const { root, git, act } = fixture();
+    writeFileSync(join(root, "deleted.txt"), "removed line\n");
+    git("add", ".");
+    git("commit", "-m", "base");
+    git("switch", "-qc", "topic");
+    git("rm", "deleted.txt");
+    writeFileSync(join(root, "a binary"), new Uint8Array([0, 255]));
+    writeFileSync(join(root, "b empty"), "");
+    git("add", ".");
+    git("commit", "-m", "changes");
+    git("switch", "-q", "main");
+    const { diff } = (await act("checkConflicts", {
+        target: "main",
+        branch: "topic",
+        compare: true,
+    })) as BranchConflicts;
+    expect(
+        diff?.changes.map(({ path, kind, start, end }) => [
+            path,
+            kind,
+            diff.patch.slice(start, end),
+        ]),
+    ).toEqual([
+        ["a binary", "new", expect.stringContaining("Binary files")],
+        ["b empty", "new", expect.stringContaining("new file mode")],
+        ["deleted.txt", "deleted", expect.stringContaining("-removed line")],
+    ]);
+    expect(diff).toMatchObject({ additions: 0, deletions: 1, files: 3 });
+});
+
+it("marks just the cut-off file and keeps full branch totals beyond the preview limit", async () => {
+    const { root, git, act } = fixture();
+    git("commit", "--allow-empty", "-m", "base");
+    git("switch", "-qc", "topic");
+    for (const name of ["a", "b", "c"]) writeFileSync(join(root, name), "x".repeat(60_000));
+    git("add", ".");
+    git("commit", "-m", "long lines");
+    git("switch", "-q", "main");
+    const { diff } = (await act("checkConflicts", {
+        target: "main",
+        branch: "topic",
+        compare: true,
+    })) as BranchConflicts;
+    expect(diff).toMatchObject({ files: 3, additions: 3, deletions: 0, limited: true });
+    expect(diff?.patch).toHaveLength(100_000);
+    expect(diff?.changes[0]?.truncated).toBeUndefined();
+    expect(diff?.changes[1]).toMatchObject({ path: "b", truncated: true, end: 100_000 });
+    expect(diff?.changes[2]?.start).toBeUndefined();
+});
+
+it("protects the default branch even when a tag has the same name", async () => {
+    const { git, root, handle, act } = fixture();
+    const path = "page.md";
+    writeFileSync(join(root, path), "base");
+    git("add", ".");
+    git("commit", "-m", "base");
+    git("tag", "main");
+    writeFileSync(join(root, path), "saved");
+    const state = (await handle({ action: "branches" })) as GitState;
+    expect(state).toMatchObject({
+        branch: "main",
+        branches: ["main"],
+        branchSync: { defaultBranch: "main" },
+    });
+    await expect(
+        act("autoCommit", { branch: state.branch, path, content: "saved" }),
+    ).rejects.toThrow("Repository changed");
+    expect(git("rev-parse", "HEAD").trim()).toBe(state.head);
+    expect(git("status", "--porcelain")).toBe(" M page.md\n");
+});
+
+it("auto commits only the matching saved file on a non-default branch with a clean index", async () => {
+    const { git, root, act, handle } = fixture();
+    const path = "page.md";
+    const write = (text: string) => writeFileSync(join(root, path), text);
+    write("base");
+    git("add", ".");
+    git("commit", "-m", "base");
+    const save = (branch: string) => act("autoCommit", { branch, path, content: "saved" });
+    write("saved");
+    await expect(save("main")).rejects.toThrow();
+    git("switch", "-qc", "topic");
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/topic");
+    expect(((await handle({ action: "branches" })) as GitState).branchSync?.defaultBranch).toBe(
+        "topic",
+    );
+    await expect(save("topic")).rejects.toThrow();
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    write("external");
+    await expect(save("topic")).rejects.toThrow();
+    write("saved");
+    writeFileSync(join(root, "notes.txt"), "private");
+    git("add", "notes.txt");
+    await expect(save("topic")).rejects.toThrow();
+    git("restore", "--staged", "notes.txt");
+    await save("topic");
+    expect(git("show", "HEAD:page.md")).toBe("saved");
+    expect(git("status", "--porcelain").trim()).toBe("?? notes.txt");
+});
+
 it("previews a three-way merge without changing either branch, then stages the resolution and clean files for a merge commit", async () => {
     const { root, git, check, act, read, file, pair } = conflictingBranches();
     const before = await read();
@@ -465,4 +584,79 @@ it("reports binary conflicts and refuses to stage a partial resolution", async (
         }),
     ).rejects.toThrow("Resolve all");
     expect(await read()).toEqual(before);
+});
+
+it("stages a clean merge without moving HEAD and recognizes integrated tips", async () => {
+    const { root, git, act, read } = fixture();
+    writeFileSync(join(root, "base"), "keep");
+    git("add", ".");
+    git("commit", "-m", "base");
+    const head = (await read()).head;
+    git("switch", "-qc", "topic");
+    writeFileSync(join(root, "new"), "incoming");
+    git("add", ".");
+    git("commit", "-m", "new");
+    git("switch", "-q", "main");
+    git("tag", "main");
+    const pair = { target: "main", branch: "topic" };
+    const preview = (await act("checkConflicts", pair)) as BranchConflicts;
+    expect(preview.files).toEqual([]);
+    expect(git("status", "--porcelain")).toBe("");
+    const apply = () =>
+        act("resolveConflicts", { ...pair, incoming: preview.incoming, resolutions: [] });
+    writeFileSync(join(root, "base"), "draft");
+    await expect(apply()).rejects.toThrow("clean working tree");
+    git("restore", "base");
+    await apply();
+    expect(await read()).toMatchObject({ head, mergeHead: preview.incoming });
+    expect(git("show", ":new")).toBe("incoming");
+    await act("commit", { message: "merge topic" });
+    expect(await act("checkConflicts", pair)).toMatchObject({ alreadyMerged: true });
+    await expect(apply()).rejects.toThrow("Repository changed");
+    expect((await read()).mergeHead).toBeUndefined();
+});
+
+it("imports a fetched origin branch, protects working branches and deletes only the local ref", async () => {
+    const { root, git, handle, act } = fixture();
+    const branches = () => handle({ action: "branches" }) as Promise<GitState>;
+    writeFileSync(join(root, "dooc.yaml"), "document: {}");
+    git("add", ".");
+    git("commit", "-m", "base");
+    expect((await branches()).branchActions?.fetch).toBe(false);
+    const remote = join(root, ".git", "remote.git");
+    git("init", "--bare", "--initial-branch=main", remote);
+    git("push", remote, "HEAD:refs/heads/test/docs");
+    git("remote", "add", "origin", remote);
+    await act("fetch");
+    const oid = git("rev-parse", "HEAD").trim();
+    const tip = { branch: "test/docs", oid };
+    expect((await branches()).branchActions).toEqual({ fetch: true, origin: [tip], removable: [] });
+    await expect(act("trackBranch", { ...tip, oid: "stale" })).rejects.toThrow(
+        "Repository changed",
+    );
+    await act("trackBranch", tip);
+    expect(git("branch", "--show-current").trim()).toBe("main");
+    expect(git("rev-parse", "--abbrev-ref", "test/docs@{upstream}").trim()).toBe(
+        "origin/test/docs",
+    );
+    expect((await branches()).branchActions?.removable).toEqual([tip]);
+    await expect(act("trackBranch", tip)).rejects.toThrow("Repository changed");
+    await expect(act("deleteBranch", { branch: "main", oid })).rejects.toThrow(
+        "Repository changed",
+    );
+    await expect(act("deleteBranch", { ...tip, oid: "stale" })).rejects.toThrow(
+        "Repository changed",
+    );
+    await act("deleteBranch", tip);
+    expect(git("branch", "--list", tip.branch)).toBe("");
+    expect(git("rev-parse", "refs/remotes/origin/test/docs").trim()).toBe(oid);
+    expect(git("--git-dir", remote, "rev-parse", "refs/heads/test/docs").trim()).toBe(oid);
+    git("switch", "-qc", "unmerged");
+    git("commit", "--allow-empty", "-m", "local");
+    const unmerged = git("rev-parse", "HEAD").trim();
+    git("switch", "-q", "main");
+    await expect(act("deleteBranch", { branch: "unmerged", oid: unmerged })).rejects.toThrow();
+    expect(git("rev-parse", "unmerged").trim()).toBe(unmerged);
+    git("worktree", "add", "-q", join(root, ".git", "checkout"), "unmerged");
+    expect((await branches()).branchActions?.removable).toEqual([]);
 });

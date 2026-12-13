@@ -7,28 +7,17 @@ import { t } from "./i18n.js";
 import { mountSelectPickers } from "./language-picker.js";
 
 export const mountDocumentVersions = () => {
-    const sidebar = document.getElementById("sidebar");
     const footer = document.getElementById("document-versions");
-    if (!sidebar || !footer || footer.childElementCount) return;
-    const control = (id: string, title: string) => {
-        const box = document.createElement("div");
-        box.className = "subformat-control";
-        const label = document.createElement("span");
-        label.className = "subformat-control-label";
-        label.dataset.i18n = title;
-        label.textContent = t(title);
-        const select = document.createElement("select");
-        select.id = id;
-        select.setAttribute("aria-label", t(title));
-        select.dataset.i18nAriaLabel = title;
-        select.dataset.placeholder = t(title);
-        box.append(label, select);
-        footer.append(box);
-        box.hidden = true;
-        mountSelectPickers(t, [select]);
-        return { box, select };
-    };
-    const versions = control("document-version-select", "version");
+    const loading = footer?.querySelector(".version-select");
+    if (!footer || !loading || footer.querySelector("#document-version-select")) return;
+    const select = document.createElement("select");
+    select.id = "document-version-select";
+    select.setAttribute("aria-label", t("version"));
+    select.dataset.i18nAriaLabel = "version";
+    select.dataset.placeholder = t("Loading…");
+    select.disabled = true;
+    loading.replaceWith(select);
+    mountSelectPickers(t, [select]);
     const status = document.createElement("p");
     status.tabIndex = 0;
     status.setAttribute("role", "status");
@@ -52,22 +41,26 @@ export const mountDocumentVersions = () => {
             JSON.parse(document.getElementById("boot")?.textContent || "{}").origin) ||
         undefined;
     let unsubscribe: (() => void) | undefined;
-    const visibility = () => {
-        footer.hidden = versions.box.hidden && status.hidden;
-    };
     const refresh = async () => {
         const request = ++sequence;
         const id = workspaceId();
         const manifest = section();
-        if (id !== currentWorkspace || manifest !== currentManifest)
-            versions.select.disabled = true;
+        if (id !== currentWorkspace || manifest !== currentManifest) {
+            select.disabled = true;
+            select.replaceChildren();
+            select.dataset.placeholder = t("Loading…");
+            footer.setAttribute("aria-busy", "true");
+            status.hidden = true;
+        }
         currentWorkspace = id;
         currentManifest = manifest;
         try {
             const hello = await pageWorkspace(id).request<{ ops: string[] }>("hello");
             if (request !== sequence || id !== workspaceId() || manifest !== section()) return;
             if (!hello.ops.includes("versions")) {
-                versions.box.hidden = true;
+                select.replaceChildren();
+                select.disabled = true;
+                status.hidden = true;
                 return;
             }
             const data = await pageWorkspace(id).request<DocumentVersionList>("versions", {
@@ -76,13 +69,13 @@ export const mountDocumentVersions = () => {
             });
             if (request !== sequence || id !== workspaceId() || manifest !== section()) return;
             basePath = data.basePath ?? "";
-            const options = [...versions.select.options];
+            const options = [...select.options];
             if (
-                versions.select.value !== (data.selected ?? "") ||
+                select.value !== (data.selected ?? "") ||
                 options.length !== data.versions.length ||
                 options.some((option, index) => option.value !== data.versions[index]?.version)
             ) {
-                versions.select.replaceChildren(
+                select.replaceChildren(
                     ...data.versions.map((row, index) => {
                         const option = new Option(
                             index === 0 ? `${row.version} latest` : row.version,
@@ -92,9 +85,9 @@ export const mountDocumentVersions = () => {
                         return option;
                     }),
                 );
-                versions.select.value = data.selected ?? "";
+                select.value = data.selected ?? "";
             }
-            versions.box.hidden = !data.showSelector;
+            select.disabled = !data.showSelector || !data.versions.length;
             status.hidden = true;
             footer.dataset.readOnly = String(!!workspaceConnection(id)?.readOnly);
         } catch (error) {
@@ -102,16 +95,16 @@ export const mountDocumentVersions = () => {
             showError(error);
         } finally {
             if (request === sequence) {
-                if (versions.select.disabled) versions.select.disabled = false;
-                visibility();
+                select.dataset.placeholder = "—";
+                footer.setAttribute("aria-busy", "false");
             }
         }
     };
-    versions.select.addEventListener("change", () => {
-        sequence++;
+    select.addEventListener("change", () => {
+        const request = ++sequence;
         const from = workspaceId();
-        const version = versions.select.value;
-        versions.select.disabled = true;
+        const version = select.value;
+        select.disabled = true;
         void (async () => {
             const connection =
                 workspaceConnection(from) ??
@@ -136,11 +129,10 @@ export const mountDocumentVersions = () => {
             );
         })()
             .catch((error) => {
-                showError(error);
-                visibility();
+                if (request === sequence) showError(error);
             })
             .finally(() => {
-                versions.select.disabled = false;
+                if (request === sequence) select.disabled = false;
             });
     });
     const refreshDocument = () => {

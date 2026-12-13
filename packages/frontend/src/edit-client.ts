@@ -59,6 +59,13 @@ import {
     workspaceFetch,
     workspaceId,
 } from "../../workspace/src/connection.js";
+import type { GitState } from "../../workspace/src/git-types.js";
+import {
+    branchPreferences,
+    commitSavedFile,
+    configureBranches,
+    pullBranch,
+} from "./branch-sync.js";
 import type { ReadingFollow } from "./continuous-reading.js";
 import { mountDocumentVersions } from "./document-versions-ui.js";
 import {
@@ -66,6 +73,7 @@ import {
     openBranchConflicts,
     reviewConflicts,
     syncConflictPanels,
+    syncIncomingBranches,
 } from "./edit-branch-conflicts.js";
 import { codeFileButtons } from "./edit-code-file.js";
 import { editorCodeHighlight } from "./edit-code-highlight.js";
@@ -109,7 +117,7 @@ import { type FilePreview, type FilePreviewResults, fileReferences } from "./fil
 import { mountFileUpload } from "./file-upload.js";
 import { mountFileViewers } from "./file-viewer-host.js";
 import { mountFiles } from "./files-ui.js";
-import { openWorkspaceBranch } from "./git-branches.js";
+import { manageBranches, openWorkspaceBranch, resolveWorkspaceBranch } from "./git-branches.js";
 import { mountGit } from "./git-ui.js";
 import { mountHmr } from "./hmr-client.js";
 import { applyUiLanguage, mountUiLanguage, t } from "./i18n.js";
@@ -129,7 +137,11 @@ import { mountSidebarIssues } from "./sidebar-issues.js";
 import { sidebarWindow } from "./sidebar-removal.js";
 import { hasSubformatDraft, showSubformatError } from "./subformats-ui.js";
 import { readWithVisibleRetry } from "./visible-read.js";
-import { readWorkspaceOptions, type WorkspaceOption } from "./workspace-options.js";
+import {
+    incomingBranches,
+    readWorkspaceOptions,
+    type WorkspaceOption,
+} from "./workspace-options.js";
 
 interface Boot {
     issues?: PageIssue[];
@@ -210,6 +222,7 @@ interface RenderSnapshot {
 
 interface DraftResponse extends RenderSnapshot {
     saved: boolean;
+    savedFile?: string;
     /**
      * Right before saving, disk differed from the client's base (baseRaw) (= it was rewritten
      * externally first).
@@ -355,22 +368,14 @@ const updateLanguageControls = (): void => {
             Number(existing.has(b.value)) - Number(existing.has(a.value)) ||
             (a.dataset.name ?? "").localeCompare(b.dataset.name ?? ""),
     );
-    const menu = document.createDocumentFragment();
+    lang.dataset.source = boot.sourceLanguage ?? boot.defaultLang;
+    lang.dataset.readOnly = String(!!boot.readOnly);
     for (const option of options) {
         option.dataset.added = String(existing.has(option.value));
-        if (!existing.has(option.value)) continue;
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "language-option";
-        button.dataset.language = option.value;
-        button.textContent = option.dataset.name ?? option.text;
-        button.setAttribute("role", "menuitemradio");
-        button.setAttribute("aria-checked", String(option.value === language));
-        menu.append(button);
+        option.disabled = !!boot.readOnly && !existing.has(option.value);
     }
     lang.replaceChildren(...options);
     lang.value = language;
-    $("preview-language-menu").replaceChildren(menu);
     applyUiLanguage();
 };
 updateLanguageControls();
@@ -430,6 +435,7 @@ document.addEventListener("docs:ui-language", () => {
 });
 const autosaveEl = $<HTMLInputElement>("opt-autosave");
 
+let validationDeferred = false;
 const autovalidateEl = $<HTMLInputElement>("opt-autovalidate");
 autovalidateEl.checked = localStorage.getItem("docs-edit:autovalidate") === "1";
 
@@ -443,6 +449,7 @@ let dirty = false;
 const hmr = (): HmrBridge | undefined => (window as unknown as { __docsHmr?: HmrBridge }).__docsHmr;
 const setSaveState = (state: "pending" | "saving" | "saved" | "error"): void => {
     const button = $("save");
+    button.hidden = autosaveEl.checked;
     button.dataset.state = state;
     const label = {
         pending: "Unsaved changes",
@@ -925,6 +932,7 @@ const workspaceTextfiles = (id: string) => {
             () => setDirty(dirty),
             id,
             () => autosaveEl.checked,
+            (file, content) => autoCommit(id, file, content),
         );
         textfileWorkspaces.set(id, files);
     }
@@ -1019,11 +1027,10 @@ const editorExtensions = (): Extension[] => [
             (u.selectionSet ||
                 u.focusChanged ||
                 syntaxTree(u.startState) !== syntaxTree(u.state)) &&
-            $("validate").dataset.state === "pending" &&
+            validationDeferred &&
             autoValidationReady()
         ) {
-            markValidationPending();
-            validateSoon();
+            scheduleValidation();
         }
     }),
 ];
@@ -1035,42 +1042,27 @@ const view = new EditorView({
 applyFilePreviews(boot.filePreviews);
 if (boot.issues?.length) view.dispatch({ effects: pageIssues.set.of(boot.issues) });
 
-const setValidationState = (state: "pending" | "checking" | "valid" | "error"): void => {
-    const button = $("validate");
-    button.dataset.state = state;
-    const label = {
-        pending: "Validation pending",
-        checking: "Validating",
-        valid: "Validation passed",
-        error: "Validation errors",
-    }[state];
-    button.dataset.i18nTitle = label;
-    button.dataset.i18nAriaLabel = label;
-    button.title = t(label);
-    button.setAttribute("aria-label", t(label));
-};
 const autoValidationReady = (): boolean =>
     !boot.readOnly &&
     autovalidateEl.checked &&
     !document.activeElement?.closest(".cm-textfile, .cm-textfile-controls") &&
     !isEditingCodeBlock(view);
-const markValidationPending = (): void =>
-    setValidationState(autoValidationReady() ? "checking" : "pending");
+const scheduleValidation = (): void => {
+    validationDeferred = !autoValidationReady();
+    validateSoon();
+};
 
 let codeToolBusy = false;
 let applyingValidation = false;
 const validatePage = async (automatic = false): Promise<void> => {
     if (boot.readOnly || !boot.file) return;
     if (automatic && !autoValidationReady()) {
-        markValidationPending();
+        validationDeferred = true;
         return;
     }
     if (codeToolBusy) return;
     codeToolBusy = true;
-    setValidationState("checking");
-    const button = $<HTMLButtonElement>("validate");
-    button.disabled = true;
-    button.setAttribute("aria-busy", "true");
+    validationDeferred = false;
     const doc = view.state.doc;
     const currentBoot = boot;
     let validatedDoc = doc;
@@ -1096,7 +1088,7 @@ const validatePage = async (automatic = false): Promise<void> => {
             JSON.stringify(readFm()) !== fm ||
             (automatic && !autoValidationReady())
         ) {
-            markValidationPending();
+            validationDeferred = true;
             return;
         }
         if (!response.ok) throw new Error(result.error ?? response.statusText);
@@ -1114,14 +1106,14 @@ const validatePage = async (automatic = false): Promise<void> => {
         }
         validatedDoc = view.state.doc;
         const proseFindings = await runLint(automatic);
-        const snapshot = await render();
+        await render();
         if (
             boot !== currentBoot ||
             view.state.doc !== validatedDoc ||
             JSON.stringify(readFm()) !== fm ||
             (automatic && !autoValidationReady())
         ) {
-            markValidationPending();
+            validationDeferred = true;
             return;
         }
         const findings = [...(proseFindings ?? []), ...(result.findings ?? [])];
@@ -1134,43 +1126,29 @@ const validatePage = async (automatic = false): Promise<void> => {
             view.dispatch({ effects: toolIssues.set.of(issues) });
             sidebarIssues.update();
         }
-        setValidationState(
-            !snapshot ||
-                !proseFindings ||
-                snapshot.errors.length > 0 ||
-                snapshot.issues?.length ||
-                findings.length > 0
-                ? "error"
-                : "valid",
-        );
     } catch (error) {
         if (automatic && !autoValidationReady()) {
-            markValidationPending();
+            validationDeferred = true;
         } else if (
             boot === currentBoot &&
             view.state.doc === validatedDoc &&
             JSON.stringify(readFm()) === fm
         ) {
-            setValidationState("error");
             setStatus(String(error), true);
         }
     } finally {
         codeToolBusy = false;
-        button.disabled = false;
-        button.removeAttribute("aria-busy");
         if (
             autoValidationReady() &&
             (boot !== currentBoot ||
                 view.state.doc !== validatedDoc ||
                 JSON.stringify(readFm()) !== fm ||
-                button.dataset.state === "pending")
+                validationDeferred)
         ) {
-            markValidationPending();
-            validateSoon();
+            scheduleValidation();
         }
     }
 };
-$("validate").addEventListener("click", () => void validatePage());
 
 // The doc language's spellcheck dictionary (boot.spellcheckLang), re-applied on doc switch.
 const applySpellcheckLang = (): void => {
@@ -1648,6 +1626,7 @@ const saveCurrent = async (automatic = false): Promise<void> => {
     $("save").setAttribute("aria-busy", "true");
     try {
         const r = await post("/api/save");
+        if (r.saved && r.savedFile) autoCommit(savingWorkspace, r.savedFile, r.raw);
         if (boot !== savingBoot) return;
         if (r.conflict) {
             if (automatic) {
@@ -1712,11 +1691,10 @@ const validateSoon = debounce(600, () => {
 });
 const onChange = (): void => {
     sidebarIssues.update();
-    markValidationPending();
     setDirty(true);
     schedulePreview();
     autosave();
-    if (!applyingValidation) validateSoon();
+    if (!applyingValidation) scheduleValidation();
 };
 
 // ── Correspondence view tagging / highlighting ───────────────────────────
@@ -2162,10 +2140,7 @@ autosaveEl.addEventListener("change", () => {
 });
 autovalidateEl.addEventListener("change", () => {
     localStorage.setItem("docs-edit:autovalidate", autovalidateEl.checked ? "1" : "0");
-    if (autovalidateEl.checked) {
-        markValidationPending();
-        validateSoon();
-    } else if ($("validate").dataset.state === "checking") setValidationState("pending");
+    if (autovalidateEl.checked) scheduleValidation();
 });
 const bindToggle = (id: string, key: string, dflt: boolean, on: (v: boolean) => void): void => {
     const el = $<HTMLInputElement>(id);
@@ -2263,80 +2238,10 @@ const leavePage = async (url: string): Promise<boolean> => {
     return true;
 };
 
-let languageButton: HTMLButtonElement | undefined;
-const languageMenu = $("preview-language-menu");
 const paneActions = workspace.querySelector(".pane-actions") as HTMLElement;
 const closeLanguageMenu = (): void => {
-    languageMenu.hidden = true;
-    languageButton?.setAttribute("aria-expanded", "false");
+    document.querySelector<HTMLElement>("#fm-lang-picker:popover-open")?.hidePopover();
 };
-document.addEventListener("click", (event) => {
-    const button = (event.target as Element).closest<HTMLButtonElement>(".pane-language");
-    if (!button) return;
-    const pane = activePane;
-    if (button === languageButton && !languageMenu.hidden) {
-        closeLanguageMenu();
-        return;
-    }
-    closeLanguageMenu();
-    languageButton = button;
-    languageMenu.dataset.theme =
-        pane.element.dataset.theme ?? document.documentElement.dataset.theme ?? "auto";
-    languageMenu.hidden = false;
-    button.setAttribute("aria-expanded", "true");
-    const rect = button.getBoundingClientRect();
-    const below = innerHeight - rect.bottom;
-    languageMenu.style.maxHeight = "";
-    const above = below < languageMenu.offsetHeight + 12 && rect.top > below;
-    languageMenu.style.maxHeight = `${Math.max(48, Math.min(360, (above ? rect.top : below) - 14))}px`;
-    languageMenu.style.top = above ? "auto" : `${rect.bottom + 6}px`;
-    languageMenu.style.bottom = above ? `${innerHeight - rect.top + 6}px` : "auto";
-    languageMenu.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - languageMenu.offsetWidth - 8))}px`;
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        languageMenu.animate(
-            [
-                { opacity: 0, transform: "translateY(-6px) scale(.98)" },
-                { opacity: 1, transform: "none" },
-            ],
-            { duration: 140, easing: "cubic-bezier(.2, .8, .2, 1)" },
-        );
-    }
-    languageMenu.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
-});
-document.addEventListener("pointerdown", (event) => {
-    if (
-        !languageMenu.contains(event.target as Node) &&
-        !(event.target as Element).closest(".pane-language")
-    )
-        closeLanguageMenu();
-});
-languageMenu.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-        event.preventDefault();
-        closeLanguageMenu();
-        languageButton?.focus();
-    } else if (event.key === "Tab") closeLanguageMenu();
-    else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-        event.preventDefault();
-        const items = [
-            ...languageMenu.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
-        ];
-        const current = items.indexOf(document.activeElement as HTMLButtonElement);
-        const index =
-            event.key === "Home"
-                ? 0
-                : event.key === "End"
-                  ? items.length - 1
-                  : (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-        items[index]?.focus();
-    }
-});
-languageMenu.addEventListener("click", (event) => {
-    const button = (event.target as Element).closest<HTMLButtonElement>(".language-option");
-    if (!button?.dataset.language) return;
-    closeLanguageMenu();
-    void changeLanguage(button.dataset.language);
-});
 
 interface PaneDraft {
     removal?: RemovalResult;
@@ -2434,6 +2339,8 @@ const sidebarIssues = mountSidebarIssues(() => {
     };
 }, localeFetch);
 const workspaceOptions = new Map<string, WorkspaceOption[]>();
+const projectFor = (workspace: string) =>
+    workspaceOptions.get(workspace)?.find((option) => option.id === workspace)?.sync;
 const workspaceOptionsTasks = new Map<string, Promise<void>>();
 const workspaceOptionsInvalidated = new Set<string>();
 let workspaceOptionsQueue = Promise.resolve();
@@ -2442,7 +2349,7 @@ const workspacePickers = new Map<number, { selector: HTMLSelectElement; dispose:
 const syncWorkspaceSelectors = (): void => {
     const host = $("editor-header-workspace");
     host.dataset.split = String(panes.length === 2);
-    const canCompare = panes.length === 1 && !resourceView && !boot.readOnly;
+    const canCompare = panes.length === 1 && !resourceView && !fileEditor && !boot.readOnly;
     syncConflictPanels(canCompare ? activePane.workspace : undefined);
     sidebarIssues.update();
     for (const [id, picker] of workspacePickers) {
@@ -2460,6 +2367,24 @@ const syncWorkspaceSelectors = (): void => {
             selector.dataset.active = String(pane === activePane);
             selector.setAttribute("aria-label", `${t("Workspace and branch")} (${index + 1})`);
             selector.addEventListener("change", () => void selectPaneWorkspace(pane, selector));
+            selector.addEventListener(
+                "docs:merge-branch",
+                () => void selectPaneWorkspace(pane, selector, "merge"),
+            );
+            selector.addEventListener(
+                "docs:branch-settings",
+                () => void selectPaneWorkspace(pane, selector, "settings"),
+            );
+            selector.addEventListener(
+                "docs:pull-branch",
+                (event) =>
+                    void selectPaneWorkspace(
+                        pane,
+                        selector,
+                        "pull",
+                        (event as CustomEvent<string>).detail,
+                    ),
+            );
             selector.addEventListener("docs:picker-open", () => void refreshWorkspaceOptions(pane));
             host.append(selector);
             picker = { selector, dispose: mountSelectPickers(t, [selector]) };
@@ -2480,19 +2405,33 @@ const syncWorkspaceSelectors = (): void => {
                 id: pane.workspace,
                 label: pane.workspace === "local" ? t("Local workspace") : pane.workspace,
             });
-        const visible = options.filter((option) => !option.compare || canCompare);
         selector.replaceChildren(
-            ...visible.map((item) => {
-                const { id, label, branch, workspace, change, missingManifest, create, compare } =
-                    item;
+            ...options.map((item) => {
+                const {
+                    id,
+                    label,
+                    branch,
+                    workspace,
+                    change,
+                    missingManifest,
+                    create,
+                    mergeTarget,
+                    manage,
+                } = item;
                 const option = document.createElement("option");
                 option.value = id;
-                option.textContent = option.title = create || compare ? t(label) : label;
+                option.textContent = option.title = create || manage ? t(label) : label;
+                if (canCompare && mergeTarget)
+                    option.dataset.mergeTarget = t("Merge into {branch}", { branch: mergeTarget });
                 option.setAttribute("aria-label", option.textContent);
                 if (branch !== undefined) option.dataset.branch = branch;
                 if (workspace !== undefined) option.dataset.workspace = workspace;
                 if (change) option.dataset.change = change;
+                if (item.isDefault) option.dataset.defaultBranch = "true";
+                if (item.pull && !boot.readOnly)
+                    option.dataset.pull = t("Pull {branch} from origin", { branch: item.pull });
                 if (create) option.dataset.create = "true";
+                if (manage) option.dataset[manage] = "true";
                 if (missingManifest) {
                     option.disabled = true;
                     option.title = option.dataset.unavailable = t(
@@ -2506,6 +2445,8 @@ const syncWorkspaceSelectors = (): void => {
             }),
         );
         selector.value = pane.workspace;
+        selector.dataset.branchSettings =
+            projectFor(pane.workspace) && !boot.readOnly ? "true" : "";
         selector.dataset.active = String(pane === activePane);
         selector.setAttribute("aria-label", `${t("Workspace and branch")} (${index + 1})`);
         selector.disabled = paneBusy || openingWorkspaceBranch;
@@ -2525,6 +2466,8 @@ const refreshWorkspaceOptions = (pane = activePane): Promise<void> => {
             const options = await readWorkspaceOptions(id, localWorkspaceLabel);
             if (!panes.some((pane) => pane.workspace === id)) return;
             workspaceOptions.set(id, options);
+            const incoming = options.find((option) => option.id === id)?.incoming;
+            if (incoming) syncIncomingBranches(id, incoming, projectFor(id)?.defaultBranch);
             syncWorkspaceSelectors();
         })
         .catch(() => {})
@@ -2544,6 +2487,58 @@ const invalidateWorkspaceOptions = (): void => {
         void refreshWorkspaceOptions(pane);
     }
 };
+let commitQueue = Promise.resolve();
+const autoCommit = (workspace: string, file: string, content: string) => {
+    const project = projectFor(workspace);
+    if (
+        !project?.defaultBranch ||
+        project.branch === project.defaultBranch ||
+        !branchPreferences(project).commit
+    )
+        return;
+    commitQueue = commitQueue
+        .then(async () => {
+            if (reviewConflicts(workspace)) return;
+            if (await commitSavedFile(workspace, project, file, content)) {
+                invalidateWorkspaceOptions();
+                if (workspace === workspaceId()) void render();
+            }
+        })
+        .catch((error) => {
+            if (workspace === workspaceId())
+                setStatus(t("Auto commit failed: {error}", { error: String(error) }), true);
+        });
+};
+const pullReady = () => !boot.readOnly && !paneBusy && !dirty && !saveTask && !otherUnsaved();
+const pausedPulls = new Set<string>();
+let pulling = false;
+const autoPull = async () => {
+    const id = workspaceId();
+    const project = projectFor(id);
+    const ready = () =>
+        !document.hidden &&
+        !openingWorkspaceBranch &&
+        workspaceId() === id &&
+        !reviewConflicts(id) &&
+        pullReady() &&
+        !!project &&
+        branchPreferences(project).pull;
+    if (pulling || !project?.pull || pausedPulls.has(id) || !ready()) return;
+    pulling = true;
+    try {
+        if (await pullBranch(id, project.branch, ready, true)) {
+            invalidateWorkspaceOptions();
+            if (workspaceId() === id) void handleContentChange([ownWatchPath(), "dooc.yaml"]);
+        }
+    } catch (error) {
+        pausedPulls.add(id);
+        if (workspaceId() === id)
+            setStatus(t("Auto pull paused: {error}", { error: String(error) }), true);
+    } finally {
+        pulling = false;
+    }
+};
+window.setInterval(() => void autoPull(), 60_000);
 const syncPane = (): void => {
     document.body.dataset.versionReadOnly = String(!!boot.readOnly);
     view.dispatch({
@@ -2628,8 +2623,7 @@ const restorePane = (pane: PreviewPane): void => {
     setStatus("");
     tagCorrespondence(draft.blockLines);
     syncPane();
-    markValidationPending();
-    validateSoon();
+    scheduleValidation();
 };
 const closeResource = (): void => {
     closeFileEditor();
@@ -2863,8 +2857,6 @@ const openSubformatEditor = async (form: HTMLFormElement): Promise<void> => {
         form.querySelector<HTMLInputElement>(":invalid")?.reportValidity();
     };
     form.addEventListener("submit", prepare, true);
-    const button = form.querySelector<HTMLButtonElement>("[data-format]") as HTMLButtonElement;
-    if (button) button.onclick = () => void format();
     if (recordFormat) {
         const file = (form.elements.namedItem("file") as HTMLInputElement).value;
         void workspaceFetch(
@@ -3304,42 +3296,19 @@ const changeWorkspace = async (
 const selectPaneWorkspace = async (
     pane: PreviewPane,
     selector: HTMLSelectElement,
+    action?: "merge" | "settings" | "pull",
+    id = selector.value,
 ): Promise<void> => {
     if (selector.disabled || !panes.includes(pane)) return;
-    const option = selector.selectedOptions[0];
+    const option = [...selector.options].find((item) => item.value === id);
     if (!option || option.disabled) return;
-    const id = selector.value;
-    const compare = workspaceOptions.get(pane.workspace)?.find((item) => item.id === id)?.compare;
-    if (compare) {
-        syncWorkspaceSelectors();
-        const workspace = pane.workspace;
-        openBranchConflicts(compare, {
-            workspace,
-            theme,
-            currentFile: ownWatchPath,
-            canApply: () =>
-                activePane.workspace === workspace &&
-                !paneBusy &&
-                !boot.readOnly &&
-                !dirty &&
-                !saveTask &&
-                !textfiles.hasUnsavedChanges() &&
-                !hasManifestDraft() &&
-                !hasSubformatDraft(),
-            onDirty: () => setDirty(dirty),
-            onIssues: sidebarIssues.update,
-            onApplied: () => {
-                invalidateWorkspaceOptions();
-                if (activePane.workspace === workspace)
-                    void handleContentChange([ownWatchPath(), "dooc.yaml"]);
-            },
-        });
-        return;
-    }
+    const item = workspaceOptions.get(pane.workspace)?.find((item) => item.id === id);
     let branch = option.dataset.branch;
     const create = option.dataset.create === "true";
     const source = option.dataset.workspace;
     const from = pane.workspace;
+    const previous = projectFor(from);
+    let startPull = false;
     delete pane.pendingWorkspace;
     openingWorkspaceBranch = true;
     syncWorkspaceSelectors();
@@ -3395,18 +3364,119 @@ const selectPaneWorkspace = async (
         await activatePane(pane);
         if (!panes.includes(pane) || pane !== activePane || pane.workspace !== from || paneBusy)
             return;
+        if (action === "settings") {
+            if (!boot.readOnly && previous && (await configureBranches(previous))) {
+                pausedPulls.delete(from);
+                startPull = branchPreferences(previous).pull;
+            }
+            return;
+        }
+        if (action === "pull") {
+            if (boot.readOnly || !item?.pull || pulling) return;
+            if (!pullReady()) throw new Error("Save and commit changes before pulling.");
+            const workspace =
+                branch === undefined
+                    ? id
+                    : (await resolveWorkspaceBranch(branch, false, source ?? from)).id;
+            await pullBranch(
+                workspace,
+                item.pull,
+                () => pullReady() && pane.workspace === from && pane === activePane,
+            );
+            pausedPulls.delete(workspace);
+            invalidateWorkspaceOptions();
+            if (workspace === workspaceId())
+                void handleContentChange([ownWatchPath(), "dooc.yaml"]);
+            return;
+        }
+        if (item?.manage) {
+            await manageBranches(from, item.manage);
+            invalidateWorkspaceOptions();
+            return;
+        }
+        if (action === "merge") {
+            if (!item?.mergeTarget || panes.length !== 1 || boot.readOnly) return;
+            const workspace =
+                branch === undefined
+                    ? id
+                    : (await resolveWorkspaceBranch(branch, false, source ?? from)).id;
+            if (pane !== activePane || pane.workspace !== from || paneBusy) return;
+            await changeWorkspace(workspace, pane);
+            if (
+                pane !== activePane ||
+                pane.workspace !== workspace ||
+                paneBusy ||
+                resourceView ||
+                fileEditor ||
+                boot.readOnly
+            )
+                return;
+            const state = await pageWorkspace(workspace).request<GitState>("git", {
+                action: "branches",
+            });
+            if (state.branch !== item.mergeTarget)
+                throw new Error(t("Repository changed. Reload before continuing."));
+            if (
+                pane !== activePane ||
+                pane.workspace !== workspace ||
+                paneBusy ||
+                panes.length !== 1
+            )
+                return;
+            openBranchConflicts(
+                {
+                    target: state.branch,
+                    branches: incomingBranches(workspace, state),
+                    defaultBranch: state.branchSync?.defaultBranch,
+                    preferred:
+                        previous?.branch !== state.branch
+                            ? previous?.branch
+                            : state.branchSync?.defaultBranch,
+                },
+                {
+                    workspace,
+                    theme,
+                    currentFile: ownWatchPath,
+                    canApply: () =>
+                        activePane.workspace === workspace &&
+                        !paneBusy &&
+                        !boot.readOnly &&
+                        !dirty &&
+                        !saveTask &&
+                        !textfiles.hasUnsavedChanges() &&
+                        !hasManifestDraft() &&
+                        !hasSubformatDraft(),
+                    onDirty: () => setDirty(dirty),
+                    onIssues: sidebarIssues.update,
+                    onApplied: () => {
+                        invalidateWorkspaceOptions();
+                        if (activePane.workspace === workspace)
+                            void handleContentChange([ownWatchPath(), "dooc.yaml"]);
+                    },
+                },
+            );
+            return;
+        }
         if (branch === undefined) await changeWorkspace(id, pane);
         else await openWorkspaceBranch(branch, create, from, String(pane.id), source);
     } catch (error) {
-        setStatus(t("Failed to load workspace: {error}", { error: String(error) }), true);
+        if (item?.manage || action)
+            await showNotice(t(error instanceof Error ? error.message : String(error)));
+        else setStatus(t("Failed to load workspace: {error}", { error: String(error) }), true);
     } finally {
         openingWorkspaceBranch = false;
         syncWorkspaceSelectors();
         if (panes.includes(pane)) void refreshWorkspaceOptions(pane);
+        if (startPull) void autoPull();
     }
 };
 document.addEventListener("dooc:workspace-changed", () => void refreshWorkspaceOptions());
 document.addEventListener("docs:ui-language", syncWorkspaceSelectors);
+$("sidebar").addEventListener("click", (event) => {
+    if (!(event.target as Element).closest("#nav-tools button.workspace-address")) return;
+    event.preventDefault();
+    $("editor-open-workspace").click();
+});
 $("editor-open-workspace").addEventListener("click", () => {
     document.dispatchEvent(
         new CustomEvent("dooc:open-workspace", { detail: { pane: String(activePane.id) } }),
@@ -3455,8 +3525,6 @@ const changeLanguage = async (language: string): Promise<void> => {
     setPaneBusy(true);
     syncWorkspaceSelectors();
     $<HTMLSelectElement>("fm-lang").disabled = true;
-    const buttons = languageMenu.querySelectorAll<HTMLButtonElement>("button");
-    for (const button of buttons) button.disabled = true;
     try {
         await saveTask;
         if (!(await confirmLeave())) return;
@@ -3471,7 +3539,6 @@ const changeLanguage = async (language: string): Promise<void> => {
         closeLanguageMenu();
         await refreshNav();
     } finally {
-        for (const button of buttons) button.disabled = false;
         $<HTMLSelectElement>("fm-lang").disabled = false;
         updateLanguageControls();
         setPaneBusy(false);
@@ -3481,7 +3548,7 @@ const changeLanguage = async (language: string): Promise<void> => {
 const toggleTranslation = async (language: string): Promise<void> => {
     const targetWorkspace = workspaceId();
     const source = boot.sourceLanguage ?? boot.defaultLang;
-    if (paneBusy || language === source) return;
+    if (paneBusy || boot.readOnly || language === source) return;
     const docId = boot.docId;
     const file = boot.file;
     const added = !boot.translatedLanguages?.includes(language);
@@ -3673,8 +3740,7 @@ const swapDoc = (data: PageResponse, remember = true, following = false): void =
     const unsavedFiles = Object.keys(textfiles.previewFiles());
     if (draft || unsavedFiles.length) schedulePreview(unsavedFiles);
     if (draft && autosaveEl.checked) autosave();
-    markValidationPending();
-    validateSoon();
+    scheduleValidation();
 };
 
 // Undefined cancels a stale response; only a failed request needs navigation fallback.
@@ -4237,5 +4303,4 @@ if (workspacePage().hash) requestAnimationFrame(() => scrollToAnchor(workspacePa
 
 // Initial tagging (set data-ln even when corr is off, so turning it ON later works immediately).
 tagCorrespondence(boot.blockLines ?? []);
-markValidationPending();
-validateSoon();
+scheduleValidation();

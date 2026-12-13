@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomInt } from "node:crypto";
 import {
     copyFileSync,
     cpSync,
@@ -19,7 +20,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse, stringify } from "yaml";
 import { rewriteFileLinks } from "../packages/engine/src/compiler/files.js";
 import { addProjectFont } from "../packages/engine/src/compiler/fonts.js";
+import { readManifest } from "../packages/engine/src/compiler/manifest.js";
 import { textfilePath } from "../packages/engine/src/compiler/textfile.js";
+import { flattenTree } from "../packages/engine/src/core/content-metadata.js";
 import { FORMAT_TRAITS } from "../packages/engine/src/core/format-collections.js";
 import { handbookSources, isHandbookSource } from "../packages/server/src/handbook-sources.js";
 
@@ -65,7 +68,69 @@ const initDevRepository = (root: string) => {
     return git;
 };
 
-export const copyDocsWorkspace = (source: string, root: string): void => {
+const handbookDrafts = [
+    {
+        page: "quickstart",
+        test: "Build a release guide from scratch.\n\n1. Create an **Overview** page.\n2. Add a release date and a link to the changelog.",
+        review: "Check the guide from a new reader's perspective.\n\n- Open **Overview** from the document tree.\n- Follow the changelog link and verify the release date.",
+    },
+    {
+        page: "markdown",
+        test: "Write a short troubleshooting guide.\n\n1. Give each symptom its own heading.\n2. Put the commands for each fix in a code block.",
+        review: "Review the troubleshooting guide in the preview.\n\n- Scan the headings for a specific symptom.\n- Copy a command and check that its indentation survives.",
+    },
+    {
+        page: "media",
+        test: "Illustrate the setup steps with a screenshot.\n\n1. Upload the image beside the instructions.\n2. Describe the selected control in the caption.",
+        review: "Check the screenshot on a narrow screen.\n\n- Make sure the caption identifies the control.\n- Expand the image and read the smallest label.",
+    },
+    {
+        page: "editor",
+        test: "Edit a page with the preview open.\n\n1. Turn a paragraph into a short list.\n2. Save the page and reopen it from the sidebar.",
+        review: "Compare the saved page with its source.\n\n- Check that every list item appears in the preview.\n- Open the reader and confirm the order.",
+    },
+    {
+        page: "workspaces",
+        test: "Try a change on a separate branch.\n\n1. Choose **Create** and name the branch **draft**.\n2. Edit a page and commit the change.",
+        review: "Check a draft before merging it.\n\n- Open the same page on both branches.\n- Choose **Merge** on the destination branch and select **draft**.",
+    },
+];
+
+const prepareHandbookDrafts = (root: string) => {
+    const linked = new Set(flattenTree(readManifest(root).tree).map((node) => node.file));
+    const candidates = handbookDrafts.flatMap(({ page, test, review }) => {
+        const file = `dooc-docs/contents/md/${page}.md`;
+        const path = join(root, file);
+        if (!linked.has(file) || !existsSync(path) || !lstatSync(path).isFile()) return [];
+        const main = readFileSync(path, "utf8");
+        const intro = main.match(/^[A-Za-z][^\r\n]*(?=\r?\n\r?\n|\r?\n?$)/)?.[0];
+        if (!intro) return [];
+        const rest = main.slice(intro.length);
+        const example = `Use the ${page} page for a short walkthrough.\n\nStart with a question, demonstrate one task, then ask the reader to repeat it.`;
+        return [
+            { file, main, test: test + rest, review: review + rest, example: example + rest, rest },
+        ];
+    });
+    const pages = [];
+    while (pages.length < 3 && candidates.length) {
+        const [page] = candidates.splice(randomInt(candidates.length), 1);
+        if (!page) break;
+        // Each branch replaces the same draft, including the original handbook on main.
+        writeFileSync(join(root, page.file), `Introduction pending.${page.rest}`);
+        pages.push(page);
+    }
+    return pages;
+};
+
+// Each branch completes a separate task so its file changes merge cleanly beside the conflicts.
+const handbookTasks = {
+    main: ["Publish the handbook", "Read the published pages and verify their links."],
+    test: ["Try the exercises", "Complete each exercise in a fresh workspace."],
+    review: ["Review the instructions", "Check the steps against the editor controls."],
+    example: ["Record a walkthrough", "Repeat the demonstration with a new reader."],
+};
+
+export const copyDocsWorkspace = (source: string, root: string): string[] => {
     const docs = realpathSync(source);
     const included = sourceInputFilter(docs, handbookSources);
     const links = new Map<string, string>();
@@ -82,8 +147,60 @@ export const copyDocsWorkspace = (source: string, root: string): void => {
         },
     });
     for (const [path, target] of links) symlinkSync(target, path);
-    initDevRepository(root);
+    const drafts = prepareHandbookDrafts(root);
+    const examples = join(root, "merge-examples");
+    if (drafts.length) {
+        mkdirSync(examples);
+        for (const [branch, [title]] of Object.entries(handbookTasks)) {
+            const folder = join(examples, branch);
+            mkdirSync(folder);
+            writeFileSync(join(folder, "plan.md"), `# ${title}\n\nStatus: Pending\n`);
+            writeFileSync(join(folder, "reminder.md"), `Prepare the checklist for “${title}”.\n`);
+        }
+    }
+    const git = initDevRepository(root);
     copyFileSync(join(repository, ".gitignore"), join(root, ".git/info/exclude"));
+
+    const pages = drafts.map(({ file }) => file);
+    const example = drafts[0];
+    if (!example) return pages;
+    const origin = join(root, ".git", "demo-origin.git");
+    git("init", "--bare", "--initial-branch=main", origin);
+    git("remote", "add", "origin", origin);
+    for (const branch of ["test", "review", "example", "main"] as const) {
+        if (branch === "main") git("switch", "main");
+        else if (branch === "example") git("switch", "--detach", "main");
+        else git("switch", "-c", branch, "main");
+        for (const draft of drafts) writeFileSync(join(root, draft.file), draft[branch]);
+        const folder = join("merge-examples", branch);
+        const [title, task] = handbookTasks[branch];
+        writeFileSync(join(root, folder, "plan.md"), `# ${title}\n\nStatus: Ready for review\n`);
+        git("rm", "--", join(folder, "reminder.md"));
+        writeFileSync(
+            join(root, folder, "checklist.md"),
+            `# ${title}\n\n- [ ] ${task}\n- [ ] Share feedback.\n`,
+        );
+        writeFileSync(
+            join(root, folder, "pages.md"),
+            `# Pages to check\n\n${pages.map((file) => `- ${file}`).join("\n")}\n`,
+        );
+        git("add", "--", ...pages, folder);
+        git("commit", "-m", `${title} in the temporary handbook`);
+        if (branch === "example") git("push", "origin", "HEAD:refs/heads/example");
+    }
+    // Leave one fast-forward update for Pull, without changing the local test branch.
+    git("switch", "--detach", "test");
+    writeFileSync(
+        join(root, example.file),
+        `${example.test.trimEnd()}\n\n## Final check\n\nOpen the reader and verify the saved example.\n`,
+    );
+    git("commit", "-m", "Add a reader check to the exercise", "--", example.file);
+    git("push", "origin", "main", "review", "HEAD:refs/heads/test");
+    git("remote", "set-head", "origin", "main");
+    git("switch", "main");
+    for (const branch of ["main", "test", "review"])
+        git("branch", `--set-upstream-to=origin/${branch}`, branch);
+    return pages;
 };
 
 export const devWorkspaceSnapshot = (root: string): Map<string, Buffer> =>

@@ -319,6 +319,132 @@ export async function testGitConsole(page, root, start) {
     }
 }
 
+export async function testConflictPager(page, root, start) {
+    const repo = join(root, "conflict-pager");
+    mkdirSync(repo);
+    const git = (...args) => execFileSync("git", ["-C", repo, ...args], { stdio: "pipe" });
+    git("init", "-b", "main");
+    git("config", "user.name", "Editor");
+    git("config", "user.email", "editor@example.invalid");
+    git("config", "commit.gpgSign", "false");
+    git("config", "core.hooksPath", "/dev/null");
+    writeFileSync(join(repo, "dooc.yaml"), "document: { title: Guide, url: guide.md }\n");
+    const revision = (name) => {
+        const sections = Array.from(
+            { length: 103 },
+            (_, index) =>
+                `## Section ${index + 1}\n\n${name} ${index + 1}\n\nUnchanged details for ${index + 1}.\n\n`,
+        );
+        writeFileSync(join(repo, "guide.md"), sections.join(""));
+        writeFileSync(
+            join(repo, "updated.txt"),
+            name === "Incoming" ? "Updated text\n" : "Old text\n",
+        );
+        if (name === "Base") writeFileSync(join(repo, "removed.txt"), "Removed text\n");
+        if (name === "Incoming") {
+            git("rm", "removed.txt");
+            writeFileSync(join(repo, "added.txt"), "New text\n");
+        }
+        git("add", ".");
+        git("commit", "-m", name);
+    };
+    revision("Base");
+    git("switch", "-c", "review");
+    revision("Incoming");
+    git("switch", "main");
+    revision("Current");
+    await page.goto(await start("editor", "node", repo));
+    await page
+        .locator("select[data-workspace-pane] option[data-merge-target]")
+        .first()
+        .waitFor({ state: "attached" });
+    await page.locator(".workspace-picker-input").click();
+    await page.getByRole("button", { name: "Merge", exact: true }).click();
+    const pager = page.locator(".merge-pager");
+    const field = pager.getByRole("combobox", { name: "Change position" });
+    const previous = pager.getByRole("button", { name: "Previous change" });
+    const next = pager.getByRole("button", { name: "Next change" });
+    const list = pager.getByRole("listbox");
+    await field.waitFor();
+    const filter = page.getByRole("button", { name: "Filter changes" });
+    const checkbox = (name) => page.getByRole("checkbox", { name, exact: true });
+    const denominator = pager.locator(".merge-position > span");
+    const heading = page.locator(".merge-file-heading");
+    const summary = page.locator(".merge-diff");
+    const totals = await summary.innerText();
+    assert.equal(await denominator.innerText(), "/106");
+    await filter.click();
+    for (const name of ["New", "Conflict", "Updated", "Deleted"]) {
+        assert(await checkbox(name).isChecked());
+    }
+    await checkbox("Conflict").uncheck();
+    assert.equal(await denominator.innerText(), "/3");
+    assert.equal(await heading.innerText(), "added.txt");
+    assert.equal(
+        await page
+            .locator(".merge-file-patch .git-line.add")
+            .innerText()
+            .then((line) => line.trim()),
+        "+New text",
+    );
+    await checkbox("New").uncheck();
+    assert.equal(await heading.innerText(), "removed.txt");
+    assert.match(await page.locator(".merge-file-patch").innerText(), /-Removed text/);
+    await checkbox("Deleted").uncheck();
+    assert.equal(await heading.innerText(), "updated.txt");
+    assert.match(await page.locator(".merge-file-patch").innerText(), /\+Updated text/);
+    assert.equal(await denominator.innerText(), "/1");
+    await checkbox("Updated").uncheck();
+    assert.equal(await denominator.innerText(), "/0");
+    assert.equal(await field.inputValue(), "0");
+    assert.equal(await heading.innerText(), "No results");
+    assert(
+        (await next.isDisabled()) && (await previous.isDisabled()) && (await field.isDisabled()),
+    );
+    assert.equal(await summary.innerText(), totals);
+    assert.equal(await page.getByRole("button", { name: "Merge and stage" }).count(), 0);
+    await checkbox("Conflict").check();
+    await filter.click();
+    assert.equal(await field.inputValue(), "1");
+    assert.equal(await pager.locator(".merge-position > span").innerText(), "/103");
+    const arrows = () =>
+        pager
+            .locator(":scope > button")
+            .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().x));
+    for (const width of [1440, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+        const start = await arrows();
+        await field.click();
+        await list.waitFor();
+        assert.equal(await list.getByRole("option").count(), 103);
+        assert(
+            await list.evaluate(
+                (el) =>
+                    el.clientHeight === 10 * el.firstElementChild.offsetHeight &&
+                    el.scrollHeight > el.clientHeight,
+            ),
+        );
+        await field.pressSequentially("100");
+        assert.deepEqual(await arrows(), start);
+        await field.press("Enter");
+        assert.equal(await field.inputValue(), "100");
+        assert.deepEqual(await arrows(), start);
+        await next.click();
+        assert.equal(await field.inputValue(), "101");
+        const box = await denominator.boundingBox();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await list.locator('[data-value="1"]').click();
+        assert.equal(await field.inputValue(), "1");
+        await previous.click();
+        assert.equal(await field.inputValue(), "103");
+        await next.click();
+        assert.equal(await field.inputValue(), "1");
+        assert.deepEqual(await arrows(), start);
+        assert(await page.locator("#phead").evaluate((el) => el.scrollWidth <= el.clientWidth));
+    }
+}
+
 export async function testBranchConflicts(page, root, start) {
     const repo = join(root, "branch-conflicts");
     mkdirSync(repo);
@@ -369,46 +495,77 @@ export async function testBranchConflicts(page, root, start) {
     await page.goto(await start("editor", "node", repo));
     await page.locator("#cm .cm-content").first().waitFor();
     await page
-        .locator("select[data-workspace-pane] option")
-        .filter({ hasText: "Check branch conflicts" })
+        .locator("select[data-workspace-pane] option[data-merge-target]")
+        .first()
         .waitFor({ state: "attached" });
-    const language = page.locator("#phead .fm-language input");
-    assert.equal(await language.inputValue(), "eng");
-    const gap = await language.evaluate((input) => {
-        const globe = input.closest(".fm-language").querySelector("[data-language-open] svg");
-        return (
-            input.getBoundingClientRect().left +
-            Number.parseFloat(getComputedStyle(input).paddingLeft) -
-            globe.getBoundingClientRect().right
-        );
-    });
-    assert(gap >= 0 && gap <= 3, "The globe sits beside the three-letter code");
+    assert.equal(await page.locator("#phead .fm-language, #phead [data-language-open]").count(), 0);
+    const language = page.locator("#sidebar-display .pane-language");
     await language.click();
-    await page.locator("#fm-lang-picker").getByText("English (eng)").first().waitFor();
+    const translations = page.locator("#fm-lang-picker");
+    await translations.locator('[data-value="eng"]').waitFor();
+    await translations.getByRole("combobox").fill("jpn");
+    assert.equal(
+        await translations.locator('[data-value="jpn"] .language-toggle').textContent(),
+        "+",
+    );
     await page.keyboard.press("Escape");
-    assert.equal(await language.inputValue(), "eng");
+    assert.equal(await language.getAttribute("aria-expanded"), "false");
+    const toolsCard = page.locator("#nav-tools");
+    await toolsCard.locator(".git-branch-caption").click();
+    const chooser = page.getByRole("dialog", { name: "Open project" });
+    await chooser.waitFor();
+    assert.equal(await toolsCard.evaluate((card) => card.open), true);
+    await page.keyboard.press("Escape");
+    await chooser.waitFor({ state: "hidden" });
+    const arrow = toolsCard.locator(".workspace-location > .nav-icon").last();
+    await arrow.click();
+    assert.equal(await toolsCard.evaluate((card) => card.open), false);
+    await arrow.click();
     await page.locator(".workspace-picker-input").click();
-    await page
-        .locator(".workspace-picker button")
-        .filter({ hasText: "Check branch conflicts" })
-        .click();
+    await page.getByRole("button", { name: "Merge", exact: true }).click();
     const panel = page.locator(".branch-conflicts");
     const comparison = page.locator("#editor-header-workspace .merge-comparison");
     const tools = comparison.locator(".merge-tools");
     const incoming = comparison.getByRole("combobox", { name: "Incoming branch" });
-    const close = comparison.getByRole("button", { name: "Close" });
+    const close = async () => {
+        await incoming.click();
+        await comparison.getByRole("option", { name: "Remove comparison" }).click();
+    };
     const body = panel.locator(".cm-content");
     const action = (name) => page.locator("#panel").getByRole("button", { name, exact: true });
-    const count = tools.locator(".merge-count");
-    await panel.getByText("No conflicts between these branches.").waitFor();
+    const position = tools.getByRole("combobox", { name: "Change position" });
+    await tools.getByText("✓", { exact: true }).waitFor();
+    assert.equal(await incoming.inputValue(), "clean");
+    assert.equal(await comparison.locator(".merge-diff").isVisible(), false);
+    await incoming.click();
+    assert.equal(await comparison.locator(".branch-default").count(), 0);
+    assert.equal(await comparison.getByRole("option").first().innerText(), "Remove comparison");
+    assert.equal(await comparison.getByRole("button", { name: "Close" }).count(), 0);
+    await incoming.press("Escape");
+    await tools.getByText("✓", { exact: true }).waitFor();
+    assert.equal(await tools.getByRole("button").count(), 0);
+    assert.equal(await position.isVisible(), false);
+    assert.ok(
+        await incoming.evaluate((input) => input.clientWidth >= input.scrollWidth),
+        "The incoming branch fits beside the check mark",
+    );
+    assert.equal(await panel.count(), 0);
     assert.equal(git("status", "--porcelain"), "");
     await incoming.click();
     await comparison.getByRole("option", { name: "feature" }).click();
-    await tools.getByText("+3", { exact: true }).waitFor();
+    await comparison.locator('.merge-tools[aria-label="3 unresolved"]').waitFor();
+    const summary = comparison.getByRole("button", { name: "Branch diff" });
+    await summary.click();
+    const preview = page.locator(".branch-diff-preview");
+    assert.match(await preview.innerText(), /Friday release/);
+    assert.equal(await preview.locator(".git-line.add").count(), 3);
+    await page.locator(".app-dialog").getByRole("button", { name: "Close" }).click();
     assert.equal(await panel.locator(".merge-tools").count(), 0);
     assert.equal(await comparison.getByRole("button", { name: "Check conflicts" }).count(), 0);
     const gear = page.locator("#gear > button");
     await gear.click();
+    // Keep the sidebar nodes stable while hovering diagnostics in a draft.
+    await page.locator("#opt-autosave").uncheck();
     await page.locator("#opt-llm").uncheck();
     await gear.click();
     assert.equal(await page.locator("#editor-llm").boundingBox(), null);
@@ -418,10 +575,12 @@ export async function testBranchConflicts(page, root, start) {
         "2026-01-05 02:34:56",
         "2026-01-03 17:23:45",
     ]);
-    assert.equal(await count.getAttribute("aria-label"), "3 unresolved");
-    assert.equal(await tools.locator("select, input").count(), 0);
-    assert.equal(await action("Merge and stage").count(), 0);
-    assert.equal(await tools.getByRole("button").count(), 2);
+    assert.equal(await position.inputValue(), "1");
+    assert.equal(await tools.locator(".merge-position > span").innerText(), "/3");
+    assert.equal(await summary.locator(".added").innerText(), "+3");
+    assert.equal(await tools.innerText().then((text) => text.includes("+3")), false);
+    assert.equal(await action("Merge and stage").isVisible(), false);
+    assert.equal(await tools.getByRole("button").count(), 3);
     for (const width of [320, 390, 1440]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(() => new Promise(requestAnimationFrame));
@@ -460,27 +619,25 @@ export async function testBranchConflicts(page, root, start) {
         assert(
             await tools.evaluate((controls) => {
                 const head = controls.closest("#phead");
-                const bounds = head.getBoundingClientRect();
                 const branch = head
                     .querySelector(".workspace-picker-input")
                     .getBoundingClientRect();
-                const next = controls.querySelector("button:last-child").getBoundingClientRect();
-                const close = head
-                    .querySelector(".merge-comparison > button")
+                const next = controls.querySelector(".merge-filter").getBoundingClientRect();
+                const center = head
+                    .querySelector("#editor-header-workspace")
                     .getBoundingClientRect();
                 return (
                     head.scrollWidth <= head.clientWidth &&
-                    Math.abs(branch.left + next.right - bounds.left - bounds.right) < 2 &&
-                    [...controls.querySelectorAll("input, .merge-count, :scope > button")].every(
-                        (el) => {
-                            const box = el.getBoundingClientRect();
-                            return (
-                                box.width > 0 &&
-                                Math.abs(box.top + box.height / 2 - close.top - close.height / 2) <
-                                    1
-                            );
-                        },
-                    )
+                    Math.abs(branch.left + next.right - center.left - center.right) < 2 &&
+                    [
+                        ...controls.querySelectorAll(".merge-pager input, .merge-pager > button"),
+                    ].every((el) => {
+                        const box = el.getBoundingClientRect();
+                        return (
+                            box.width > 0 &&
+                            Math.abs(box.top + box.height / 2 - center.top - center.height / 2) < 1
+                        );
+                    })
                 );
             }),
             "The branch pair and conflict navigation share one centered row",
@@ -643,34 +800,44 @@ export async function testBranchConflicts(page, root, start) {
     assert.match(await body.innerText(), /Monday release/);
     assert.match(await body.innerText(), /Friday release/);
     await action("Use feature 2026-01-03 17:23:45").first().click();
-    await tools.getByText("+2", { exact: true }).waitFor();
+    await comparison.locator('.merge-tools[aria-label="2 unresolved"]').waitFor();
     await page.locator('#sidebar-head [aria-label="Conflicts · 1"]').waitFor();
     assert.equal(await panel.locator(".cm-lineNumbers .cm-issue").count(), 3);
     await page.keyboard.press("Control+z");
-    await tools.getByText("+3", { exact: true }).waitFor();
+    await comparison.locator('.merge-tools[aria-label="3 unresolved"]').waitFor();
     await page.locator('#sidebar-head [aria-label="Conflicts · 2"]').waitFor();
     await action("Keep both").first().click();
     await action("Use main 2026-01-05 02:34:56").first().click();
-    await action("Next conflict").click();
+    await action("Next change").click();
     assert.equal(await body.getAttribute("aria-label"), "dates.txt");
-    await tools.getByText("+1", { exact: true }).waitFor();
+    await comparison.locator('.merge-tools[aria-label="1 unresolved"]').waitFor();
     await rootIssue.waitFor({ state: "detached" });
     assert.equal(await page.locator("#nav-files .nav-issues").count(), 0);
     await body.press("Control+a");
     await page.keyboard.insertText("A custom resolution");
-    await tools.getByText("✓", { exact: true }).waitFor();
-    assert.equal(await count.getAttribute("aria-label"), "Resolved");
-    await action("Previous conflict").click();
-    assert.equal(await body.getAttribute("aria-label"), "guide.md");
-    await action("Next conflict").click();
+    await action("Filter changes").click();
+    const conflict = comparison.getByRole("checkbox", { name: "Conflict" });
+    await conflict.uncheck();
+    assert.equal(await panel.locator(".merge-file-heading").innerText(), "No results");
+    await conflict.check();
+    await action("Filter changes").click();
+    await action("Next change").click();
     assert.equal(await body.innerText(), "A custom resolution");
-    await close.click();
+    await tools.getByText("✓", { exact: true }).waitFor();
+    assert.equal(await tools.getAttribute("aria-label"), "Resolved");
+    assert.equal(await position.inputValue(), "2");
+    await action("Previous change").click();
+    assert.equal(await position.inputValue(), "1");
+    assert.equal(await body.getAttribute("aria-label"), "guide.md");
+    await action("Next change").click();
+    assert.equal(await body.innerText(), "A custom resolution");
+    await close();
     await page.locator(".app-dialog").getByRole("button", { name: "Cancel" }).click();
     assert.equal(await body.innerText(), "A custom resolution");
     assert.equal(git("status", "--porcelain"), "");
     await body.press("ControlOrMeta+s");
     await page.locator(".app-dialog").getByRole("button", { name: "Merge and stage" }).click();
-    await panel.getByText("Merge staged. Review and commit in Git.").waitFor();
+    await comparison.waitFor({ state: "detached" });
     assert.equal(git("rev-parse", "HEAD"), head);
     assert.equal(git("rev-parse", "MERGE_HEAD"), git("rev-parse", "feature"));
     assert.equal(git("ls-files", "-u"), "");
@@ -680,7 +847,6 @@ export async function testBranchConflicts(page, root, start) {
         "# Launch guide\n\nPlan a Monday release.\nPlan a Friday release.\n\n## Review\n\nConfirm the release date with the team.\nUse the checklist below.\n\nReview the references.\n",
     );
     await page.locator("#cm .cm-content").getByText("Plan a Friday release.").waitFor();
-    await close.click();
     await page.locator("#nav-git a").click();
     const host = page.locator("#git-manager");
     await host.getByText(/Pending merge/).waitFor();
@@ -727,4 +893,203 @@ export async function testBranchConflicts(page, root, start) {
         .locator("#sidebar-tooltip")
         .getByText("Issues in subpages Conflicts · 1 Reference errors · 2")
         .waitFor();
+}
+
+export async function testBranchMenu(page, root, start) {
+    const repo = join(root, "branch-menu");
+    const remote = join(root, "branch-menu.git");
+    mkdirSync(repo);
+    const git = (...args) =>
+        execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: "pipe" }).trim();
+    git("init", "-b", "main");
+    git("config", "user.name", "Editor");
+    git("config", "user.email", "editor@example.invalid");
+    git("config", "commit.gpgSign", "false");
+    git("config", "core.hooksPath", "/dev/null");
+    writeFileSync(join(repo, "dooc.yaml"), "document: {title: Guide, url: guide.md}\n");
+    const guide = join(repo, "guide.md");
+    writeFileSync(guide, "# Guide\n");
+    git("add", ".");
+    git("commit", "-m", "base");
+    const base = git("rev-parse", "HEAD");
+    git("branch", "review");
+    for (let i = 0; i < 8; i++) git("branch", `sample/${i}`);
+    writeFileSync(guide, "# Guide\n\nNew text.\n");
+    git("commit", "-am", "new");
+    const incoming = git("rev-parse", "HEAD");
+    git("init", "--bare", "--initial-branch=main", remote);
+    git(
+        "push",
+        remote,
+        "HEAD:refs/heads/topic/new",
+        "HEAD:refs/heads/sample/6",
+        "HEAD:refs/heads/sample/7",
+    );
+    git("remote", "add", "origin", remote);
+
+    await page.goto(await start("editor", "node", repo));
+    const trigger = page.locator(".workspace-picker-input");
+    const option = (name) =>
+        page.locator(".workspace-picker").getByRole("option", { name, exact: true });
+    const dialog = page.getByRole("dialog");
+    await trigger.click();
+    await page.getByRole("button", { name: "Merge", exact: true }).click();
+    const comparison = page.locator(".merge-comparison");
+    const sources = comparison.locator("select");
+    await sources.locator('option[value="review"]').waitFor({ state: "attached" });
+    await trigger.click();
+    await option("Fetch from origin").locator(".git-icon svg").click();
+    assert.equal(await dialog.locator("select").inputValue(), "topic/new");
+    await dialog.getByRole("button", { name: "Get branch" }).click();
+    await trigger.click();
+    await option("topic/new").waitFor();
+    await sources.locator('option[value="topic/new"]').waitFor({ state: "attached" });
+    assert.equal(git("rev-parse", "topic/new"), incoming);
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    const select = dialog.locator("select");
+    await select.selectOption("topic/new");
+    await dialog.getByRole("button", { name: "Delete local branch" }).click();
+    await trigger.click();
+    await option("topic/new").waitFor({ state: "detached" });
+    await sources.locator('option[value="topic/new"]').waitFor({ state: "detached" });
+    await trigger.click();
+    await comparison.getByRole("combobox", { name: "Incoming branch" }).click();
+    await comparison.getByRole("option", { name: "Remove comparison" }).click();
+    await trigger.click();
+    assert.equal(git("branch", "--list", "topic/new"), "");
+    assert.equal(git("--git-dir", remote, "rev-parse", "topic/new"), incoming);
+    const popup = page.locator(".workspace-picker:popover-open");
+    const footer = popup.locator(".workspace-branch-actions");
+    const buttons = footer.getByRole("button");
+    await footer.waitFor();
+    const caption = popup.locator(".branch-default");
+    assert.equal(await caption.innerText(), "(default)");
+    assert.equal(await trigger.inputValue(), "main");
+    assert.deepEqual(
+        await popup.evaluate((picker) => {
+            const label = picker.querySelector(".branch-default");
+            const row = label.parentElement;
+            const button = row.querySelector('[role="option"]');
+            const pull = row.querySelector(".workspace-pull");
+            const rect = label.getBoundingClientRect();
+            return {
+                name: button.textContent,
+                afterPull: rect.left >= pull.getBoundingClientRect().right,
+                inset: Math.round(row.getBoundingClientRect().right - rect.right),
+                smaller:
+                    parseFloat(getComputedStyle(label).fontSize) <
+                    parseFloat(getComputedStyle(button).fontSize),
+                weight: getComputedStyle(label).fontWeight,
+            };
+        }),
+        { name: "main", afterPull: true, inset: 9, smaller: true, weight: "350" },
+    );
+    assert.deepEqual(await buttons.allTextContents(), ["Create", "Merge", "Delete", ""]);
+    await footer.getByRole("button", { name: "Branch settings" }).click();
+    const autoPull = dialog.getByLabel("Auto pull");
+    assert.equal(await autoPull.isChecked(), false);
+    await autoPull.check();
+    await dialog.getByLabel("Auto commit on non-default branches").check();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await trigger.click();
+    await footer.getByRole("button", { name: "Branch settings" }).click();
+    assert.equal(await autoPull.isChecked(), true);
+    assert.equal(await dialog.getByLabel("Auto commit on non-default branches").isChecked(), true);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await trigger.click();
+    const layout = await popup.evaluate((picker) => {
+        const list = picker.querySelector(".language-options");
+        const footer = picker.querySelector(".workspace-branch-actions");
+        const top = footer.getBoundingClientRect().top;
+        const buttons = [...footer.children];
+        const compact = buttons.every((button) => {
+            const style = getComputedStyle(button);
+            return (
+                style.borderWidth === "0px" &&
+                button.offsetHeight === 24 &&
+                style.backgroundColor === "rgba(0, 0, 0, 0)" &&
+                button.offsetTop === buttons[0].offsetTop
+            );
+        });
+        const colors = ["--c-ok", "--c-fg-muted", "--c-danger"].every((color, index) => {
+            footer.style.color = `var(${color})`;
+            return getComputedStyle(footer).color === getComputedStyle(buttons[index]).color;
+        });
+        footer.style.removeProperty("color");
+        list.scrollTop = list.scrollHeight;
+        return {
+            compact,
+            colors,
+            seven: list.clientHeight === 7 * list.firstElementChild.offsetHeight,
+            fixed: list.scrollTop > 0 && top === footer.getBoundingClientRect().top,
+        };
+    });
+    assert.deepEqual(layout, { compact: true, colors: true, seven: true, fixed: true });
+    const merge = footer.getByRole("button", { name: "Merge", exact: true });
+    await trigger.press("Home");
+    await trigger.press("ArrowDown");
+    assert.equal(await merge.getAttribute("title"), "Merge into review");
+    await merge.click();
+    await comparison.locator(".merge-diff").waitFor();
+    assert.equal(await trigger.getAttribute("title"), "review");
+    const stage = comparison.getByRole("button", { name: "Merge and stage" });
+    await stage.waitFor();
+    assert.equal(await stage.innerText(), "✓");
+    const branchInput = comparison.getByRole("combobox", { name: "Incoming branch" });
+    assert.equal(await branchInput.inputValue(), "main");
+    await branchInput.click();
+    assert.equal(await comparison.locator(".branch-default").innerText(), "(default)");
+    await branchInput.press("Escape");
+    assert.ok(
+        await branchInput.evaluate((input) => input.clientWidth >= input.scrollWidth),
+        "The incoming main label is not truncated",
+    );
+    await page.locator(".branch-conflicts .merge-file-diff .git-line.add").first().waitFor();
+    await stage.click();
+    assert.match(await dialog.innerText(), /Merge main into review/);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    const checkout = git("worktree", "list", "--porcelain")
+        .split("\n\n")
+        .find((block) => block.includes("branch refs/heads/review"))
+        .split("\n")[0]
+        .slice("worktree ".length);
+    assert.equal(git("-C", checkout, "status", "--porcelain"), "");
+    await stage.click();
+    await dialog.getByRole("button", { name: "Merge and stage" }).click();
+    await comparison.waitFor({ state: "detached" });
+    assert.equal(git("-C", checkout, "rev-parse", "HEAD"), base);
+    assert.equal(git("-C", checkout, "rev-parse", "MERGE_HEAD"), incoming);
+    assert.match(git("-C", checkout, "show", ":guide.md"), /New text/);
+    assert.equal(git("branch", "--show-current"), "main");
+    assert.equal(git("status", "--porcelain"), "");
+
+    await trigger.click();
+    await popup.getByRole("button", { name: "Pull sample/7 from origin" }).click();
+    await page.locator('.workspace-picker-input[aria-disabled="false"]').waitFor();
+    assert.equal(await trigger.getAttribute("title"), "review");
+    assert.equal(git("rev-parse", "sample/7"), incoming);
+    assert.equal(git("rev-parse", "sample/6"), base);
+
+    await trigger.click();
+    await option("sample/6").click();
+    await page
+        .locator('.workspace-picker-input[title="sample/6"][aria-disabled="false"]')
+        .waitFor();
+    await trigger.click();
+    await footer.getByRole("button", { name: "Branch settings" }).click();
+    assert.equal(await autoPull.isChecked(), true);
+    await dialog.getByRole("button", { name: "Save" }).click();
+    const editor = page.locator("#cm .cm-content").first();
+    await editor.getByText("New text.").waitFor();
+    assert.equal(git("rev-parse", "sample/6"), incoming);
+    await editor.click();
+    await editor.press("Control+End");
+    await editor.press("Enter");
+    await page.keyboard.insertText("Local note.");
+    await editor.press("Control+s");
+    const deadline = Date.now() + 10_000;
+    while (git("rev-parse", "sample/6") === incoming && Date.now() < deadline)
+        await page.waitForTimeout(100);
+    assert.match(git("show", "sample/6:guide.md"), /Local note\./);
+    assert.equal(git("rev-parse", "origin/sample/6"), incoming);
 }

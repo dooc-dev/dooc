@@ -51,7 +51,7 @@ export const githubOrigin = {
             if (!branch || branch.startsWith("-") || !/^[a-f\d]{40,64}$/.test(head)) throw new Error("A committed branch is required.");
             await run(root, "git", ["check-ref-format", `refs/heads/${branch}`]);
             if ((await run(root, "git", ["rev-parse", "HEAD"])).trim() !== head ||
-                (await run(root, "git", ["symbolic-ref", "--short", "HEAD"])).trim() !== branch) throw new Error("Branch changed. Reload before continuing.");
+                (await run(root, "git", ["branch", "--show-current"])).trim() !== branch) throw new Error("Branch changed. Reload before continuing.");
             if (request.action === "push") {
                 // Push only the reviewed commit to the same branch, never force or mirror.
                 await run(root, "git", ["-c", "push.followTags=false", "-c", "remote.origin.mirror=false", "push", "--no-force", "--no-follow-tags", "origin", `${head}:refs/heads/${branch}`]);

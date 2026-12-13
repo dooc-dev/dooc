@@ -2,6 +2,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+export async function toggleSplitView(page) {
+    const split = page.locator("#gearmenu #split-preview");
+    if (!(await split.isVisible())) await page.locator("#gear > button").click();
+    await split.click();
+    assert.equal(await split.isVisible(), false);
+}
+
 export async function testEditorLayout(page, root, start, open) {
     const project = join(root, "editor-layout");
     mkdirSync(project);
@@ -72,7 +79,7 @@ export async function testEditorLayout(page, root, start, open) {
     assert(collapsedWidth <= 52);
     assert(await display.locator(".pane-language").isVisible());
     await display.tap();
-    assert.equal(await page.locator("#preview-language-menu").isVisible(), false);
+    assert.equal(await page.locator("#fm-lang-picker").isVisible(), false);
     await display.locator("#sidebar-theme").tap();
     await page.locator("#theme-picker").waitFor();
     await page.locator("#theme-picker [aria-checked=true]").tap();
@@ -98,7 +105,7 @@ export async function testEditorLayout(page, root, start, open) {
         const head = await page.locator("#phead").boundingBox();
         assert.ok(head.height <= 40, "Editing has one header row");
         const controls = await page
-            .locator("#save, #gear > button, #editor-page-actions button")
+            .locator("#editor-open-workspace, #save, #gear > button, #editor-page-actions button")
             .evaluateAll((nodes) =>
                 nodes.map((el) => {
                     const r = el.getBoundingClientRect();
@@ -116,7 +123,9 @@ export async function testEditorLayout(page, root, start, open) {
         assert.ok(controls.slice(1).every((c, i) => c.left >= controls[i].right - 1));
     }
     await gear.click();
-    assert.ok(await page.locator("#compact-editor-tools #validate").isVisible());
+    assert.ok(await page.locator("#editor-header-actions > #save").isVisible());
+    assert.equal(await page.locator("#validate, .cm-textfile-validate").count(), 0);
+    assert.ok(await page.locator("#opt-autovalidate").isVisible());
     const chat = page.locator("#editor-llm");
     assert.ok(await chat.isVisible());
     await page.locator("#opt-llm").uncheck();

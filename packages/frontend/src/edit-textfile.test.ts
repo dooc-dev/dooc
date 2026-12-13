@@ -1,5 +1,4 @@
 import { EditorState } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
 import { afterEach, expect, it, vi } from "vitest";
 import { chooseConflict } from "./edit-conflict.js";
 import { createTextfileEditors, fileValidationState, textfileLines } from "./edit-textfile.js";
@@ -170,28 +169,6 @@ it("adds editors only to actual single-line references, preserving spaces and ig
 
 it("keeps delayed textfile autosaves on the workspace that owns the draft", async () => {
     vi.useFakeTimers();
-    class Element extends EventTarget {
-        dataset: Record<string, string> = {};
-        children: Element[] = [];
-        attributes = new Map<string, string>();
-        className = "";
-        append(...children: Element[]) {
-            this.children.push(...children);
-        }
-        setAttribute(name: string, value: string) {
-            this.attributes.set(name, value);
-        }
-        getAttribute(name: string) {
-            return this.attributes.get(name) ?? null;
-        }
-    }
-    vi.stubGlobal(
-        "document",
-        Object.assign(new EventTarget(), {
-            createElement: () => new Element(),
-            getElementById: () => undefined,
-        }),
-    );
     const requests: string[] = [];
     const first = vi.fn(async (_url: string, init?: RequestInit) => {
         const input = JSON.parse(String(init?.body));
@@ -214,17 +191,13 @@ it("keeps delayed textfile autosaves on the workspace that owns the draft", asyn
         () => {},
         () => {},
     );
-    const state = EditorState.create({ doc: "![](code.txt)", extensions: editors.extension });
-    const widget = state.field(editors.extension).iter().value?.spec.widget;
-    if (!widget) throw new Error("Missing textfile controls");
-    const controls = widget.toDOM({} as EditorView) as unknown as Element;
-    controls.children
-        .find((child) => child.className === "pbtn cm-textfile-validate")
-        ?.dispatchEvent(new Event("click"));
-    await vi.waitFor(() => expect(editors.content("code.txt")).toBe("formatted"));
+    const unsubscribe = editors.subscribe("code.txt", () => {});
+    await vi.waitFor(() => expect(editors.content("code.txt")).toBe("original"));
+    editors.update("code.txt", "formatted");
     if (globalThis.__doocConnections) globalThis.__doocConnections.active = "b";
     await vi.advanceTimersByTimeAsync(600);
-    expect(requests).toEqual(["read", "validate", "save"]);
+    unsubscribe();
+    expect(requests).toEqual(["read", "save"]);
     expect(second).not.toHaveBeenCalled();
     expect(editors.hasUnsavedChanges()).toBe(false);
 });

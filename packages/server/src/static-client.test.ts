@@ -86,6 +86,19 @@ it("emits only selected assets and configures the shared Worker", async () => {
 });
 
 it.each([
+    [{ mcp: true }, true],
+    [{ relayUrl: "https://relay.example" }, true],
+    [{ mcp: false }, false],
+    [{ mcp: true, readOnly: true }, false],
+] as const)("sets MCP visibility in the initial editor HTML for %j", async (options, visible) => {
+    const files = await clientAssets("ws://localhost:4001", { ...options, worker: false });
+    const html = files.get("index.html")?.toString() ?? "";
+    expect(html).toContain("data-client-loading");
+    expect(/<body\b[^>]* data-web-mcp\b/.test(html)).toBe(visible);
+    if (visible) expect(html).toMatch(/<button id="open-mcp"[^>]* disabled>/);
+});
+
+it.each([
     [false, false],
     [false, true],
     [true, false],

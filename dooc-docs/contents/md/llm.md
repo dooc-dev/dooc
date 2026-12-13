@@ -1,8 +1,8 @@
 # LLM chat
 
-**LLM features** is on by default. To turn it off, open **View settings** in the right editor sidebar. The editor hides the chat and section buttons, closes the chat and stops any reply in progress. If a preview pane is showing the providers page, it returns to the document. Turn the setting back on and choose **Open chat** to resume your conversation. The browser remembers your setting and saved providers across reloads.
+**LLM features** is on by default. To turn it off, open **View settings** in the editor header. The editor hides the chat and section buttons, closes the chat and stops any reply in progress. If a preview pane is showing the providers page, it returns to the document. Turn the setting back on and choose **Open chat** to resume your conversation. The browser remembers your setting and saved providers across reloads.
 
-Choose **Open chat** in the right editor toolbar to start a conversation. The chat opens beside the editor. Drag the top-right corner of the message input upward to enlarge it. With keyboard focus on the handle, use Up or Down to adjust its height. Use the key icon beside the model to manage providers. **Close** hides the chat and keeps the conversation. On smaller screens the chat opens as a dismissible overlay from the right edge.
+Choose **Open chat** in the editor header to start a conversation. On a narrow screen using **Separate pages**, switch to **Edit** and find **Open chat** in **View settings**. The chat opens beside the editor. Drag the top-right corner of the message input upward to enlarge it. With keyboard focus on the handle, use Up or Down to adjust its height. Use the key icon beside the model to manage providers. **Close** hides the chat and keeps the conversation. On smaller screens the chat opens as a dismissible overlay from the right edge.
 
 ## Providers and API keys
 

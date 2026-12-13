@@ -9,13 +9,13 @@ This generated directory is its own Git repository. It starts with two commits o
 
 ## Compare branches
 
-Open [the first task](contents/task/first.task), enable **Split view**, and select **example** in one pane's workspace and branch picker. Compare its status with **main**. Return to the other pane to continue editing there.
+In the editor, open [the first task](contents/task/first.task), choose **View settings → Split view**, and select **example** in one pane's branch selector. Compare its status with **main**. Select the other pane to continue editing there.
 
-Use **Create branch** to make another disposable branch. The **Git** tool shows changed files, diffs, staging, and commit controls. Remote fetch, push, and provider pull requests require a Git remote you choose; the [local GitApp demo](contents/md/integrations.md) provides a mock pull-request card without one.
+Open the branch selector and choose **Create** to make another disposable branch. The **Git** tool shows changed files, diffs, staging and commit controls. To try fetching and pulling from a local remote, run `mise run tmp` in a separate session. The [local GitApp demo](contents/md/integrations.md) provides a mock pull-request card without a remote.
 
 ## Browse versions
 
-The sidebar **Version** picker lists 1.0.1 and 1.0.0 on main. Selecting 1.0.0 opens a read-only historical snapshot. Return to **latest** to edit again. An unsaved draft remains available through the drafts picker when you move between contexts.
+On **main** in the editor, the sidebar version field lists 1.0.1 and 1.0.0. Select 1.0.0 to open a read-only snapshot. Choose **main** in the editor header to return to your working files, including any unsaved draft and its undo history.
 
 ## Save a checkpoint
 

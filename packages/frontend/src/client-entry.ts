@@ -95,7 +95,6 @@ try {
 let settings = globalThis.__doocClientSettings ?? {};
 const emptyEditor = document.body?.dataset.emptyEditor !== undefined;
 let rendered = !!document.getElementById("boot") || document.body?.dataset.doocReader === "true";
-let configuredServer = settings.server ?? "";
 
 async function openBrowser(
     item: SavedWorkspace,
@@ -313,52 +312,42 @@ function chooseWorkspace(pane?: string): void {
         {
             local: settings.worker !== false,
             readOnly: !!settings.readOnly,
-            server: configuredServer,
             saved: projects,
             open: async (choice, opening) => {
                 let connection: WorkspaceConnection;
-                if (choice.method === "server") {
-                    connection = await connectServer(
-                        choice.address,
-                        false,
-                        settings.readOnly,
-                        opening.signal,
+                const previous =
+                    choice.method === "saved"
+                        ? projects.find((row) => row.id === choice.id)
+                        : undefined;
+                if (choice.method === "saved" && !previous)
+                    throw new Error("Choose a saved project");
+                const picked = "directory" in choice ? choice.directory : undefined;
+                const id = previous?.id ?? crypto.randomUUID();
+                const item: SavedWorkspace = previous ?? {
+                    id,
+                    family: id,
+                    name: picked?.name ?? ("name" in choice ? choice.name : "Documents"),
+                    manifest: "dooc.yaml",
+                };
+                const directory = picked ?? (await storageDirectory(id));
+                try {
+                    connection = await openBrowser(
+                        item,
+                        directory,
+                        choice.git,
+                        {
+                            create: choice.method === "new",
+                            clone: choice.method === "clone",
+                            prepare: choice.method !== "saved",
+                        },
+                        opening,
                     );
-                } else {
-                    const previous =
-                        choice.method === "saved"
-                            ? projects.find((row) => row.id === choice.id)
-                            : undefined;
-                    if (choice.method === "saved" && !previous)
-                        throw new Error("Choose a saved workspace");
-                    const picked = "directory" in choice ? choice.directory : undefined;
-                    const id = previous?.id ?? crypto.randomUUID();
-                    const item: SavedWorkspace = previous ?? {
-                        id,
-                        family: id,
-                        name: picked?.name ?? ("name" in choice ? choice.name : "Documents"),
-                        manifest: "dooc.yaml",
-                    };
-                    const directory = picked ?? (await storageDirectory(id));
-                    try {
-                        connection = await openBrowser(
-                            item,
-                            directory,
-                            choice.git,
-                            {
-                                create: choice.method === "new",
-                                clone: choice.method === "clone",
-                                prepare: choice.method !== "saved",
-                            },
-                            opening,
-                        );
-                    } catch (error) {
-                        if (!previous && !picked && directory.kind === "directory")
-                            await (await storageProjects()).removeEntry(id, { recursive: true });
-                        throw error;
-                    }
-                    if (!picked) remember(item);
+                } catch (error) {
+                    if (!previous && !picked && directory.kind === "directory")
+                        await (await storageProjects()).removeEntry(id, { recursive: true });
+                    throw error;
                 }
+                if (!picked) remember(item);
                 opening.beginCommit();
                 if (rendered) {
                     document.dispatchEvent(
@@ -396,7 +385,7 @@ function attach(): void {
                             once: true,
                         }),
                     );
-                module.attachMcp(url, !!settings.readOnly, chooserStyle, desktop);
+                module.attachMcp(url, !!settings.readOnly, desktop);
             })
             .catch((error: unknown) =>
                 console.error("Could not load MCP connection controls", error),
@@ -592,6 +581,8 @@ async function render(
                 /<body\b([^>]*)>/i,
                 '<body data-dooc-reader="true"$1><script src="/assets/client.js"></script>',
             );
+        else if (settings.mcp || settings.relayUrl)
+            html = html.replace(/<body\b/i, "<body data-web-mcp");
         const mounted = mountClientHtml(html);
         const nextUrl = response.url || url;
         if (push) history.pushState(null, "", applicationHref(nextUrl));
@@ -656,11 +647,12 @@ async function start(): Promise<void> {
         })
         .then(async (config: ClientSettings) => {
             settings = globalThis.__doocClientSettings = config;
-            configuredServer = typeof config.server === "string" ? config.server : "";
+            const configuredServer = typeof config.server === "string" ? config.server : "";
             if (configuredServer) {
                 await render(await connectServer(configuredServer, false, settings.readOnly));
                 return;
             }
+            document.getElementById("document-versions")?.setAttribute("hidden", "");
             if (emptyEditor) {
                 const open = document.getElementById("editor-open-workspace") as HTMLButtonElement;
                 open.disabled = false;

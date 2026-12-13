@@ -124,15 +124,19 @@ export const embedBundleUrls = async (
             }
             const { data, type } = source;
             let output = data;
-            if (type === "text/html" || type === "image/svg+xml")
-                output = Buffer.from(
-                    await markup(
-                        decode(data),
-                        key,
-                        url.protocol === "bundle:" && type === "text/html",
-                    ),
+            if (type === "text/html" || type === "image/svg+xml") {
+                let serialized = await markup(
+                    decode(data),
+                    key,
+                    url.protocol === "bundle:" && type === "text/html",
                 );
-            else if (type === "text/css" && stylesheet)
+                // HTML serialization leaves angle brackets literal in draw.io's XML attribute.
+                if (type === "image/svg+xml")
+                    serialized = serialized.replace(/ content="[^"]*"/g, (attribute) =>
+                        attribute.replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
+                    );
+                output = Buffer.from(serialized);
+            } else if (type === "text/css" && stylesheet)
                 output = Buffer.from(await css(decode(data), key));
             const asset = { data: output, type };
             cache.set(cacheKey, asset);

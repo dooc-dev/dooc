@@ -1,4 +1,4 @@
-Run `dooc editor run` or `dooc reader run` from any directory to choose a workspace in the app. To open the current folder immediately, pass `.`. The same app can open a browser folder or connect to a file workspace server. [Workspace sources and permissions](dooc-docs/contents/md/workspaces.md)
+Run `dooc editor run` or `dooc reader run` from any directory to choose a workspace in the app. To open the current folder immediately, pass `.`. The editor and reader each use the same interface for every workspace. Passing a path starts a file workspace server. Choosing a folder in the browser uses the workspace Worker. [Workspace sources and permissions](dooc-docs/contents/md/workspaces.md)
 
 ## Command structure
 
@@ -20,7 +20,7 @@ dooc reader build --split --out ./public-reader
 | Either built application | Workspace unselected unless built with `--workspace-url` |
 | `--workspace-url <url>` | Files on the specified server |
 
-Select **Open workspace → Folder** to work with local files or **Server** to enter a workspace address. The editor also offers **Clone repository** and **New workspace**. The reader opens folders with read permission and requires read-only access on a hosted server. Editor presence has its own URL and credentials. [Editor presence](dooc-docs/contents/md/workspaces.md#editor-presence)
+Select **Open project → Folder** to open a device folder or a project saved in browser storage. In the editor, choose **New** to start a project or **Clone** for an HTTPS repository. Use `--workspace-url` to connect to a hosted workspace. The reader opens folders with read permission and requires read-only access on a hosted server. Editor presence has its own URL and credentials. [Editor presence](dooc-docs/contents/md/workspaces.md#editor-presence)
 
 ## Build output
 
@@ -52,8 +52,8 @@ To distribute a particular document, use `dooc reader embed` for HTML or `dooc r
 | `--only server` | Native file workspace WebSocket service. |
 | `--only mcp` | Native MCP service. |
 | `--mcp-port <port>` | Start native HTTP MCP on a separate, fixed port alongside the app. |
-| `--mcp-transport stdio\|http` | Select a native MCP service and its transport. The default transport is HTTP. |
-| `--relay-url <https-origin>` | Configure a hosted relay for browser MCP and enable the client's browser tools. |
+| `--mcp-transport stdio\|http` | Used alone, start only native MCP. With `--only`, include `mcp` and any other components you need. The default transport is HTTP. |
+| `--relay-url <https-origin>` | Enable browser tools and prefill the relay origin. When using `--only`, include `web-mcp`. Pair the workspace in the editor sidebar. |
 | `--repo <git-url>` | Open a Git clone and resolve the project path inside it. |
 | `--port <port>` | Run on a loopback port from 1 through 65535. The default is 3000. |
 | `--client-origin <origin>` | Permit this exact browser origin on the file service. The default is the local HTTP or HTTPS origin. |
@@ -63,7 +63,7 @@ To distribute a particular document, use `dooc reader embed` for HTML or `dooc r
 | `--versions <selection>` | Select reader publications. The default is `latest`. |
 | `--viewers standard\|minimum` | Select the standard file viewers or Markdown only. |
 
-A local workspace path opens the frontend connected to the folder. The CLI supplies its file access automatically, including with `--only client` or `--only web-mcp`. Explicit native service settings default to the current folder's manifest when you omit the path. Use `--only` to select components. The editor enables browser MCP by default. The reader's in-tab tools are opt-in and read-only. Run `dooc editor run ./handbook --only server,mcp` to serve that workspace headlessly.
+A local workspace path opens the frontend connected to the folder. The CLI supplies its file access automatically, including with `--only client` or `--only web-mcp`. Explicit native service settings default to the current folder's manifest when you omit the path. Use `--only` to select components. The editor enables browser MCP by default except in shared editing sessions. The reader's in-tab tools are opt-in and read-only. Run `dooc editor run ./handbook --only server,mcp` to serve that workspace headlessly.
 
 ## Run port and paths
 
@@ -80,7 +80,7 @@ dooc editor run ./handbook --only server --port 3000 --client-origin http://loca
 dooc editor run --workspace-url ws://localhost:3000/ --port 3001
 ```
 
-Open `http://localhost:3001/`. A static client can use the same service by selecting **Server**, or by building with `--workspace-url`. For a reverse proxy in front of a combined app, set `--client-origin` to its public HTTP(S) origin. Preserve the browser's Origin header and forward a loopback Host header to the file service. HTTPS clients use secure WebSockets.
+Open `http://localhost:3001/`. Build a static client with `--workspace-url` to connect it to the same service. For a reverse proxy in front of a combined app, set `--client-origin` to its public HTTP(S) origin. Preserve the browser's Origin header and forward a loopback Host header to the file service. HTTPS clients use secure WebSockets.
 
 ## MCP connections
 

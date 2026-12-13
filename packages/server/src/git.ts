@@ -5,14 +5,16 @@ import { basename, join, relative } from "node:path";
 import { manifestFile } from "../../engine/src/compiler/manifest.js";
 import { gitDiffHtml } from "../../frontend/src/document-diff-report.js";
 import { readGitOrigin, runGitReview } from "../../workspace/src/git-review.js";
+import { defaultBranch, savedChange } from "../../workspace/src/git-sync.js";
 import type {
+    GitBranchActions,
     GitChange,
     GitContext,
     GitOrigin,
     GitOriginAction,
     GitState,
 } from "../../workspace/src/git-types.js";
-import { gitDiffSide } from "../../workspace/src/git-types.js";
+import { gitDiffSide, selectedBranchTip } from "../../workspace/src/git-types.js";
 import { createDocumentVersions } from "./document-versions.js";
 import { branchConflicts } from "./git-conflicts.js";
 import { nativeGitOrigin } from "./git-origin.js";
@@ -147,7 +149,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
             stash,
             mergeHead,
         ] = await Promise.all([
-            git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).then(
+            git(root, ["branch", "--show-current"]).then(
                 (s) => s.trim(),
                 () => "",
             ),
@@ -156,7 +158,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 () => "",
             ),
             git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"]),
-            git(root, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]),
+            git(root, ["for-each-ref", "--format=%(refname:strip=2)", "refs/heads"]),
             git(root, ["rev-parse", "--abbrev-ref", "@{upstream}"]).then(
                 (s) => s.trim(),
                 () => "",
@@ -261,27 +263,89 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
             const { state, context } = await snapshot();
             const configuredOrigin = getOrigin();
             const origin = configuredOrigin ?? (await nativeGitOrigin(context.root, git));
-            if (input.action === "read" || input.action === "branches") {
-                if (input.action === "branches") {
-                    const manifest = gitManifestPath(documentRoot, context.root);
-                    const worktrees = await gitWorktrees(context.root);
-                    const available = await Promise.all(
-                        state.branches.map((branch) => {
-                            const path = worktrees.get(branch);
-                            return hasGitManifest(
-                                path ?? context.root,
-                                manifest,
-                                path ? undefined : `refs/heads/${branch}`,
-                            );
-                        }),
-                    );
-                    state.branchWorkspaces = {
-                        manifest,
-                        unavailable: state.branches.filter((_, index) => !available[index]),
-                        canCreate: await hasGitManifest(context.root, manifest, "HEAD"),
-                    };
+            const primary = async () =>
+                defaultBranch(
+                    state.branches,
+                    await git(context.root, [
+                        "symbolic-ref",
+                        "--quiet",
+                        "refs/remotes/origin/HEAD",
+                    ]).then(
+                        (value) => value.trim(),
+                        () => "",
+                    ),
+                );
+            if (!["read", "branches"].includes(input.action) && input.version !== state.version)
+                throw new Error("Repository changed. Reload before continuing.");
+            if (["branches", "trackBranch", "deleteBranch"].includes(input.action)) {
+                const [worktrees, refs] = await Promise.all([
+                    gitWorktrees(context.root),
+                    git(context.root, [
+                        "for-each-ref",
+                        "--format=%(refname) %(objectname) %(symref)",
+                        "refs/heads",
+                        "refs/remotes/origin",
+                    ]),
+                ]);
+                const actions: GitBranchActions = {
+                    fetch: origin?.capabilities.includes("fetch") ?? false,
+                    origin: [],
+                    removable: [],
+                };
+                for (const line of refs.split("\n")) {
+                    const [ref, oid, symbolic] = line.split(" ");
+                    if (!ref || !oid || symbolic) continue;
+                    if (ref.startsWith("refs/heads/")) {
+                        const branch = ref.slice("refs/heads/".length);
+                        if (branch !== state.branch && !worktrees.has(branch))
+                            actions.removable.push({ branch, oid });
+                    } else if (ref.startsWith("refs/remotes/origin/")) {
+                        const branch = ref.slice("refs/remotes/origin/".length);
+                        if (branch !== "HEAD" && !state.branches.includes(branch))
+                            actions.origin.push({ branch, oid });
+                    }
                 }
-                if (origin && input.action === "read")
+                state.branchActions = actions;
+                if (input.action !== "branches") {
+                    const { branch } = selectedBranchTip(actions, input);
+                    await git(context.root, [
+                        "branch",
+                        ...(input.action === "trackBranch"
+                            ? ["--track", "--", branch, `refs/remotes/origin/${branch}`]
+                            : ["-d", "--", branch]),
+                    ]);
+                    return { ok: true };
+                }
+                const manifest = gitManifestPath(documentRoot, context.root);
+                const common = await git(context.root, [
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--git-common-dir",
+                ]);
+                state.branchSync = {
+                    project: createHash("sha256").update(common).digest("hex"),
+                    defaultBranch: await primary(),
+                    pull: origin?.capabilities.includes("pull") ?? false,
+                };
+                const available = await Promise.all(
+                    state.branches.map((branch) => {
+                        const path = worktrees.get(branch);
+                        return hasGitManifest(
+                            path ?? context.root,
+                            manifest,
+                            path ? undefined : `refs/heads/${branch}`,
+                        );
+                    }),
+                );
+                state.branchWorkspaces = {
+                    manifest,
+                    unavailable: state.branches.filter((_, index) => !available[index]),
+                    canCreate: await hasGitManifest(context.root, manifest, "HEAD"),
+                };
+                return state;
+            }
+            if (input.action === "read") {
+                if (origin)
                     await readGitOrigin(
                         state,
                         origin,
@@ -291,8 +355,6 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                     );
                 return state;
             }
-            if (input.version !== state.version)
-                throw new Error("Repository changed. Reload before continuing.");
             if (
                 state.mergeHead &&
                 ["pull", "stash", "restoreStash", "switch", "branch"].includes(input.action)
@@ -391,6 +453,20 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                         `Stash restore failed; the stash has been kept. ${error instanceof Error ? error.message : ""}`,
                     );
                 }
+            } else if (input.action === "autoCommit") {
+                const { path, index } = savedChange(state, await primary(), input);
+                const file = join(context.root, path);
+                if (
+                    !(await lstat(file)).isFile() ||
+                    (await readFile(file, "utf8")) !== input.content
+                )
+                    throw new Error("Repository changed. Reload before continuing.");
+                if (index === "?") await git(context.root, ["add", "--intent-to-add", "--", path]);
+                await git(
+                    context.root,
+                    ["commit", "--only", "--file=-", "--", path],
+                    `Update ${path}`,
+                );
             } else if (input.action === "commit") {
                 const message = text(input.message, 65_536);
                 if (

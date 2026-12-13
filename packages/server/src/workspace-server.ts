@@ -84,9 +84,11 @@ export const nodeWorkspaceOperations = async (
     versions = "latest",
     viewers?: "standard" | "minimum",
     serverWebMcp = false,
+    workingCopy = false,
 ) => {
+    const published = readOnly && !workingCopy;
     const primary = projectRoot(manifest);
-    const selection = parseVersionSelection(readOnly ? versions : "*");
+    const selection = parseVersionSelection(published ? versions : "*");
     const entries = new Map<
         string,
         {
@@ -257,11 +259,11 @@ export const nodeWorkspaceOperations = async (
         await prepareDocumentSources(current.sourceRoot);
         const all = await current.versions.list();
         const rows = selectVersions(all, selection);
-        if (readOnly && !all.length && current.versions.enabled())
+        if (published && !all.length && current.versions.enabled())
             throw new Error(
                 "No published document versions. Commit Git sources or build a source snapshot first.",
             );
-        if (readOnly && !rows.length && (all.length || versions !== "latest"))
+        if (published && !rows.length && (all.length || versions !== "latest"))
             throw new Error("No document versions match the publication selection");
         return rows;
     };
@@ -271,7 +273,7 @@ export const nodeWorkspaceOperations = async (
         if (!revision) throw new Error("Document version is not published");
         const owner = entries.get(current.owner);
         if (!owner) throw new Error("Version workspace is not open");
-        if (revision.current && !readOnly) return owner;
+        if (revision.current && !published) return owner;
         const id = `${owner.description.id}${current.description.manifest ? `#${current.description.manifest}` : ""}@${revision.revision}`;
         const opened = entries.get(id);
         if (opened) return opened;
@@ -299,10 +301,10 @@ export const nodeWorkspaceOperations = async (
                 basePath,
                 selected:
                     current.description.revision?.version ??
-                    (readOnly ? rows[0]?.version : rows.find((row) => row.current)?.version),
+                    (published ? rows[0]?.version : rows.find((row) => row.current)?.version),
                 current: rows.find((row) => row.current)?.version,
-                selector: readOnly ? versions : "*",
-                showSelector: rows.length > 1 && !(readOnly && latestVersionOnly(selection)),
+                selector: published ? versions : "*",
+                showSelector: rows.length > 1 && !(published && latestVersionOnly(selection)),
             };
         },
         workspaces: async (input) => {
@@ -369,10 +371,7 @@ export const nodeWorkspaceOperations = async (
                     ]);
                 } else {
                     if (input.create) throw new Error("Branch already has a workspace");
-                    if (
-                        (await git(target, ["symbolic-ref", "--short", "HEAD"])).trim() !==
-                        input.branch
-                    )
+                    if ((await git(target, ["branch", "--show-current"])).trim() !== input.branch)
                         throw new Error("Saved worktree now belongs to a different branch");
                     if (!(await hasGitManifest(target, manifest))) throw missingManifest();
                 }
@@ -475,7 +474,7 @@ export const nodeWorkspaceOperations = async (
                     signal?.throwIfAborted();
                     let target = entry(input);
                     if (
-                        readOnly &&
+                        published &&
                         target.description.revision &&
                         !["versions", "workspaces"].includes(name)
                     ) {
@@ -488,7 +487,7 @@ export const nodeWorkspaceOperations = async (
                             throw new Error("Document version is not published");
                     }
                     if (
-                        readOnly &&
+                        published &&
                         !["versions", "workspaces"].includes(name) &&
                         !target.description.revision
                     ) {
@@ -596,11 +595,12 @@ export const attachWorkspaceServer = async (
         manifest,
         pluginModule,
         (event, data) => channel?.broadcast(event, data),
-        readOnly && !workingCopy,
+        readOnly,
         shared,
         versions,
         viewers,
         serverWebMcp,
+        workingCopy,
     );
     const activeChannel = createWorkspaceServer(loggedWorkspaceOps(manager.ops), {
         boot: crypto.randomUUID(),

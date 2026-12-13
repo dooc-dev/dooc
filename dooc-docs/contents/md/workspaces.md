@@ -2,32 +2,47 @@ Open a working folder to edit its files. A manifest identifies a document inside
 
 | Source | Where changes persist | Start here |
 | --- | --- | --- |
-| Local Node workspace | Files in the working folder | `dooc editor run ./handbook` or `dooc editor run .` from its root |
+| Folder opened from the CLI | Files in the working folder | `dooc editor run ./handbook` or `dooc editor run .` from its root |
 | Git clone opened with `--repo` | A saved local clone for editing; a temporary clone for viewing | [Repository commands](dooc-docs/contents/md/cli.md#git-repositories) |
-| Folder on this device | The folder you grant the browser access to | **Open workspace → Folder**. Use **Clone repository** or **New workspace** for an empty folder. |
-| Browser-managed folder | This browser origin's private storage | Select **Browser storage** to keep the files in this browser. Reopen the document from **Saved**. |
-| Connected workspace server | The server's selected workspace | **Open workspace → Server** or `dooc editor run --workspace-url wss://workspace.example/` |
+| Folder on this device | The folder you grant the browser access to | **Open project → Folder**. Use **Clone** or **New** for an empty folder. |
+| Browser-managed folder | This browser origin's private storage | Select **Browser storage** to keep the files in this browser. Reopen the document from **Folder → Open from**. |
+| Connected workspace server | The server's selected workspace | `dooc editor run --workspace-url wss://workspace.example/` |
 
 When you pass a local folder to the CLI, the app uses a WebSocket at the server origin root to read and write those files. A folder opened with the browser picker uses the workspace Worker. Each source handles its own saves and change notifications. The optional editor presence relay shares participant status.
 
 ## Workspaces and branches
 
-Open the branch selector to visit another branch or choose **Create branch**. Labels show only the branch name; long labels shorten with `...`, and hovering shows the full name. Historical workspaces show their version number. The active pane's label is underlined. Git changes determine the text color: added or untracked files are green, modifications orange, and deletions red.
+In the left sidebar, click the repository and branch name to open **Open project** for the active pane. Click the arrow at the right to collapse or expand the workspace tools.
 
-A branch must contain the selected manifest at the same repository path. Unavailable branches remain visible in red with an information icon; hover or keyboard focus explains why they cannot be selected. **Create branch** is disabled until the manifest is committed in `HEAD`. Enter a valid Git branch name in its dialog to create a branch from the latest commit. Unsaved edits stay in the original workspace.
+In the editor header, select a branch name to open it. The default branch has a small `(default)` caption at the right edge of its row. Longer lists scroll after seven rows, keeping **Create**, **Merge** and **Delete** at the bottom. Hover over a shortened name to see it in full. Historical workspaces show their version number. The active pane's label is underlined. Git changes determine the text color: added or untracked files are green, modifications orange, and deletions red.
 
-Split view shows two branch selectors in preview-pane order. Choosing a branch in either selector affects only its pane; clicking a preview pane makes its navigation and editing context active. Switching back restores that pane's draft and undo history, including unsaved form edits. Drafts, pull-request drafts, and commit messages stay with their workspace while the page remains open; save document changes before closing it.
+A branch must contain the selected manifest at the same repository path. Unavailable branches remain visible in red with an information icon; hover or keyboard focus explains why they cannot be selected. **Create** is disabled until the manifest is committed in `HEAD`. Enter a valid Git branch name in its dialog to create a branch from the latest commit. Unsaved edits stay in the original workspace.
 
-Each branch reuses its existing workspace. Node workspaces use existing Git worktrees or create persistent worktrees under the repository's Git metadata in `dooc-worktrees`. Browser branches use separate persisted repository copies. Opening another branch does not stash or discard the original workspace's changes, and closing the page does not delete these workspaces.
+Choose **View settings → Split view** to show two branch selectors in preview-pane order. Choosing a branch in either selector affects only its pane; clicking a preview pane makes its navigation and editing context active. Switching back restores that pane's draft and undo history, including unsaved form edits. Drafts, pull-request drafts, and commit messages stay with their workspace while the page remains open; save document changes before closing it.
+
+Each branch reuses its existing workspace. The workspace server reuses existing Git worktrees or creates persistent worktrees under the repository's Git metadata in `dooc-worktrees`. Browser branches use separate persisted repository copies. Opening another branch does not stash or discard the original workspace's changes, and closing the page does not delete these workspaces.
+
+When a remote is configured, choose **Fetch from origin** in the branch selector to refresh its branches. Select an `origin/…` branch and choose **Get branch** to create a local tracking branch. To update an existing branch, select the down arrow beside its name. **Pull** fast-forwards that branch from the matching branch on origin. Your current workspace stays open.
+
+The gear beside **Delete** opens **Branch settings**. Both options start off and apply to this project in this browser. The editor uses the branch indicated by `origin/HEAD` as the default. If that information is unavailable, it looks for a local `main`, then `master`. When the default is unknown, auto commit is disabled. Auto pull is available only when the remote supports pulling.
+
+- **Auto pull** checks the active branch when you save the settings with the option enabled and once a minute while the tab is visible. It requires a matching branch on origin, a clean working tree, and no pending edits, merge or open comparison. After a failure, pull that branch manually or save its settings again to resume automatic checks.
+- **Auto commit on non-default branches** creates a local commit for the page or text file you just saved, including auto-saves. Its message is `Update <path>`. Other unstaged changes stay in the working tree. A staged change, pending merge or open comparison prevents an automatic commit. Review the default branch in the dialog before enabling this option.
+
+Choose **Delete** to select and confirm an unused local branch. Checked-out worktrees and saved browser workspaces stay protected. The editor refuses to force-delete unmerged work. Deleting a local branch leaves the branch on origin intact.
 
 ## Resolve branch conflicts
 
-1. In the single-pane editor, select the branch that will receive the changes. Reopen the branch selector and choose **Check branch conflicts**.
-2. Pick the incoming branch on the right of the header arrow. For example, `main ← feature` compares the committed versions of `main` and `feature` without changing your files or index. A red `+3` beside the branch means three conflicts remain. Select the branch again to repeat the check.
-3. Use the up and down arrows to move between conflicts across files. Colored line numbers mark unresolved blocks. Choose a branch above the block or select **Keep both**. Each branch button shows the time of its latest commit in the recorded time zone, down to the second. You can also edit the result by hand. Undo works separately in each file and updates the count.
-4. When the count becomes a check mark, press **Ctrl+S** or **⌘S** in the conflict editor. Review the branch names before confirming the repository-wide merge. This stages your resolutions together with all automatically merged changes. Open **Git** to review and commit the merge.
+1. In the single-pane editor, open the branch that will receive the changes. Open the branch selector and choose **Merge** at the bottom. You can also highlight a branch with the arrow keys and press **Ctrl+Enter** to make it the target.
+2. **Merge** immediately compares two branch tips. Check the incoming branch to the right of the arrow. For example, `main ← feature` brings committed changes from `feature` into `main`. Select the green and red line counts to inspect the diff, including files that merge cleanly. The initial comparison leaves files and the index untouched. Click the incoming branch to choose another one, repeat the check, or choose **Remove comparison** at the top to close the review. This keeps both branches.
+3. Use the arrows around `1/103` to move through changes. Click the number to enter a position and press **Enter**, or choose a location from the list. The list shows up to ten rows at a time.
+4. Use the filter to the right of the arrows to include **New**, **Conflict**, **Updated** or **Deleted**. Each conflict block counts as one location. Other changed files and fully resolved drafts each count as one. Filtering changes the total in the navigator. The line counts and the files included in the merge stay the same.
+5. For a conflict, choose a branch above each block, select **Keep both**, or edit the result by hand. Each branch button shows the time of its latest commit in the recorded time zone. Undo works separately in each file.
+6. A green **✓** appears when all conflicts are resolved, including any hidden by the filter. If changes are available, select **✓** to open **Merge and stage**. If the receiving branch already contains the incoming commits, the check mark has no action. You can also press **Ctrl+S** or **⌘S** in the conflict editor. Check both branch names before confirming. The editor stages all changes across the repository, including automatically merged files. Open **Git** to review and commit the merge.
 
-Before applying a merge, save your drafts and commit or stash any working changes. If either branch changes, check again. The editor keeps resolution drafts in the current tab and excludes them from auto-save. Close the conflict panel to return to your original source.
+Before applying a merge, save your drafts and commit or stash working changes. If either branch changes, check again. Resolution drafts stay in the current tab and are excluded from auto-save.
+
+An ellipsis beside the line counts indicates a limited preview. The preview shares a 100,000-character limit across files. Each diff view shows at most the first 400 lines. The workspace server skips the patch when additions and deletions total more than 20,000 lines. Browser Git skips binary files and files larger than 1 MiB when calculating line counts and previews. These limits leave the file list and the merge itself intact.
 
 The editor supports UTF-8 text conflicts up to 1 MiB per file and 4 MiB per review. Use Git for binary, modify/delete and other conflicts that have no editable text blocks.
 
@@ -49,23 +64,23 @@ Each PR shows its source and target branches. Select **PR head** to see its full
 
 ## Editing in the browser
 
-Select **Open workspace** (the folder icon) in the editor toolbar. On the **Folder** tab, choose a working folder. To use Git, select the repository folder that contains `.git`. The editor finds `dooc.yaml` and named manifests such as `handbook.dooc.yaml`, including in subfolders. It opens a single document immediately. If the folder contains several, select the document by its relative path.
+Select **Open project** (the layers icon at the left of the editor header) in the editor toolbar. On the **Folder** tab, choose a working folder. If you already have projects in browser storage, select **Folder on this device** under **Open from** to browse your device. To use Git, select the repository folder that contains `.git`. The editor finds `dooc.yaml` and named manifests such as `handbook.dooc.yaml`, including in subfolders. It opens a single document immediately. If the folder contains several, select the document by its relative path.
 
-Choose **Clone repository** to bring an HTTPS Git repository into an empty working folder, or **New workspace** to create a starter document. With **Folder on this device**, the browser asks which empty folder to use. Edits save directly to that folder. Git fetch, pull and push are separate operations in the Git console. You can also open a folder synchronized by another application.
+Choose **Clone** to bring an HTTPS Git repository into an empty working folder, or **New** to create a starter document. Under **Save in**, choose **This device** or **Browser storage**. On your device, pick an empty folder. Edits save directly to that folder. In browser storage, new projects get an automatic name and clones use the repository name. Git fetch, pull and push are separate operations in the Git console. You can also open a folder synchronized by another application.
 
-Choose **Browser storage** to keep the working folder in this browser and reopen it from **Saved**. This option also works in browsers without a device folder picker. Clearing site data deletes these files. Device folders require browser permission each time they are opened. Browser workspaces have a 128 MiB working limit including Git objects. The editor checks for external file changes before writing. Linked Git worktrees and symbolic links require the Node server.
+Choose **Browser storage** to keep the working folder in this browser and reopen it from **Folder → Open from**. This option also works in browsers without a device folder picker. Clearing site data deletes these files. Device folders require browser permission each time they are opened. Browser workspaces have a 128 MiB working limit including Git objects. The editor checks for external file changes before writing. For linked Git worktrees or symbolic links, open the folder through the workspace server with `dooc editor run ./handbook`.
 
-Browser Git supports stage, unstage, diff, commit, fetch, fast-forward pull, push, and GitHub pull requests. Enter an author name and email for commits. Remotes must accept browser CORS requests or use a Git CORS proxy that you explicitly configure. GitHub's Git transport needs a proxy; its pull-request REST API is used directly. A proxy can receive repository data and credentials, so choose one you control or trust. Tokens remain in memory until the page closes and are not stored with saved workspaces or exports.
+Browser Git supports stage, unstage, diff, commit, fetch, fast-forward pull, push and GitHub pull requests. The browser uses a previously saved author or the repository's Git identity for commits. If neither is available, it uses `dooc <dooc@localhost>`. **Clone** accepts HTTPS repository URLs without embedded credentials. For remotes that require credentials or block browser requests, open the repository through the workspace server.
 
-SSH remotes, stashes, and external formatting or lint commands require the Node server. Plugins whose server capabilities are unavailable keep their source links in the browser editor.
+SSH remotes, stashes, and external formatting or lint commands require the workspace server. Plugins whose server capabilities are unavailable keep their source links in the browser editor.
 
-For Node workspaces, Git uses the system credential helper. GitHub pull-request operations use GitHub CLI (`gh auth login`), unless an origin plugin supplies another provider. Creating a PR requires a pushed commit. Pushes and merges run when you choose them in the console.
+On the workspace server, Git uses the system credential helper. GitHub pull-request operations use GitHub CLI (`gh auth login`), unless an origin plugin supplies another provider. Creating a PR requires a pushed commit. Pushes and merges run when you choose them in the console.
 
-Node and browser workspaces require a clean working tree before **Pull**. Commit or stash pending changes first. Pull uses fast-forward and stops if the histories have diverged. Stashing is available only through the Node server.
+**Pull** requires a clean working tree in every workspace. Commit or stash pending changes first. Pull uses fast-forward and stops if the histories have diverged. Only the workspace server supports stashing.
 
 ## History
 
-Open **Files → History** in `dooc editor run .` or a connected Node workspace. Browser-only workspaces do not offer snapshots.
+Open **Files → History** after opening a folder with `dooc editor run .` or connecting to a workspace server. Browser-only workspaces do not offer snapshots.
 
 | Workspace               | A snapshot is                                     |
 | ----------------------- | ------------------------------------------------- |

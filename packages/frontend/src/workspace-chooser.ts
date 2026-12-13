@@ -1,7 +1,6 @@
 import type { BrowserGitOptions } from "../../workspace/src/browser-git.js";
 
-type LocalMethod = "folder" | "clone" | "new" | "saved";
-type Method = LocalMethod | "server";
+type Method = "new" | "folder" | "clone";
 type WorkspaceChoice =
     | { method: "folder"; directory: FileSystemDirectoryHandle; git: BrowserGitOptions }
     | {
@@ -10,8 +9,7 @@ type WorkspaceChoice =
           directory?: FileSystemDirectoryHandle;
           git: BrowserGitOptions;
       }
-    | { method: "saved"; id: string; git: BrowserGitOptions }
-    | { method: "server"; address: string };
+    | { method: "saved"; id: string; git: BrowserGitOptions };
 
 export type WorkspaceOpening = {
     signal: AbortSignal;
@@ -22,21 +20,16 @@ export type WorkspaceOpening = {
 type ChooserOptions = {
     local: boolean;
     readOnly: boolean;
-    server: string;
     saved: { id: string; name: string; branch?: string }[];
     open: (choice: WorkspaceChoice, opening: WorkspaceOpening) => Promise<void>;
 };
 
-const actions: Record<Method, string> = {
-    folder: "Choose folder",
-    clone: "Clone repository",
-    new: "Create workspace",
-    saved: "Open workspace",
-    server: "Connect",
-};
-
 const chooserStyles = `
-#workspace-chooser { box-sizing: border-box; width: min(480px, calc(100vw - 24px)); }
+#workspace-chooser {
+    --project-top: max(12px, 50dvh - 190px);
+    box-sizing: border-box; width: min(480px, calc(100vw - 24px));
+    margin: var(--project-top) auto 0; max-height: calc(100dvh - var(--project-top) - 12px);
+}
 #workspace-chooser h1 { margin-bottom: 14px; }
 #workspace-chooser fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 #workspace-chooser [role=tabpanel] { display: grid; gap: 14px; }
@@ -45,35 +38,23 @@ const chooserStyles = `
 #workspace-chooser .workspace-tabs [aria-selected=true] { color: var(--c-accent, #265997); border-bottom-color: currentColor; }
 #workspace-chooser .workspace-tabs button:disabled { opacity: .55; }
 #workspace-chooser p { margin: 0; }
-#workspace-chooser .workspace-hint { color: var(--c-fg-muted, #5d6065); font-size: .92em; }
+#workspace-chooser .project-destination { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border: 1px solid var(--c-line, #bcbcb6); border-radius: 6px; }
+#workspace-chooser .project-save-in legend { margin-bottom: 5px; padding: 0; }
+#workspace-chooser .project-destination label { position: relative; display: grid; place-items: center; border-radius: 4px; min-height: 32px; text-align: center; color: var(--c-fg-muted, #5d6065); }
+#workspace-chooser .project-destination input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#workspace-chooser .project-destination label:has(:checked) { background: var(--c-raised, #e6e7ea); color: var(--c-fg, #222); font-weight: 600; }
+#workspace-chooser .project-destination label:has(:focus-visible) { outline: 2px solid var(--c-accent, #265997); }
+#workspace-chooser .project-destination label:has(:disabled) { opacity: .5; }
+#workspace-chooser .project-destination :disabled { cursor: default; }
 #workspace-chooser label, #workspace-chooser select { min-width: 0; max-width: 100%; }
-#workspace-chooser :is(button, input, select, summary):focus-visible { outline: 2px solid var(--c-accent, #265997); outline-offset: 2px; }
+#workspace-chooser :is(button, input, select):focus-visible { outline: 2px solid var(--c-accent, #265997); outline-offset: 2px; }
 #workspace-chooser button:enabled { cursor: pointer; }
 #workspace-chooser [role=status]:empty { display: none; }
-`;
-
-function gitSettings(data: FormData): BrowserGitOptions {
-    const field = (name: string) => String(data.get(name) ?? "").trim();
-    const url = field("url") || field("origin");
-    const corsProxy = field("proxy");
-    for (const value of [url, corsProxy].filter(Boolean)) {
-        const parsed = new URL(value);
-        if (parsed.protocol !== "https:" || parsed.username || parsed.password)
-            throw new Error(
-                "Git and proxy addresses must use HTTPS without credentials in the URL",
-            );
-    }
-    const name = field("author");
-    const email = field("email");
-    if (!!name !== !!email) throw new Error("Enter both Git author name and email");
-    return {
-        ...(url && { url }),
-        ...(corsProxy && { corsProxy }),
-        ...(name && { author: { name, email } }),
-        username: field("username"),
-        token: String(data.get("token") ?? ""),
-    };
+@media (max-width: 380px) {
+    #workspace-chooser { padding: 16px; }
+    #workspace-chooser .project-destination label { font-size: 12px; white-space: nowrap; }
 }
+`;
 
 export function showWorkspaceChooser(options: ChooserOptions, dialogStyle: string): void {
     const { readOnly, saved } = options;
@@ -84,53 +65,36 @@ export function showWorkspaceChooser(options: ChooserOptions, dialogStyle: strin
             }) => Promise<FileSystemDirectoryHandle & { keys(): AsyncIterableIterator<string> }>;
         }
     ).showDirectoryPicker;
-    const local = options.local && (!!picker || !readOnly || saved.length > 0);
+    const canOpenFolder = !!picker || saved.length > 0;
     const dialog = document.createElement("dialog");
     dialog.id = "workspace-chooser";
     dialog.className = "workspace-dialog";
     dialog.setAttribute("aria-labelledby", "workspace-chooser-title");
-    const methods: [Method, string][] = [];
-    if (local) {
-        if (picker) methods.push(["folder", "Folder"]);
-        if (!readOnly) methods.push(["clone", "Clone repository"], ["new", "New workspace"]);
-        if (saved.length) methods.push(["saved", "Saved"]);
-    }
-    methods.push(["server", "Server"]);
-    let method: Method = !local ? "server" : picker ? "folder" : saved.length ? "saved" : "new";
+    const methods: [Method, string][] = readOnly
+        ? [["folder", "Folder"]]
+        : [
+              ["new", "New"],
+              ["folder", "Folder"],
+              ["clone", "Clone"],
+          ];
+    let method: Method = readOnly || canOpenFolder ? "folder" : "new";
     dialog.innerHTML = `<style>${dialogStyle}${chooserStyles}</style>
-        <h1 id="workspace-chooser-title">Open a workspace</h1>
+        <h1 id="workspace-chooser-title">Open project</h1>
         <form>
           <fieldset class="workspace-source">
-            <div role="tablist" aria-label="Open a workspace" class="workspace-tabs"${methods.length > 1 ? "" : " hidden"}>
+            <div role="tablist" aria-label="Open project" class="workspace-tabs"${methods.length > 1 ? "" : " hidden"}>
               ${methods.map(([id, label]) => `<button type="button" role="tab" data-method="${id}" id="workspace-tab-${id}" aria-controls="workspace-method-panel">${label}</button>`).join("")}
             </div>
             <section role="tabpanel" id="workspace-method-panel">
               <label data-methods="clone">Repository URL<input name="url" type="url" required placeholder="https://github.com/owner/repository.git"></label>
-              <label data-methods="new clone"><span id="workspace-destination-label">Save in</span><select name="destination" aria-labelledby="workspace-destination-label">
-                ${picker ? '<option value="device">Folder on this device</option>' : ""}
-                <option value="browser">Browser storage</option>
-              </select></label>
-              <label data-methods="new" data-destination="browser">Workspace name<input name="name" value="My documents" maxlength="80"></label>
-              <label data-methods="clone" data-destination="browser">Workspace name (optional)<input name="cloneName" maxlength="80" placeholder="Repository name"></label>
-              <label data-methods="saved"><span id="workspace-saved-label">Saved workspace</span><select name="saved" aria-labelledby="workspace-saved-label"></select></label>
-              <p data-methods="folder" class="workspace-hint">${readOnly ? "Open this folder with read-only access." : "Edits are saved directly to the folder you choose."}</p>
-              <p data-methods="new clone" data-destination="device" class="workspace-hint">Choose an empty folder for the workspace files.</p>
-              <p data-methods="new clone saved" data-destination="browser" class="workspace-hint">Stored in this browser. Clearing site data removes these files.</p>
-              ${
-                  readOnly
-                      ? ""
-                      : `<details data-methods="folder new clone saved"><summary>Git settings</summary><div>
-                <label data-methods="new">Git remote URL (optional)<input name="origin" type="url" placeholder="https://github.com/owner/repository.git"></label>
-                <label>Author name<input name="author" autocomplete="name"></label>
-                <label>Author email<input name="email" type="email" autocomplete="email"></label>
-                <label>Username<input name="username" autocomplete="off"></label>
-                <label>Access token<input name="token" type="password" autocomplete="off"></label>
-                <p class="workspace-hint">The token stays in memory until this page closes.</p>
-                <label>Git CORS proxy URL (optional)<input name="proxy" type="url" placeholder="https://your-git-proxy.example"></label>
-                <p class="workspace-hint">A Git proxy can receive repository data and credentials. Use one you trust.</p>
-              </div></details>`
-}
-              <label data-methods="server">dooc server address<input name="server" type="url" required placeholder="ws://localhost:3000/"></label>
+              <fieldset class="project-save-in" data-methods="new clone">
+                <legend>Save in</legend>
+                <div class="project-destination">
+                  <label><input type="radio" name="destination" value="device" ${picker ? "checked" : "disabled"}>This device</label>
+                  <label><input type="radio" name="destination" value="browser" ${picker ? "" : "checked"}>Browser storage</label>
+                </div>
+              </fieldset>
+              <label data-methods="${saved.length ? "folder" : ""}"><span id="workspace-saved-label">Open from</span><select name="saved" aria-labelledby="workspace-saved-label"></select></label>
             </section>
           </fieldset>
           <label class="workspace-documents" hidden><span id="workspace-document-label">Choose a document</span><select name="document" aria-labelledby="workspace-document-label"></select></label>
@@ -149,16 +113,11 @@ export function showWorkspaceChooser(options: ChooserOptions, dialogStyle: strin
     const status = form.querySelector("[role=status]") as HTMLElement;
     const tabs = [...form.querySelectorAll<HTMLButtonElement>("[role=tab]")];
     const panel = form.querySelector("[role=tabpanel]") as HTMLElement;
-    const destination = form.elements.namedItem("destination") as HTMLSelectElement;
+    const destination = form.elements.namedItem("destination") as RadioNodeList;
     const savedSelect = form.elements.namedItem("saved") as HTMLSelectElement;
     for (const row of saved)
         savedSelect.add(new Option(`${row.name}${row.branch ? ` / ${row.branch}` : ""}`, row.id));
-    input("server").value =
-        options.server || localStorage.getItem("dooc.client.server") || "ws://localhost:3000/";
-    if (!readOnly) {
-        input("author").value = localStorage.getItem("dooc.git.author") || "";
-        input("email").value = localStorage.getItem("dooc.git.email") || "";
-    }
+    if (picker) savedSelect.add(new Option("Folder on this device", "", true, true));
     const update = () => {
         for (const tab of tabs) {
             const active = tab.dataset.method === method;
@@ -166,23 +125,22 @@ export function showWorkspaceChooser(options: ChooserOptions, dialogStyle: strin
             tab.tabIndex = active ? 0 : -1;
             if (active) panel.setAttribute("aria-labelledby", tab.id);
         }
-        for (const group of source.querySelectorAll<HTMLElement>("[data-methods]")) {
-            const target = method === "saved" ? "browser" : destination.value;
-            group.hidden =
-                !group.dataset.methods?.split(" ").includes(method) ||
-                (!!group.dataset.destination && group.dataset.destination !== target);
-        }
-        for (const field of source.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
-            "input,select",
-        ))
-            field.disabled = !!field.closest("[hidden]");
-        submit.textContent =
-            destination.value === "device" && (method === "new" || method === "clone")
-                ? method === "new"
-                    ? "Create in folder"
-                    : "Clone into folder"
-                : actions[method];
-        status.textContent = "";
+        const stored = method === "folder" && !!savedSelect.value;
+        for (const group of source.querySelectorAll<HTMLElement>("[data-methods]"))
+            group.hidden = !group.dataset.methods?.split(" ").includes(method);
+        input("url").disabled = method !== "clone";
+        const actions: Record<Method, string> = {
+            folder: stored ? "Open project" : "Choose folder",
+            new: destination.value === "device" ? "Create in folder" : "Create project",
+            clone: destination.value === "device" ? "Clone into folder" : "Clone repository",
+        };
+        submit.textContent = actions[method];
+        submit.disabled = !options.local || (method === "folder" && !canOpenFolder);
+        status.textContent = !options.local
+            ? "Local projects are unavailable in this client."
+            : method === "folder" && !canOpenFolder
+              ? "This browser does not support opening device folders."
+              : "";
         delete status.dataset.error;
     };
     tabs.forEach((tab, index) => {
@@ -206,7 +164,9 @@ export function showWorkspaceChooser(options: ChooserOptions, dialogStyle: strin
             next?.focus();
         };
     });
-    destination.onchange = update;
+    savedSelect.onchange = update;
+    for (const radio of source.querySelectorAll<HTMLInputElement>('input[name="destination"]'))
+        radio.onchange = update;
     const controller = new AbortController();
     const cancel = form.elements.namedItem("cancel") as HTMLButtonElement;
     const beginCommit = () => {
@@ -235,31 +195,35 @@ export function showWorkspaceChooser(options: ChooserOptions, dialogStyle: strin
     };
     const readChoice = async (): Promise<WorkspaceChoice> => {
         const action = method;
-        if (action === "server") return { method: action, address: input("server").value.trim() };
-        const git = gitSettings(new FormData(form));
-        if (!readOnly) {
-            localStorage.setItem("dooc.git.author", git.author?.name ?? "");
-            localStorage.setItem("dooc.git.email", git.author?.email ?? "");
+        const author = localStorage.getItem("dooc.git.author");
+        const email = localStorage.getItem("dooc.git.email");
+        const git: BrowserGitOptions = author && email ? { author: { name: author, email } } : {};
+        if (action === "clone") {
+            const url = new URL(input("url").value);
+            if (url.protocol !== "https:" || url.username || url.password)
+                throw new Error("Use an HTTPS repository URL without credentials.");
+            git.url = url.href;
         }
-        if (action === "saved") return { method: action, id: savedSelect.value, git };
+        if (action === "folder" && savedSelect.value)
+            return { method: "saved", id: savedSelect.value, git };
         if (action === "folder" || destination.value === "device") {
             if (!picker) throw new Error("This browser does not support opening device folders.");
             const directory = await picker.call(window, { mode: readOnly ? "read" : "readwrite" });
             if (action === "folder") return { method: action, directory, git };
             if (!(await directory.keys().next()).done)
-                throw new Error("Choose an empty folder for the workspace files.");
+                throw new Error("Choose an empty folder for the project files.");
             return { method: action, name: directory.name, directory, git };
         }
-        const name =
-            action === "clone"
-                ? input("cloneName").value.trim() ||
-                  new URL(input("url").value).pathname
-                      .split("/")
-                      .filter(Boolean)
-                      .at(-1)
-                      ?.replace(/\.git$/, "")
-                : input("name").value.trim();
-        return { method: action, name: name || "Documents", git };
+        const base = git.url
+            ? new URL(git.url).pathname
+                  .split("/")
+                  .filter(Boolean)
+                  .at(-1)
+                  ?.replace(/\.git$/, "") || "Repository"
+            : "My documents";
+        let name = base;
+        for (let n = 2; saved.some((project) => project.name === name); n++) name = `${base} ${n}`;
+        return { method: action, name, git };
     };
     cancel.onclick = () => {
         controller.abort();
@@ -286,12 +250,7 @@ export function showWorkspaceChooser(options: ChooserOptions, dialogStyle: strin
         // Start the native picker on the submit gesture, before disabling the form or awaiting.
         const choice = readChoice();
         source.disabled = submit.disabled = true;
-        status.textContent =
-            method === "server"
-                ? "Connecting…"
-                : method === "clone"
-                  ? "Cloning repository…"
-                  : "Opening workspace…";
+        status.textContent = method === "clone" ? "Cloning repository…" : "Opening project…";
         delete status.dataset.error;
         try {
             const selected = await choice;

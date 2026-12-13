@@ -13,7 +13,6 @@ import {
     relative,
     sep,
 } from "./host.js";
-import { withIgnoredFilesCache } from "./ignored-files.js";
 import { manifestFile, readManifest } from "./manifest.js";
 
 export const diffHash = (value: string | Buffer): string =>
@@ -153,7 +152,7 @@ const capture = (root: string): DiffSnapshot => {
     let bytes = 0;
     const name = manifestFile(root);
     const manifest = readManifest(root, name);
-    const entries = withIgnoredFilesCache(() => exportEntries(root, name, manifest));
+    const entries = exportEntries(root, name, manifest);
     for (const { name, data } of entries.sort((a, b) =>
         a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
     )) {

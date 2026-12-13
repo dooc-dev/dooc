@@ -396,9 +396,7 @@ export const runApplication = async (options: ApplicationOptions, development = 
             const origin = await listen(server, options.port);
             const endpoints: Record<string, string> = {};
             if (client)
-                endpoints[
-                    development ? "Client" : options.product === "editor" ? "Editor" : "Reader"
-                ] = `${origin}/`;
+                endpoints[options.product === "editor" ? "Editor" : "Reader"] = `${origin}/`;
             else if (localServer) endpoints.Workspace = validateServerUrl(origin);
             if (mcpServer) {
                 const mcpOrigin =
@@ -406,7 +404,7 @@ export const runApplication = async (options: ApplicationOptions, development = 
                 mcpUrl = `${mcpOrigin}/mcp`;
                 endpoints.MCP = mcpUrl;
             } else if (startStdio) endpoints.MCP = "stdio";
-            terminal.ready(options.product, endpoints);
+            terminal.ready(options.product, endpoints, development);
         }
         if (startStdio) {
             if (!client && !options.server) terminal.ready(options.product, { MCP: "stdio" });

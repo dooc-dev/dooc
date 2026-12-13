@@ -28,6 +28,7 @@ const run = (code: string, globals: Record<string, unknown>) => {
         resourceView: undefined,
         fileEditor: undefined,
         workspaceOptions: new Map(),
+        projectFor: () => undefined,
         syncConflictPanels: vi.fn(),
         sidebarIssues: { update: vi.fn(), refresh: vi.fn() },
         hasManifestDraft: () => false,
@@ -145,7 +146,7 @@ const optionController = (
     run(
         [
             extract("const workspaceOptions =", "const syncWorkspaceSelectors ="),
-            extract("const refreshWorkspaceOptions =", "\nconst syncPane ="),
+            extract("const refreshWorkspaceOptions =", "\nlet commitQueue ="),
             "globalThis.refresh = refreshWorkspaceOptions; globalThis.invalidate = invalidateWorkspaceOptions; globalThis.options = workspaceOptions;",
         ].join("\n"),
         {
@@ -264,7 +265,12 @@ it.each([
     await context.choose(second, {
         disabled: false,
         value: branch ? "branch-option" : "other",
-        selectedOptions: [{ dataset: branch ? { branch: "topic", workspace: "provider" } : {} }],
+        options: [
+            {
+                value: branch ? "branch-option" : "other",
+                dataset: branch ? { branch: "topic", workspace: "provider" } : {},
+            },
+        ],
     });
     expect(context.activatePane).toHaveBeenCalledWith(second);
     expect(context.activePane).toBe(second);
@@ -311,7 +317,7 @@ it("does not switch a removed pane after an asynchronous activation", async () =
     const pending = context.choose(pane, {
         disabled: false,
         value: "topic",
-        selectedOptions: [{ dataset: { branch: "topic", workspace: "provider" } }],
+        options: [{ value: "topic", dataset: { branch: "topic", workspace: "provider" } }],
     });
     context.panes.splice(0, 1);
     activated.resolve();
@@ -374,7 +380,7 @@ it.each([
     await context.choose(owner, {
         disabled: false,
         value: "create-option",
-        selectedOptions: [{ dataset: { create: "true", workspace: "source" } }],
+        options: [{ value: "create-option", dataset: { create: "true", workspace: "source" } }],
     });
     expect(context.setStatus).not.toHaveBeenCalled();
     expect(context.showDialog).toHaveBeenCalledOnce();
@@ -478,7 +484,7 @@ it.each([
     const swapDoc = vi.fn();
     const context = run(
         [
-            extract("const confirmLeave =", "\nlet languageButton"),
+            extract("const confirmLeave =", "\nconst paneActions ="),
             extract("const openDoc =", "\nconst scrollToAnchor"),
             extract("let navigationTask:", "\n(window as unknown as { __docsNavigate"),
             "globalThis.run = navigateTo;",

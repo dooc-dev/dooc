@@ -502,6 +502,7 @@ it.each([
         const request = { method: "GET", url: "/", headers: {}, body: "" };
         const response = await client.request<{ body: string }>("http", request);
         expect(response.body.includes('src="/assets/edit.js"')).toBe(!readOnly);
+        expect(response.body.includes('src="/assets/download.js"')).toBe(!readOnly);
         expect(response.body).toContain("Uncommitted development content.");
         if (readOnly) {
             for (const [op, args] of [
@@ -593,10 +594,14 @@ it.each([
             "ws://localhost:3000/",
             expect.objectContaining({ readOnly, worker: true, mcp: true }),
         );
-        expect(ready).toHaveBeenCalledWith(product, {
-            Client: `http://localhost:${address.port}/`,
-            MCP: mcpUrl,
-        });
+        expect(ready).toHaveBeenCalledWith(
+            product,
+            {
+                [product === "editor" ? "Editor" : "Reader"]: `http://localhost:${address.port}/`,
+                MCP: mcpUrl,
+            },
+            true,
+        );
     } finally {
         await running.close();
         socket?.terminate();

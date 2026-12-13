@@ -4,7 +4,7 @@ Create a page, embed a file, and share the result. To open a new workspace in th
 
 1. Use **Add a page** in the document tree and create a Markdown page named **Overview**.
 2. Put the text below in its source editor.
-3. Save with **Ctrl+S** and wait for the saved state. Auto save is on by default.
+3. Auto save is on by default. Press **Ctrl+S** to save immediately.
 
 ```markdown
 This handbook keeps the team's decisions close to the work.

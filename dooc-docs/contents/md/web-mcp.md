@@ -1,10 +1,12 @@
-The Web Editor publishes tools for its active workspace directly to WebMCP-capable browser extensions. Build the static site and serve the output directory over HTTPS.
+The editor publishes tools for its active workspace directly to WebMCP-capable browser extensions. Build the static site and serve the output directory over HTTPS.
 
 ```sh
 dooc editor build --split --only web-mcp --out ./public-editor
 ```
 
 Open a local folder, create or reopen a browser workspace, or clone a Git repository in the editor. A compatible extension can then discover tools such as `search_docs`, `read_doc` and `write_doc` in the tab. Writes go to the same workspace as edits in the UI. Deleting a page shows the editor's review of the affected files and references. Switching workspaces replaces the tools in the tab. A historical version publishes read tools only.
+
+In the left sidebar, select **MCP connection** beside **Page layout**. A check mark shows the current mode. **On** is the default and registers WebMCP tools for the active workspace. **Off** withdraws the tools and stops relay connections in this tab. **Relay** withdraws in-tab tools and shows connection settings in the same menu. Enter the relay origin, select **Workspace** and choose **Connect relay** to authorize the connection. The browser remembers this setting. A separately started HTTP or stdio MCP service runs independently.
 
 Browser registration uses the [WebMCP API](https://developer.chrome.com/docs/ai/webmcp) when the browser makes it available. During Chrome's origin trial, publishers can enroll their site and developers can enable the WebMCP testing flag locally. The browser and extension must both support WebMCP. Use `--only client` to distribute a browser editor without MCP. A reader built with `--only web-mcp` publishes read tools.
 
@@ -23,7 +25,7 @@ dooc relay --port 4100 --public-url http://localhost:4100 --client-origin http:/
 dooc editor run --relay-url http://localhost:4100
 ```
 
-Open `http://localhost:3000/`, choose a browser workspace, then pair it in **View settings → MCP connection**. The terminal MCP client uses the registration command for `http://localhost:4100/mcp`.
+Open `http://localhost:3000/`, choose a browser workspace, then pair it in **MCP connection → Relay**. The terminal MCP client uses the registration command for `http://localhost:4100/mcp`.
 
 ```mermaid
 flowchart LR
@@ -49,7 +51,7 @@ Build a Desktop-compatible site without a hosted relay:
 dooc editor build --split --only web-mcp --out ./public-editor
 ```
 
-Install the Desktop integration once. Ask the assistant to connect to the site's URL. Its `connect_browser` tool returns a private connection link with a temporary loopback port and browser-only credential. Open that link on the same computer, select a workspace, and click **Connect Desktop** in the MCP dialog. Grant browser local-network permission when prompted. Read-only access is the default; the assistant requests `read_only: false` only for user-requested edits.
+Install the Desktop integration once. Ask the assistant to connect to the site's URL. Its `connect_browser` tool returns a private connection link with a temporary loopback port and browser-only credential. Open that link on the same computer, select a workspace, and click **Connect Desktop** in the MCP menu. Grant browser local-network permission when prompted. Read-only access is the default; the assistant requests `read_only: false` only for user-requested edits.
 
 The browser removes the credential fragment from its address bar before opening the workspace. Desktop credentials are kept in memory, not saved by the Web client. The listener accepts only the chosen website origin, and its public pairing endpoint is disabled. No publisher relay, user terminal command, manually started process, or dooc installation is needed on the Desktop machine. Claude's `.mcpb` uses its bundled Node runtime; a Codex native plugin artifact includes its runtime. The Codex source checkout uses Node.js 22 or later for development.
 
@@ -72,18 +74,18 @@ dooc editor build --split --only web-mcp --relay-url https://relay.example.com -
 
 The relay listens on loopback by default. Forward HTTPS traffic to its HTTP listener and preserve the public Host header. For direct TLS, pass `--tls-cert <pem>` and `--tls-key <pem>` together; `--host <address>` selects the listening address. The proxy must allow long polls of at least 30 seconds and tool requests of at least 65 seconds. There is no WebSocket upgrade or SSE buffering requirement.
 
-Use `reader` instead of `editor` for a read-only Worker and tool catalog. `--only web-mcp` includes the browser UI, Worker and in-tab tools. Add `--relay-url` to configure the browser connector for a hosted relay. The relay URL is public configuration. Credentials are created after deployment and are never embedded in build output. HTTPS is required except for loopback HTTP during development.
+Use `reader` instead of `editor` for a read-only Worker and tool catalog. `--only web-mcp` includes the browser UI, Worker and in-tab tools. In the editor, `--relay-url` prefills the relay address. A new pairing requires confirmation in **MCP connection**. The reader has no sidebar control for pairing. The relay URL is public configuration. Credentials are created after deployment and are never embedded in build output. HTTPS is required except for loopback HTTP during development.
 
 ## Connecting through a hosted relay
 
-Open a workspace in the editor and choose **View settings → MCP connection → Connect relay**. The relay issues separate browser and MCP credentials for that workspace. Run the displayed command in your terminal.
+Open a workspace in the editor and choose **MCP connection → Relay** in the left sidebar. Enter the relay URL, check the selected **Workspace** and choose **Connect relay**. The relay issues separate browser and MCP credentials for that workspace. Run the displayed command in your terminal.
 
 ```sh
 claude mcp add --transport http dooc https://relay.example.com/mcp \
   --header "Authorization: Bearer <workspace-token>"
 ```
 
-The browser retains the connection credentials for this site, relay, workspace and access mode. On launch, open the desired project from **Saved** to reconnect it automatically. For a local folder, use the browser's folder picker and grant access. Git credentials stay in memory.
+For browser workspaces, the browser retains the connection credentials for this site, relay, workspace and access mode. In **Relay** mode, reopening the project reconnects it automatically. Server workspaces require a new pairing after reload. For a local folder, use the browser's folder picker and grant access.
 
 The first version uses an accountless, workspace-scoped bearer credential. A shared anonymous URL cannot identify the correct user's workspace. OAuth and account management are outside this implementation. Treat the copied command as a credential and keep it out of repositories and shared logs. Disconnecting stops browser execution and removes the saved pairing; reconnecting creates a new pairing. Rotating the relay secret invalidates all existing credentials.
 
@@ -101,7 +103,7 @@ MCP initialization and tool discovery work without an online tab. Tool calls fai
 
 The browser uses a 25-second long poll. Idle ownership expires after 35 seconds without contact; an executing request has a 60-second deadline. Messages are limited to 8 MiB, including JSON/base64 overhead. One relay process holds the active connections; multiple replicas require routing a pairing to the same process and are not supported by this initial deployment. Keep the signing secret stable across restarts to preserve registration; in-flight requests are still lost.
 
-The web tool catalog shares document, figure, file, font-list/removal, validation, and source-export tools with Node. Node-only build, Git/history, external font import, and figure import from an OS path are not advertised. Figure text and file uploads remain available. Reader MCP rejects mutations in the Worker as well as at the relay.
+WebMCP and the native MCP service share tools for documents, figures, files, font listing and removal, validation, and source export. Building, Git and history operations, external font imports, and importing figures from a filesystem path require the native MCP service. Figure text and file uploads remain available. Reader MCP rejects mutations in the Worker as well as at the relay.
 
 An open tab is not an always-running server. Browser suspension, tab discard, closing the page, or device sleep makes the workspace unavailable. Reconnection resumes future requests; it does not resume an interrupted mutation. Service Workers do not remove this lifecycle restriction.
 
@@ -139,7 +141,7 @@ Paths passed to document tools are project-relative. Paths to a skill's bundled 
 
 The skill directory is the publication boundary. Its supporting references, scripts, and assets are available on demand; scripts are transferred as files. Paths outside the project or skill directory, symlinks, and special files are rejected. Git-ignored files and hidden supporting files are excluded. Missing, ignored, or invalid configured `SKILL.md` files are configuration errors. No skill code executes while listing, reading, checking, or exporting a project.
 
-The MCP interface follows the [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview): `skills/list` returns metadata and complete file manifests with SHA-256 digests and byte sizes, `skills/get` retrieves one entry, and `resources/read` returns a file using a URI such as `skill://review-docs/SKILL.md`. Relative references resolve within that skill directory. Standard resource listing exposes the configured entry files. The read-only `skills` tool provides `list`, `get`, and `read` actions for clients using the existing tool interface. Node, browser Worker, and relay connections use the same operations and the same project scope. Automatic skill activation depends on the client's Skills support.
+The MCP interface follows the [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview): `skills/list` returns metadata and complete file manifests with SHA-256 digests and byte sizes, `skills/get` retrieves one entry, and `resources/read` returns a file using a URI such as `skill://review-docs/SKILL.md`. Relative references resolve within that skill directory. Standard resource listing exposes the configured entry files. The read-only `skills` tool provides `list`, `get`, and `read` actions for clients using the existing tool interface. The native MCP service, browser Worker, and relay connections use the same operations and the same project scope. Automatic skill activation depends on the client's Skills support.
 
 Manifest edits retain the configured paths. Automatic file restructuring preserves skill directories and their owning manifests; file operations cannot split or relocate a configured skill. To relocate one, update its paths and configuration together. Source ZIPs include the complete published skill directories, preserving their paths and bytes. Skills in locally included manifests are also preserved in source ZIPs, so each included project remains usable on its own; they are exposed over MCP only when explicitly configured in the selected manifest. Each skill is limited to 512 files, 16 MiB of content, and 32 directory levels; relay messages retain their existing 8 MiB limit. The implementation reaches manifest parsing and serialization, file operations, source exports, configuration checking, the shared MCP catalog and dispatcher, and their tests. Existing project-path validation remains in place for other content.
 

@@ -57,7 +57,7 @@ const cli = (...args: string[]) => {
 };
 
 describe("source-based CLI", () => {
-    it("dispatches the hosted relay without opening a Node workspace", async () => {
+    it("dispatches the hosted relay without starting a workspace server", async () => {
         const relayCommand = vi.fn();
         vi.doMock("./mcp-relay.js", () => ({ relayCommand }));
         await cli(
@@ -596,7 +596,9 @@ describe("source-based CLI", () => {
         writeFileSync(join(root, "docs.config.mjs"), 'throw new Error("Do not execute");');
         const out = join(root, custom ? "custom" : "dist");
         const result = cli("zip", join(root, "dooc.yaml"), ...(custom ? [out] : []));
+        const listeners = process.listenerCount("exit");
         await result.run();
+        expect(process.listenerCount("exit")).toBe(listeners);
         expect(result.exit).not.toHaveBeenCalled();
         expect(readFileSync(join(out, "bundle.zip")).subarray(0, 2).toString()).toBe("PK");
         expect(result.stdout).toHaveBeenCalledWith(join(out, "bundle.zip"));

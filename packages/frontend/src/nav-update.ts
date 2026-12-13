@@ -78,7 +78,7 @@ export const updateNav = (root: HTMLElement, html: string): void => {
                 if (
                     current === candidate &&
                     current.matches(
-                        "#document-versions, #continuous-reading, #sidebar-theme, #sidebar-font",
+                        "#document-versions, #continuous-reading, #open-mcp, #sidebar-language, #sidebar-theme, #sidebar-font",
                     )
                 ) {
                     cursor = current.nextSibling;

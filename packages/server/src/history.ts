@@ -45,9 +45,7 @@ const signature = ({ name, email = "" }: Person): string => `${name} <${email}>`
 export const gitHistory = (root: string, branch?: string): History => {
     const changed = async () => (await git(root, ["status", "--porcelain", "--", "."])) !== "";
     const assertBranch = async (): Promise<void> => {
-        const current = (
-            await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "")
-        ).trim();
+        const current = (await git(root, ["branch", "--show-current"]).catch(() => "")).trim();
         if (branch !== undefined && current !== branch)
             throw new Error(
                 `Snapshots are recorded on ${branch}, but the workspace is on ${current || "a detached commit"}`,

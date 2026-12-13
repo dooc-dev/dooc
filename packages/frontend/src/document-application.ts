@@ -371,6 +371,7 @@ interface PageOpts {
     title: string;
     main: string;
     client?: "loading" | "empty-editor";
+    webMcp?: boolean;
     currentId?: string;
     /** Current location among the Resources pages (the part after `/_files`). */
     currentRes?: string;
@@ -1429,7 +1430,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
      */
     const resolveContentFile = (
         rel: unknown,
-    ): { id: string; name: string; abs: string } | undefined => {
+    ): { id: string; name: string; abs: string; file: string } | undefined => {
         const id = typeof rel === "string" ? docIdOfFile(rel) : undefined;
         if (
             flattenTree(readManifest(root).tree).some(
@@ -1443,6 +1444,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             : {
                   id,
                   name: `${id}.md`,
+                  file,
                   abs: textfilePath(root, file),
               };
     };
@@ -1547,7 +1549,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
 
     // Resolve the active pane's colors on navigation and canvas before the first paint.
     const canvas = ":is(main.editor-workspace, #sidebar-slot, .nav-page-menu)";
-    const preview = ":is(.preview-pane, .theme-picker, #preview-language-menu, .app-dialog)";
+    const preview = ":is(.preview-pane, .theme-picker, #fm-lang-picker, .app-dialog)";
     const CSS = `
 :root { --doc-mono: ${MONO_FONT}; --font-sans: ${SANS_FONT}; }
 html[data-theme] iframe[data-doc-figure-frame]:not([data-theme-ready]) { visibility: hidden; }
@@ -1835,6 +1837,8 @@ body.sidebar-closed #nav-docs { width: 51px; transition: width 0s var(--sidebar-
 .sidebar-display-slot { flex: none; margin: 4px 12px 0; }
 #sidebar-display { display: flex; align-items: center; gap: 4px; }
 #sidebar-display .pbtn { width: 30px; height: 30px; }
+#sidebar-display .pbtn[hidden], body:not([data-web-mcp]) #open-mcp { display: none; }
+#open-mcp:disabled { cursor: default; }
 .reader-language { position: relative; }
 .reader-language select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .reader-language:focus-within, #continuous-reading:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
@@ -1872,12 +1876,7 @@ body.sidebar-closed [data-root-source], body[data-version-read-only=true] [data-
 select:focus-visible, .language-select-input:focus-visible, .subformat-control > button:focus-visible { outline: none; background: var(--c-raised); }
 .language-picker :focus-visible { outline: 1px solid var(--c-fg-muted); outline-offset: 1px; }
 .language-select-input[aria-disabled="true"] { opacity: .5; cursor: wait; }
-.fm-language > .nav-icon { color: var(--c-fg-muted); }
-.fm-language .language-select::after { display: none; }
-.fm-language .language-select-input { padding: 4px; border: 0; border-bottom: 1px solid var(--c-line);
-  border-radius: 0; background: transparent; }
-.fm-language .language-select-input:hover { border-bottom-color: var(--c-fg-muted); }
-.fm-language .language-select-input:focus-visible { outline: none; border-bottom-color: var(--c-accent); }
+#fm-lang-picker > input { flex: none; border: 0; border-bottom: 1px solid var(--c-line); border-radius: 0; height: 32px; background: transparent; }
 .language-picker { position: fixed; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--c-line);
   border-radius: 5px; color: var(--c-fg); background: var(--c-surface); box-shadow: 0 8px 24px var(--c-shadow); }
 .language-picker:popover-open { display: flex; flex-direction: column; }
@@ -1895,6 +1894,8 @@ select:focus-visible, .language-select-input:focus-visible, .subformat-control >
 #document-versions[hidden], #document-versions [hidden] { display: none; }
 #document-versions .language-select, #document-versions .language-select-input { min-width: 0; width: 100%; }
 #document-versions .version-select .language-select-input { padding-right: 76px; background: transparent; font-variant-numeric: tabular-nums; }
+#document-versions[aria-busy="false"] .language-select-input[aria-disabled="true"] { opacity: 1; cursor: default; }
+#document-versions .version-select:has([aria-disabled="true"])::after { display: none; }
 #document-versions > .subformat-control { width: 100%; min-width: 0; max-width: none; }
 #document-versions p { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--c-danger); font-size: 12px; cursor: help; }
 #document-versions p .git-icon { display: flex; }
@@ -1908,7 +1909,7 @@ body.sidebar-closed #document-versions { padding: 8px 4px 12px; }
 body.sidebar-closed #document-versions :is(.subformat-control-label, .version-select > .version-status) { display: none; }
 body.sidebar-closed #document-versions .version-select .language-select-input { display: block; height: 36px; padding: 3px 2px 13px; font-size: 11px; text-align: center; }
 body.sidebar-closed .version-select::after { top: 26px; right: calc(50% - 2px); width: 4px; height: 4px; }
-body[data-version-read-only="true"] :is(.nav-doc-actions, .nav-icon-clear, #site-icon-slot .nav-icon-pick, #save, #validate, .cm-textfile-validate) { display: none; }
+body[data-version-read-only="true"] :is(.nav-doc-actions, .nav-icon-clear, #site-icon-slot .nav-icon-pick, #save) { display: none; }
 ${READER_NAV_CSS}
 body.sidebar-closed :is(#sidebar-content, #nav-groups > .nav-root) { scrollbar-width: none; scrollbar-gutter: auto; }
 body.sidebar-closed #nav-groups .nav-label, body.sidebar-closed #nav-status { opacity: 0; pointer-events: none; }
@@ -1932,6 +1933,8 @@ body.sidebar-closed #nav-groups .nav-doc-icon { pointer-events: none; }
 .workspace-location > .nav-icon:nth-last-child(2) { margin-left: auto; }
 #nav-tools[open] > .workspace-location > .nav-icon:nth-last-child(2) { transform: rotate(90deg); }
 .workspace-address { min-width: 0; padding: 0 2px; background: var(--c-bg1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.workspace-address { font: inherit; color: inherit; border: 0; cursor: pointer; }
+button.workspace-address:is(:hover, :focus-visible) { text-decoration: underline; }
 body.sidebar-closed #nav-tools { margin-left: 4px; margin-right: 4px; padding-left: 0; padding-right: 0; }
 body.sidebar-closed .workspace-location { left: 2px; right: 2px; min-height: 16px; }
 body.sidebar-closed .workspace-address { display: none; }
@@ -2032,6 +2035,7 @@ main[data-continuous], .preview-pane[data-continuous] { padding-bottom: 24px; ov
 #sidebar-head:has(#site-title.cur) #site-icon-slot { color: var(--c-accent); }
 body.sidebar-closed #sidebar-head:has(#site-title.cur) #site-icon-slot { box-shadow: -3px 0 var(--c-accent); }
 body[data-client-loading] .pbtn { visibility: hidden; }
+body[data-client-loading].edit #sidebar-display .pbtn { visibility: visible; }
 body[data-empty-editor] .pbtn:disabled { opacity: .45; cursor: default; }
 #client-loading { color: var(--c-fg-muted); font: 13px/1.5 var(--font-sans); }
 #client-start { max-width: 600px; margin: 24px auto; }
@@ -2873,9 +2877,9 @@ details[open] > summary.removal-stat::before { transform: rotate(45deg); }
 .app-dialog button.danger { color: var(--c-danger); }
 .file-placement, .icon-picker { display: grid; gap: 14px; margin-bottom: 18px; }
 .file-placement label, .branch-creation label { display: grid; gap: 5px; font-weight: 600; }
-.file-placement :is(input, select), .icon-picker input[type=search], .branch-creation input { width: 100%; box-sizing: border-box; min-width: 0; min-height: 34px; padding: 5px 8px; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-bg0); color: var(--c-fg); font: inherit; }
+.file-placement :is(input, select), .icon-picker input[type=search], .branch-creation :is(input, select) { width: 100%; box-sizing: border-box; min-width: 0; min-height: 34px; padding: 5px 8px; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-bg0); color: var(--c-fg); font: inherit; }
 .app-dialog.branch-creation { background: var(--c-surface); border-color: var(--c-line); }
-.branch-creation input { font-weight: var(--fw-body); }
+.branch-creation :is(input, select) { font-weight: var(--fw-body); }
 .branch-creation input::placeholder { color: var(--c-fg-faint); }
 .branch-creation input:focus { border-color: var(--c-fg-muted); outline: 2px solid transparent; }
 .branch-creation p { margin-top: 8px; font-size: 12px; text-wrap: balance; }
@@ -2891,7 +2895,7 @@ details[open] > summary.removal-stat::before { transform: rotate(45deg); }
 .icon-picker-grid img { width: 36px; height: 36px; object-fit: contain; margin: 3px 0 5px; }
 .icon-picker > button { justify-self: start; }
 .app-dialog:has(.file-placement) .dialog-actions button:last-child,
-.branch-creation .dialog-actions button:last-child:enabled { color: var(--c-bg0); background: var(--c-fg); }
+.branch-creation .dialog-actions button:last-child:enabled:not(.danger) { color: var(--c-bg0); background: var(--c-fg); }
 
 .history-dialog input { box-sizing: border-box; width: 100%; padding: 8px; color: var(--c-fg); background: var(--c-bg0); border: 1px solid var(--c-line); border-radius: 4px; font: inherit; }
 .presence-fields, .presence-fields label { display: grid; gap: 6px; }
@@ -3015,7 +3019,7 @@ body.sidebar-closed #site-icon-slot .nav-icon-pick { display: none; }
 #panel { width: var(--panel-width, min(760px, 52vw)); flex-shrink: 0; position: sticky; top: 0; height: 100dvh; container: editor-panel / inline-size;
   display: flex; flex-direction: column; font-size: 12.5px; line-height: 1.6;
   border-left: 1px solid var(--c-line); background: var(--c-bg1); }
-body.textfile-open #phead :is(.fm-language, #status, #validate, #split-preview) { display: none; }
+body.textfile-open #phead :is(#status, #split-preview) { display: none; }
 body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contenteditable="false"]) #phead #save { display: none; }
 #file-editor { display: flex; flex-direction: column; flex: 1; min-height: 0; color: var(--doc-fg); background: var(--doc-bg); }
 .file-editor-heading { display: flex; align-items: center; flex: 1; min-width: 0; gap: 6px; margin-left: 6px; color: var(--c-fg-muted); }
@@ -3067,11 +3071,11 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
 .schema-builder .schema-type-control > .subformat-control-label { padding: 0 4px; }
 .schema-builder :is(input, textarea) { width: 100%; }
 .schema-builder textarea { resize: vertical; }
-:is(.schema-builder, .sidebar-removal) input[type="checkbox"] { flex: none; width: 14px; height: 14px; margin: 0; padding: 0; border-color: var(--c-fg-muted); border-radius: 3px; background: transparent; }
-:is(.schema-builder, .sidebar-removal) input[type="checkbox"]:checked { border-color: var(--c-fg-muted); }
-:is(.schema-builder, .sidebar-removal) input[type="checkbox"]:checked::after { left: 4px; top: 1px; width: 3px; height: 7px; border-color: var(--c-fg); border-width: 0 1.5px 1.5px 0; }
-:is(.schema-builder, .sidebar-removal) input[type="checkbox"]:indeterminate::after { left: 50%; top: 50%; width: 7px; height: 0; border: 0; border-top: 1.5px solid var(--c-fg); transform: translate(-50%, -50%); }
-:is(.schema-builder, .sidebar-removal) input[type="checkbox"]:focus-visible { outline: 1px solid var(--c-fg-muted); outline-offset: 3px; }
+:is(.schema-builder, .sidebar-removal, .merge-filter-menu) input[type="checkbox"] { flex: none; width: 14px; height: 14px; margin: 0; padding: 0; border-color: var(--c-fg-muted); border-radius: 3px; background: transparent; }
+:is(.schema-builder, .sidebar-removal, .merge-filter-menu) input[type="checkbox"]:checked { border-color: var(--c-fg-muted); }
+:is(.schema-builder, .sidebar-removal, .merge-filter-menu) input[type="checkbox"]:checked::after { left: 4px; top: 1px; width: 3px; height: 7px; border-color: var(--c-fg); border-width: 0 1.5px 1.5px 0; }
+:is(.schema-builder, .sidebar-removal, .merge-filter-menu) input[type="checkbox"]:indeterminate::after { left: 50%; top: 50%; width: 7px; height: 0; border: 0; border-top: 1.5px solid var(--c-fg); transform: translate(-50%, -50%); }
+:is(.schema-builder, .sidebar-removal, .merge-filter-menu) input[type="checkbox"]:focus-visible { outline: 1px solid var(--c-fg-muted); outline-offset: 3px; }
 .schema-builder button { cursor: pointer; }
 .schema-builder button:hover { background: var(--c-raised); }
 .schema-builder button:disabled { opacity: .45; cursor: default; }
@@ -3173,7 +3177,7 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
 @container(max-width:440px) { .schema-range { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; } .schema-range [data-schema-bound="max"] { grid-column: 2; } .schema-range > .schema-range-track { grid-column: 1 / -1; grid-row: 2; } .schema-range .schema-parameter label { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 
 /* Workspace and document controls share the editor's compact header. */
-#phead { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) 144px minmax(0, 1fr); align-items: center; gap: 4px; height: 36px; padding: 0 6px; container: editor-header / inline-size;
+#phead { flex: none; display: grid; grid-template-columns: minmax(32px, 1fr) clamp(144px, calc(100% - 240px), 280px) minmax(max-content, 1fr); align-items: center; gap: 4px; height: 36px; padding: 0 6px; container: editor-header / inline-size;
   border-bottom: 1px solid var(--c-line); }
 #editor-header-context, #editor-header-actions { display: flex; align-items: center; gap: 2px; min-width: 0; }
 #editor-header-actions { justify-content: flex-end; }
@@ -3187,6 +3191,31 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
 .workspace-select .workspace-picker-input:is(:hover, :focus-visible) { background: transparent; outline: 0; text-decoration-thickness: 2px; }
 .workspace-select .workspace-picker-input:focus-visible { text-decoration-line: underline; }
 .workspace-select .workspace-picker-input::selection { color: inherit; background: transparent; }
+.workspace-picker .language-options { max-height: calc(7 * 30px); overscroll-behavior: contain; }
+.workspace-branch-actions:not([hidden]) { display: flex; flex: none; padding: 4px; border-top: 1px solid var(--c-line); }
+.workspace-branch-actions button { flex: 1; min-width: 0; height: 24px; padding: 0 4px; border: 0; background: transparent; color: var(--c-fg-muted); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.workspace-branch-actions .workspace-create { color: var(--c-ok); }
+.workspace-branch-actions .workspace-delete { color: var(--c-danger); }
+.workspace-branch-actions .workspace-settings { flex: 0 0 26px; }
+.workspace-branch-row { display: flex; align-items: center; }
+.workspace-branch-row:has([data-active="true"]), .workspace-branch-row:hover { background: var(--c-raised); }
+.workspace-branch-row [role="option"] { flex: 1; min-width: 0; }
+.workspace-branch-row .branch-default { flex: none; margin-inline-end: 9px; color: var(--c-fg-muted); font: 350 10.5px/1.4 var(--font-sans); white-space: nowrap; cursor: pointer; }
+.workspace-picker .workspace-branch-row .workspace-pull { flex: 0 0 30px; height: 28px; padding: 0; color: var(--c-fg-muted); }
+.workspace-picker .workspace-fetch { position: relative; padding-inline-end: 30px; }
+.workspace-fetch .git-icon { position: absolute; inset-block: 0; inset-inline-end: 0; width: 30px; color: var(--c-fg-muted); }
+.workspace-fetch:is(:hover,[data-active="true"]) .git-icon { color: var(--c-fg); }
+.workspace-picker :is(.workspace-fetch,.workspace-pull,.workspace-settings) .git-icon { display: grid; place-items: center; }
+.workspace-picker :is(.workspace-fetch,.workspace-pull,.workspace-settings) svg { width: 15px; height: 15px; }
+.workspace-picker :is(.workspace-pull,.workspace-settings):enabled:is(:hover,:focus-visible) { color: var(--c-fg); }
+.app-dialog:has(.branch-settings) { width: min(360px, calc(100vw - 32px)); }
+.branch-settings { display: grid; gap: 12px; padding-bottom: 20px; }
+.branch-settings label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.branch-settings label:has(:disabled) { opacity: .55; cursor: default; }
+.branch-settings input { accent-color: var(--c-accent); margin: 0; }
+.branch-settings small { color: var(--c-fg-muted); overflow-wrap: anywhere; }
+.workspace-branch-actions button:disabled { opacity: .45; cursor: default; }
+.workspace-branch-actions button:enabled:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
 .workspace-picker .language-options button { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
 .workspace-select .workspace-picker-input[data-change="added"], .workspace-picker .language-options button[data-change="added"] { color: var(--c-ok); }
 .workspace-select .workspace-picker-input[data-change="modified"], .workspace-picker .language-options button[data-change="modified"] { color: var(--c-accent); }
@@ -3194,22 +3223,13 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
 .workspace-picker .language-options button[data-unavailable] { display: flex; align-items: center; gap: 8px; color: light-dark(var(--c-danger), var(--doc-danger-2)); cursor: not-allowed; }
 .workspace-picker .language-options button[data-unavailable] > :first-child { flex: 1; min-width: 0; }
 .workspace-unavailable-icon { display: flex; flex: none; }
-.workspace-picker .language-options button[data-create="true"] { margin-top: 4px; border-top: 1px solid var(--c-line); }
 .workspace-picker .language-options button[aria-selected="true"] { text-decoration: underline; text-underline-offset: 3px; }
 .workspace-picker .language-options button:focus-visible { outline: 0; background: var(--c-raised); }
-#phead .fm-language { flex: 0 0 58px; gap: 0; }
-#phead .fm-language [data-language-open] { justify-content: flex-end; padding-right: 1px; }
-#phead .fm-language .language-select-input { padding-inline: 1px 0; text-align: left; }
 #phead #status { padding-inline: 0; }
 #fm-lang-picker .language-options button { white-space: normal; overflow-wrap: anywhere; }
-@container editor-panel (min-width: 564px) {
-  #phead:has(#editor-header-workspace[data-split="true"]) { grid-template-columns: minmax(0, 1fr) 248px minmax(0, 1fr); }
-}
 @container editor-panel (max-width: 459px) {
-  #phead .fm-language { flex-basis: 36px; }
-  #phead .fm-language [data-language-open] { display: none; }
-  #phead { grid-template-columns: minmax(44px, 1fr) minmax(52px, 1fr) auto; }
-  body.textfile-open #phead { grid-template-columns: minmax(0, 1fr) 52px auto; }
+  #phead { grid-template-columns: 36px minmax(0, 1fr) auto; }
+  body.textfile-open #phead { grid-template-columns: minmax(0, 1fr) 96px auto; }
 }
 @container editor-header (max-width: 640px) {
   .subformat-register-fields { grid-template-columns: minmax(30px, .75fr) 42px minmax(30px, 1fr); gap: 2px; }
@@ -3270,13 +3290,13 @@ body.edit #nav-docs { --nav-pad: 21px; --nav-tree-start: 56px; }
 .conflict-columns pre { max-height: 45vh; overflow: auto; font-size: 12px; padding: 10px; border: 1px solid var(--c-line); }
 @media (max-width: 600px) { .conflict-columns { grid-template-columns: 1fr; } .conflict-columns pre { max-height: 25vh; } }
 #gear { position: relative; flex: none; }
-#editor-llm[hidden], body.edit:not(.llm-enabled) :is(#panel .llm-trigger, .pane-resource .llm-page) { display: none; }
+#save[hidden], #editor-llm[hidden], body.edit:not(.llm-enabled) :is(#panel .llm-trigger, .pane-resource .llm-page) { display: none; }
 #gearmenu { display: none; position: absolute; right: 0; top: calc(100% + 6px); z-index: 8;
   min-width: 220px; padding: 4px; flex-direction: column; gap: 1px; color: var(--c-fg);
   background: var(--c-surface); border: 1px solid var(--c-line); border-radius: 6px;
   box-shadow: 0 10px 28px var(--c-shadow); font-size: 12.5px; }
 #gear.open #gearmenu { display: flex; }
-#gearmenu > .pbtn { width: 100%; justify-content: flex-start; padding-inline: 10px; font: inherit; }
+#gearmenu > .pbtn { width: 100%; gap: 10px; justify-content: flex-start; padding-inline: 10px; font: inherit; }
 #gearmenu label { display: flex; gap: 10px; align-items: center; cursor: pointer;
   padding: 7px 10px; border-radius: 4px; }
 #gearmenu label:hover { background: var(--c-raised); }
@@ -3305,8 +3325,6 @@ body.edit #nav-docs { --nav-pad: 21px; --nav-tree-start: 56px; }
 body[data-editor-page="read"] #panel, body[data-editor-page="edit"] main.editor-workspace,
 body[data-editor-page] #resize { display: none; }
 
-.fm-language { display: flex; align-items: center; flex: 0 1 220px; min-width: 0; gap: 4px; }
-.fm-language > .language-select { flex: 1; width: 0; min-width: 0; }
 
 
 main.editor-workspace { padding: 0; height: 100dvh; display: flex; flex-direction: column; position: sticky; top: 0; }
@@ -3344,8 +3362,7 @@ body[data-editor-page="read"] .preview-pane:not([data-continuous]) .document-web
   body.edit[data-editor-page]:has(#panel) #panel { grid-row: 1; }
   body[data-editor-page] #editor-page-actions { display: inline-flex; flex: none; align-items: center; gap: 2px; pointer-events: auto; }
   body[data-editor-page] .pane-actions:has(> #editor-page-actions) { padding-inline: 6px; }
-  body[data-editor-page="edit"] #phead { height: 38px; grid-template-columns: minmax(0, 1fr) minmax(0, 52px) auto; }
-  body[data-editor-page="edit"] #phead .fm-language { min-width: 0; }
+  body[data-editor-page="edit"] #phead { height: 38px; }
   .read-edit-switch button { min-height: 30px; min-width: 38px; }
   body.edit:not([data-editor-page]) #phead { height: var(--editor-head-height); padding-top: 14px; border-top: 1px solid var(--c-line); touch-action: none; cursor: row-resize; }
   body.edit:not([data-editor-page]) #resize { inset: -8px 0 auto; width: 100%; height: 24px; cursor: row-resize; }
@@ -3361,20 +3378,18 @@ body[data-editor-page="read"] .preview-pane:not([data-continuous]) .document-web
   #preview-panes.split { overflow-x: auto; scroll-snap-type: x mandatory; }
   #preview-panes.split .preview-pane { flex: 0 0 100%; scroll-snap-align: start; }
 }
-#preview-language-menu { position: fixed; z-index: 30; min-width: 180px; max-height: min(360px, calc(100vh - 64px)); overflow-y: auto; padding: 6px; background: var(--c-surface); border: 1px solid var(--c-line); border-radius: 10px; box-shadow: 0 10px 28px var(--c-shadow); transform-origin: top right; }
-.language-option { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--c-fg); text-align: left; font: inherit; font-size: 13px; cursor: pointer; }
-.language-option::before { content: ""; width: 14px; flex: none; }
-.language-option[aria-checked="true"] { color: var(--c-accent); }
-.language-option[aria-checked="true"]::before { content: "✓"; }
-.language-option:hover, .language-option:focus-visible { background: var(--c-raised); outline: none; }
-.language-option:disabled { opacity: .5; cursor: wait; }
+@container editor-panel (max-width: 370px) {
+  #phead, body[data-editor-page="edit"] #phead { padding-inline: 2px; gap: 2px; grid-template-columns: 26px minmax(0, 1fr) auto; }
+  #editor-header-context, #editor-header-actions { gap: 1px; }
+  #editor-open-workspace, #editor-header-actions > .pbtn, #gear > .pbtn { width: 24px; }
+}
+@media (max-width: 422px) {
+  body[data-editor-page] .read-edit-switch button { min-width: 32px; padding-inline: 3px; }
+  body[data-editor-page="read"] .pane-actions:has(> #editor-page-actions) { padding-inline: 2px; }
+}
 #language-setting { padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--c-line); }
 #language-setting .language-select { width: 100%; }
 .cm-code-diagnostic { text-decoration:underline wavy var(--c-warn); text-underline-offset:3px; }
-#validate[data-state="error"], .cm-textfile-validate[data-state="error"] { color:var(--c-danger); }
-#validate[data-state="valid"], .cm-textfile-validate[data-state="valid"] { color:var(--c-ok); }
-#validate[data-state="pending"], .cm-textfile-validate[data-state="pending"] { color:var(--c-fg-faint); }
-#validate[data-state="checking"], .cm-textfile-validate[data-state="checking"] { color:var(--c-info); }
 #save[data-state="error"], .cm-textfile-save-status[data-state="error"] { color:var(--c-danger); }
 #save[data-state="saved"] { color:var(--c-ok); }
 #save[data-state="pending"] { color:var(--c-accent); }
@@ -3391,7 +3406,7 @@ body[data-editor-page="read"] .preview-pane:not([data-continuous]) .document-web
 #cm .cm-textfile-controls { display: inline-flex; align-items: center; gap: 1px;
   vertical-align: middle; margin-left: 4px; user-select: none; }
 #cm .cm-textfile-controls .pbtn { width: 20px; height: 20px; border-radius: 3px; }
-#cm .cm-textfile-controls #cm .cm-textfile-controls .pbtn svg { width: 14px; height: 14px; }
+#cm .cm-textfile-controls .pbtn svg { width: 14px; height: 14px; }
 #cm .cm-textfile-controls .pbtn:disabled { opacity: .45; cursor: default; }
 #cm .cm-textfile { margin: 2px 6px 8px; border: 1px solid var(--c-line);
   border-radius: 4px; min-width: 0; overflow: hidden; }
@@ -3651,16 +3666,23 @@ body.edit .nav-row { cursor: grab; }
         const languages =
             site.entries.find((entry) => entry.id === currentId)?.translatedLanguages ?? [];
         const languageControl = editor
-            ? `<button class="pbtn pane-language" type="button"${empty ? " disabled" : ""} aria-haspopup="menu" aria-expanded="false" aria-controls="preview-language-menu" aria-label="Change language" data-i18n-aria-label="Change language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}</button>`
+            ? `<button class="pbtn pane-language" id="sidebar-language" type="button"${empty ? " disabled" : ""} aria-haspopup="listbox" aria-expanded="false" aria-controls="fm-lang-options" aria-label="Change language" data-i18n-aria-label="Change language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}</button>`
             : !published && languages.length > 1
               ? `<label class="pbtn reader-language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}<select aria-label="Change language" data-i18n-aria-label="Change language">${languages.map((code) => `<option value="${escapeHtml(code)}"${code === site.contentLanguage ? " selected" : ""}>${escapeHtml(contentLanguages.find((language) => language.code === code)?.name ?? code)}</option>`).join("")}</select></label>`
               : "";
         const reading = `<button type="button" id="continuous-reading" class="pbtn" data-reading-mode="joined" aria-label="Page layout" data-i18n-aria-label="Page layout" title="Page layout" data-i18n-title="Page layout" aria-haspopup="menu" aria-expanded="false" aria-controls="reading-layout-menu" popovertarget="reading-layout-menu"${empty ? " disabled" : ""}>${PAGE_LAYOUT_ICON}</button>`;
-        const display = `<div class="sidebar-display-slot"><div id="sidebar-display">${languageControl}<button id="sidebar-theme" class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}${reading}${editor || published ? "" : `<a class="pbtn" id="nav-extensions" data-scope="${viewerProject}" href="/_extensions" aria-label="Plugins" title="Plugins">${PLUGINS_ICON}</a>`}</div></div>`;
+        // Adapted from the MCP project mark in modelcontextprotocol/modelcontextprotocol, docs/logo/dark.svg.
+        const mcp =
+            editor && !published
+                ? `<button id="open-mcp" type="button" class="pbtn" aria-label="MCP connection" title="MCP connection" aria-haspopup="menu" aria-controls="mcp-picker" aria-expanded="false" popovertarget="mcp-picker" disabled><svg width="18" height="18" viewBox="0 0 194 194" fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round" aria-hidden="true"><path d="M25 98 93 30a24 24 0 0 1 34 34l-51 51m51-51a24 24 0 0 1 34 34l-61 62a8 8 0 0 0 0 11l12 12M110 47 60 97a24 24 0 0 0 34 34l50-50"/></svg></button>`
+                : "";
+        const display = `<div class="sidebar-display-slot"><div id="sidebar-display">${languageControl}<button id="sidebar-theme" class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}${reading}${mcp}${editor || published ? "" : `<a class="pbtn" id="nav-extensions" data-scope="${viewerProject}" href="/_extensions" aria-label="Plugins" title="Plugins">${PLUGINS_ICON}</a>`}</div></div>`;
         const html =
             list(rootPage?.id, 0) +
             display +
-            '<div id="document-versions" hidden></div>' +
+            (published
+                ? ""
+                : '<div id="document-versions" aria-busy="true"><div class="subformat-control"><span class="subformat-control-label" data-i18n="version">version</span><div class="language-select version-select"><input class="language-select-input" readonly aria-disabled="true" aria-label="version" placeholder="Loading…" tabindex="-1"></div></div></div>') +
             (mode === "edit"
                 ? `<template data-page-libraries>${escapeHtml(JSON.stringify([...REFERENCE_LIBRARIES].filter((view) => !site.entries.some((entry) => entry.library === view))))}</template><template data-page-subformats>${escapeHtml(JSON.stringify((site.subformats ?? []).map((format) => ({ ext: format.ext, added: site.entries.some((entry) => entry.subformat?.ext === format.ext) }))))}</template>${managerTemplates(site)}${navFilesHtml(site, currentRes)}`
                 : "");
@@ -3717,7 +3739,7 @@ body.edit .nav-row { cursor: grab; }
         const hint = `<span class="files-drop-hint" aria-hidden="true">${UPLOAD_ICON}<strong data-i18n="Drop files here">Drop files here</strong><span data-i18n="Choose where to place them">Choose where to place them</span></span>`;
         const location =
             source?.protocol === "git"
-                ? `<summary class="workspace-location" aria-label="Workspace tools" data-i18n-aria-label="Workspace tools" data-workspace-protocol="git" title="${escapeHtml(`${source.repo ?? "repo"}[${source.branch}]`)}">${GIT_ICON}<span class="workspace-address"><span class="git-repo-name">${escapeHtml(source.repo ?? "repo")}</span><span class="git-branch-caption">[${escapeHtml(source.branch)}]</span></span>${CHEVRON_ICON}${hint}</summary>`
+                ? `<summary class="workspace-location" aria-label="Workspace tools" data-i18n-aria-label="Workspace tools" data-workspace-protocol="git" title="${escapeHtml(`${source.repo ?? "repo"}[${source.branch}]`)}">${GIT_ICON}<button class="workspace-address" type="button" aria-haspopup="dialog" title="Open project" data-i18n-title="Open project"><span class="git-repo-name">${escapeHtml(source.repo ?? "repo")}</span><span class="git-branch-caption">[${escapeHtml(source.branch)}]</span></button>${CHEVRON_ICON}${hint}</summary>`
                 : `<summary class="workspace-location" aria-label="Workspace tools" data-i18n-aria-label="Workspace tools" id="nav-storage" data-workspace-protocol="storage" title="${escapeHtml(workspaceName(site))}">${workspaceIcon(site)}<span class="workspace-address">${escapeHtml(source?.folder ?? "Files")} / ${escapeHtml(source?.service ?? "Local")}</span>${CHEVRON_ICON}${hint}</summary>`;
         const git =
             source?.protocol === "git" && sharedBranch === undefined
@@ -4283,7 +4305,12 @@ body.edit .nav-row { cursor: grab; }
         const title = fig.title ?? fig.file;
         return {
             title,
-            main: docHtml({ title }, [{ type: "figureRef", name: fig.name }], [], site.ctx),
+            main: docHtml(
+                { title },
+                [{ type: "figureRef", name: fig.name, caption: title }],
+                [],
+                site.ctx,
+            ),
         };
     };
 
@@ -4394,10 +4421,14 @@ ${fontCss(Boolean(opts.publish))}${CSS}${mode === "edit" ? EDIT_CSS : ""}`;
         // Interaction layer of the schema graph (zoom / pan / box drag / enlarged view). Shared by
         // preview / edit. Figures are readable without JS, so defer is enough (= progressive
         // enhancement).
-        const languageMenu =
-            opts.boot || (opts.client && mode === "edit")
-                ? '<div id="preview-language-menu" role="menu" aria-label="Change language" data-i18n-aria-label="Change language" hidden></div>'
-                : "";
+        const languageMenu = opts.boot
+            ? languageFieldHtml(
+                  site.defaultLang,
+                  site.contentLanguage,
+                  currentDocument?.translatedLanguages,
+                  site.contentLanguages,
+              )
+            : "";
         const main =
             opts.boot != null || (opts.client && mode === "edit")
                 ? `<main class="editor-workspace">
@@ -4419,9 +4450,28 @@ ${script(`var __name = (f) => f;
 ${selectionSearch ? "if (!document.documentElement.dataset.theme) " : ""}(${initializeThemes.toString()})(${JSON.stringify(site.themes)});
 (${mountFigureFrames.toString()})(document);`)}
 ${stylesheet}</head>
-<body${opts.client === "loading" ? " data-client-loading" : emptyEditor ? " data-empty-editor" : ""}${!opts.publish && mode === "preview" ? " data-viewer-read-only" : ""}${opts.publish ? "" : ` data-viewer-scope="${viewerProject}" data-viewer-records="${escapeHtml((site.subformats ?? []).map(({ ext }) => ext).join(","))}"`}${site.previews?.viewers === "minimum" ? " data-minimum" : ""}${mode === "edit" ? ` data-draft-project="${escapeHtml(root)}"` : ""} data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : mode === "edit" ? "/" : "")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><div id="sidebar-slot"><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}"${emptyEditor ? "" : ' href="/"'}${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" && !emptyEditor ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a>${rootEdit}<button class="nav-tree-toggle" type="button"${emptyEditor ? " disabled" : ""} data-nav-root-toggle aria-controls="nav-docs" aria-expanded="true" aria-label="Toggle ${siteTitle}">${DISCLOSURE_ICON}</button><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div>${editorButtons}<div id="nav-status" role="status" aria-live="polite"></div></div></nav></div>${languageMenu}${readingLayoutMenu}${main}${opts.aside ?? ""}
+<body${opts.webMcp ? " data-web-mcp" : ""}${opts.client === "loading" ? " data-client-loading" : emptyEditor ? " data-empty-editor" : ""}${!opts.publish && mode === "preview" ? " data-viewer-read-only" : ""}${opts.publish ? "" : ` data-viewer-scope="${viewerProject}" data-viewer-records="${escapeHtml((site.subformats ?? []).map(({ ext }) => ext).join(","))}"`}${site.previews?.viewers === "minimum" ? " data-minimum" : ""}${mode === "edit" ? ` data-draft-project="${escapeHtml(root)}"` : ""} data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : mode === "edit" ? "/" : "")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><div id="sidebar-slot"><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}"${emptyEditor ? "" : ' href="/"'}${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" && !emptyEditor ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a>${rootEdit}<button class="nav-tree-toggle" type="button"${emptyEditor ? " disabled" : ""} data-nav-root-toggle aria-controls="nav-docs" aria-expanded="true" aria-label="Toggle ${siteTitle}">${DISCLOSURE_ICON}</button><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div>${editorButtons}<div id="nav-status" role="status" aria-live="polite"></div></div></nav></div>${languageMenu}${readingLayoutMenu}${main}${opts.aside ?? ""}
 `;
-        const sidebarScripts = `(${mountSidebarTooltips.toString()})();
+        const toolsSpace =
+            mode === "edit" && !emptyEditor
+                ? `(() => {
+  // Keep the display controls in place until the workspace tools are rendered.
+  const nav = document.getElementById("nav-groups");
+  const key = "docs:nav-tools-height";
+  if (document.body.hasAttribute("data-client-loading")) {
+    try { nav.style.paddingBottom = Number(sessionStorage.getItem(key)) + "px"; } catch {}
+  } else {
+    window.addEventListener("pagehide", () => {
+      const versions = document.getElementById("document-versions");
+      if (!versions || !versions.offsetHeight) return;
+      const height = nav.getBoundingClientRect().bottom - versions.getBoundingClientRect().bottom;
+      try { sessionStorage.setItem(key, String(height)); } catch {}
+    });
+  }
+})();`
+                : "";
+        const sidebarScripts = `${toolsSpace}
+(${mountSidebarTooltips.toString()})();
 (${mountCollapsedSidebarNavigation.toString()})();`;
         const themePickers = `(${mountThemePickers.toString()})(${JSON.stringify(THEME_ICONS)}, ${JSON.stringify(site.themes)});`;
         if (opts.client)
@@ -4432,7 +4482,7 @@ const open = !document.body.classList.contains("sidebar-closed");
 toggle.setAttribute("aria-expanded", String(open));
 toggle.title = toggle.ariaLabel = open ? "Close sidebar" : "Open sidebar";
 ${sidebarScripts}
-${emptyEditor ? themePickers : ""}
+${mode === "edit" ? themePickers : ""}
 </script><script src="/assets/client.js"></script></body></html>`;
         return `${frame}${script(`
 ${sidebarScripts}
@@ -5438,7 +5488,7 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
                     `<option value="${code}" data-name="${escapeHtml(name)}" data-added="${existing.has(code)}"${code === language ? " selected" : ""}>${escapeHtml(name)} (${code})</option>`,
             )
             .join("");
-        return `<div class="fm-language"><button class="pbtn" type="button" data-language-open aria-label="Change language" data-i18n-aria-label="Change language" aria-haspopup="listbox" aria-expanded="false" aria-controls="fm-lang-options">${GLOBE_ICON}</button><select id="fm-lang" data-source="${contentLanguageCode(defaultLang)}" aria-label="Change language" data-i18n-aria-label="Change language">${options}</select></div>`;
+        return `<select id="fm-lang" hidden data-source="${contentLanguageCode(defaultLang)}" aria-label="Change language" data-i18n-aria-label="Change language">${options}</select>`;
     };
 
     // The same thing is passed for the initial render (editorAside) and doc switch (`/api/page`)
@@ -5518,19 +5568,19 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
         };
     };
 
-    // Language and editor actions stay in the header; document actions live in the tree.
-    const editorPanel = (site: Site, entry?: Entry): string => {
+    // The editor header acts on the active pane.
+    const editorPanel = (entry?: Entry): string => {
         const disabled = entry ? "" : " disabled";
         return `<aside id="panel"><div id="resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="panel" aria-label="Resize editor" data-i18n-aria-label="Resize editor" title="Resize editor" data-i18n-title="Resize editor"></div>
 <div id="phead"><div id="editor-header-context">
-${entry ? `${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.translatedLanguages, site.contentLanguages)}<span id="status"></span>` : '<span id="client-loading" role="status" aria-live="polite"></span><button id="retry-document" type="button" hidden>Retry</button>'}
+<button id="editor-open-workspace" class="pbtn" type="button"${disabled} aria-label="Open project" data-i18n-aria-label="Open project" title="Open project" data-i18n-title="Open project">${icon('<path d="m10 2 8 4-8 4-8-4zM2 10l8 4 8-4M2 14l8 4 8-4"/>')}</button>
+${entry ? '<span id="status"></span>' : '<span id="client-loading" role="status" aria-live="polite"></span><button id="retry-document" type="button" hidden>Retry</button>'}
 </div><div id="editor-header-workspace"></div><div id="editor-header-actions">
-<button id="validate" class="pbtn" type="button"${disabled} title="Validate and apply" data-i18n-title="Validate and apply" aria-label="Validate and apply" data-i18n-aria-label="Validate and apply">${icon('<path d="M5 5l-4 5 4 5M15 5l4 5-4 5M7 10l2 2 4-5"/>')}</button>
-<button id="save" class="pbtn"${entry ? ' data-state="saved"' : disabled} type="button" title="Save (Ctrl+S)" data-i18n-title="Save (Ctrl+S)" aria-label="Save" data-i18n-aria-label="Save">${icon('<path d="M3 3h11l3 3v11H3z"/><path d="M6 3v5h7V3M6 17v-6h8v6"/>')}</button>
+<button id="save" class="pbtn" hidden${entry ? ' data-state="saved"' : disabled} type="button" title="Save (Ctrl+S)" data-i18n-title="Save (Ctrl+S)" aria-label="Save" data-i18n-aria-label="Save">${icon('<path d="M3 3h11l3 3v11H3z"/><path d="M6 3v5h7V3M6 17v-6h8v6"/>')}</button>
 <button id="editor-llm" class="pbtn" type="button" hidden${disabled} aria-controls="llm-chat" aria-label="Open chat" data-i18n-aria-label="Open chat" title="Open chat" data-i18n-title="Open chat">${LLM_ICON}</button>
-<button id="split-preview" class="pbtn" type="button"${disabled} aria-pressed="false" aria-label="Split view" data-i18n-aria-label="Split view" title="Split view" data-i18n-title="Split view">${icon('<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M10 3v14"/>')}</button>
 <div id="gear"><button class="pbtn" type="button" aria-expanded="false" aria-controls="gearmenu" aria-label="View settings" data-i18n-aria-label="View settings" title="View settings" data-i18n-title="View settings">${GEAR_ICON}</button><div id="gearmenu">
 <div id="compact-editor-tools"></div>
+<button id="split-preview" class="pbtn" type="button"${disabled} aria-pressed="false" aria-label="Split view" data-i18n-aria-label="Split view" title="Split view" data-i18n-title="Split view">${icon('<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M10 3v14"/>')}<span data-i18n="Split view">Split view</span></button>
 <div class="editor-setting"><span class="editor-setting-icon" data-setting-theme-icon aria-hidden="true"></span><div class="subformat-control"><span class="subformat-control-label" data-i18n="Editor theme">Editor theme</span><button class="setting-picker" type="button" data-theme-picker="editor" aria-label="Editor theme"><span data-picker-value></span>${SELECT_ICON}</button></div></div>
 <div class="editor-setting"><span class="editor-setting-icon" aria-hidden="true">${FONT_ICON}</span><div class="subformat-control"><span class="subformat-control-label" data-i18n="Editor font">Editor font</span>${fontButton("editor")}</div></div>
 <div id="editor-layout-setting" class="editor-setting"><span class="editor-setting-icon" aria-hidden="true">${editorLayoutIcon}</span><div class="subformat-control"><span class="subformat-control-label" data-i18n="Editor layout">Editor layout</span><select id="editor-layout" class="setting-picker" aria-label="Editor layout" data-i18n-aria-label="Editor layout"><option value="split" data-i18n="Split layout">Split layout</option><option value="pages" data-i18n="Separate pages">Separate pages</option></select></div></div>
@@ -5548,7 +5598,6 @@ ${
         : ""
 }
 </div></div>
-<button id="editor-open-workspace" class="pbtn" type="button"${disabled} aria-label="Open workspace" data-i18n-aria-label="Open workspace" title="Open workspace" data-i18n-title="Open workspace">${icon('<path d="M2 5h6l2 2h8v10H2zM2 5V3h6l2 2"/>')}</button>
 <div id="editor-page-actions">${readEditSwitch}</div></div></div>
 
 ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
@@ -5557,7 +5606,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
     };
 
     const editorAside = (entry: Entry, site: Site): { aside: string; boot: EditorBoot } => ({
-        aside: editorPanel(site, entry),
+        aside: editorPanel(entry),
         boot: editorBoot(entry, site),
     });
 
@@ -5796,6 +5845,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
         }
         const text = typeof body === "string" ? body : "";
         const raw = assembleDoc(text);
+        let savedFile = target.file;
         if (save) {
             // Only an explicit rename may update the manifest, even before HMR arrives.
             if (rename) {
@@ -5812,6 +5862,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                     locale,
                     site.entries.find((entry) => entry.id === target.id)?.origin,
                 );
+                savedFile = file;
                 const base = existsSync(textfilePath(root, file)) ? (currentRaw ?? null) : null;
                 if (!writeTextfile(root, file, raw, base)) {
                     sendJson(res, 409, { error: "Translation changed. Reload before saving." });
@@ -5820,7 +5871,13 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             }
         }
         const draft = renderDraft(save ? loadSite(locale) : site, target.name, raw, fileDrafts);
-        sendJson(res, 200, { ...draft, saved: save, conflict: false, raw });
+        sendJson(res, 200, {
+            ...draft,
+            saved: save,
+            savedFile: save ? savedFile : undefined,
+            conflict: false,
+            raw,
+        });
     };
 
     // Prose lint (/api/lint) = the `lint` of the doc language's adapter (language socket); languages
@@ -6626,6 +6683,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                     site,
                     currentId,
                     params.get("res") ?? undefined,
+                    { editor: mode === "edit", empty: params.has("route") },
                 ),
             });
             return;
@@ -6860,7 +6918,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
         sendPage(res, mode, site, opts);
     };
     return {
-        clientShell(readOnly = false, server?: string): string {
+        clientShell(readOnly = false, server?: string, webMcp = false): string {
             const site: Site = {
                 title: "dooc",
                 entries: [],
@@ -6873,13 +6931,15 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                 return page("edit", site, {
                     title: "dooc",
                     client: "empty-editor",
+                    webMcp,
                     main: "",
-                    aside: editorPanel(site),
+                    aside: editorPanel(),
                 });
             return page(readOnly ? "preview" : "edit", site, {
                 title: "dooc",
                 client: "loading",
-                main: '<div id="client-loading" role="status" aria-live="polite">Loading…</div><div id="client-start" hidden><h1>dooc</h1><p>Open a local folder, browser storage, or a connected workspace.</p><button id="retry-document" type="button" hidden>Retry</button> <button id="open-workspace" type="button">Open a workspace</button></div>',
+                webMcp: !readOnly && webMcp,
+                main: '<div id="client-loading" role="status" aria-live="polite">Loading…</div><div id="client-start" hidden><h1>dooc</h1><p>Choose a project from a local folder or browser storage.</p><button id="retry-document" type="button" hidden>Retry</button> <button id="open-workspace" type="button">Open project</button></div>',
                 aside: readOnly ? "" : '<aside id="panel" aria-busy="true"></aside>',
             });
         },

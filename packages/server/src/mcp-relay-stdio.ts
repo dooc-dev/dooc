@@ -82,7 +82,7 @@ export const createDesktopRelay = () => {
                         url: page.href,
                         readOnly,
                         instructions:
-                            "Open this private link on the same computer, allow local network access if prompted, choose a workspace, and click Connect Desktop in the MCP dialog. Keep the tab and Desktop session open. Reconnect after restarting Desktop.",
+                            "Open this private link on the same computer, allow local network access if prompted, choose a workspace, and click Connect Desktop in the MCP menu. Keep the tab and Desktop session open. Reconnect after restarting Desktop.",
                     };
                 } catch (error) {
                     relay?.close();

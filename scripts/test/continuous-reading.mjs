@@ -217,7 +217,7 @@ export async function testContinuousReading(page, mode) {
         const changeLanguage = async (language) => {
             if (editor) {
                 await sidebar.locator(".pane-language").click();
-                await page.locator(`#preview-language-menu [data-language="${language}"]`).click();
+                await page.locator(`#fm-lang-picker [data-value="${language}"]`).click();
             } else await sidebar.locator(".reader-language select").selectOption(language);
         };
         await changeLanguage("jpn");

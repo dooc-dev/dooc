@@ -126,7 +126,6 @@ export async function connectServer(
     };
     if (!all.length) throw new Error("Server has no open workspaces");
     const connections = all.map(bind);
-    localStorage.setItem("dooc.client.server", url);
     const first = connections[0];
     if (!first) throw new Error("Server has no open workspaces");
     return first;

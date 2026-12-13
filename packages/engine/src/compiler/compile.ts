@@ -36,7 +36,7 @@ import { formatCollectionBlock, readFormatCollection } from "./format-collection
 import { toBlocks } from "./from-mdast.js";
 import { existsSync, join, readdirSync, statSync } from "./host.js";
 import { loadIcons, siteIconAssets } from "./icons.js";
-import { assertNotIgnored, ignoredFiles } from "./ignored-files.js";
+import { assertNotIgnored, ignoredFiles, withIgnoredFilesCache } from "./ignored-files.js";
 import { contentLanguageCode, isContentLanguage } from "./language-codes.js";
 import { siteContentLanguages, translationFile } from "./locales.js";
 import { hasContentsSource, manifestFile, readManifest, sourceOrigin } from "./manifest.js";
@@ -973,7 +973,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
         };
     };
 
-    return { compile };
+    return { compile: (documentIds) => withIgnoredFilesCache(() => compile(documentIds)) };
 };
 
 /**

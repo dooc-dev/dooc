@@ -69,6 +69,23 @@ it("keeps piped logs plain and removes credentials, URL parameters and terminal 
     expect(stdout).not.toHaveBeenCalled();
 });
 
+it("prints one concise line per development app, with an optional MCP endpoint", () => {
+    const { terminal, text } = capture();
+    terminal.ready(
+        "editor",
+        {
+            Editor: "http://localhost:2000/?secret=hidden",
+            MCP: "http://localhost:4100/mcp",
+        },
+        true,
+    );
+    terminal.ready("reader", { Reader: "http://localhost:2001/" }, true);
+    expect(text()).toBe(
+        "Editor  http://localhost:2000/  MCP  http://localhost:4100/mcp\n" +
+            "Reader  http://localhost:2001/\n",
+    );
+});
+
 it("reports known and unknown download sizes without flooding a pipe", () => {
     vi.useFakeTimers();
     const { terminal, text } = capture();

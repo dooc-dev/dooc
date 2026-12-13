@@ -10,12 +10,13 @@ const BASE_STYLE =
     'html{color-scheme:light dark}html[data-doc-theme="light"]{color-scheme:light}html[data-doc-theme="dark"]{color-scheme:dark}' +
     'body{font:14px/1.6 system-ui,-apple-system,"Segoe UI","Noto Sans JP",sans-serif}' +
     "body>svg{display:block;width:100%;height:100%}</style>";
+// The auto-sized root includes body margins. Body scroll height also covers overflowing content.
 const FRAME_SCRIPT =
-    '<script>(()=>{const s=()=>parent.postMessage({docFigureHeight:Math.ceil(document.body.scrollHeight)},"*");' +
+    '<script>(()=>{const s=()=>parent.postMessage({docFigureHeight:Math.ceil(Math.max(document.body.scrollHeight,document.documentElement.getBoundingClientRect().height))},"*");' +
     'addEventListener("message",e=>{const t=e.data?.docFigureTheme;if(e.source===parent&&(t==="light"||t==="dark"))document.documentElement.dataset.docTheme=t});' +
     'addEventListener("keydown",e=>{if(e.key==="Escape"&&!e.defaultPrevented&&!e.isComposing)parent.postMessage("dooc:close-figure","*")});' +
     'document.documentElement.style.height="auto";document.body.style.height="auto";' +
-    "new ResizeObserver(s).observe(document.body);s();})()</script>";
+    "const observer=new ResizeObserver(s);observer.observe(document.body);observer.observe(document.documentElement);s();})()</script>";
 
 export type FigureTheme = "auto" | "light" | "dark";
 

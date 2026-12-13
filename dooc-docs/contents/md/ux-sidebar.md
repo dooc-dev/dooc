@@ -1,6 +1,8 @@
 The sidebar chooses what to open and which workspace tools to use. The document tree follows `document.children` in `dooc.yaml`; its selected page appears in the active preview pane.
 
-The controls above **Version** change the preview theme, reader font and available page language. In a split editor, select a pane first to change its preview settings. The sidebar and its menus follow the selected pane’s theme.
+Use the globe above **Version** to choose the page language. In the editor, search for a language and select **+** to add a translation. The live reader shows the globe when there is more than one language to choose from. The other controls set the preview theme, reader font and page layout. In a split editor, select a pane first to change its preview settings. The sidebar and its menus follow the selected pane’s theme.
+
+In editors with WebMCP enabled, open the **MCP connection** menu next to **Page layout**. Choosing **On** or **Off** applies the change and closes the menu. Choosing **Relay** shows the connection settings in the menu. See [Web MCP connections](dooc-docs/contents/md/web-mcp.md). The version field shows **Loading…** until the version is available. A single published version remains visible as a read-only value. See [Reader selection](dooc-docs/contents/md/version.md#reader-selection).
 
 When the sidebar is collapsed, hover over the language icon to reveal the other controls in a row. On pages without a language selector, hover over the theme icon. You can also focus the first control with the keyboard or tap it on a touch screen. The row stays open while you use a menu. Tap outside the row to close it.
 
@@ -46,7 +48,7 @@ Titles that link to another document, site page or website are underlined and us
 
 ### Space + arrow page jump
 
-In the reader, click the page body, then hold Space and press an arrow key to follow the document tree. In the editor, click the body of a single preview or focus one of the two split panes to use the same shortcuts. Page jump is enabled by default. The editor saves the **space+矢印 page jump** checkbox in **View settings** in this browser.
+In the reader, click the page body, then hold Space and press an arrow key to follow the document tree. In the editor, click the body of a single preview or focus one of the two split panes to use the same shortcuts. Page jump is enabled by default. The editor saves the **space+arrow page jump** checkbox in **View settings** in this browser.
 
 | Shortcut | Destination |
 | --- | --- |
@@ -59,13 +61,13 @@ The root document has no siblings or parent. At a boundary, the shortcut leaves 
 
 The shortcut never intercepts typing, IME composition, source editing, form controls, buttons, interactive diagrams, media controls, dialogs, menus, or embedded frames. Focus stays in the reading pane through navigation so repeated commands continue to work. Standalone arrow keys retain their normal behavior. Space is held as a possible chord without scrolling; releasing Space without an arrow scrolls the reading pane down by one page. Releasing Space after a page jump does not scroll. Blur, hidden tabs, focus leaving the reading area, and disabling the setting clear the held-key state.
 
-Selection and branch expansion update synchronously. Page content loads through the same navigation path as ordinary links, sharing cancellation, unsaved-draft handling, browser history, and stale-response protection. Each repeated arrow starts from the latest requested page, even while its content is loading; it never waits for an earlier request or a collapse animation. A canceled or failed navigation restores the actual selection. The same shortcut works in live Node/browser readers, the editor preview, and standalone HTML.
+Selection and branch expansion update synchronously. Page content loads through the same navigation path as ordinary links, sharing cancellation, unsaved-draft handling, browser history, and stale-response protection. Each repeated arrow starts from the latest requested page, even while its content is loading; it never waits for an earlier request or a collapse animation. A canceled or failed navigation restores the actual selection. The same shortcut works in the reader, the editor preview, and standalone HTML.
 
 Chrome and Firefox document Space as page scrolling, but do not list a Space-plus-arrow chord as a built-in browser shortcut. Input focus and native control behavior still take precedence. See [Chrome shortcuts](https://support.google.com/chrome/answer/157179?hl=en) and [Firefox shortcuts](https://support.mozilla.org/en-US/kb/keyboard-shortcuts-perform-firefox-tasks-quickly).
 
 Implementation touches the shared page shell and shortcut handler, existing navigation/focus integration, the editor setting, and browser regressions. Checks cover sibling/parent/child boundaries, closed branches, collapsed sidebars, held-key repeats, delayed and reversed responses, split panes, checkbox persistence, typing, Space-only scrolling, blur/reset, and standalone readers.
 
-Navigation must respond to the user's latest selection independently of document rendering. `/api/nav` reads the manifest, icons and language availability without compiling document bodies or loading resource collections. The Node workspace allows concurrent reads between writes; Git reads remain ordered with each other, while mutations wait for earlier reads and writes. Browser storage retains its transaction lock because operations share one filesystem snapshot.
+Navigation must respond to the user's latest selection independently of document rendering. `/api/nav` reads the manifest, icons and language availability without compiling document bodies or loading resource collections. The workspace server allows concurrent reads between writes; Git reads remain ordered with each other, while mutations wait for earlier reads and writes. Browser storage retains its transaction lock because operations share one filesystem snapshot.
 
 | Area | Required behavior |
 | --- | --- |
@@ -76,7 +78,7 @@ Navigation must respond to the user's latest selection independently of document
 | Drag and drop | Accept moves before, after or inside a page, and back to the root through the site header, final add row or empty tree area. Insert preview rows at their destination depth, temporarily reveal a closed parent on hover, reject cycles and read-only sources, and capture the original workspace until the move finishes. Clear drag state on cancellation and defer tree reconciliation during a drag. |
 | Focus and current page | Keep `aria-current` aligned with the visible selection. Restore the corresponding file row control after redraws. Move keyboard focus from an activated article link to the destination heading without taking focus from sidebar controls. |
 | Tool refresh | Keep each Files pane bound to its workspace during language changes. Refresh Git and open search results on content events while preserving drafts, queries, selection and focus. |
-| Themes and menus | Restore each preview pane's document theme after visiting tools. Escape closes the active language picker before its parent settings menu. |
+| Themes and menus | Restore each preview pane's document theme after visiting tools. Escape closes the language list in the sidebar. |
 | Expanded figures | Support zoom buttons, keyboard zoom and pan, middle-button pan, and touch pan and pinch. Release pointer state on button release, cancellation, lost capture, blur, hidden tabs and dialog close. |
 
 Regression checks exercise delayed pane loads, repeated Back/Forward, reversed responses, overlapping content notifications, multiple Files panes, focused drafts during background updates, large trees, and mouse, keyboard and touch input. External websites continue to fill the central pane in a borderless iframe; sites that refuse framing retain the external-opening fallback.

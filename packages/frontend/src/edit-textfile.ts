@@ -3,7 +3,6 @@ import { indentWithTab, isolateHistory } from "@codemirror/commands";
 import { EditorState, type Extension, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { isManifestFile } from "../../engine/src/core/content-metadata.js";
-import { CHECK_ICON } from "../../engine/src/core/icons.js";
 import type { PreviewSettings } from "../../engine/src/core/previewers.js";
 import { isRemoteTextfile, textfileName } from "../../engine/src/core/textfile.js";
 import {
@@ -74,6 +73,7 @@ export const createTextfileEditors = (
     onDirty: () => void,
     workspace = workspaceId(),
     autosave: () => boolean = () => true,
+    onSaved?: (file: string, content: string) => void,
 ) => {
     const readOnly = !!workspaceConnection(workspace)?.readOnly;
     const drafts = new Map<string, FileDraft>();
@@ -223,6 +223,7 @@ export const createTextfileEditors = (
                     changes: { from: 0, to: draft.state.doc.length, insert: draft.base },
                     annotations: isolateHistory.of("full"),
                 }).state;
+            if (draft.base !== null) onSaved?.(file, draft.base);
             onRefresh(file);
         } catch (error) {
             draft.error = String(error);
@@ -466,18 +467,13 @@ export const createTextfileEditors = (
             if (this.controls) {
                 box.setAttribute("role", "group");
                 const expand = createFoldButton(!current.open);
-                const format = document.createElement("button");
-                format.type = "button";
-                format.className = "pbtn cm-textfile-validate";
-                const validateIcon = document.getElementById("validate")?.innerHTML ?? "";
-                format.hidden = readOnly || remote;
                 const saveStatus = document.createElement("span");
                 saveStatus.className = "cm-textfile-save-status";
                 saveStatus.setAttribute("role", "status");
                 const retry = document.createElement("button");
                 retry.type = "button";
                 retry.className = "pbtn cm-textfile-retry";
-                box.append(expand, format, saveStatus, retry);
+                box.append(expand, saveStatus, retry);
                 if (remote) {
                     const reload = document.createElement("button");
                     reload.type = "button";
@@ -492,10 +488,6 @@ export const createTextfileEditors = (
                     current.open = !current.open;
                     notify(current);
                     if (current.open && !current.state) void load(this.file, current);
-                });
-                format.addEventListener("click", async () => {
-                    if (!current.state) await load(this.file, current);
-                    await validate(this.file, current);
                 });
                 retry.addEventListener("click", () => {
                     current.error = "";
@@ -522,27 +514,6 @@ export const createTextfileEditors = (
                     retry.textContent = t("Retry");
                     retry.hidden = !current.error;
                     retry.disabled = !!current.operation;
-                    const preview = previews[this.file];
-                    const validation = fileValidationState(current.validation, preview);
-                    format.dataset.state = validation;
-                    format.innerHTML = validation === "valid" ? CHECK_ICON : validateIcon;
-                    format.title = [
-                        t(
-                            {
-                                pending: "Validate and apply",
-                                checking: "Validating",
-                                valid: "Validation passed",
-                                error: "Validation errors",
-                            }[validation],
-                        ),
-                        current.validationMessage,
-                        preview?.state === "error" ? preview.message : "",
-                    ]
-                        .filter(Boolean)
-                        .join("\n");
-                    format.setAttribute("aria-label", format.title);
-                    format.disabled = !!current.operation;
-                    format.setAttribute("aria-busy", String(validation === "checking"));
                 });
             }
             const host = document.createElement("div");
@@ -556,9 +527,12 @@ export const createTextfileEditors = (
             return subscribe(
                 () => {
                     box.hidden = !current.open;
+                    const preview = previews[this.file];
+                    const validation = fileValidationState(current.validation, preview);
                     status.textContent =
                         current.error ||
                         current.validationMessage ||
+                        (preview?.state === "error" && preview.message) ||
                         t(
                             current.operation === "read" && !current.state
                                 ? "Working…"
@@ -569,10 +543,7 @@ export const createTextfileEditors = (
                                   : "",
                         );
                     status.hidden = !status.textContent;
-                    status.classList.toggle(
-                        "error",
-                        !!current.error || current.validation === "error",
-                    );
+                    status.classList.toggle("error", !!current.error || validation === "error");
                     if (current.open && current.state) {
                         if (!inner) inner = new EditorView({ state: current.state, parent: host });
                         else if (inner.state !== current.state) inner.setState(current.state);

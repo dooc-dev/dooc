@@ -3,8 +3,8 @@ Use these screen maps to locate a control before following an editing guide. All
 | Map | Find | Continue with |
 | --- | --- | --- |
 | [Screen layout](dooc-docs/contents/md/ux-layout.md) | Sidebar, preview panes, source editor and their boundaries | [Edit and save a page](dooc-docs/contents/md/editor.md#edit-and-save-a-page) |
-| [Sidebar](dooc-docs/contents/md/ux-sidebar.md) | Site title, document tree and workspace tools | [Organize content](dooc-docs/contents/md/editor.md#organize-content) |
-| [Editor header](dooc-docs/contents/md/ux-header.md) | Language, workspace, branch, validation, save and settings | [Workspaces and branches](dooc-docs/contents/md/workspaces.md) |
+| [Sidebar](dooc-docs/contents/md/ux-sidebar.md) | Document tree, page language, reading controls, version and workspace tools | [Organize content](dooc-docs/contents/md/editor.md#organize-content) |
+| [Editor header](dooc-docs/contents/md/ux-header.md) | Open project, workspace and branch, save, chat and settings | [Workspaces and branches](dooc-docs/contents/md/workspaces.md) |
 
 ## Read a screen map
 

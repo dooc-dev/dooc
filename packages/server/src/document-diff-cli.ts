@@ -14,7 +14,6 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { exportEntries } from "../../engine/src/compiler/export.js";
-import { withIgnoredFilesCache } from "../../engine/src/compiler/ignored-files.js";
 import { projectRoot } from "../../engine/src/compiler/manifest.js";
 import { isManifestFile, MANIFEST_FILE } from "../../engine/src/core/content-metadata.js";
 import { diffHtml, diffText, diffView } from "../../frontend/src/document-diff-report.js";
@@ -128,8 +127,7 @@ const checkDestination = async (
         comparison.report.from.revision !== "current" &&
         comparison.report.to.revision !== "current"
     ) {
-        for (const entry of withIgnoredFilesCache(() => exportEntries(root)))
-            sources.add(entry.name);
+        for (const entry of exportEntries(root)) sources.add(entry.name);
     }
     for (const source of sources) {
         const original = resolve(root, source);

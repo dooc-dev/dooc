@@ -61,16 +61,12 @@ async function editAndReadWorkspace(page, urls) {
     await page.goto(urls.editor);
     await page.locator("#editor-open-workspace:enabled").click();
     const chooser = page.locator(".workspace-dialog");
-    await chooser.getByRole("tab", { name: "New workspace" }).click();
-    await chooser.getByLabel("Save in").selectOption("browser");
-    await chooser.getByLabel("Workspace name", { exact: true }).fill("Portable handbook");
-    await chooser.locator("summary").click();
-    await chooser.locator("input[name=author]").fill("Test");
-    await chooser.locator("input[name=email]").fill("test@example.com");
-    await chooser.getByRole("button", { name: "Create workspace" }).click();
+    await chooser.getByRole("tab", { name: "New" }).click();
+    await chooser.getByRole("radio", { name: "Browser storage" }).check();
+    await chooser.getByRole("button", { name: "Create project" }).click();
     const editor = page.locator("#cm .cm-content");
     await editor.fill("# Portable handbook\n\nSaved from the editor.\n");
-    await page.locator("#save").click();
+    await editor.press("Control+s");
     await page.waitForFunction(() => document.querySelector("#save")?.dataset.state === "saved");
     await page.evaluate(async () => {
         const connection = window.__doocConnections.items.get(window.__doocConnections.active);
@@ -91,8 +87,8 @@ async function editAndReadWorkspace(page, urls) {
     });
 
     const openSaved = async () => {
-        await chooser.getByRole("tab", { name: "Saved", exact: true }).click();
-        await chooser.getByRole("button", { name: "Open workspace" }).click();
+        await chooser.getByLabel("Open from", { exact: true }).selectOption({ index: 0 });
+        await chooser.getByRole("button", { name: "Open project" }).click();
     };
     await page.reload();
     await page.locator("#editor-open-workspace:enabled").click();

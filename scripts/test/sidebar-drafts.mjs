@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parse, stringify } from "yaml";
+import { toggleSplitView } from "./editor-layout.mjs";
 
 const project = (root, name, config, files) => {
     const dir = join(root, name);
@@ -89,7 +90,7 @@ export async function testRootContents(page, root, start, open) {
     assert.equal(await contents.count(), 0);
     const editor = page.locator("#cm .cm-content");
     await editor.fill("# Welcome");
-    await page.locator("#save").click();
+    await editor.press("Control+s");
     await page.waitForFunction(() => document.querySelector("#save")?.dataset.state === "saved");
     assert.match(readFileSync(join(dir, "intro.md"), "utf8"), /Welcome/);
     await pencil.click();
@@ -240,10 +241,10 @@ export async function testSidebarEditing(page, root, start, open) {
     assert.equal(await coast.locator(".new:focus-visible").count(), 1);
     const pane = page.locator(".preview-pane");
     assert.equal(await pane.getAttribute("tabindex"), null);
-    await page.locator("#split-preview").click();
+    await toggleSplitView(page);
     await page.waitForSelector("#preview-panes.split");
     assert.deepEqual(await pane.evaluateAll((nodes) => nodes.map((n) => n.tabIndex)), [0, 0]);
-    await page.locator("#split-preview").click();
+    await toggleSplitView(page);
     await page.waitForSelector("#preview-panes:not(.split)");
     assert.equal(await pane.getAttribute("tabindex"), null);
     await page.evaluate(() => {

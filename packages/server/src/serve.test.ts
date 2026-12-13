@@ -452,7 +452,7 @@ describe("navGroupsHtml", () => {
         expect(resourcesMain(site, "")?.main).toContain('id="files-manager"');
     });
 
-    it("uses the repository address to toggle Git controls below Files and Library", () => {
+    it("opens the project chooser from the repository address inside the workspace disclosure", () => {
         const site = fixtureSite();
         site.workspace = { protocol: "git", repo: "my<repo>", branch: 'docs/<topic>&"' };
         const label = "docs/&lt;topic&gt;&amp;&quot;";
@@ -462,7 +462,8 @@ describe("navGroupsHtml", () => {
         expect(nav).toContain(`<span class="git-branch-caption">[${label}]</span>`);
         const address = nav.match(/<summary class="workspace-location"[^>]*>.*?<\/summary>/)?.[0];
         expect(address).toBeDefined();
-        expect(address).not.toMatch(/<button|<a |tabindex|aria-haspopup/);
+        expect(address).toContain('<button class="workspace-address"');
+        expect(address).toContain('aria-haspopup="dialog" title="Open project"');
         expect(nav).not.toContain("data-git-branch");
         expect(nav.indexOf('id="nav-files"')).toBeLessThan(nav.indexOf('id="nav-library"'));
         expect(nav.indexOf('id="nav-library"')).toBeLessThan(nav.indexOf('id="nav-git"'));
@@ -703,8 +704,8 @@ describe("editorBoot / pageDataResponse (backing `GET /api/page`)", () => {
             'value="deu" data-name="German" data-added="false" selected>German (deu)',
         );
         expect(html).toContain('data-source="jpn"');
-        expect(html).toContain("data-language-open");
-        expect(html).toContain('aria-controls="fm-lang-options"');
+        expect(html).toContain('id="fm-lang" hidden');
+        expect(html).not.toContain("<button");
         const existing = languageFieldHtml("jpn", "eng", ["jpn", "eng"]);
         expect(existing).toContain(
             'value="eng" data-name="English" data-added="true" selected>English (eng)',

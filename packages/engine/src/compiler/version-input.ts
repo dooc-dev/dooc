@@ -2,7 +2,6 @@ import { parse } from "yaml";
 import type { VersionConfig, VersionInput } from "../core/document-version.js";
 import { exportEntries } from "./export.js";
 import { createHash } from "./host.js";
-import { withIgnoredFilesCache } from "./ignored-files.js";
 import { manifestFile } from "./manifest.js";
 import type { ZipEntry } from "./zip.js";
 
@@ -26,7 +25,7 @@ const canonical = (value: unknown, parents = new Set<object>()): unknown => {
 export const versionInput = (
     root: string,
     config: VersionConfig,
-    entries: readonly ZipEntry[] = withIgnoredFilesCache(() => exportEntries(root)),
+    entries: readonly ZipEntry[] = exportEntries(root),
     manifest = manifestFile(root),
 ): VersionInput => {
     const source = entries.find((entry) => entry.name === manifest);

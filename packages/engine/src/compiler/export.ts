@@ -26,7 +26,7 @@ import {
     relative as relativePath,
     statSync,
 } from "./host.js";
-import { assertNotIgnored, ignoredFiles } from "./ignored-files.js";
+import { assertNotIgnored, ignoredFiles, withIgnoredFilesCache } from "./ignored-files.js";
 import { siteContentLanguages, translationFile } from "./locales.js";
 import { hasContentsSource, manifestFile, readManifest, sourceOrigin } from "./manifest.js";
 import { readProjectSkills } from "./skills.js";
@@ -36,7 +36,10 @@ import { siteThemes, themeVariants } from "./theme-variants.js";
 import { type ZipEntry, zip } from "./zip.js";
 
 /** Collect source dependencies without executing configuration, plugins or remote requests. */
-export const exportEntries = (
+export const exportEntries: typeof collectEntries = (...args) =>
+    withIgnoredFilesCache(() => collectEntries(...args));
+
+const collectEntries = (
     root: string,
     file = manifestFile(root),
     manifest = readManifest(root, file),

@@ -15,7 +15,7 @@ afterEach(() => {
 it.each([
     false,
     true,
-])("opens the configured Node document directly (readOnly=%s)", async (readOnly) => {
+])("opens the configured server document directly (readOnly=%s)", async (readOnly) => {
     vi.resetModules();
     const server = "ws://localhost:3000/";
     const write = vi.fn();

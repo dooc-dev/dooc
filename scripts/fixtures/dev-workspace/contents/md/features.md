@@ -22,6 +22,6 @@ These are the repository's feature records, not a claim that every planned featu
 
 ## Editor, reader, and connected features
 
-Use the editor to change files and the reader to check the same saved content without editing controls. The [workspace guide](contents/md/workspaces.md) covers panes, branches, collaboration, and remote workspaces. [Settings](contents/md/manifest-editor.md) covers document structure, formats, and libraries.
+The editor and reader playgrounds have separate files. To try both applications on a shared copy of the handbook, run `mise run tmp` from the repository root. The [workspace guide](contents/md/workspaces.md) covers panes, branches, collaboration and remote workspaces. [Settings](contents/md/manifest-editor.md) covers document structure, formats and libraries.
 
 [LLM chat](contents/md/llm.md), [external Git workspaces](contents/md/workspaces.md), and [MCP clients](contents/md/web-mcp.md) use connections you choose. The local plugin demos need no external account. Release automation and the security controls marked as gaps are described in the reference and feature records rather than simulated as working features.

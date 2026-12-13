@@ -44,6 +44,31 @@ export async function testDocumentVersionLayout(page) {
     assert.match(check.number, /^\d+\.\d+\.\d+$/);
     assert.equal(check.status, "latest");
     assert.equal(check.statusRight, true);
+    const footer = page.locator("#document-versions");
+    const height = (await footer.boundingBox()).height;
+    let resume;
+    const hold = new Promise((resolve) => {
+        resume = resolve;
+    });
+    await page.route(
+        "**/dooc-client.json",
+        async (route) => {
+            await hold;
+            await route.continue();
+        },
+        { times: 1 },
+    );
+    try {
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator('#document-versions[aria-busy="true"]').waitFor();
+        assert.equal(await footer.locator("input").getAttribute("placeholder"), "Loading…");
+        assert.equal((await footer.boundingBox()).height, height);
+    } finally {
+        resume();
+    }
+    await page.locator('#document-versions[aria-busy="false"]').waitFor();
+    assert.equal(await input.inputValue(), check.number);
+    assert.equal((await footer.boundingBox()).height, height);
     await input.focus();
     assert.deepEqual(
         await input.evaluate((input) => {
@@ -158,12 +183,13 @@ export async function testDocumentVersionDrafts(page) {
     }, autosave);
 }
 
-/** Run against a reader fixture; its publication setting determines whether the control exists. */
+/** The latest-only reader displays the version without allowing switching. */
 export async function testDocumentVersionReader(page, latestOnly) {
     const versions = page.locator("#document-version-select");
     await versions.locator("option").first().waitFor({ state: "attached" });
     if (latestOnly) {
-        assert.equal(await page.locator("#document-versions").isVisible(), false);
+        assert.equal(await page.locator("#document-versions").isVisible(), true);
+        assert.equal(await versions.isDisabled(), true);
         assert.equal(await versions.locator("option").count(), 1);
         return;
     }

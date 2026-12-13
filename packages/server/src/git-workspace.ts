@@ -350,7 +350,7 @@ export const prepareGitWorkspace = async (
             "--format=%(refname:strip=3)%00%(symref)",
             "refs/remotes/origin",
         ]);
-        const current = (await run(["-C", repository, "symbolic-ref", "--short", "HEAD"])).trim();
+        const current = (await run(["-C", repository, "branch", "--show-current"])).trim();
         for (const line of refs.trimEnd().split("\n")) {
             const [branch, symbolic] = line.split("\0");
             if (branch && !symbolic && branch !== current)

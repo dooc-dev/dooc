@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { embedBundleUrls } from "./bundle-urls.js";
 import { type DownloadProgress, setDownloadProgressListener } from "./download-progress.js";
+import { extractMxfile } from "./drawio.js";
 import { fetchPublicFile } from "./public-file.js";
 
 vi.mock("./public-file.js", () => ({ fetchPublicFile: vi.fn() }));
@@ -19,6 +20,26 @@ beforeEach(() => {
 afterEach(() => {
     setDownloadProgressListener();
     rmSync(root, { recursive: true, force: true });
+});
+
+it("keeps the editable diagram and theme styles when bundling a draw.io SVG", async () => {
+    const name = "workflow.drawio.svg";
+    const content = "&lt;mxfile&gt;&lt;diagram name=&quot;Flow&quot;/&gt;&lt;/mxfile&gt;";
+    const data = Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" content="${content}" viewBox="0 0 10 10">` +
+            '<style>rect{fill:light-dark(white,black)}</style><rect width="10" height="10"/>' +
+            "<script>unused()</script></svg>",
+    );
+    writeFileSync(join(root, name), data);
+    const entries = await embedBundleUrls(root, [
+        { name: "content/guide.md", data: Buffer.from(`![](${name})`) },
+        { name, data },
+    ]);
+    const svg = entries.find((entry) => entry.name === name)?.data.toString() ?? "";
+    expect(svg).not.toContain("<script>");
+    expect(svg).toContain("light-dark(white,black)");
+    expect(svg).toContain(`content="${content}"`);
+    expect(extractMxfile(svg)).toBe('<mxfile><diagram name="Flow"/></mxfile>');
 });
 
 it("reports nested asset downloads once even when referenced repeatedly", async () => {

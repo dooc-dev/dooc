@@ -1,7 +1,7 @@
 import { MAX_FILE_UPLOAD_BYTES } from "../../engine/src/core/files.js";
 import { PREVIEWERS } from "../../engine/src/core/previewers.js";
 import { fileOperation } from "../../workspace/src/file-operation.js";
-// Combined Node reader: serves frontend assets and the shared document application.
+// Serve frontend assets and the shared document application.
 // Workspace requests and change notifications travel over a same-origin WebSocket.
 
 import { spawn } from "node:child_process";

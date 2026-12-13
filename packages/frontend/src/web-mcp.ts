@@ -56,8 +56,13 @@ function browserTool(
     };
 }
 
-export function attachWebMcp(readOnly: boolean): boolean {
+export function detachWebMcp(): void {
     detach?.();
+    detach = undefined;
+}
+
+export function attachWebMcp(readOnly: boolean): boolean {
+    detachWebMcp();
     const context =
         (document as Document & ModelContextHost).modelContext ??
         (navigator as Navigator & ModelContextHost).modelContext;

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { toggleSplitView } from "./editor-layout.mjs";
 
 const tick = (page) =>
     page.evaluate(
@@ -280,7 +281,7 @@ export const testUxNavigation = async (page, url) => {
 
     await page.goto(url);
     await page.locator("#cm .cm-content").waitFor();
-    await page.locator("#split-preview").click();
+    await toggleSplitView(page);
     await page.waitForFunction(() => document.querySelectorAll(".preview-pane").length === 2);
     await hold(page, "/");
     await page

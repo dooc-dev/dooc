@@ -1,7 +1,41 @@
 import type { GitState } from "./git-types.js";
 
+export interface BranchChange {
+    path: string;
+    kind: "new" | "updated" | "deleted";
+    binary?: boolean;
+    truncated?: boolean;
+    /** UTF-16 offsets into the shared patch, omitted when the preview is unavailable. */
+    start?: number;
+    end?: number;
+}
+
+/** The committed target and source, independent of the simulated merge result. */
+export interface BranchComparison {
+    additions: number;
+    deletions: number;
+    files: number;
+    changes: BranchChange[];
+    patch: string;
+    limited?: boolean;
+}
+
+export const patchLimit = 100_000;
+
+export const appendBranchPatch = (diff: BranchComparison, change: BranchChange, patch: string) => {
+    const remaining = patchLimit - diff.patch.length;
+    if (patch.length > remaining) diff.limited = true;
+    if (!remaining) return;
+    change.start = diff.patch.length;
+    diff.patch += patch.slice(0, remaining);
+    change.end = diff.patch.length;
+    if (patch.length > remaining) change.truncated = true;
+};
+
 export interface BranchConflicts {
     incoming: string;
+    diff?: BranchComparison;
+    alreadyMerged?: boolean;
     /** Local committer times at both tips (YYYY-MM-DDTHH:mm:ss in each recorded time zone). */
     dates?: { current: string; incoming: string };
     files: { path: string; text: string | null }[];
@@ -76,11 +110,8 @@ export const checkResolutions = (
     if (preview.incoming !== input.incoming)
         throw new Error("Incoming branch changed. Check conflicts again.");
     const resolutions = input.resolutions;
-    if (
-        !preview.files.length ||
-        !Array.isArray(resolutions) ||
-        resolutions.length !== preview.files.length
-    )
+    if (preview.alreadyMerged) throw new Error("Repository changed. Reload before continuing.");
+    if (!Array.isArray(resolutions) || resolutions.length !== preview.files.length)
         throw new Error("Resolve all conflicts before merging.");
     const result = new Map<string, string>();
     for (const { path, text } of preview.files) {

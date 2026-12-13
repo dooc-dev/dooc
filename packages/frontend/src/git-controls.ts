@@ -26,13 +26,19 @@ const paths: Record<string, string> = {
     Refresh: "M16 8a6.5 6.5 0 1 0 .2 4M16 3v5h-5",
     Previous: "M5 12l5-5 5 5",
     Next: "M5 8l5 5 5-5",
+    "Filter changes": "M2 5h16M5 10h10M8 15h4",
+    "Previous change": "M12 5l-5 5 5 5",
+    "Next change": "M8 5l5 5-5 5",
     Incoming: "M17 10H3m5-5-5 5 5 5",
+    "Branch settings":
+        "M8 2h4l.5 2 1.5.9 2-.6 2 3.4-1.5 1.5v1.6l1.5 1.5-2 3.4-2-.6-1.5.9-.5 2H8l-.5-2-1.5-.9-2 .6-2-3.4 1.5-1.5V9.2L2 7.7l2-3.4 2 .6L7.5 4Zm5 8a3 3 0 1 0-6 0 3 3 0 0 0 6 0",
     Conflict: "M5 2v16M5 12 15 2",
     "Reference errors": "M8 5l2-2a5 5 0 0 1 7 7l-2 2M12 15l-2 2a5 5 0 0 1-7-7l2-2",
     "Validation errors": "M10 6v4m0 3v.2M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Z",
     "Multiple issues": "M15 10a5 5 0 1 1-10 0 5 5 0 1 1 10 0Z",
     Unstage: "M4 10h12",
-    "Pull (fast-forward)": "M10 3v10m-4-4 4 4 4-4M3 13v4h14v-4",
+    "Pull (fast-forward)":
+        "M5 6v8M5 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM10 4h2a3 3 0 0 1 3 3v9m-3-3 3 3 3-3",
     Push: "M10 14V4m-4 4 4-4 4 4M3 13v4h14v-4",
 };
 

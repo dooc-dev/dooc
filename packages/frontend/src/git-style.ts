@@ -1,32 +1,62 @@
 export const GIT_CSS = `
-#panel:has(.branch-conflicts[data-editing]:not([hidden])) :is(#cm, #save, #validate, #status, #split-preview) { display: none; }
+#panel:has(.branch-conflicts:not([hidden])) :is(#cm, #save, #status, #split-preview) { display: none; }
 .branch-conflicts:not([hidden]) { display: flex; flex-direction: column; min-height: 0; color: var(--c-fg); background: var(--c-bg1); font: 12px/1.5 var(--font-sans); }
-.branch-conflicts[data-editing] { flex: 1; }
-.branch-conflicts [hidden] { display: none !important; }
-#phead:has(.merge-comparison:not([hidden])) { grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr); }
-#panel:has(.branch-conflicts[data-editing]:not([hidden])) #phead {
-    grid-template-columns: var(--merge-side, 88px) minmax(0, 1fr) var(--merge-side, 88px);
+.branch-conflicts { flex: 1; }
+.branch-conflicts [hidden], .merge-comparison [hidden] { display: none !important; }
+#phead:has(.merge-comparison:not([hidden])) { grid-template-columns: minmax(90px, 1fr) clamp(190px, calc(100% - 304px), 480px) minmax(max-content, 1fr); }
+#panel:has(.branch-conflicts:not([hidden])) #phead {
+    grid-template-columns: 90px minmax(0, 1fr) 90px;
 }
-#editor-header-workspace:has(.merge-comparison:not([hidden])) { grid-column: 2; justify-content: center; --merge-button-width: 28px; }
-/* Balance the close button so the branch pair and navigation share the header's center. */
-#editor-header-workspace:has(.merge-comparison:not([hidden]))::before { content: ""; flex: 0 0 var(--merge-button-width); }
-#editor-header-workspace:has(.merge-comparison:not([hidden])) .workspace-select { flex: 0 1 auto; max-width: 40%; }
-.merge-comparison .pbtn { width: var(--merge-button-width); }
-.merge-comparison:not([hidden]), .merge-tools:not([hidden]) { display: contents; }
+#editor-header-workspace:has(.merge-comparison:not([hidden])) { grid-column: 2; justify-content: center; --merge-button-width: 22px; }
+#editor-header-workspace:has(.merge-comparison:not([hidden])) .workspace-select { flex: 0 1 auto; max-width: 65%; }
+.merge-comparison .pbtn { width: var(--merge-button-width); height: 22px; color: var(--c-fg-muted); background: transparent; }
+.merge-comparison .pbtn:enabled:is(:hover,:focus-visible) { color: var(--c-fg); background: transparent; }
+.merge-comparison .pbtn:focus-visible, .merge-diff:focus-visible { outline: 1px solid currentColor; }
+.merge-pager > .pbtn svg { width: 15px; height: 15px; }
+.merge-pager > .pbtn:disabled { color: var(--c-fg-faint); opacity: .5; cursor: default; }
+.merge-diff { flex: none; display: inline-flex; gap: 4px; align-items: center; height: 22px; padding: 0 7px 0 1px; border: 0; background: transparent; color: var(--c-fg-muted); font: 500 11px var(--font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.merge-diff .added { color: var(--c-ok); }
+.merge-diff .removed { color: var(--c-danger); }
+.merge-diff:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.merge-tools, .merge-pager, .merge-position { display: inline-flex; align-items: center; flex: none; }
+.merge-tools { position: relative; gap: 3px; }
+.merge-diff:not([hidden]) + .merge-tools::before { content: ""; position: absolute; left: -6px; top: 50%; height: 11px; transform: translateY(-50%); border-left: 1px solid var(--c-line); }
+.app-dialog:has(.branch-diff-preview) { width: min(880px, calc(100vw - 32px)); }
+.branch-diff-preview { font: 12px var(--font-sans); color: var(--c-fg-muted); }
+.branch-diff-preview .git-diff { max-height: 60vh; }
+.merge-comparison:not([hidden]) { display: contents; }
 .merge-comparison .git-icon { display: flex; }
 .merge-comparison > .git-icon { color: var(--c-fg-muted); }
-.merge-comparison .language-select { flex: 0 1 auto; min-width: 0; max-width: 40%; }
+.merge-comparison .language-select { flex: 0 1 auto; min-width: 0; max-width: 65%; }
 .merge-comparison .language-select-input {
     field-sizing: content; width: auto; max-width: 100%; padding-inline: 4px 18px; background: transparent; border: none; text-overflow: ellipsis; font: 12px var(--font-sans); cursor: pointer;
 }
 .merge-comparison .language-select::after { right: 5px; }
 #editor-header-workspace:has(.merge-comparison:not([hidden])) .workspace-picker-input { field-sizing: content; width: auto; max-width: 100%; text-align: right; }
 .merge-comparison > .language-select .language-select-input { color: var(--c-accent); }
-.merge-count { flex: none; color: var(--c-danger); font: 600 12px var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.merge-count[data-resolved="true"] { color: var(--c-ok); }
-.merge-tools > button { flex: none; }
+.merge-count { color: var(--c-ok); font: 600 12px var(--font-sans); }
+.merge-position { position: relative; color: var(--c-fg-muted); font: 500 12px var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: text; }
+.merge-position .language-select { display: contents; }
+.merge-position .language-select::after { display: none; }
+.merge-position .language-select-input { field-sizing: fixed; box-sizing: border-box; width: calc(2 * var(--page-width) + .5em); padding: 0 calc(var(--page-width) + .5em) 0 0; text-align: right; font: inherit; font-variant-numeric: tabular-nums; color: var(--c-fg); cursor: text; height: 22px; }
+.merge-position > span { position: absolute; right: 0; pointer-events: none; }
+.merge-position .language-select-input[aria-disabled=true] { color: var(--c-fg-muted); cursor: default; }
+.merge-position:focus-within { box-shadow: inset 0 -1px var(--c-accent); }
+.merge-position .language-options { max-height: calc(10 * 28px); overscroll-behavior: contain; }
+.merge-position .language-options button { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 28px; font-variant-numeric: tabular-nums; }
+.merge-position .language-options button span { color: var(--c-fg-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: right; unicode-bidi: plaintext; }
+.merge-comparison .merge-filter.active { color: var(--c-accent); }
+.merge-filter svg { width: 17px; height: 17px; stroke-width: 1.8; }
+.merge-filter-menu { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(160px, 95vw); padding: 4px; color: var(--c-fg); background: var(--c-bg1); border: 1px solid var(--c-line); border-radius: 6px; box-shadow: 0 4px 14px var(--c-shadow); font: 12px var(--font-sans); }
+.merge-filter-menu label { display: flex; align-items: center; gap: 8px; padding: 0 8px; height: 30px; cursor: pointer; border-radius: 4px; }
+.merge-filter-menu label:hover { background: var(--c-bg2); }
+.merge-filter-menu label span { margin-inline-start: auto; color: var(--c-fg-muted); font-variant-numeric: tabular-nums; }
+.merge-file-diff { flex: 1; overflow: auto; }
+.merge-file-heading { padding: 6px 10px; color: var(--c-fg-muted); overflow-wrap: anywhere; border-bottom: 1px solid var(--c-line); }
+.merge-file-patch .git-diff { margin: 0; padding-block: 6px; background: var(--c-bg0); color: var(--c-fg); font: 12px/1.6 var(--doc-mono); white-space: pre; tab-size: 4; }
+.merge-file-patch .git-hint { padding-inline: 10px; color: var(--c-fg-muted); }
 .merge-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 4px; }
-:is(.merge-tools, .merge-choices) > button {
+.merge-choices > button {
     --merge-color: var(--c-fg-faint);
     box-sizing: border-box; min-height: 28px; border-radius: 5px; cursor: pointer;
     color: var(--c-fg); background: color-mix(in srgb,var(--merge-color) 11%,var(--c-bg0));
@@ -36,14 +66,14 @@ export const GIT_CSS = `
 .merge-choices button {
     display: inline-flex; align-items: center; max-width: 100%; height: 28px; padding: 0 9px; font: 500 12px/1.4 var(--font-sans);
 }
-:is(.merge-tools, .merge-choices) > button:enabled:hover {
+.merge-choices > button:enabled:hover {
     background: color-mix(in srgb,var(--merge-color) 22%,var(--c-bg0)); border-color: var(--merge-color);
 }
-:is(.merge-tools, .merge-choices) > button:enabled:active { box-shadow: inset 0 1px 3px var(--c-shadow); }
-.merge-tools > button:disabled { color: var(--c-fg-faint); background: var(--c-raised); border-color: var(--c-line); box-shadow: none; cursor: default; }
+.merge-choices > button:enabled:active { box-shadow: inset 0 1px 3px var(--c-shadow); }
 .branch-conflicts :is(button,select):focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
-.merge-message, .merge-unsupported { padding: 8px 12px; overflow-wrap: anywhere; border-bottom: 1px solid var(--c-line); }
-.merge-message.error, .merge-unsupported { color: var(--c-danger); }
+.merge-unsupported { padding: 8px 12px; overflow-wrap: anywhere; color: var(--c-danger); }
+.merge-count > .pbtn { color: inherit; font: inherit; font-size: 15px; }
+.merge-comparison .language-options button[data-value=""] { color: var(--c-danger); border-bottom: 1px solid var(--c-line); }
 .merge-editor { flex: 1; min-height: 0; overflow: hidden; background: var(--doc-bg); }
 .merge-editor .cm-editor { height: 100%; }
 .merge-editor .cm-scroller { overflow: auto; }
@@ -56,21 +86,26 @@ export const GIT_CSS = `
 .merge-choices .merge-branch::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-inline-end: 5px; border-radius: 50%; background: var(--merge-color); }
 .merge-choices time { color: var(--c-fg-muted); font-size: 9.5px; line-height: 11px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
 @container editor-panel (max-width: 600px) {
-    #editor-header-workspace:has(.merge-comparison:not([hidden])) { gap: 2px; --merge-button-width: 24px; }
-    .merge-comparison .language-select-input { padding-inline: 2px; }
+    #editor-header-workspace:has(.merge-comparison:not([hidden])) { gap: 2px; --merge-button-width: 20px; }
+    .merge-comparison > .language-select .language-select-input { padding-inline: 2px; }
     .merge-comparison .language-select::after { display: none; }
 }
 @container editor-panel (max-width: 510px) {
-    #phead { --merge-side: 58px; }
-    #phead:has(.merge-comparison:not([hidden])) :is(#editor-open-workspace, #editor-llm) { display: none; }
+    #phead:has(.merge-comparison:not([hidden])) { grid-template-columns: 36px minmax(0, 1fr) auto; }
+    #phead:has(.merge-comparison:not([hidden])) #editor-llm { display: none; }
 }
 @container editor-panel (max-width: 410px) {
-    #phead:has(.merge-comparison:not([hidden])) { --merge-side: 28px; gap: 1px; padding-inline: 2px; }
-    #editor-header-workspace:has(.merge-comparison:not([hidden])) { gap: 1px; }
-    #editor-header-workspace:has(.merge-comparison:not([hidden])) .workspace-select { min-width: 32px; }
+    #panel #phead:has(.merge-comparison:not([hidden])) { grid-template-columns: 26px minmax(0, 1fr) auto; gap: 1px; padding-inline: 2px; }
+    #editor-header-workspace:has(.merge-comparison:not([hidden])) { gap: 1px; --merge-button-width: 17px; }
+    .merge-tools { gap: 1px; }
+    .merge-diff { flex-direction: column; justify-content: center; line-height: 10px; }
+    .merge-comparison > .language-select .language-select-input { padding-inline: 0; }
+    #editor-header-workspace:has(.merge-comparison:not([hidden])) .workspace-select { max-width: 40%; }
     #editor-header-workspace:has(.merge-comparison:not([hidden])) .workspace-picker-input { padding-inline: 0; }
     .merge-comparison > .git-icon svg { width: 12px; }
-    #phead:has(.merge-comparison:not([hidden])) #editor-header-context { display: none; }
+    .merge-diff { gap: 2px; font-size: 10px; padding-inline-end: 5px; }
+    .merge-diff:not([hidden]) + .merge-tools::before { left: -3px; }
+    .merge-position, .merge-count { font-size: 11px; }
 }
 @container editor-panel (max-width: 395px) {
     .merge-choices { gap: 4px; }
@@ -163,7 +198,7 @@ body.edit:has(#preview-panes:not(.split) .preview-pane.active .git-page) #panel 
 .git-file > .git-button:has(> .git-icon:only-child) { min-width: 32px; padding-inline: 0; }
 .git-file > .git-button svg { width: 15px; height: 15px; }
 .git-patch { grid-column: 1/-1; min-width: 0; padding: 0 8px 8px; }
-.git-page .git-diff { max-height: 320px; overflow: auto; padding: 8px 0; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-bg0); color: var(--c-fg); font: 12px/1.6 var(--doc-mono); white-space: pre; tab-size: 4; }
+:is(.git-page, .branch-diff-preview) .git-diff { max-height: 320px; overflow: auto; padding: 8px 0; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-bg0); color: var(--c-fg); font: 12px/1.6 var(--doc-mono); white-space: pre; tab-size: 4; }
 .git-line { display: block; width: max-content; min-width: 100%; box-sizing: border-box; padding: 0 8px; }
 .git-line.meta { color: var(--c-fg-muted); }
 .git-line.hunk { background: color-mix(in srgb,var(--c-info) 10%,var(--c-bg0)); color: var(--c-info); }

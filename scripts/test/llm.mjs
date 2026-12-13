@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { toggleSplitView } from "./editor-layout.mjs";
 
 const catalog = {
     data: [
@@ -217,10 +218,10 @@ export async function testLlmChat(page, url, browserFiles) {
     await page.goto(url);
     const openSaved = async () => {
         await page.locator("#editor-open-workspace").click();
-        await page.getByRole("tab", { name: "Saved", exact: true }).click();
+        await page.getByLabel("Open from", { exact: true }).selectOption({ index: 0 });
         await page
             .getByRole("dialog")
-            .getByRole("button", { name: "Open workspace", exact: true })
+            .getByRole("button", { name: "Open project", exact: true })
             .click();
     };
     if (browserFiles) {
@@ -300,14 +301,14 @@ export async function testLlmChat(page, url, browserFiles) {
     await appendix.locator('.cm-inline-fold[aria-expanded="false"]').click();
     await page.evaluate(() => window.__docsNavigate("/_llm"));
     await page.locator("#llm-providers input").first().waitFor();
-    await page.locator("#split-preview").click();
+    await toggleSplitView(page);
     await page.waitForSelector("#preview-panes.split");
     assert.equal(await outsideLaunchers.count(), 0);
     await setLlmFeatures(false);
     assert.equal(await page.locator("#llm-providers").count(), 0);
     assert.equal(await page.locator(".preview-pane > .preview-content:visible").count(), 2);
     await setLlmFeatures(true);
-    await page.locator("#split-preview").click();
+    await toggleSplitView(page);
     await page.waitForSelector("#preview-panes:not(.split)");
     await launch.click();
     assert.equal(await panel.locator("[data-model]").inputValue(), "openai:chat-latest");

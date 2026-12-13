@@ -1,7 +1,11 @@
+import { createTwoFilesPatch } from "diff";
 import git from "isomorphic-git";
 import { fs } from "./browser-host.js";
 import { changedFiles, type FileSnapshot, memoryFiles, replaceMemory } from "./browser-storage.js";
 import {
+    appendBranchPatch,
+    type BranchChange,
+    type BranchComparison,
     type BranchConflicts,
     checkBranchPair,
     checkResolutions,
@@ -14,6 +18,54 @@ const objectPath = /^(?:[a-f0-9]{2}\/[a-f0-9]{38}|pack\/pack-[a-f0-9]{40}\.(?:pa
 // A saved browser branch has its own object store. Never copy its index, configuration or drafts.
 export const branchObjects = (root: string) =>
     new Map([...memoryFiles(`${root}/.git/objects`)].filter(([path]) => objectPath.test(path)));
+
+const compareBranches = async (dir: string, target: string, incoming: string) => {
+    const repo = { fs, dir };
+    const tree = async (revision: string) => {
+        const files = new Map<string, { oid: string; mode: string }>();
+        const visit = async (oid: string, prefix: string) => {
+            for (const entry of (await git.readTree({ ...repo, oid })).tree) {
+                if (entry.type === "tree") await visit(entry.oid, `${prefix}${entry.path}/`);
+                else if (entry.type === "blob") files.set(prefix + entry.path, entry);
+            }
+        };
+        await visit(revision, "");
+        return files;
+    };
+    const [before, after] = await Promise.all([tree(target), tree(incoming)]);
+    const diff: BranchComparison = { additions: 0, deletions: 0, files: 0, changes: [], patch: "" };
+    const text = async (oid?: string) => {
+        if (!oid) return "";
+        const { blob } = await git.readBlob({ ...repo, oid });
+        if (blob.includes(0)) return { binary: true };
+        if (blob.length > 1024 * 1024) return { binary: false };
+        return new TextDecoder().decode(blob);
+    };
+    for (const path of new Set([...before.keys(), ...after.keys()])) {
+        const a = before.get(path);
+        const b = after.get(path);
+        if (a?.oid === b?.oid && a?.mode === b?.mode) continue;
+        const change: BranchChange = { path, kind: !a ? "new" : !b ? "deleted" : "updated" };
+        diff.changes.push(change);
+        diff.files++;
+        const [left, right] = await Promise.all([text(a?.oid), text(b?.oid)]);
+        if (typeof left !== "string" || typeof right !== "string") {
+            change.binary =
+                (typeof left !== "string" && left.binary) ||
+                (typeof right !== "string" && right.binary);
+            diff.limited = true;
+            continue;
+        }
+        const patch = createTwoFilesPatch(path, path, left, right, "target", "incoming");
+        const hunk = patch.indexOf("\n@@ ");
+        for (const line of hunk < 0 ? [] : patch.slice(hunk).split("\n")) {
+            if (line.startsWith("+")) diff.additions++;
+            if (line.startsWith("-")) diff.deletions++;
+        }
+        appendBranchPatch(diff, change, patch);
+    }
+    return diff;
+};
 
 export const browserBranchConflicts = async (
     root: string,
@@ -41,7 +93,7 @@ export const browserBranchConflicts = async (
         await git.writeRef({ fs, dir, ref: "refs/heads/current", value: state.head });
         await git.writeRef({ fs, dir, ref: "refs/heads/incoming", value: incoming });
         try {
-            await git.merge({
+            const result = await git.merge({
                 fs,
                 dir,
                 theirs: "incoming",
@@ -49,6 +101,12 @@ export const browserBranchConflicts = async (
                 abortOnConflict: false,
                 author: { name: "Preview", email: "preview@example.invalid" },
             });
+            if (result.alreadyMerged) preview.alreadyMerged = true;
+            else if (input.action === "resolveConflicts") {
+                // Clean merges can return just an object ID, leaving the scratch tree empty.
+                if (!result.oid) throw new Error("Unable to inspect this merge.");
+                await git.checkout({ fs, dir, ref: result.oid, force: true });
+            }
         } catch (error) {
             if (!(error instanceof git.Errors.MergeConflictError)) throw error;
             let remaining = 4 * 1024 * 1024;
@@ -69,6 +127,7 @@ export const browserBranchConflicts = async (
             }
         }
         if (input.action === "checkConflicts") {
+            if (input.compare) preview.diff = await compareBranches(dir, state.head, incoming);
             if (preview.files.length) {
                 const date = async (oid: string) => {
                     const { committer } = (await git.readCommit({ fs, dir, oid })).commit;

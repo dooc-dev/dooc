@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { toggleSplitView } from "./editor-layout.mjs";
 import { primaryArticle } from "./reading-surface.mjs";
 
 const tick = (page) =>
@@ -206,7 +207,7 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
     assert.equal(await selected(), "Handbook", "Source editing keeps its own keys");
     await page.keyboard.press("Control+z");
 
-    await page.locator("#split-preview").click();
+    await toggleSplitView(page);
     await page.waitForFunction(() => document.querySelectorAll(".preview-pane").length === 2);
     await article.locator("p").first().click();
     await move("ArrowRight", "Alpha");
@@ -219,7 +220,7 @@ export const testPageJump = async (page, url, editor = false, live = true) => {
     await pane.focus();
     await move("ArrowRight", "Alpha");
     await move("ArrowLeft", "Home");
-    await page.locator("#split-preview").click();
+    await toggleSplitView(page);
 
     await page.locator("#gear > button").click();
     await page.locator("#language-setting .language-select-input").click();

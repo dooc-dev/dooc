@@ -161,12 +161,12 @@ export async function testEditorButtons(page, urls) {
 
     await page.goto(`${host}/web`);
     await frame.locator("#editor-open-workspace").click();
-    await frame.getByRole("tab", { name: "New workspace", exact: true }).click();
-    await frame.getByLabel("Save in", { exact: true }).selectOption("browser");
+    await frame.getByRole("tab", { name: "New", exact: true }).click();
+    await frame.getByRole("radio", { name: "Browser storage" }).check();
     await first.waitFor();
     await frame
         .getByRole("dialog")
-        .getByRole("button", { name: "Create workspace", exact: true })
+        .getByRole("button", { name: "Create project", exact: true })
         .click();
     await frame.locator("#cm .cm-content").waitFor();
     await page.setViewportSize({ width: 390, height: 844 });

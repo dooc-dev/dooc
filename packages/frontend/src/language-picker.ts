@@ -1,3 +1,5 @@
+import { gitIcon } from "./git-controls.js";
+
 const fitWorkspaceLabel = (input: HTMLInputElement, label: string): void => {
     input.title = label;
     input.value = label;
@@ -16,12 +18,83 @@ const fitWorkspaceLabel = (input: HTMLInputElement, label: string): void => {
     }
 };
 
+/** Keep branch commands outside the scrolling list and its option navigation. */
+const mountBranchActions = (
+    popup: HTMLElement,
+    select: HTMLSelectElement,
+    input: HTMLInputElement,
+    t: (key: string) => string,
+    choose: (item: HTMLButtonElement, merge: boolean) => void,
+) => {
+    const footer = document.createElement("div");
+    footer.className = "workspace-branch-actions";
+    const action = (name: string) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `workspace-${name.toLowerCase()}`;
+        button.onclick = () => choose(button, false);
+        footer.append(button);
+        return button;
+    };
+    const create = action("Create");
+    const merge = action("Merge");
+    const remove = action("Delete");
+    const settings = action("Settings");
+    settings.append(gitIcon("Branch settings"));
+    settings.onclick = () => {
+        popup.hidePopover();
+        select.dispatchEvent(new Event("docs:branch-settings"));
+    };
+    merge.setAttribute("aria-keyshortcuts", "Control+Enter");
+    footer.onpointerdown = (event) => event.preventDefault();
+    footer.onkeydown = (event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        popup.hidePopover();
+        input.focus();
+    };
+    popup.append(footer);
+    const bind = (button: HTMLButtonElement, option: HTMLOptionElement | null) => {
+        button.disabled = select.disabled || !option || option.disabled;
+        button.title = option?.title ?? "";
+        if (option) button.dataset.value = option.value;
+        else delete button.dataset.value;
+    };
+    return {
+        render() {
+            const add = select.querySelector<HTMLOptionElement>("option[data-create]");
+            const del = select.querySelector<HTMLOptionElement>("option[data-delete]");
+            settings.hidden = !select.dataset.branchSettings;
+            settings.disabled = select.disabled;
+            settings.title = t("Branch settings");
+            settings.setAttribute("aria-label", settings.title);
+            footer.hidden =
+                settings.hidden &&
+                !add &&
+                !del &&
+                !select.querySelector("option[data-merge-target]");
+            create.textContent = t("Create");
+            merge.textContent = t("Merge");
+            remove.textContent = t("Delete");
+            bind(create, add);
+            bind(remove, del);
+        },
+        highlight(item?: HTMLButtonElement) {
+            merge.disabled = !item?.dataset.mergeTarget || item.disabled;
+            merge.title = item?.dataset.mergeTarget ?? "";
+            merge.onclick = () => item && choose(item, true);
+        },
+    };
+};
+
 /** Keep the native select as the value and change-event source. */
 export const mountSelectPickers = (
     t: (key: string) => string,
     selects: Iterable<HTMLSelectElement> = document.querySelectorAll("#fm-lang, #ui-language"),
     settings: {
         minWidth?: number;
+        numbered?: boolean;
         renderOption?: (item: HTMLButtonElement, option: HTMLOptionElement) => void;
         onAction?: () => void;
     } = {},
@@ -31,9 +104,9 @@ export const mountSelectPickers = (
         const translations = select.id === "fm-lang";
         const workspace = select.hasAttribute("data-workspace-pane");
         const versions = select.id === "document-version-select";
-        const trigger = select
-            .closest(".fm-language")
-            ?.querySelector<HTMLButtonElement>("[data-language-open]");
+        const trigger = translations
+            ? document.querySelector<HTMLButtonElement>("#sidebar-language")
+            : null;
         const wrapper = document.createElement("div");
         wrapper.className = `language-select${workspace ? " workspace-select" : ""}${versions ? " version-select" : ""}`;
         const popup = document.createElement("div");
@@ -42,6 +115,7 @@ export const mountSelectPickers = (
         popup.popover = "manual";
         const input = document.createElement("input");
         input.type = "text";
+        if (settings.numbered) input.inputMode = "numeric";
         input.className = `language-select-input${workspace ? " workspace-picker-input" : ""}`;
         if (workspace) input.id = `${select.id}-input`;
         input.autocomplete = "off";
@@ -55,10 +129,7 @@ export const mountSelectPickers = (
         list.id = `${select.id}-options`;
         list.tabIndex = -1;
         list.setAttribute("role", "listbox");
-        if (translations) {
-            list.setAttribute("aria-multiselectable", "true");
-        }
-        if (translations || settings.onAction) {
+        if (settings.onAction) {
             input.setAttribute("aria-keyshortcuts", "Control+Enter");
         }
         input.setAttribute("aria-controls", list.id);
@@ -67,7 +138,11 @@ export const mountSelectPickers = (
         empty.setAttribute("role", "status");
         popup.append(list, empty);
         select.before(wrapper);
-        wrapper.append(select, input, popup);
+        if (translations) {
+            wrapper.style.display = "contents";
+            wrapper.append(select, popup);
+            popup.prepend(input);
+        } else wrapper.append(select, input, popup);
         const status = versions ? document.createElement("span") : undefined;
         if (status) {
             status.className = "version-status";
@@ -79,11 +154,15 @@ export const mountSelectPickers = (
         let query = "";
         const isOpen = (): boolean => popup.matches(":popover-open");
         const selectedText = (): string =>
-            (versions || translations
-                ? select.selectedOptions[0]?.value
-                : select.selectedOptions[0]?.text) ?? "";
+            settings.numbered && select.disabled
+                ? "0"
+                : translations
+                  ? ""
+                  : ((versions
+                        ? select.selectedOptions[0]?.value
+                        : select.selectedOptions[0]?.text) ?? "");
         const position = (): void => {
-            const rect = input.getBoundingClientRect();
+            const rect = (trigger ?? input).getBoundingClientRect();
             const minWidth =
                 settings.minWidth ?? (translations ? 240 : workspace ? 280 : versions ? 180 : 0);
             const width = minWidth
@@ -99,13 +178,17 @@ export const mountSelectPickers = (
                 bottom: above ? `${innerHeight - rect.top + 4}px` : "auto",
             });
         };
+        const actions = workspace
+            ? mountBranchActions(popup, select, input, t, (item, merge) => choose(item, merge))
+            : undefined;
         const highlight = (index: number): void => {
-            const options = [...list.querySelectorAll<HTMLButtonElement>("button")];
+            const options = [...list.querySelectorAll<HTMLButtonElement>('[role="option"]')];
             active = options.length ? (index + options.length) % options.length : 0;
             options.forEach((option, i) => {
                 option.dataset.active = String(i === active);
             });
             const option = options[active];
+            actions?.highlight(option);
             if (option) {
                 input.setAttribute("aria-activedescendant", option.id);
                 if (isOpen()) option.scrollIntoView({ block: "nearest" });
@@ -123,7 +206,9 @@ export const mountSelectPickers = (
             let count = 0;
             for (const [i, option] of [...select.options].entries()) {
                 if (
+                    (workspace && (option.dataset.create || option.dataset.delete)) ||
                     (!workspace && option.disabled) ||
+                    (settings.numbered && !option.value.startsWith(query.trim())) ||
                     !words.every((word) =>
                         option.text.normalize("NFKC").toLowerCase().includes(word),
                     )
@@ -146,7 +231,12 @@ export const mountSelectPickers = (
                 }
                 if (workspace) {
                     item.dataset.change = option.dataset.change ?? "";
-                    if (option.dataset.create) item.dataset.create = option.dataset.create;
+                    if (option.dataset.fetch) {
+                        item.className = "workspace-fetch";
+                        item.append(gitIcon("Refresh"));
+                    }
+                    if (option.dataset.mergeTarget)
+                        item.dataset.mergeTarget = option.dataset.mergeTarget;
                     item.setAttribute("aria-disabled", String(select.disabled || option.disabled));
                     if (option.disabled) {
                         const reason = option.dataset.unavailable || option.title || option.text;
@@ -166,9 +256,15 @@ export const mountSelectPickers = (
                 item.setAttribute("role", "option");
                 item.setAttribute(
                     "aria-selected",
-                    translations ? (option.dataset.added ?? "false") : String(option.selected),
+                    translations && select.dataset.readOnly !== "true"
+                        ? (option.dataset.added ?? "false")
+                        : String(option.selected),
                 );
                 if (translations) {
+                    item.textContent = option.dataset.name ?? option.text;
+                    item.setAttribute("aria-current", String(option.selected));
+                }
+                if (translations && select.dataset.readOnly !== "true") {
                     const marker = document.createElement("span");
                     marker.className = "language-toggle";
                     marker.textContent = option.dataset.added === "true" ? "✓" : "+";
@@ -179,28 +275,66 @@ export const mountSelectPickers = (
                               ? "Remove translation"
                               : "Add translation",
                     );
-                    item.textContent = option.text;
                     item.prepend(marker);
-                    item.setAttribute("aria-current", String(option.selected));
                 }
                 settings.renderOption?.(item, option);
-                if (option.selected) selected = count;
+                if (option.selected && !(settings.numbered && query)) selected = count;
                 if (option.value === highlighted) preserved = count;
-                fragment.append(item);
+                const pullLabel = workspace && !option.disabled && option.dataset.pull;
+                const row =
+                    pullLabel || option.dataset.defaultBranch
+                        ? document.createElement("div")
+                        : undefined;
+                if (row) {
+                    row.className = "workspace-branch-row";
+                    row.append(item);
+                }
+                if (row && pullLabel) {
+                    const pull = document.createElement("button");
+                    pull.type = "button";
+                    pull.className = "workspace-pull";
+                    pull.title = pullLabel;
+                    pull.setAttribute("aria-label", pull.title);
+                    pull.disabled = select.disabled;
+                    pull.append(gitIcon("Pull (fast-forward)"));
+                    pull.onclick = (event) => {
+                        event.stopPropagation();
+                        popup.hidePopover();
+                        select.dispatchEvent(
+                            new CustomEvent("docs:pull-branch", { detail: option.value }),
+                        );
+                    };
+                    row.append(pull);
+                }
+                if (row && option.dataset.defaultBranch) {
+                    const caption = document.createElement("span");
+                    caption.className = "branch-default";
+                    caption.id = `${item.id}-default`;
+                    caption.textContent = "(default)";
+                    item.setAttribute("aria-describedby", caption.id);
+                    caption.onclick = () => item.click();
+                    row.append(caption);
+                }
+                fragment.append(row ?? item);
                 count++;
             }
             list.replaceChildren(fragment);
+            actions?.render();
             empty.hidden = count > 0;
             empty.textContent = t("No results");
             highlight(preserved ?? selected);
         };
         const sync = (): void => {
-            input.title = select.selectedOptions[0]?.text ?? "";
+            input.title = settings.numbered
+                ? select.title
+                : (select.selectedOptions[0]?.text ?? "");
+            if (settings.numbered) input.setAttribute("aria-description", input.title);
             if (status) {
                 status.textContent = select.selectedOptions[0]?.dataset.status ?? "";
                 status.hidden = !!query;
                 input.setAttribute("aria-description", status.textContent);
             }
+            if (settings.numbered) input.disabled = select.disabled;
             input.readOnly = workspace || select.disabled;
             if (workspace) {
                 wrapper.dataset.workspacePane = input.dataset.workspacePane =
@@ -217,11 +351,20 @@ export const mountSelectPickers = (
                 ? ""
                 : (select.dataset.placeholder ?? t("Search languages"));
             input.setAttribute("aria-label", select.getAttribute("aria-label") ?? t("Language"));
-            if (translations)
-                input.setAttribute(
-                    "aria-description",
-                    t("Enter to edit; Ctrl+Enter to add or remove translation"),
-                );
+            if (translations) {
+                const readOnly = select.dataset.readOnly === "true";
+                list.setAttribute("aria-multiselectable", String(!readOnly));
+                if (readOnly) {
+                    input.removeAttribute("aria-keyshortcuts");
+                    input.removeAttribute("aria-description");
+                } else {
+                    input.setAttribute("aria-keyshortcuts", "Control+Enter");
+                    input.setAttribute(
+                        "aria-description",
+                        t("Enter to edit; Ctrl+Enter to add or remove translation"),
+                    );
+                }
+            }
             if (settings.onAction)
                 input.setAttribute(
                     "aria-description",
@@ -238,6 +381,12 @@ export const mountSelectPickers = (
             input.setAttribute("aria-expanded", String(open));
             trigger?.setAttribute("aria-expanded", String(open));
             if (open) {
+                if (translations)
+                    popup.dataset.theme =
+                        document.querySelector<HTMLElement>(".preview-pane.active")?.dataset
+                            .theme ??
+                        document.documentElement.dataset.theme ??
+                        "auto";
                 render();
                 position();
             } else {
@@ -248,22 +397,34 @@ export const mountSelectPickers = (
                 input.removeAttribute("aria-activedescendant");
             }
         });
-        const choose = (item: HTMLButtonElement | null): void => {
+        const choose = (item: HTMLButtonElement | null, merge = false): void => {
             if (!item || select.disabled) return;
             if (
                 workspace &&
                 ![...select.options].some(
-                    (option) => option.value === item.dataset.value && !option.disabled,
+                    (option) =>
+                        option.value === item.dataset.value &&
+                        !option.disabled &&
+                        (!merge || option.dataset.mergeTarget),
                 )
             )
                 return;
             select.value = item.dataset.value ?? "";
-            if (!translations) popup.hidePopover();
-            select.dispatchEvent(new Event("change", { bubbles: true }));
+            popup.hidePopover();
+            trigger?.focus({ preventScroll: true });
+            select.dispatchEvent(
+                new Event(merge ? "docs:merge-branch" : "change", { bubbles: true }),
+            );
             sync();
         };
         const toggle = (item: HTMLButtonElement | null): void => {
-            if (!item || select.disabled || item.dataset.value === select.dataset.source) return;
+            if (
+                !item ||
+                select.disabled ||
+                select.dataset.readOnly === "true" ||
+                item.dataset.value === select.dataset.source
+            )
+                return;
             select.dispatchEvent(
                 new CustomEvent("docs:toggle-language", { detail: item.dataset.value }),
             );
@@ -277,14 +438,19 @@ export const mountSelectPickers = (
             if (isOpen() || select.disabled) return;
             select.dispatchEvent(new Event("docs:picker-open"));
             popup.showPopover();
+            if (trigger) input.focus({ preventScroll: true });
             if (!workspace) input.select();
         };
-        if (!workspace) input.addEventListener("focus", open);
+        if (!workspace && !trigger) input.addEventListener("focus", open);
         trigger?.addEventListener("click", () => {
-            input.focus();
-            open();
+            if (isOpen()) popup.hidePopover();
+            else open();
         });
         input.addEventListener("click", () => {
+            if (settings.numbered) {
+                input.focus();
+                input.select();
+            }
             if (workspace && isOpen()) popup.hidePopover();
             else open();
         });
@@ -307,6 +473,7 @@ export const mountSelectPickers = (
                 event.preventDefault();
                 const item = list.querySelector<HTMLButtonElement>('[data-active="true"]');
                 if (translations && event.ctrlKey) toggle(item);
+                else if (workspace && event.ctrlKey) choose(item, true);
                 else if (settings.onAction && event.ctrlKey) act(item);
                 else choose(item);
             } else if (workspace && (event.key === "Enter" || event.key === " ")) {
@@ -316,7 +483,8 @@ export const mountSelectPickers = (
                 event.preventDefault();
                 event.stopPropagation();
                 popup.hidePopover();
-                if (!workspace) input.select();
+                if (trigger) trigger.focus({ preventScroll: true });
+                else if (!workspace) input.select();
             }
         });
         list.addEventListener("pointerdown", (event) => event.preventDefault());
@@ -333,12 +501,21 @@ export const mountSelectPickers = (
         wrapper.addEventListener("focusout", (event) => {
             if (
                 isOpen() &&
-                !(event.relatedTarget instanceof Node && wrapper.contains(event.relatedTarget))
+                !(
+                    event.relatedTarget instanceof Node &&
+                    (wrapper.contains(event.relatedTarget) ||
+                        trigger?.contains(event.relatedTarget))
+                )
             )
                 popup.hidePopover();
         });
         const outside = (event: PointerEvent): void => {
-            if (isOpen() && event.target instanceof Node && !wrapper.contains(event.target))
+            if (
+                isOpen() &&
+                event.target instanceof Node &&
+                !wrapper.contains(event.target) &&
+                !trigger?.contains(event.target)
+            )
                 popup.hidePopover();
         };
         document.addEventListener("pointerdown", outside);
@@ -346,7 +523,7 @@ export const mountSelectPickers = (
             if (workspace) fitWorkspaceLabel(input, selectedText());
             if (isOpen()) position();
         });
-        resize.observe(input);
+        resize.observe(trigger ?? input);
         const reposition = () => {
             if (isOpen()) position();
         };

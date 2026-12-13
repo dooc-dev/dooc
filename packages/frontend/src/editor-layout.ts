@@ -9,9 +9,7 @@ export const mountEditorLayout = (select: HTMLSelectElement, closeSettings: () =
     const more = document.getElementById("compact-editor-tools") as HTMLElement;
     const buttons = toolbar.querySelectorAll<HTMLElement>("[data-editor-view]");
     const original = [...header.children];
-    const secondary = original.filter((el) =>
-        el.matches("#validate, #editor-llm, #split-preview, #editor-open-workspace"),
-    );
+    const secondary = original.filter((el) => el.matches("#editor-llm"));
     let preference: EditorPage = "split";
     const placeToolbar = (): void => {
         const read = body.dataset.editorPage === "read";
@@ -141,6 +139,10 @@ export const mountEditorSettings = (gear: HTMLElement): void => {
     mountEditorLayout(gear.querySelector("#editor-layout") as HTMLSelectElement, () =>
         setGearOpen(false),
     );
+    gear.querySelector("#split-preview")?.addEventListener("click", () => {
+        setGearOpen(false);
+        gearButton?.focus();
+    });
     gearButton?.addEventListener("click", () => {
         setGearOpen(!gear.classList.contains("open"));
     });

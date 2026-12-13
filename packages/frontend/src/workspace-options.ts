@@ -1,13 +1,32 @@
 import { manifestDirectory } from "../../engine/src/core/files.js";
 import { pageWorkspace } from "../../workspace/src/client.js";
 import { workspaceConnections } from "../../workspace/src/connection.js";
-import type { GitState } from "../../workspace/src/git-types.js";
+import type { GitBranchTip, GitState } from "../../workspace/src/git-types.js";
 import { groupChanges } from "./git-changes.js";
 
-export interface BranchPairOptions {
-    target: string;
-    branches: string[];
-}
+const connectedBranches = (workspace: string) => {
+    const connections = workspaceConnections();
+    const family = connections.find((item) => item.id === workspace)?.family;
+    return new Set(
+        connections.flatMap((item) =>
+            !item.readOnly &&
+            (item.id === workspace || (family !== undefined && item.family === family))
+                ? [...(item.branches ?? []), ...(item.branch ? [item.branch] : [])]
+                : [],
+        ),
+    );
+};
+
+export const incomingBranches = (workspace: string, state: GitState) => {
+    const branches = new Set([...state.branches, ...connectedBranches(workspace)]);
+    branches.delete(state.branch);
+    return [...branches];
+};
+
+export const unusedBranches = (workspace: string, tips: GitBranchTip[]) => {
+    const opened = connectedBranches(workspace);
+    return tips.filter(({ branch }) => !opened.has(branch));
+};
 
 export interface WorkspaceOption {
     id: string;
@@ -17,7 +36,12 @@ export interface WorkspaceOption {
     change?: "added" | "modified" | "deleted";
     missingManifest?: string;
     create?: boolean;
-    compare?: BranchPairOptions;
+    mergeTarget?: string;
+    isDefault?: boolean;
+    pull?: string;
+    sync?: { project: string; branch: string; defaultBranch: string; pull: boolean };
+    incoming?: string[];
+    manage?: "fetch" | "delete";
     conflicts?: string[];
 }
 
@@ -99,22 +123,51 @@ export const readWorkspaceOptions = async (
         }
     }
     const active = states.get(workspace);
-    if (active?.head && active.branch && active.localCapabilities?.includes("checkConflicts")) {
-        const incoming = new Set([
-            ...active.branches,
-            ...related.flatMap((item) => [
-                ...(item.branches ?? []),
-                ...(item.branch ? [item.branch] : []),
-            ]),
-        ]);
-        incoming.delete(active.branch);
-        if (incoming.size)
-            options.push({
-                id: JSON.stringify(["compare", workspace]),
-                label: "Check branch conflicts",
-                compare: { target: active.branch, branches: [...incoming] },
-            });
+    const sync = active?.branchSync;
+    const currentOption = options.find((item) => item.id === workspace);
+    if (active?.branch && sync && currentOption) {
+        currentOption.sync = {
+            ...sync,
+            project: sync.project ?? family ?? workspace,
+            branch: active.branch,
+        };
+        for (const option of options) {
+            const state = states.get(option.workspace ?? option.id);
+            const branch = option.branch ?? (sources.has(option.id) ? state?.branch : undefined);
+            if (branch && branch === sync.defaultBranch) option.isDefault = true;
+            if (option.missingManifest || connections.find((c) => c.id === option.id)?.readOnly)
+                continue;
+            if (branch && state?.branchSync?.pull && state.head) option.pull = branch;
+        }
     }
+    if (active?.head && active.branch && active.localCapabilities?.includes("checkConflicts")) {
+        const incoming = incomingBranches(workspace, active);
+        for (const option of options) {
+            if (option.id === workspace) option.incoming = incoming;
+            const target =
+                option.branch ??
+                (sources.has(option.id) ? states.get(option.id)?.branch : undefined);
+            if (
+                target &&
+                incoming.length &&
+                !option.missingManifest &&
+                !connections.find((item) => item.id === option.id)?.readOnly
+            )
+                option.mergeTarget = target;
+        }
+    }
+    if (active?.branchActions?.fetch)
+        options.push({
+            id: JSON.stringify(["fetch", workspace]),
+            label: "Fetch from origin",
+            manage: "fetch",
+        });
+    if (active?.branchActions && unusedBranches(workspace, active.branchActions.removable).length)
+        options.push({
+            id: JSON.stringify(["delete", workspace]),
+            label: "Delete local branch",
+            manage: "delete",
+        });
     const current = active?.branchWorkspaces;
     if (current)
         options.push({

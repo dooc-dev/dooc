@@ -20,7 +20,7 @@ vi.mock("node:child_process", () => ({
             if (command === "git") {
                 if (args[0] === "remote") result = "git@github.com:team/project.git\n";
                 if (args[0] === "rev-parse") result = `${"a".repeat(40)}\n`;
-                if (args[0] === "symbolic-ref") result = "topic\n";
+                if (args[0] === "branch" && args[1] === "--show-current") result = "topic\n";
                 if (args[0] === "ls-remote")
                     result = `${(mock.pushed ? "a" : "b").repeat(40)}\trefs/heads/topic\n`;
             } else if (args[0] === "repo")

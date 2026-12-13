@@ -76,7 +76,8 @@ export const memoryFiles = (root: string): FileSnapshot => {
         for (const name of fs.readdirSync(directory) as string[]) {
             const path = `${directory}/${name}`;
             const stat = fs.lstatSync(path);
-            if (stat.isSymbolicLink()) throw new Error("Symbolic links require the Node server");
+            if (stat.isSymbolicLink())
+                throw new Error("Symbolic links require the workspace server");
             if (stat.isDirectory()) visit(path, `${prefix}${name}/`);
             else
                 result.set(`${prefix}${name}`, new Uint8Array(fs.readFileSync(path) as Uint8Array));

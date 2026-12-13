@@ -18,6 +18,7 @@ import { collectRefs, parseDoc } from "./dialect.js";
 import { rebaseFileLinks } from "./files.js";
 import { formatFiles } from "./format-files.js";
 import { createHash, existsSync, readdirSync, readFileSync, resolve, statSync } from "./host.js";
+import { withIgnoredFilesCache } from "./ignored-files.js";
 import { contentLanguageCode, isContentLanguage } from "./language-codes.js";
 import { siteContentLanguages, translationFile } from "./locales.js";
 import { manifestFile, readManifest } from "./manifest.js";
@@ -58,7 +59,10 @@ const finish = (report: CheckReport, options: CheckOptions): CheckReport => {
 };
 
 /** Read-only, offline consistency audit. Content errors are returned, never written or repaired. */
-export const checkSite = (root: string, options: CheckOptions = {}): CheckReport => {
+export const checkSite = (root: string, options: CheckOptions = {}): CheckReport =>
+    withIgnoredFilesCache(() => checkSources(root, options));
+
+const checkSources = (root: string, options: CheckOptions): CheckReport => {
     const report: CheckReport = {
         schemaVersion: 1,
         root: resolve(root),

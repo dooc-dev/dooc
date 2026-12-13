@@ -298,7 +298,7 @@ const initialize = async (input: Record<string, unknown>) => {
         }
         if (fs.existsSync(`${repository}/.git`) && !fs.statSync(`${repository}/.git`).isDirectory())
             throw new Error(
-                "Linked Git worktrees require the Node server. Open a repository with its own .git directory.",
+                "Linked Git worktrees require the workspace server. Open a repository with its own .git directory.",
             );
         if (input.prepare) {
             const paths = input.create ? [manifest] : documentPaths();

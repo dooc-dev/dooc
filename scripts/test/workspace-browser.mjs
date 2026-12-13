@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { toggleSplitView } from "./editor-layout.mjs";
 
 export async function testBrowserMcp(page, url) {
     const calls = [];
@@ -8,8 +9,8 @@ export async function testBrowserMcp(page, url) {
     });
     await page.goto(url);
     await page.locator("#editor-open-workspace").click();
-    await page.getByRole("tab", { name: "New workspace", exact: true }).click();
-    await page.getByLabel("Save in", { exact: true }).selectOption("browser");
+    await page.getByRole("tab", { name: "New", exact: true }).click();
+    await page.getByRole("radio", { name: "Browser storage" }).check();
     const names = () =>
         page.evaluate(async () =>
             (await (document.modelContext ?? navigator.modelContext).getTools()).map(
@@ -19,9 +20,9 @@ export async function testBrowserMcp(page, url) {
     assert.deepEqual(await names(), []);
     await page
         .getByRole("dialog")
-        .getByRole("button", { name: "Create workspace", exact: true })
+        .getByRole("button", { name: "Create project", exact: true })
         .click();
-    await page.locator("#open-mcp").waitFor({ state: "attached" });
+    await page.locator("#sidebar-display #continuous-reading + #open-mcp:enabled").waitFor();
     const call = (name, args) =>
         page.evaluate(
             async ({ name, args }) => {
@@ -43,11 +44,47 @@ export async function testBrowserMcp(page, url) {
     const content = "# Written through WebMCP\n";
     assert.equal((await call("write_doc", { id, content })).id, id);
     assert.equal((await call("read_doc", { id })).raw, content);
-    await page.getByRole("button", { name: "View settings", exact: true }).click();
-    await page.getByRole("button", { name: "MCP connection", exact: true }).click();
-    const dialog = page.locator("#mcp-dialog");
-    assert.match(await dialog.innerText(), /extensions can use the active workspace directly/);
-    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    const trigger = page.getByRole("button", { name: "MCP connection", exact: true });
+    const picker = page.locator("#mcp-picker");
+    const mode = (name) => picker.getByRole("menuitemradio", { name, exact: true });
+    const address = picker.getByLabel("Relay URL");
+    await trigger.click();
+    await page.locator("#mcp-picker:popover-open").waitFor();
+    assert.equal(await page.locator("dialog:modal").count(), 0);
+    assert.equal(await trigger.getAttribute("aria-expanded"), "true");
+    assert.match(await picker.innerText(), /extensions can use the active workspace directly/);
+    assert.equal(await mode("On").getAttribute("aria-checked"), "true");
+    assert.equal(await address.isVisible(), false);
+    await trigger.click();
+    assert.equal(await picker.isVisible(), false);
+    await trigger.press("ArrowDown");
+    await page.locator('#mcp-picker [aria-checked="true"]:focus').waitFor();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    assert.equal(await picker.isVisible(), false);
+    assert.equal(await trigger.getAttribute("aria-expanded"), "false");
+    assert(await trigger.evaluate((button) => button === document.activeElement));
+    assert.deepEqual(await names(), []);
+    await trigger.click();
+    assert.equal(await mode("Off").getAttribute("aria-checked"), "true");
+    await page.locator("#sidebar-theme").click();
+    assert.equal(await picker.isVisible(), false);
+    await page.locator('#theme-picker [data-value="dark"]').click();
+    await trigger.click();
+    assert.equal(await picker.evaluate((el) => getComputedStyle(el).colorScheme), "dark");
+    await mode("Relay").click();
+    await address.fill("http://example.com");
+    await picker.getByRole("button", { name: "Connect relay" }).click();
+    assert.match(await picker.getByRole("status").innerText(), /HTTPS origin/);
+    assert.deepEqual(calls, []);
+    await address.press("Escape");
+    assert.equal(await picker.isVisible(), false);
+    await trigger.click();
+    assert.equal(await mode("Relay").getAttribute("aria-checked"), "true");
+    await mode("On").click();
+    assert.equal(await picker.isVisible(), false);
+    assert.equal(await address.isVisible(), false);
+    assert.deepEqual(await names(), available);
     const added = await call("add_doc", { id: "agent-note", title: "Agent note" });
     assert.equal(typeof added.id, "string");
     for (const approve of [false, true]) {
@@ -77,18 +114,49 @@ export async function testBrowserMcp(page, url) {
     });
     await page.reload();
     await page.locator("body[data-empty-editor] #editor-open-workspace:enabled").click();
-    await page.getByRole("tab", { name: "Saved", exact: true }).click();
+    await page.getByLabel("Open from", { exact: true }).selectOption({ index: 0 });
     await page
         .getByRole("dialog")
-        .getByRole("button", { name: "Open workspace", exact: true })
+        .getByRole("button", { name: "Open project", exact: true })
         .click();
-    await page.locator("#open-mcp").waitFor({ state: "attached" });
+    await page.locator("#sidebar-display #continuous-reading + #open-mcp:enabled").waitFor();
     assert.equal((await call("read_doc", { id })).raw, content);
     assert.deepEqual(calls, []);
+
+    // Use a local mock so no credentials or workspace content leave the browser.
+    await page.route("**/relay/pair", (route) =>
+        route.fulfill({
+            json: { browser: "test-browser", mcp: "test-command" },
+        }),
+    );
+    await page.route("**/relay/poll", (route) =>
+        route.fulfill({
+            status: 401,
+            json: { error: "Test relay stopped" },
+        }),
+    );
+    await page.route("**/relay/connection", (route) => route.fulfill({ status: 204 }));
+    await trigger.click();
+    await mode("Relay").click();
+    assert.equal(await address.inputValue(), new URL(url).origin);
+    assert.deepEqual(calls, []);
+    const poll = page.waitForRequest("**/relay/poll");
+    await picker.getByRole("button", { name: "Connect relay" }).click();
+    assert.equal((await poll).headers().authorization, "Bearer test-browser");
+    assert.match(await picker.locator("textarea").inputValue(), /Bearer test-command/);
+    await page.keyboard.press("Escape");
+    assert.equal(await picker.locator("textarea").inputValue(), "");
+    await trigger.click();
+    assert.match(await picker.locator("textarea").inputValue(), /Bearer test-command/);
+    const disconnect = page.waitForRequest("**/relay/connection");
+    await mode("Off").click();
+    assert.equal((await disconnect).method(), "DELETE");
+    assert.deepEqual(await names(), []);
 }
 
 export async function testWorkerModes(page, url, readOnly, mcp) {
     await page.goto(url);
+    assert.equal(await page.locator("#open-mcp").isVisible(), mcp && !readOnly);
     const result = await page.evaluate(
         async ({ readOnly, mcp }) => {
             const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle(
@@ -335,8 +403,8 @@ export async function testWorkspaceChooserTheme(page) {
             const chooser = page.locator(".workspace-dialog");
             await chooser.waitFor();
             assert.equal(await chooser.count(), 1);
-            await chooser.getByRole("tab", { name: "New workspace", exact: true }).click();
-            await chooser.getByLabel("Save in", { exact: true }).selectOption("browser");
+            await chooser.getByRole("tab", { name: "New", exact: true }).click();
+            await chooser.getByRole("radio", { name: "Browser storage" }).check();
             const colors = await chooser.evaluate((dialog) => {
                 const panel = document.getElementById("panel");
                 const probe = document.createElement("span");
@@ -350,11 +418,7 @@ export async function testWorkspaceChooserTheme(page) {
                 const line = token("--c-line");
                 const scheme = getComputedStyle(panel).colorScheme;
                 const style = getComputedStyle(dialog);
-                const controls = [
-                    ...dialog.querySelectorAll(
-                        'input[name="name"], select[name="destination"], button[name="cancel"]',
-                    ),
-                ];
+                const controls = [...dialog.querySelectorAll('button[name="cancel"]')];
                 const submit = getComputedStyle(dialog.querySelector('button[type="submit"]'));
                 const result = {
                     background: style.backgroundColor,
@@ -442,15 +506,11 @@ export async function testBrowserWorkspace(page, url) {
         true,
     );
     await page.locator("#editor-open-workspace").click();
-    await page.getByRole("tab", { name: "New workspace", exact: true }).click();
-    await page.getByLabel("Save in", { exact: true }).selectOption("browser");
-    await page.locator("input[name=name]").fill("Browser fixture");
-    await page.locator("summary").click();
-    await page.locator("input[name=author]").fill("Test");
-    await page.locator("input[name=email]").fill("test@example.com");
+    await page.getByRole("tab", { name: "New", exact: true }).click();
+    await page.getByRole("radio", { name: "Browser storage" }).check();
     await page
         .getByRole("dialog")
-        .getByRole("button", { name: "Create workspace", exact: true })
+        .getByRole("button", { name: "Create project", exact: true })
         .click();
     await page.waitForSelector("#cm .cm-content", { timeout: 90_000 });
     await page.waitForFunction(() => !document.querySelector("dialog[open]"));
@@ -466,7 +526,7 @@ export async function testBrowserWorkspace(page, url) {
     await testWorkspaceChooserTheme(page);
     const editor = page.locator("#cm .cm-content");
     await editor.fill("# Browser saved\n\nDurable client-only edit.\n");
-    await page.locator("#save").click();
+    await editor.press("Control+s");
     await page.waitForFunction(async () => {
         const saved = JSON.parse(localStorage.getItem("dooc.browser.workspaces"))[0];
         const root = await (
@@ -480,10 +540,10 @@ export async function testBrowserWorkspace(page, url) {
     await page.waitForFunction(() => document.querySelector("#save")?.dataset.state === "saved");
     await page.reload();
     await page.locator("#editor-open-workspace").click();
-    await page.getByRole("tab", { name: "Saved", exact: true }).click();
+    await page.getByLabel("Open from", { exact: true }).selectOption({ index: 0 });
     await page
         .getByRole("dialog")
-        .getByRole("button", { name: "Open workspace", exact: true })
+        .getByRole("button", { name: "Open project", exact: true })
         .click();
     await page.waitForSelector("#cm .cm-content", { timeout: 90_000 });
     assert.match(await editor.innerText(), /Durable client-only edit/);
@@ -504,7 +564,7 @@ export async function testBrowserWorkspace(page, url) {
             version: state.version,
         });
     });
-    await page.locator("#split-preview").click();
+    await toggleSplitView(page);
     await page.waitForFunction(() => document.querySelectorAll(".preview-pane").length === 2);
     const first = page.locator(".preview-pane").nth(0),
         second = page.locator(".preview-pane").nth(1);
@@ -661,8 +721,8 @@ export async function testBrowserWorkspace(page, url) {
         const header = await pickerInput.evaluate((input) => {
             const root = input.closest("#phead");
             const select = root.querySelector('select[data-workspace-pane][data-active="true"]');
-            const language = root.querySelector(".fm-language").getBoundingClientRect();
-            const folder = root.querySelector("#editor-open-workspace").getBoundingClientRect();
+            const open = root.querySelector("#editor-open-workspace").getBoundingClientRect();
+            const gear = root.querySelector("#gear > button").getBoundingClientRect();
             const saved = document.getElementById("save").getBoundingClientRect();
             const rect = root.querySelector("#editor-header-workspace").getBoundingClientRect();
             const bounds = root.getBoundingClientRect();
@@ -677,9 +737,9 @@ export async function testBrowserWorkspace(page, url) {
                 height: bounds.height,
                 overflow: root.scrollWidth > root.clientWidth,
                 sameRow: Math.abs(rect.top + rect.height / 2 - saved.top - saved.height / 2) < 1,
-                ordered: language.right <= rect.left + 1 && rect.right <= folder.left + 1,
-                left: language.left - bounds.left,
-                right: bounds.right - folder.right,
+                ordered: open.right <= rect.left + 1 && rect.right <= saved.left + 1,
+                left: open.left - bounds.left,
+                right: bounds.right - gear.right,
                 center: Math.abs(rect.left + rect.width / 2 - bounds.left - bounds.width / 2),
                 statusColor: style.color === expectedColor,
                 underlined: style.textDecorationLine.includes("underline"),
@@ -753,6 +813,15 @@ export async function testBrowserWorkspace(page, url) {
                 options: [...select.options]
                     .filter((option) => !option.disabled)
                     .every((option) => {
+                        if (option.dataset.create || option.dataset.delete) {
+                            const action = picker.querySelector(
+                                option.dataset.create ? ".workspace-create" : ".workspace-delete",
+                            );
+                            return (
+                                action?.dataset.value === option.value &&
+                                action.title === option.text
+                            );
+                        }
                         const item = items.find((button) => button.dataset.value === option.value);
                         const change = option.dataset.change ?? "";
                         return (
@@ -880,7 +949,7 @@ export async function testBrowserWorkspace(page, url) {
     assert.equal(branches.length, 2);
     const survivingInput = await pickerInput.getAttribute("id");
     const removedSelect = await rightSelector.getAttribute("id");
-    await page.locator("#split-preview").click();
+    await toggleSplitView(page);
     await page.waitForFunction(() => document.querySelectorAll(".preview-pane").length === 1);
     assert.equal(await page.locator(".workspace-select").count(), 1);
     assert.equal(await page.locator(".workspace-picker").count(), 1);
@@ -894,10 +963,10 @@ export async function testBrowserWorkspace(page, url) {
     page.once("dialog", (dialog) => dialog.accept());
     await page.reload();
     await page.locator("#editor-open-workspace").click();
-    await page.getByRole("tab", { name: "Saved", exact: true }).click();
+    await page.getByLabel("Open from", { exact: true }).selectOption({ index: 0 });
     await page
         .getByRole("dialog")
-        .getByRole("button", { name: "Open workspace", exact: true })
+        .getByRole("button", { name: "Open project", exact: true })
         .click();
     await page.waitForSelector("#cm .cm-content", { timeout: 90_000 });
     await page.waitForFunction(
@@ -935,26 +1004,15 @@ export async function testBrowserWorkspace(page, url) {
     return { disk, errors };
 }
 
-export async function testSocketWorkspace(page, url, socket) {
+export async function testSocketWorkspace(page, url) {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(url);
-    if (socket) {
-        await page.locator("#editor-open-workspace").click();
-        const remote = page.getByRole("tab", { name: "Server", exact: true });
-        if (await remote.isVisible()) await remote.click();
-        await page.getByRole("button", { name: "Connect", exact: true }).waitFor();
-        await page.locator("input[name=server]").fill(socket);
-        await page
-            .getByRole("dialog")
-            .getByRole("button", { name: "Connect", exact: true })
-            .click();
-    }
     await page.waitForSelector("#cm .cm-content", { timeout: 30_000 });
     await page.evaluate(() => {
         const toggle = document.getElementById("opt-autosave");
         if (toggle.checked) toggle.click();
     });
-    await page.locator("#split-preview").click();
+    await toggleSplitView(page);
     const first = page.locator(".preview-pane").nth(0),
         second = page.locator(".preview-pane").nth(1);
     const activate = async (pane) => {

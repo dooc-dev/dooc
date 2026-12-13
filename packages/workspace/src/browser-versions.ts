@@ -47,7 +47,7 @@ export const createBrowserVersions = (
                     entry.path !== ".gitignore"
                 ) {
                     if (entry.mode === "120000")
-                        throw new Error("Historical symbolic links require the Node server");
+                        throw new Error("Historical symbolic links require the workspace server");
                     const { blob } = await git.readBlob({ fs, dir: repository, oid: entry.oid });
                     size += blob.length;
                     if (size > 128 * 1024 * 1024)

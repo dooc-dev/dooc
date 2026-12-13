@@ -2,7 +2,7 @@ Use `dooc editor run` to start the editor or `dooc reader run` to start the read
 
 ## Find your place
 
-The [screen layout](dooc-docs/contents/md/ux-layout.md) shows the sidebar, preview panes and source editor. The [sidebar](dooc-docs/contents/md/ux-sidebar.md) chooses content; the [editor header](dooc-docs/contents/md/ux-header.md) chooses the active context and provides validation, save and view controls.
+The [screen layout](dooc-docs/contents/md/ux-layout.md) shows the sidebar, preview panes and source editor. Use the [sidebar](dooc-docs/contents/md/ux-sidebar.md) to choose a page and language. The [editor header](dooc-docs/contents/md/ux-header.md) shows the active workspace and branch and provides access to view settings.
 
 | Area | Use it to |
 | --- | --- |
@@ -11,9 +11,9 @@ The [screen layout](dooc-docs/contents/md/ux-layout.md) shows the sidebar, previ
 | Source editor | Change the selected page, record or schema |
 | Workspace tools | Edit dooc.yaml; browse Files, Library, Format, Subformats, Plugins and Git |
 
-The editor header sits above the source editor. Its language control is on the left, workspace and branch selectors are in the center, and actions are on the right. The folder button opens a workspace for the active pane.
+Select **Open project** (the layers icon at the left of the editor header) to create, open or clone a project for the active pane. Use the center selector to switch branches or start a merge. Press **Shift+Alt+F** to format and validate a page or editable source file. The header shows **Save** only when **Auto save** is off.
 
-Workspace tools start at the top of their preview pane, without the extra document-reading inset above their tabs or toolbar. Apply this consistently to Files, Library, Format, Subformats, manifest settings, Git and Plugins in single and split panes. Preserve each tool's internal spacing and the normal document preview inset when returning to a page.
+Workspace tools open at the top of the active preview pane. In split view, you can keep a document visible in the other pane.
 
 ## Add buttons to an embedded editor
 
@@ -51,17 +51,18 @@ The card is also available as a Web Component. Call `defineEditorButtons()` from
 1. Select a page in the document tree. In split view, select the preview pane you want to work on first.
 2. Edit its source. The preview follows the draft, and diagnostics identify problems in the content.
 3. Use **Shift+Alt+F** to format and validate the page when you want to apply formatting.
-4. Save with **Ctrl+S**, or leave **Auto save** on. Wait for the saved state before closing the page.
+4. Leave **Auto save** on to save as you edit. To save immediately, press **Ctrl+S**.
 
 Errors never block saving a page. **Auto save** starts on and **Auto validate** starts off; both retain your choice. Validation checks a draft, saving writes source files, and [publishing](dooc-docs/contents/md/publishing.md) creates an output artifact.
 
-Routine edits and successful saves do not show status messages. The save button indicates the current state; failed writes show an error so you can retry. Embedded file editors also show save notifications only when a write fails.
+Routine edits and successful saves do not show status messages. In manual mode, the save button indicates the current state. Failed writes show an error in either mode so you can retry. Embedded file editors also show save notifications only when a write fails.
 
 | Save state | Meaning | Action |
 | --- | --- | --- |
-| Saved · green | The write succeeded | Continue working |
-| Pending · orange | Manual changes have not been saved | Save or enable Auto save |
-| Failed · red | The write did not succeed | Read the error and retry after fixing its cause |
+| Unsaved changes | The draft has changed | Save or enable Auto save |
+| Saving | A write is in progress | Wait for the result |
+| Saved | The write succeeded | Continue working |
+| Save failed | The write did not succeed | Read the error and retry after fixing its cause |
 
 ## Organize content
 
@@ -75,7 +76,7 @@ Tree edits rewrite `dooc.yaml`; hand edits to the manifest appear in the tree. R
 | Search pages and files | **Ctrl+F** |
 | Find blocks, terms and their uses | Library |
 | Edit a record or its schema | Subformats; see [Structured records](dooc-docs/contents/md/subformats.md) |
-| Add a translation | Page language menu; see [Themes and languages](dooc-docs/contents/md/variants.md) |
+| Add a translation | Open the globe in the left sidebar and select **+**. See [Themes and languages](dooc-docs/contents/md/variants.md) |
 
 ### Add files and reuse existing sources
 
@@ -99,15 +100,17 @@ Choose **Delete** to review the counts. Expand each row to see the files selecte
 
 For a JSON review, send `id`, `selected` (page IDs), `files` (paths), the tree's structural `revision`, and `preview: true` to `POST /api/delete`. The response includes `revision`, `confirmation`, and `summary`. The groups `files`, `files.uncommittedChanges`, and `referencedBy` contain `count` and `paths`. The `references` group contains `count` and `entries` with each page's ID, title, and route. To apply, send the same selection with the returned revision and confirmation and omit `preview`. The result includes the applied summary.
 
-Only split preview pages have a pane focus ring. When another editor or MCP client saves a file you are editing, your draft stays open. Choose **Save** to review a conflict.
+When another editor or MCP client changes a file you are editing, your draft stays open. Press **Ctrl+S** to review the differences. In manual mode you can also select **Save**.
 
 ### Files tree design
 
-The workspace card's Files view uses compact IDE-style rows: one file-type icon, the basename, and consistent indentation. Folders start closed and sort before files at each level, with names sorted naturally. Remove the separate disclosure chevron and its empty gutter; clicking the folder row opens or closes it, and the folder icon shows the current state. Search reveals matching descendants, and clearing it restores the chosen open folders. Keep a visible keyboard focus and expose the expanded state on the folder button.
+In **Files**, select a folder row to expand or close it. The folder icon shows its state. Folders start closed and appear before files at each level. Search reveals matching descendants. Clearing the query restores the folders you had open.
 
-Use outline SVGs from the [official Lucide repository](https://github.com/lucide-icons/lucide), pinned to commit `9cb3934c3628dfe3fbb34bc4c12209b2cee3a49f`, for common source, configuration, document and media formats and all Files toolbar actions. Render every icon in the same muted gray, at 16 pixels with a shared 24-unit viewBox, 1.5-unit stroke, rounded caps and joins, and no fill. File categories use distinct outlines rather than colored logos. Search, history, refresh and path copying share this treatment; refresh rotates its own icon while loading. Bundle only the selected paths with their upstream license notices, so the tree works offline. Unrecognized extensions use the generic file icon. Icons are decorative; filenames and button labels remain accessible. The removal dialog uses the sidebar’s branch lines and a link/file switch.
+Hover over a row or focus it with the keyboard to copy its path. On touch screens the copy action stays visible. The refresh icon rotates while the list updates. Each preview pane remembers its own Files view.
 
-Keep search, file sizes, path copying, file opening, selection, drag moves, history, refresh, and each pane's workspace state. Copy actions appear on hover or keyboard focus and remain visible on touch screens. Reuse the shared Files renderer and existing theme colors; compact and split panes must retain usable names without horizontal overflow. Hide the size column in narrow panes and wrap search onto its own toolbar row in very narrow panes, using the pane's width rather than the browser's width. Verification covers folder toggling and focus, icon selection, directory ordering, search through closed folders, selection, refresh, and light/dark and narrow layouts.
+In narrow panes, the size column disappears and the search field can move to a separate row. Widen the pane to see file sizes again.
+
+The tree and toolbar use [Lucide outline icons](https://github.com/lucide-icons/lucide/tree/9cb3934c3628dfe3fbb34bc4c12209b2cee3a49f) bundled with their license notices for offline use. Unknown extensions use the generic file icon.
 
 ## Adjust the view
 

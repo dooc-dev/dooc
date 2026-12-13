@@ -9,13 +9,14 @@ import {
     conflictBlocks,
 } from "../../workspace/src/git-conflicts.js";
 import type { GitState } from "../../workspace/src/git-types.js";
-import { confirmDialog } from "./edit-dialog.js";
+import { createBranchPager, type ReviewLocation } from "./edit-branch-pager.js";
+import { confirmDialog, showDialog, showNotice } from "./edit-dialog.js";
 import { issueLines } from "./edit-issue-lines.js";
 import { editorSetup } from "./edit-setup.js";
 import { element, gitIcon } from "./git-controls.js";
+import { showPatch } from "./git-patch.js";
 import { t } from "./i18n.js";
 import { mountSelectPickers } from "./language-picker.js";
-import type { BranchPairOptions } from "./workspace-options.js";
 
 const control = (label: string, action: () => void, caption = label) => {
     const button = element("button", "", caption);
@@ -23,13 +24,6 @@ const control = (label: string, action: () => void, caption = label) => {
     button.title = label;
     button.setAttribute("aria-label", label);
     button.onclick = action;
-    return button;
-};
-
-const iconControl = (label: string, icon: string, action: () => void) => {
-    const button = control(label, action, "");
-    button.className = "pbtn";
-    button.append(gitIcon(icon));
     return button;
 };
 
@@ -139,10 +133,32 @@ const mergeSource = async (workspace: string, branch: string) => {
 interface Review {
     panel: HTMLElement;
     header: HTMLElement;
+    incoming: HTMLSelectElement;
     counts: Map<string, number>;
     dirty: boolean;
 }
 const reviews = new Map<string, Review>();
+export const syncIncomingBranches = (
+    workspace: string,
+    branches: string[],
+    defaultBranch?: string,
+) => {
+    const incoming = reviews.get(workspace)?.incoming;
+    if (!incoming) return;
+    const selected = incoming.value;
+    const choices = new Set(branches);
+    // Keep a pending review intact even if its source ref disappears.
+    if (selected) choices.add(selected);
+    for (const option of [...incoming.options]) {
+        if (option.value && !choices.delete(option.value)) option.remove();
+    }
+    for (const branch of choices) incoming.add(new Option(branch, branch));
+    for (const option of incoming.options) {
+        if (option.value && option.value === defaultBranch) option.dataset.defaultBranch = "true";
+        else delete option.dataset.defaultBranch;
+    }
+    if (!selected) incoming.selectedIndex = -1;
+};
 export const reviewConflicts = (workspace: string) => reviews.get(workspace)?.counts;
 export const hasConflictDraft = () => [...reviews.values()].some((review) => review.dirty);
 export const syncConflictPanels = (active?: string) => {
@@ -161,11 +177,17 @@ interface ConflictEditor {
 }
 
 export const openBranchConflicts = (
-    { target, branches }: BranchPairOptions,
+    {
+        target,
+        branches,
+        preferred,
+        defaultBranch,
+    }: { target: string; branches: string[]; preferred?: string; defaultBranch?: string },
     { workspace, theme, currentFile, canApply, onDirty, onIssues, onApplied }: ConflictEditor,
 ) => {
     const existing = reviews.get(workspace);
     if (existing) {
+        syncIncomingBranches(workspace, branches, defaultBranch);
         existing.header.querySelector("input")?.focus();
         return;
     }
@@ -173,26 +195,46 @@ export const openBranchConflicts = (
     const panel = element("section", "branch-conflicts");
     panel.setAttribute("aria-label", t("Check branch conflicts"));
     const header = element("div", "merge-comparison");
-    const review: Review = { panel, header, counts: new Map(), dirty: false };
-    reviews.set(workspace, review);
     const direction = gitIcon("Incoming");
     direction.title = `${t("Target branch")} · ${target}`;
     const incoming = element("select");
     incoming.id = `merge-branch-${encodeURIComponent(workspace)}`;
     incoming.setAttribute("aria-label", t("Incoming branch"));
     incoming.dataset.placeholder = t("Incoming branch");
-    for (const branch of branches) incoming.add(new Option(branch, branch));
-    const message = element("div", "merge-message");
-    message.setAttribute("role", "status");
-    const show = (value: string, error = false) => {
-        message.textContent = value;
-        message.classList.toggle("error", error);
-        message.hidden = !value;
-    };
+    incoming.add(new Option(t("Remove comparison"), ""));
+    const review: Review = { panel, header, incoming, counts: new Map(), dirty: false };
+    reviews.set(workspace, review);
+    syncIncomingBranches(workspace, branches, defaultBranch);
+    incoming.value = preferred && branches.includes(preferred) ? preferred : (branches[0] ?? "");
+    const summary = control(
+        t("Branch diff"),
+        () => {
+            const diff = preview?.diff;
+            if (!diff) return;
+            const body = element("div", "branch-diff-preview");
+            const patch = element("div");
+            showPatch(
+                patch,
+                diff.patch || (diff.limited ? "File too large to preview" : ""),
+                diff.changes.some(
+                    (change) => change.truncated || (change.start === undefined && !change.binary),
+                ),
+            );
+            body.append(element("div", "", summary.title), patch);
+            void showDialog(`${target} ← ${branch}`, body, [{ value: "", label: t("Close") }]);
+        },
+        "",
+    );
+    summary.className = "merge-diff";
+    summary.hidden = true;
     const toolbar = element("div", "merge-tools");
     toolbar.hidden = true;
+    toolbar.setAttribute("role", "group");
     const remaining = element("span", "merge-count");
-    remaining.setAttribute("role", "status");
+    const fileDiff = element("div", "merge-file-diff");
+    const fileHeading = element("div", "merge-file-heading");
+    const filePatch = element("div", "merge-file-patch");
+    fileDiff.append(fileHeading, filePatch);
     const editor = element("div", "merge-editor");
     const unsupported = element(
         "p",
@@ -209,40 +251,91 @@ export const openBranchConflicts = (
     let busy = false;
     let clean = false;
     const states = new Map<string, EditorState>();
+    const pager = createBranchPager(workspace, (spot, focus) => {
+        selected = spot?.path ?? "";
+        const state = states.get(selected);
+        editor.hidden = !state;
+        unsupported.hidden = spot?.kind !== "conflict" || !!state;
+        fileDiff.hidden = spot?.kind === "conflict";
+        if (!fileDiff.hidden) fileDiff.scrollTo(0, 0);
+        if (spot?.kind === "conflict") {
+            if (state) {
+                if (!view) view = new EditorView({ state, parent: editor });
+                else if (view.state !== state) view.setState(state);
+                view.dispatch({
+                    selection: { anchor: spot.from },
+                    effects: EditorView.scrollIntoView(spot.from, { y: "center" }),
+                });
+                if (focus) view.focus();
+            }
+        } else if (spot) {
+            fileHeading.textContent = spot.path;
+            const patch =
+                spot.start === undefined
+                    ? undefined
+                    : preview?.diff?.patch.slice(spot.start, spot.end);
+            showPatch(
+                filePatch,
+                spot.binary ? "Binary file" : (patch ?? "File too large to preview"),
+                spot.truncated,
+            );
+        } else {
+            fileHeading.textContent = t("No results");
+            filePatch.replaceChildren();
+        }
+        syncPosition();
+    });
     const reset = () => {
         view?.destroy();
         view = undefined;
         states.clear();
+        pager.reset();
         review.counts.clear();
         onIssues();
         preview = undefined;
         selected = "";
-        toolbar.hidden = editor.hidden = unsupported.hidden = true;
-        delete panel.dataset.editing;
+        toolbar.hidden = true;
+        summary.hidden = true;
+        panel.remove();
         review.dirty = false;
         onDirty();
     };
     const discard = async () =>
         !review.dirty ||
         (await confirmDialog(t("Discard your conflict resolutions?"), t("Discard changes"), true));
-    const close = iconControl(t("Close"), "Close", async () => {
-        if (busy || !(await discard())) return;
-        reset();
+    const close = () => {
         reviews.delete(workspace);
         disposePickers();
+        pager.dispose();
         header.remove();
-        panel.remove();
         document
             .querySelector<HTMLInputElement>('.workspace-select[data-active="true"] input')
             ?.focus();
-    });
+    };
+    const submit = control(t("Merge and stage"), () => apply(), "✓");
+    submit.className = "pbtn";
+    const syncPosition = () => pager.sync(selected, states.get(selected)?.selection.main.head ?? 0);
     const update = () => {
         let total = 0;
         let incomplete = false;
         let blocked = false;
         review.counts.clear();
+        const locations: ReviewLocation[] = [];
         for (const { path } of preview?.files ?? []) {
-            const data = states.get(path)?.field(conflicts);
+            const state = states.get(path);
+            const data = state?.field(conflicts);
+            if (data?.blocks.length) {
+                for (const { from } of data.blocks)
+                    locations.push({
+                        kind: "conflict",
+                        path,
+                        from,
+                        line: state?.doc.lineAt(from).number,
+                    });
+            } else {
+                // Resolved drafts and unsupported files must remain reachable.
+                locations.push({ kind: "conflict", path, from: state?.selection.main.head ?? 0 });
+            }
             incomplete ||= !!data?.incomplete;
             blocked ||= !data;
             const unresolved = (data?.blocks.length ?? 0) + (!data || data.incomplete ? 1 : 0);
@@ -254,72 +347,44 @@ export const openBranchConflicts = (
                 );
             }
         }
-        remaining.textContent = total ? `+${total}` : "✓";
-        remaining.dataset.resolved = String(!total);
-        remaining.title = [
+        remaining.hidden = total > 0;
+        if (!total && clean && !preview?.alreadyMerged) remaining.replaceChildren(submit);
+        else remaining.textContent = total ? "" : "✓";
+        toolbar.title = [
             total ? t("{count} unresolved", { count: total }) : t("Resolved"),
             incomplete && t("Incomplete markers"),
             blocked && t("Git required"),
+            !clean && !preview?.alreadyMerged && t("A clean working tree is required to merge."),
         ]
             .filter(Boolean)
             .join(" · ");
-        remaining.setAttribute("aria-label", remaining.title);
-        previous.disabled = next.disabled = !total && (preview?.files.length ?? 0) < 2;
+        toolbar.setAttribute("aria-label", toolbar.title);
+        toolbar.hidden = false;
+        const conflictPaths = new Set(preview?.files.map(({ path }) => path));
+        for (const change of preview?.diff?.changes ?? []) {
+            if (!conflictPaths.has(change.path)) locations.push(change);
+        }
+        pager.update(locations);
+        syncPosition();
         onIssues();
     };
-    const jump = (pos: number) => {
-        view?.dispatch({
-            selection: { anchor: pos },
-            effects: EditorView.scrollIntoView(pos, { y: "center" }),
-        });
-        view?.focus();
-    };
-    const open = (path: string, pos?: number) => {
-        const state = states.get(path);
-        selected = path;
-        unsupported.hidden = !!state;
-        editor.hidden = !state;
-        if (!state) return;
-        if (view) view.setState(state);
-        else view = new EditorView({ state, parent: editor });
-        jump(pos ?? state.field(conflicts).blocks[0]?.from ?? state.selection.main.head);
-    };
-    const move = (step: 1 | -1) => {
-        if (!preview) return;
-        const index = preview.files.findIndex(({ path }) => path === selected);
-        const locations = preview.files.flatMap(({ path }, index) => {
-            const data = states.get(path)?.field(conflicts);
-            if (data?.blocks.length) return data.blocks.map(({ from }) => ({ path, from, index }));
-            // Files without an editable block must still be reachable with the arrows.
-            return [{ path, from: states.get(path)?.selection.main.head ?? 0, index }];
-        });
-        const cursor = states.get(selected)?.selection.main.head ?? 0;
-        if (step < 0) locations.reverse();
-        const spot =
-            locations.find(({ path, from }) => path === selected && (from - cursor) * step > 0) ??
-            locations.find((item) => (item.index - index) * step > 0) ??
-            locations[0];
-        if (spot) open(spot.path, spot.from);
-    };
-    const previous = iconControl(t("Previous conflict"), "Previous", () => move(-1));
-    const next = iconControl(t("Next conflict"), "Next", () => move(1));
     const run = async (work: () => Promise<void>) => {
         if (busy) return;
         busy = panel.inert = header.inert = true;
-        panel.setAttribute("aria-busy", "true");
+        header.setAttribute("aria-busy", "true");
         try {
             await work();
         } catch (error) {
-            show(t(error instanceof Error ? error.message : String(error)), true);
+            await showNotice(t(error instanceof Error ? error.message : String(error)));
         } finally {
             busy = panel.inert = header.inert = false;
-            panel.removeAttribute("aria-busy");
+            header.removeAttribute("aria-busy");
         }
     };
     const apply = () =>
         void run(async () => {
-            if (!preview?.files.length || !clean || review.counts.size) return;
-            if (!canApply()) return show(t("Save your edits before merging."), true);
+            if (!preview || preview.alreadyMerged || !clean || review.counts.size) return;
+            if (!canApply()) throw new Error("Save your edits before merging.");
             if (
                 !(await confirmDialog(
                     t(
@@ -330,9 +395,8 @@ export const openBranchConflicts = (
                 ))
             )
                 return;
-            show(t("Working…"));
             const source = await mergeSource(workspace, branch);
-            if (!canApply()) return show(t("Save your edits before merging."), true);
+            if (!canApply()) throw new Error("Save your edits before merging.");
             await client.request("git", {
                 action: "resolveConflicts",
                 target,
@@ -346,7 +410,7 @@ export const openBranchConflicts = (
                 })),
             });
             reset();
-            show(t("Merge staged. Review and commit in Git."));
+            close();
             onApplied();
         });
     const check = () =>
@@ -358,7 +422,7 @@ export const openBranchConflicts = (
             }
             branch = incoming.value;
             reset();
-            show(t("Checking conflicts…"));
+            if (!branch) return close();
             const state = await client.request<GitState>("git", { action: "branches" });
             version = state.version;
             directory = manifestDirectory(state.branchWorkspaces?.manifest);
@@ -369,10 +433,24 @@ export const openBranchConflicts = (
                 branch,
                 version,
                 source,
+                compare: true,
             });
-            if (!preview.files.length) return show(t("No conflicts between these branches."));
+            const diff = preview.diff;
+            if (diff?.files) {
+                summary.hidden = false;
+                summary.title = t("{files} files · {added} additions · {removed} deletions", {
+                    files: diff.files,
+                    added: diff.additions,
+                    removed: diff.deletions,
+                });
+                summary.replaceChildren(
+                    element("span", "added", `+${diff.additions}`),
+                    element("span", "removed", `−${diff.deletions}`),
+                );
+                if (diff.limited) summary.append("…");
+            }
             clean = !state.changes.length && !state.mergeHead;
-            show(clean ? "" : t("A clean working tree is required to merge."));
+            if (!preview.files.length && !diff?.changes?.length) return update();
             conflicts = conflictField({
                 current: { name: target, date: preview.dates?.current },
                 incoming: { name: branch, date: preview.dates?.incoming },
@@ -401,32 +479,32 @@ export const openBranchConflicts = (
                             conflicts,
                             EditorView.contentAttributes.of({ "aria-label": path }),
                             EditorView.updateListener.of((updateView) => {
-                                states.set(selected, updateView.state);
+                                states.set(path, updateView.state);
                                 if (updateView.docChanged) {
                                     if (!review.dirty) {
                                         review.dirty = true;
                                         onDirty();
                                     }
                                     update();
-                                }
+                                } else if (updateView.selectionSet) syncPosition();
                             }),
                         ],
                     }),
                 );
             }
-            toolbar.hidden = false;
-            panel.dataset.editing = "true";
-            update();
+            document.getElementById("cm")?.before(panel);
             const current = directory + currentFile();
-            const initial = preview.files.find((item) => item.path === current) ?? preview.files[0];
-            if (initial) open(initial.path);
+            const start = preview.files.findIndex((item) => item.path === current);
+            if (start > 0) preview.files.push(...preview.files.splice(0, start));
+            update();
+            pager.first();
         });
     incoming.onchange = check;
-    header.append(direction, incoming, toolbar, close);
+    header.append(direction, incoming, summary, toolbar);
     document.getElementById("editor-header-workspace")?.append(header);
-    toolbar.append(remaining, previous, next);
-    panel.append(message, unsupported, editor);
-    document.getElementById("cm")?.before(panel);
+    toolbar.append(remaining, pager.pager, pager.filter, pager.menu);
+    panel.append(unsupported, editor, fileDiff);
     const disposePickers = mountSelectPickers(t, [incoming], { minWidth: 220 });
-    check();
+    if (incoming.value) check();
+    else header.querySelector("input")?.focus();
 };

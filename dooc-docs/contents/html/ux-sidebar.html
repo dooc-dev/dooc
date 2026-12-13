@@ -49,14 +49,14 @@ desc: A screen-like sidebar diagram using the same named callouts and visual lan
     <label><input class="map-names" type="checkbox" checked>Show area names</label>
   </div>
   <div class="screen-map" tabindex="0" role="region" aria-label="Sidebar diagram; scroll horizontally on smaller screens">
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 800" role="img" aria-labelledby="sidebar-title sidebar-description">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 826" role="img" aria-labelledby="sidebar-title sidebar-description">
       <title id="sidebar-title">The dooc sidebar, with named areas</title>
-      <desc id="sidebar-description">A sidebar with its site icon and title, close control, document tree, selected Screen guide page, add-page control and a workspace group containing Files, Library, Subformats, Plugins and Git. Blue callouts connect names to their screen positions.</desc>
+      <desc id="sidebar-description">A sidebar with its site icon and title, close control, document tree, selected Screen guide page, add-page control, language and display controls, MCP, version field and a workspace group containing dooc.yaml, Files, Library, Format, Subformats, Git and Plugins. Blue callouts connect names to their screen positions.</desc>
       <defs>
         <g id="sidebar-file" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 1h7l4 4v12H3zM10 1v4h4M6 9h5M6 12h5"/></g>
         <g id="sidebar-chevron" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m3 5 4 4 4-4"/></g>
       </defs>
-      <rect x="340" y="140" width="300" height="592" rx="4" fill="var(--rail)"/>
+      <rect x="340" y="140" width="300" height="648" rx="4" fill="var(--rail)"/>
       <path class="ui-line" d="M340 184h300"/>
       <g aria-hidden="true">
         <g class="ui-icon" transform="translate(356 153)"><circle cx="4" cy="12" r="3"/><circle cx="12" cy="4" r="3"/><path d="m6 10 4-4m4 4 3-3"/></g>
@@ -73,32 +73,44 @@ desc: A screen-like sidebar diagram using the same named callouts and visual lan
         <use href="#sidebar-file" x="420" y="422"/><text x="444" y="436">Screen guide</text>
         <g class="ui-icon"><path d="M610 426v10m-5-5h10"/></g>
         <g class="ui-icon"><circle cx="375" cy="474" r="7"/><ellipse cx="375" cy="474" rx="3" ry="7"/><path d="M368 474h14"/><circle cx="405" cy="474" r="7"/><path d="M405 467v14"/></g><text x="428" y="479" class="muted">Aa</text>
-        <text x="370" y="514">Continuous reading</text><rect x="594" y="502" width="24" height="14" rx="7" fill="var(--muted)"/><circle cx="601" cy="509" r="5" fill="var(--rail)"/>
-        <rect x="352" y="560" width="276" height="160" rx="5" fill="none" stroke="var(--line)"/>
-        <use href="#sidebar-chevron" x="355" y="540"/><text x="378" y="550" class="muted" style="font-size:11px">main / project</text>
-        <g class="ui-icon">
-          <path d="M367 578h5l2 3h11v12h-18z"/>
-          <path d="M367 605v15h18m-13-4v-5m5 5v-9m5 9v-12"/>
-          <path d="M368 633h16v16h-16zM372 637h8v8h-8z"/>
-          <path d="M371 663v-5m10 5v-5m-13 5h16v6l-5 5v4h-5v-4l-6-5z"/>
-          <circle cx="372" cy="688" r="2.5"/><circle cx="382" cy="693" r="2.5"/><circle cx="372" cy="704" r="2.5"/><path d="M372 691v10m0-3h4a6 6 0 0 0 6-3"/>
-        </g>
-        <text x="398" y="590">Files</text><text x="398" y="618">Library</text><text x="398" y="646">Subformats</text><text x="398" y="674">Plugins</text><text x="398" y="702">Git</text>
+        <g class="ui-icon"><rect x="465" y="467" width="14" height="14" rx="2"/><path d="M468 471h8m-8 5h8"/></g>
+        <g class="ui-icon" transform="translate(494 465) scale(.1)" style="stroke-width:14"><path d="M25 98 93 30a24 24 0 0 1 34 34l-51 51m51-51a24 24 0 0 1 34 34l-61 62a8 8 0 0 0 0 11l12 12M110 47 60 97a24 24 0 0 0 34 34l50-50"/></g>
+        <rect x="362" y="501" width="256" height="29" rx="5" class="ui-line"/><text x="372" y="497" class="muted" style="font-size:11px">version</text>
+        <text x="372" y="521">1.0.2</text><text x="550" y="520" class="muted" style="font-size:12px">latest</text><use href="#sidebar-chevron" x="595" y="509"/>
+        <rect x="352" y="560" width="276" height="216" rx="5" fill="none" stroke="var(--line)"/>
+        <text x="364" y="550" class="muted" style="font-size:11px">project[main]</text><use href="#sidebar-chevron" x="604" y="539"/>
+        <g class="ui-icon" transform="translate(366 575)"><path d="M4 6h7M15 6h1M4 14h1M9 14h7"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></g>
+        <text x="398" y="590">dooc.yaml</text>
+        <g class="ui-icon" transform="translate(366 603)"><path d="M2 5h6l2 2h8v10H2Z"/></g>
+        <text x="398" y="618">Files</text>
+        <g class="ui-icon" transform="translate(366 631)"><path d="M3 3v14h14M7 13V9m4 4V5m4 8V7"/></g>
+        <text x="398" y="646">Library</text>
+        <g class="ui-icon" transform="translate(366 659)"><path d="m7 6-4 4 4 4M13 6l4 4-4 4"/></g>
+        <text x="398" y="674">Format</text>
+        <g class="ui-icon" transform="translate(366 687)"><path d="m6 6-4 4 4 4M14 6l4 4-4 4"/><circle cx="10" cy="10" r="2"/></g>
+        <text x="398" y="702">Subformats</text>
+        <g class="ui-icon" transform="translate(366 715)"><path d="M5.5 6.5v7M14.5 6.5v1a4 4 0 0 1-4 4h-5"/><circle cx="5.5" cy="4.5" r="2"/><circle cx="5.5" cy="15.5" r="2"/><circle cx="14.5" cy="4.5" r="2"/></g>
+        <text x="398" y="730">Git</text>
+        <g class="ui-icon" transform="translate(366 743)"><path d="m10 2 4 2v5l-4 2-4-2V4Zm-4 2 4 2 4-2m-4 2v5M6 9l-4 2v5l4 2 4-2v-5m-8 0 4 2 4-2m-4 2v5m8-9 4 2v5l-4 2-4-2m0-5 4 2 4-2m-4 2v5"/></g>
+        <text x="398" y="758">Plugins</text>
       </g>
-      <rect x="340" y="140" width="300" height="592" rx="4" class="ui-line"/>
+      <rect x="340" y="140" width="300" height="648" rx="4" class="ui-line"/>
       <g class="callouts" aria-hidden="true">
-        <g><text x="80" y="60">Site icon</text><path d="M160 72v38l202 50"/><circle cx="362" cy="160" r="3"/></g>
-        <g><text x="370" y="60">Site title</text><path d="M420 72v40l32 48"/><circle cx="452" cy="160" r="3"/></g>
-        <g><text x="800" y="60">Close sidebar</text><path d="M844 72v40l-229 48"/><circle cx="615" cy="160" r="3"/></g>
+        <g><text x="80" y="60">Site icon</text><path d="M160 72v38l196 36"/><circle cx="356" cy="146" r="3"/></g>
+        <g><text x="370" y="60">Site title</text><path d="M420 72v40l32 34"/><circle cx="452" cy="146" r="3"/></g>
+        <g><text x="800" y="60">Close sidebar</text><path d="M844 72v40l-229 34"/><circle cx="615" cy="146" r="3"/></g>
         <g><text x="48" y="250">Document tree</text><path d="M214 244h80l58 4"/><circle cx="352" cy="248" r="3"/></g>
-        <g><text x="48" y="398">Page row</text><path d="M156 392h138l120 39"/><circle cx="414" cy="431" r="3"/></g>
-        <g><text x="800" y="432">Add a page</text><path d="M790 426h-90l-89 5"/><circle cx="611" cy="431" r="3"/></g>
+        <g><text x="48" y="398">Page row</text><path d="M156 392h138l71 39"/><circle cx="365" cy="431" r="3"/></g>
+        <g><text x="800" y="432">Add a page</text><path d="M790 426h-90l-73 5"/><circle cx="627" cy="431" r="3"/></g>
+        <g><text x="48" y="480">Reading controls</text><path d="M230 474H356"/><circle cx="356" cy="474" r="3"/></g>
         <g><text x="48" y="566">Workspace tools</text><path d="M230 560h122"/><circle cx="352" cy="560" r="3"/></g>
-        <g><text x="800" y="560">Files</text><path d="M790 554h-76l-92 31"/><circle cx="622" cy="585" r="3"/></g>
-        <g><text x="800" y="610">Library</text><path d="M790 604h-76l-92 9"/><circle cx="622" cy="613" r="3"/></g>
-        <g><text x="800" y="660">Subformats</text><path d="M790 654h-76l-92-13"/><circle cx="622" cy="641" r="3"/></g>
-        <g><text x="800" y="710">Plugins</text><path d="M790 704h-76l-92-35"/><circle cx="622" cy="669" r="3"/></g>
-        <g><text x="800" y="760">Git</text><path d="M790 754h-76l-92-57"/><circle cx="622" cy="697" r="3"/></g>
+        <g><text x="800" y="540">dooc.yaml</text><path d="M790 534H714L622 585"/><circle cx="622" cy="585" r="3"/></g>
+        <g><text x="800" y="580">Files</text><path d="M790 574H714L622 613"/><circle cx="622" cy="613" r="3"/></g>
+        <g><text x="800" y="620">Library</text><path d="M790 614H714L622 641"/><circle cx="622" cy="641" r="3"/></g>
+        <g><text x="800" y="660">Format</text><path d="M790 654H714L622 669"/><circle cx="622" cy="669" r="3"/></g>
+        <g><text x="800" y="700">Subformats</text><path d="M790 694H714L622 697"/><circle cx="622" cy="697" r="3"/></g>
+        <g><text x="800" y="740">Git</text><path d="M790 734H714L622 725"/><circle cx="622" cy="725" r="3"/></g>
+        <g><text x="800" y="780">Plugins</text><path d="M790 774H714L622 753"/><circle cx="622" cy="753" r="3"/></g>
       </g>
     </svg>
   </div>
@@ -108,15 +120,17 @@ desc: A screen-like sidebar diagram using the same named callouts and visual lan
     <div><dt>Site title</dt><dd>The title from <code>document.sidebar.title</code> in the current language. Select it to open the root document; it is highlighted while the root is open. In edit mode, press F2 while focused or double-click to rename it.</dd></div>
     <div><dt>Close sidebar</dt><dd>Collapses the sidebar; the same control expands it again.</dd></div>
     <div><dt>Document tree</dt><dd>Pages, boards and Library pages from <code>document.children</code>. Tree edits rewrite <code>dooc.yaml</code>.</dd></div>
-    <div><dt>Page row</dt><dd>The original page icon, title and a chevron for children. A title linking to another document, page or website is underlined and uses the link color; there is no extra destination icon. Select a page to open it inside dooc; middle-click or Ctrl/Cmd-click opens another tab. Web URLs open externally after confirmation on phones. Row actions rename, move or change the icon. Renaming updates references.</dd></div>
+    <div><dt>Page row</dt><dd>The original page icon, title and a chevron for children. A title linking to another document, page or website is underlined and uses the link color; there is no extra destination icon. Select a page to open it inside dooc; middle-click or Ctrl/Cmd-click opens another tab. On phones and larger screens, websites open inside the live app. If a site refuses framing, choose whether to open it externally. Row actions rename, move or change the icon. Renaming updates references.</dd></div>
     <div><dt>Add a page</dt><dd>Choose Markdown → New or Markdown → Import to add a Markdown page at that position. The menu also offers record boards and Library pages. The diagram shows the add control beside the selected row.</dd></div>
-    <div><dt>Reading controls</dt><dd>Choose the page language, preview theme and reader font. Continuous reading follows the order of the document tree.</dd></div>
-    <div><dt>Workspace tools</dt><dd>A foldable group named after the open workspace. The tools below act on that workspace.</dd></div>
+    <div><dt>Reading controls</dt><dd>Choose the page language, preview theme, reader font and page layout. The editor also offers <b>MCP connection</b> beside page layout. The version field stays visible while loading.</dd></div>
+    <div><dt>Workspace tools</dt><dd>Select the repository and branch name to open <b>Open project</b>. Use the arrow at the right to expand or collapse the tools.</dd></div>
+    <div><dt>dooc.yaml</dt><dd>Edit the active manifest in Settings or as YAML. Named manifests keep their original filename.</dd></div>
     <div><dt>Files</dt><dd>Browse, upload, rename and reorganize files; copy a path for an embed. <b>History</b> saves and restores snapshots where supported.</dd></div>
     <div><dt>Library</dt><dd>Find blocks, code fences, URLs and terms, and see where they are used.</dd></div>
+    <div><dt>Format</dt><dd>Browse files by format or group, such as images, diagrams or code.</dd></div>
     <div><dt>Subformats</dt><dd>Open record boards, register a type and edit its schema.</dd></div>
-    <div><dt>Plugins</dt><dd>Add, enable and sign in to plugins. <b>Add plugins</b> accepts a dropped plugin file.</dd></div>
     <div><dt>Git</dt><dd>Stage, commit, switch branch, fetch, pull and push. Available actions depend on the workspace connection.</dd></div>
+    <div><dt>Plugins</dt><dd>Add, enable and sign in to plugins. <b>Add plugins</b> accepts a dropped plugin file.</dd></div>
   </dl>
 <h3>In <code>Reader</code></h3>
   <p>Navigation remains available. Editing actions such as renaming the site or adding a page are not shown.</p>

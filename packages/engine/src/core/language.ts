@@ -47,8 +47,8 @@ export interface LanguageAdapter {
     /** Language of the editor's browser spellcheck. Default: the doc's tag. */
     spellcheckLang?: string;
     /**
-     * Prose lint shown in the editor (Node only; runs on the server, so it may load heavy
-     * dependencies lazily). Offsets are relative to the body string. Absent = no lint.
+     * Server-side prose lint shown in the editor. Implementations may load heavy
+     * dependencies lazily. Offsets are relative to the body string. Absent = no lint.
      */
     lint?: (body: string) => Promise<LintFinding[]>;
 }

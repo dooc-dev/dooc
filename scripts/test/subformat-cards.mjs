@@ -933,6 +933,10 @@ window.testSubformatCards = async () => {
         };
         let registration = openAdd();
         assert(
+            !registration.querySelector("[data-format]"),
+            "Registration has no validation button",
+        );
+        assert(
             registration.elements.ext.placeholder === "ext." &&
                 registration.elements.schema.placeholder === "path" &&
                 !registration.elements.ext.value &&

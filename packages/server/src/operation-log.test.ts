@@ -66,6 +66,39 @@ it("forwards workspace cancellation to in-tab tool calls", async () => {
     expect(mcp).toHaveBeenCalledWith(input, session, signal);
 });
 
+it("keeps canceled workspace requests quiet and propagates their cancellation", async () => {
+    const controller = new AbortController();
+    const ops = loggedWorkspaceOps({
+        http: async (_input, _session, signal) => {
+            await Promise.resolve();
+            signal?.throwIfAborted();
+        },
+    });
+    const pending = [
+        { method: "GET", url: "/api/nav" },
+        { method: "POST", url: "/api/save" },
+    ].map((input) => ops.http?.(input, {}, controller.signal));
+    controller.abort();
+    for (const request of pending) await expect(request).rejects.toBe(controller.signal.reason);
+    expect(terminal.operation).not.toHaveBeenCalled();
+    expect(terminal.warn).not.toHaveBeenCalled();
+});
+
+it("reports failed writes without leaking request details or logging background retries", async () => {
+    const failure = new Error("private server detail");
+    const ops = loggedWorkspaceOps({ http: vi.fn().mockRejectedValue(failure) });
+    for (const input of [
+        { method: "GET", url: "/api/page?route=/private" },
+        { method: "POST", url: "/api/render" },
+        { method: "POST", url: "/api/textfile", body: '{"action":"preview"}' },
+        { method: "POST", url: "/api/save?token=secret", body: "private" },
+    ])
+        await expect(ops.http?.(input, {})).rejects.toBe(failure);
+    expect(terminal.operation).not.toHaveBeenCalled();
+    expect(terminal.warn).toHaveBeenCalledOnce();
+    expect(terminal.warn).toHaveBeenCalledWith("POST /api/save failed");
+});
+
 it("reports workspace HTTP status without labeling a rejected save as successful", async () => {
     const response = { status: 409, body: "private conflict content" };
     const ops = loggedWorkspaceOps({ http: vi.fn().mockResolvedValue(response) });

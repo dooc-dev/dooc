@@ -1,7 +1,8 @@
+import { patchLimit } from "../../workspace/src/git-conflicts.js";
 import { element } from "./git-controls.js";
 import { t } from "./i18n.js";
 
-export const showPatch = (preview: HTMLElement, patch: string) => {
+export const showPatch = (preview: HTMLElement, patch: string, truncated = false) => {
     if (!patch || patch === "Binary file" || patch === "File too large to preview") {
         preview.replaceChildren(element("p", "git-hint", t(patch || "No text changes")));
         return;
@@ -9,10 +10,11 @@ export const showPatch = (preview: HTMLElement, patch: string) => {
     const pre = element("pre", "git-diff");
     pre.tabIndex = 0;
     pre.setAttribute("aria-label", t("File diff"));
-    const lines = patch.slice(0, 100_000).split("\n", 401);
+    const lines = patch.slice(0, patchLimit).split("\n", 401);
     const unified = /^(diff |Index: |@@|={4,}\n)/.test(patch);
     let inHunk = false;
     for (const line of lines.slice(0, 400)) {
+        if (line.startsWith("diff --git ") || line.startsWith("Index: ")) inHunk = false;
         if (line.startsWith("@@")) inHunk = unified;
         const kind = !unified
             ? ""
@@ -28,6 +30,6 @@ export const showPatch = (preview: HTMLElement, patch: string) => {
         pre.append(element("span", `git-line ${kind}`, `${line}\n`));
     }
     preview.replaceChildren(pre);
-    if (lines.length > 400 || patch.length > 100_000)
+    if (truncated || lines.length > 400 || patch.length > patchLimit)
         preview.append(element("p", "git-hint", t("Showing the beginning of this diff.")));
 };

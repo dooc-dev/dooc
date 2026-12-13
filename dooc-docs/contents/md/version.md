@@ -1,6 +1,6 @@
 Document versions identify the document set defined by one [manifest](dooc-docs/contents/md/manifest.md), including its referenced files. Each `dooc.yaml` or `<name>.dooc.yaml` has its own version, separate from the dooc application version.
 
-Document versions apply to one manifest and its referenced files. The Node and browser readers use the same numbering and publication selectors.
+Document versions apply to one manifest and its referenced files. The reader uses the same numbering and publication selectors for folders opened through the workspace server or in the browser.
 
 When a document tree includes other manifests, the version control follows the currently open page. Pages owned by the root use the root manifest's version; pages from an included `dooc.yaml` or named manifest use that manifest's configuration and history. A remote section uses its source Git repository's history, independently of the including workspace. Moving between sections updates the available versions and current selection.
 
@@ -151,11 +151,11 @@ Versions outside the selected range are excluded from delivery as well as from t
 
 ## Reader selection
 
-When multiple versions are published, place the version pulldown at the bottom of the left sidebar, outside the scrolling document tree. Initially open the latest published version, unless the URL selects a specific published version. Show available versions in descending order and include the concrete version number in the current label.
+In a live reader, the version field sits at the bottom of the left sidebar. It shows **Loading…** while the workspace looks up the current section. The reader opens the latest published version unless the URL selects another available version.
 
-For `latest` or its full shorthand expansion, publish only the latest version and do not show a version pulldown. Selecting a broader range permits switching among its matching versions.
+With `--versions latest`, the version number stays visible as a read-only value. The same applies whenever only one version matches. When several versions match, open the field to see them in descending order. The first entry is marked **latest**. An unversioned document shows a dash. An HTML snapshot exported with `dooc reader embed` has no live version selector.
 
-Keep the current document open when switching versions if it exists in the destination. Otherwise open that version's first document. Include the selected version in the URL so reloads and shared links preserve the selection.
+Switching versions keeps the current page open if it exists in the destination. Otherwise the reader opens that version's first page. The URL retains the selected version for reloads and shared links.
 
 ## Editing and drafts
 
@@ -163,8 +163,8 @@ Only the current Git workspace version is editable. This means the selected bran
 
 Keep drafts attached to their original workspace, version context, and file. Switching versions must retain unsaved text, file and form drafts, and undo history; returning to the editable workspace restores them. Neither switching nor copying historical text implicitly saves, discards, or moves a draft.
 
-Use the workspace selectors to return to the editable workspace and its pending drafts. The sidebar footer contains the version selector without a separate unsaved-draft selector. Reader publication filters must not hide the editable workspace from the editor.
+To resume editing, choose the original branch or workspace in the editor header. Its drafts and undo history return with it. The sidebar version field lists saved versions only. The reader's publication filter does not restrict the editor.
 
 Git history supplies historical source files without adding version tracking files to the repository. Hash mode retains source snapshots after successful `dooc reader embed` or `dooc reader embed --format zip --url-preview embed` artifact delivery. The programmatic `buildBundle` API returns `version`, `revision` when available, and an optional `commitVersion()` callback; call that callback only after successfully writing the artifact. HTML artifacts include `dooc-version` metadata. Git builds with relevant working changes report `+dirty` without advancing the committed number.
 
-The Git catalog requires complete first-parent history. Browser workspaces support ordinary Git repositories; linked worktrees and symbolic links require the Node runtime. Unsaved editor drafts live in the editing session: switching versions preserves them, while closing the tab still requires saving pending work.
+The Git catalog requires complete first-parent history. Browser workspaces support ordinary Git repositories. Linked worktrees and symbolic links require the workspace server. Unsaved editor drafts live in the editing session: switching versions preserves them, while closing the tab still requires saving pending work.

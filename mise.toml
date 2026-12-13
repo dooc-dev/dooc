@@ -4,6 +4,7 @@ pnpm = "10.28.2"
 bun = "1.4.4"
 
 [tasks.docs]
+quiet = true
 description = "Edit the root handbook in place and preview it in the reader with hot reload"
 dir = "{{config_root}}"
 usage = '''
@@ -15,7 +16,8 @@ flag "--reader-port <port>" help="Reader port (defaults to editor port + 1)"
 run = 'node --import tsx scripts/dev-live.ts docs "$usage_editor_port" ${usage_reader_port+"$usage_reader_port"}'
 
 [tasks.tmp]
-description = "Run all editor and reader components on a disposable copy of the handbook"
+quiet = true
+description = "Run the editor and reader on a temporary handbook with randomized test and review branches"
 dir = "{{config_root}}"
 usage = '''
 flag "--editor-port <port>" default="2000" help="Editor port (also --port)" {
@@ -26,12 +28,14 @@ flag "--reader-port <port>" help="Reader port (defaults to editor port + 1)"
 run = 'node --import tsx scripts/dev-live.ts tmp "$usage_editor_port" ${usage_reader_port+"$usage_reader_port"}'
 
 [tasks.editor]
+quiet = true
 description = "Run the editor playground with in-tab WebMCP"
 dir = "{{config_root}}"
 usage = 'flag "--port <port>" default="2000"'
 run = 'node --import tsx scripts/dev-live.ts editor "$usage_port"'
 
 [tasks.reader]
+quiet = true
 description = "Run the read-only reader playground"
 dir = "{{config_root}}"
 usage = 'flag "--port <port>" default="2001"'

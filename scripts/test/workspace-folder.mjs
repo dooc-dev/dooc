@@ -61,19 +61,57 @@ export async function testWorkspaceFolder(page, url, project) {
             return destination;
         };
     });
-    const opener = page.getByRole("button", { name: "Open workspace", exact: true });
-    const chooser = page.getByRole("dialog", { name: "Open a workspace" });
+    const opener = page.getByRole("button", { name: "Open project", exact: true });
+    const chooser = page.getByRole("dialog", { name: "Open project" });
     const button = (name) => chooser.getByRole("button", { name, exact: true });
     const tab = (name) => chooser.getByRole("tab", { name, exact: true });
     const document = chooser.getByLabel("Choose a document");
     await opener.click();
+    assert.deepEqual(await chooser.getByRole("tab").allTextContents(), ["New", "Folder", "Clone"]);
+    assert.equal(
+        await chooser.locator("details, input[name=server], input[name=token]").count(),
+        0,
+    );
     assert.equal(await tab("Folder").getAttribute("aria-selected"), "true");
     assert.equal(await chooser.getByRole("textbox").count(), 0);
+    const folder = await chooser.boundingBox();
+    const tabTop = (await tab("Folder").boundingBox()).y;
+    for (const name of ["New", "Clone", "Folder"]) {
+        await tab(name).click();
+        const card = await chooser.boundingBox();
+        assert.equal(card.y, folder.y);
+        assert.equal((await tab(name).boundingBox()).y, tabTop);
+        if (name !== "Folder") assert.ok(card.height > folder.height);
+    }
     await button("Choose folder").click();
     await chooser.getByRole("status").filter({ hasText: "No document found" }).waitFor();
     await tab("Folder").press("ArrowRight");
-    assert.equal(await tab("Clone repository").getAttribute("aria-selected"), "true");
-    assert.equal(await chooser.getByLabel("Save in").inputValue(), "device");
+    assert.equal(await tab("Clone").getAttribute("aria-selected"), "true");
+    const device = chooser.getByRole("radio", { name: "This device" });
+    const browser = chooser.getByRole("radio", { name: "Browser storage" });
+    assert.ok(await device.isChecked());
+    const left = await device.boundingBox();
+    const right = await browser.boundingBox();
+    const urlBox = await chooser.getByLabel("Repository URL").boundingBox();
+    assert.ok(urlBox.y + urlBox.height < left.y);
+    assert.equal(left.y, right.y);
+    assert.ok(left.x + left.width <= right.x);
+    assert.equal(
+        await chooser
+            .locator('input[name="cloneName"], input[name="name"], .workspace-hint')
+            .count(),
+        0,
+    );
+    await browser.check();
+    await tab("New").click();
+    assert.ok(await browser.isChecked());
+    await device.check();
+    await tab("Clone").click();
+    assert.ok(await device.isChecked());
+    await chooser.getByLabel("Repository URL").fill("http://git.example.test/docs.git");
+    await button("Clone into folder").click();
+    await chooser.getByRole("status").filter({ hasText: "HTTPS" }).waitFor();
+    assert.equal(advertisements, 0);
     const clone = async () => {
         await chooser.getByLabel("Repository URL").fill("https://git.example.test/docs.git");
         await button("Clone into folder").click();
@@ -95,7 +133,7 @@ export async function testWorkspaceFolder(page, url, project) {
     );
 
     await opener.click();
-    await tab("Clone repository").click();
+    await tab("Clone").click();
     await clone();
     const transfers = advertisements;
     await document.selectOption("manual/guide.dooc.yaml");
@@ -104,7 +142,7 @@ export async function testWorkspaceFolder(page, url, project) {
     await editor.filter({ hasText: "Nested document" }).waitFor();
     assert.equal(advertisements, transfers);
     await editor.fill("# Saved to the picked folder\n");
-    await page.locator("#save").click();
+    await editor.press("Control+s");
     await page.waitForFunction(async () => {
         const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("picked");
         const manual = await dir.getDirectoryHandle("manual");
@@ -114,7 +152,7 @@ export async function testWorkspaceFolder(page, url, project) {
     assert.equal(await page.evaluate(() => localStorage.getItem("dooc.browser.workspaces")), null);
 
     await opener.click();
-    await tab("New workspace").click();
+    await tab("New").click();
     await button("Create in folder").click();
     await chooser.getByRole("status").filter({ hasText: "Choose an empty folder" }).waitFor();
     await tab("Folder").click();

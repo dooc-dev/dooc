@@ -39,10 +39,11 @@ export const clientAssets = async (
     options: ClientOptions = {},
 ): Promise<Map<string, Buffer>> => {
     const files = new Map<string, Buffer>();
+    const webMcp = !!(options.mcp || options.relayUrl);
     if (options.client === false && options.worker === false) return files;
     if (options.client !== false) {
         for (const [file, data] of [
-            ["index.html", Buffer.from(clientShell(options.readOnly, server))],
+            ["index.html", Buffer.from(clientShell(options.readOnly, server, webMcp))],
             [
                 "dooc-client.json",
                 Buffer.from(
@@ -87,22 +88,18 @@ export const clientAssets = async (
     if (options.worker !== false)
         files.set(
             "assets/workspace-worker.js",
-            await bundleWorkspace(
-                options.readOnly,
-                !!(options.mcp || options.relayUrl),
-                options.viewers === "minimum",
-            ),
+            await bundleWorkspace(options.readOnly, webMcp, options.viewers === "minimum"),
         );
     files.set("assets/scalar.js", Buffer.from(scalarJs()));
     if (prebuilt) {
-        if (options.client !== false && (options.mcp || options.relayUrl))
+        if (options.client !== false && webMcp)
             files.set("assets/mcp.js", readReaderAsset("mcp-client.js"));
         if (options.client !== false)
             files.set("assets/client.js", readReaderAsset("client.global.js"));
     } else {
         const buildScript = new URL("../../../scripts/build/client.mjs", import.meta.url).href;
         const { buildClientEntry, buildMcpClient } = await import(buildScript);
-        if (options.client !== false && (options.mcp || options.relayUrl)) {
+        if (options.client !== false && webMcp) {
             const mcp = await buildMcpClient({ write: false });
             files.set("assets/mcp.js", Buffer.from(mcp.outputFiles[0].contents));
         }

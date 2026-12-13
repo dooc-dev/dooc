@@ -2,14 +2,15 @@ Work from a source checkout to change dooc itself. To install dooc and start the
 
 Feature records describe implemented work and open gaps. [Release](dooc-docs/contents/md/release.md) describes publication and distribution checks.
 
-## Changes since 0.0.38
-
-These changes are available in the source checkout. The 0.0.38 packages predate them.
+## Changes in 0.0.39
 
 | Area | What to try |
 | --- | --- |
 | [Reading](dooc-docs/contents/md/ux-sidebar.md) | Choose joined, compact or single pages beside **Aa**. Scroll across a chapter boundary and back. The address, sidebar and editor follow the chapter while the editor retains drafts and undo history. |
 | [Git](dooc-docs/contents/md/workspaces.md#resolve-branch-conflicts) | Compare two local branches in the editor. Resolve text conflicts one block at a time, then stage the merge for review. This works with local Git and saved browser repositories. |
+| [Branch settings](dooc-docs/contents/md/workspaces.md#workspaces-and-branches) | Fetch a branch from origin, pull a branch without switching to it, or delete an unused local branch. The gear opens project settings for automatic pulls and local commits. Both start off. |
+| [Editor controls](dooc-docs/contents/md/ux-header.md) | Open **View settings** for **Split view**. Turn off **Auto save** to show **Save**. Press **Shift+Alt+F** in the source editor to format and check a draft. |
+| [Sidebar](dooc-docs/contents/md/ux-sidebar.md) | Choose the page language with the globe and configure **MCP connection** beside **Page layout** in the editor. The MCP icon stays in place during reload. The version field stays visible when only one version is available. |
 | [Diagnostics](dooc-docs/contents/md/ux-sidebar.md) | Follow a conflict, broken reference or validation error from a folded branch to the affected page and source lines. The two sides of a row distinguish page issues from subpage totals. |
 | [Workspace tools](dooc-docs/contents/md/ux-sidebar.md#use-the-workspace-tools) | Open Files and start filtering while rows load. Switch away from a pending collection, then return to it without losing the document draft. |
 | [Previews](dooc-docs/contents/md/media.md) | Read preliminary Markdown while rich content loads. Images reserve space using their dimensions. Loading content above the visible paragraph keeps that paragraph in place. Visible pages, collections and figures retry failed reads automatically. |
@@ -48,16 +49,17 @@ mise run docs
 
 Both tasks start an editor on port 2000 and a read-only reader on port 2001. The two processes share the selected document, so a save in the editor appears in the reader.
 
+Each `mise run tmp` session opens the original handbook on `main`. The temporary branches change the introductions of three randomly selected pages. On `test` the pages start with step-by-step exercises. On `review` they start with review checklists. Choose **Merge** on `main` and select either branch to see three conflicts. You can also compare `test` with `review`. Each branch adds a checklist and a page list, updates a plan and removes a reminder under `merge-examples/` in the disposable copy. Open the filter beside the arrows to explore **New**, **Conflict**, **Updated** and **Deleted**. With all four enabled, you can navigate eleven locations.
+
+The session also creates a private local `origin` inside the temporary directory. Use the arrow beside `test` to pull one additional commit. Choose **Fetch from origin** to get the remote-only `example` branch with its own walkthrough drafts. The gear beside **Delete** opens the automatic pull and commit settings. Exiting the session removes both repositories.
+
 `mise run tmp` enables in-tab WebMCP and native HTTP MCP for both applications. Open the editor or reader URL in a WebMCP-capable browser to use tools on the temporary copy immediately. The editor can read and write, and the reader can read those edits. For terminal MCP, use the MCP URL printed beside each application. Each listener gets a separate available port.
 
 Each `tmp` session has its own local Git repository. Restart the task to pick up later changes from the checkout.
 
 ```text
-dooc · editor
-  Client: http://localhost:2000/
-
-dooc · reader
-  Client: http://localhost:2001/
+Editor  http://localhost:2000/  MCP  http://localhost:4100/mcp
+Reader  http://localhost:2001/  MCP  http://localhost:4101/mcp
 ```
 
 Use `mise run tmp --port 4900` to start a temporary session alongside the documentation editor. Its reader defaults to port 4901. Both tasks accept `--port` (or `--editor-port`) and `--reader-port`, for example `mise run docs --editor-port 2100 --reader-port 2101`. Choose two available, distinct ports between 1 and 65535. An editor on port 65535 requires an explicit reader port.

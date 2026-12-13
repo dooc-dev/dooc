@@ -30,7 +30,7 @@ export const nativeGitOrigin = async (root: string, git: Git): Promise<GitOrigin
         await git(root, ["check-ref-format", `refs/heads/${context.branch}`]);
         if (
             (await git(root, ["rev-parse", "HEAD"])).trim() !== context.head ||
-            (await git(root, ["symbolic-ref", "--short", "HEAD"])).trim() !== context.branch
+            (await git(root, ["branch", "--show-current"])).trim() !== context.branch
         )
             throw new Error("Branch changed. Reload before continuing.");
         if (action === "push")

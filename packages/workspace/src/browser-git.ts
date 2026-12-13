@@ -5,7 +5,13 @@ import http from "isomorphic-git/http/web";
 import { browserBranchConflicts } from "./browser-git-conflicts.js";
 import { createHash, fs } from "./browser-host.js";
 import { readGitOrigin, runGitReview } from "./git-review.js";
-import { type GitOriginAction, type GitState, gitDiffSide } from "./git-types.js";
+import { defaultBranch, savedChange } from "./git-sync.js";
+import {
+    type GitOriginAction,
+    type GitState,
+    gitDiffSide,
+    selectedBranchTip,
+} from "./git-types.js";
 import { createGithubOrigin, githubFetch, githubRepository } from "./github.js";
 
 export interface BrowserGitOptions {
@@ -19,7 +25,7 @@ export const gitOptions = (dir: string, options: BrowserGitOptions) => ({
     fs,
     http,
     dir,
-    // Only a proxy explicitly chosen in the workspace dialog may receive credentials.
+    // Only an explicitly supplied proxy may receive credentials.
     corsProxy: options.corsProxy ?? "",
     onAuth: (url: string) => {
         if (!options.token || !options.url || new URL(url).origin !== new URL(options.url).origin)
@@ -35,6 +41,12 @@ export const createBrowserGit = (
     renderDiff?: (head: string, input: Record<string, unknown>) => Promise<string>,
 ) => {
     const args = gitOptions(root, options);
+    const author = async () => {
+        if (options.author) return options.author;
+        const name = await git.getConfig({ fs, dir: root, path: "user.name" });
+        const email = await git.getConfig({ fs, dir: root, path: "user.email" });
+        return name && email ? { name, email } : { name: "dooc", email: "dooc@localhost" };
+    };
     const remote = async () =>
         ((await git.getConfig({ fs, dir: root, path: "remote.origin.url" })) as
             | string
@@ -110,12 +122,20 @@ export const createBrowserGit = (
     };
     const execute = async (input: Record<string, unknown>) => {
         const current = await state();
+        const primary = () => {
+            const path = `${root}/.git/refs/remotes/origin/HEAD`;
+            const ref = fs.existsSync(path) ? String(fs.readFileSync(path)).trim() : "";
+            return defaultBranch(
+                current.branches,
+                ref.match(/^ref: (refs\/remotes\/origin\/.+)$/)?.[1],
+            );
+        };
         const url = await remote();
         options.url = url;
         const remoteUrl = url?.startsWith("https://") ? new URL(url) : undefined;
         if (remoteUrl && (remoteUrl.username || remoteUrl.password))
             throw new Error(
-                "Remove embedded credentials from the Git remote URL and use the token field",
+                "Remove embedded credentials from the Git remote URL. Use the workspace server for authenticated repositories.",
             );
         const repository = url && githubRepository(url);
         if (
@@ -124,12 +144,13 @@ export const createBrowserGit = (
             ["fetch", "pull", "push"].includes(String(input.action))
         )
             throw new Error(
-                "Browser Git requires an HTTPS remote; use the Node server for SSH remotes",
+                "Browser Git requires an HTTPS remote. Use the workspace server for SSH remotes.",
             );
         const sync = async (action: "fetch" | "pull" | "push") => {
             if (action === "pull" && (current.changes.length || current.mergeHead))
                 throw new Error("Commit changes before pulling");
-            if (action === "fetch") await git.fetch({ ...args, prune: false });
+            if (action === "fetch")
+                await git.fetch({ ...args, remote: "origin", singleBranch: false, prune: false });
             else if (action === "pull")
                 await git.pull({
                     ...args,
@@ -137,7 +158,7 @@ export const createBrowserGit = (
                     ref: current.branch,
                     remoteRef: current.branch,
                     fastForwardOnly: true,
-                    author: options.author,
+                    author: await author(),
                 });
             else
                 await git.push({
@@ -156,6 +177,70 @@ export const createBrowserGit = (
                   !!options.token,
               )
             : undefined;
+        if (
+            !["read", "branches"].includes(String(input.action)) &&
+            input.version !== current.version
+        )
+            throw new Error("Repository changed. Reload before continuing.");
+        if (["branches", "trackBranch", "deleteBranch"].includes(String(input.action))) {
+            const repo = { fs, dir: root };
+            const remoteBranches = remoteUrl
+                ? await git.listBranches({ ...repo, remote: "origin" })
+                : [];
+            const tips = (prefix: string, names: string[]) =>
+                Promise.all(
+                    names.map(async (branch) => ({
+                        branch,
+                        oid: await git.resolveRef({ ...repo, ref: prefix + branch }),
+                    })),
+                );
+            current.branchActions = {
+                fetch: !!remoteUrl,
+                origin: await tips(
+                    "refs/remotes/origin/",
+                    remoteBranches.filter(
+                        (branch) => branch !== "HEAD" && !current.branches.includes(branch),
+                    ),
+                ),
+                removable: await tips(
+                    "refs/heads/",
+                    current.branches.filter((branch) => branch !== current.branch),
+                ),
+            };
+            current.branchSync = { defaultBranch: primary(), pull: !!remoteUrl };
+            if (input.action !== "branches") {
+                const { branch, oid } = selectedBranchTip(current.branchActions, input);
+                if (input.action === "trackBranch") {
+                    await git.branch({ ...repo, ref: branch, object: oid });
+                    await git.setConfig({
+                        ...repo,
+                        path: `branch.${branch}.remote`,
+                        value: "origin",
+                    });
+                    await git.setConfig({
+                        ...repo,
+                        path: `branch.${branch}.merge`,
+                        value: `refs/heads/${branch}`,
+                    });
+                } else {
+                    const upstream = await git
+                        .resolveRef({ ...repo, ref: `refs/remotes/origin/${branch}` })
+                        .catch(() => "");
+                    if (
+                        oid !== upstream &&
+                        oid !== current.head &&
+                        !(await git.isDescendent({
+                            ...repo,
+                            oid: current.head,
+                            ancestor: oid,
+                        }))
+                    )
+                        throw new Error("This branch has unmerged changes.");
+                    await git.deleteBranch({ ...repo, ref: `refs/heads/${branch}` });
+                }
+                return { ok: true };
+            }
+        }
         if (input.action === "read" || input.action === "branches") {
             if (origin && input.action === "read")
                 await readGitOrigin(
@@ -175,8 +260,6 @@ export const createBrowserGit = (
                 };
             return current;
         }
-        if (input.version !== current.version)
-            throw new Error("Repository changed. Reload before continuing.");
         if (input.action === "checkConflicts" || input.action === "resolveConflicts")
             return browserBranchConflicts(root, current, input);
         if (input.action === "diffReport" && renderDiff) return renderDiff(current.head, input);
@@ -244,6 +327,14 @@ export const createBrowserGit = (
                         patch(index, data, "Index", "Working tree"),
                 };
             }
+        } else if (input.action === "autoCommit") {
+            const { path } = savedChange(current, primary(), input);
+            const file = `${root}/${path}`;
+            if (!fs.lstatSync(file).isFile() || fs.readFileSync(file, "utf8") !== input.content)
+                throw new Error("Repository changed. Reload before continuing.");
+            const repo = { fs, dir: root };
+            await git.add({ ...repo, filepath: path });
+            await git.commit({ ...repo, author: await author(), message: `Update ${path}` });
         } else if (input.action === "commit") {
             if (
                 typeof input.message !== "string" ||
@@ -258,7 +349,7 @@ export const createBrowserGit = (
                 dir: root,
                 message: input.message,
                 parent: current.mergeHead ? [current.head, current.mergeHead] : undefined,
-                author: options.author,
+                author: await author(),
             });
             if (current.mergeHead) fs.unlinkSync(`${root}/.git/MERGE_HEAD`);
             return { ok: true, head };

@@ -42,10 +42,7 @@ if (task === "tmp") {
     process.once("exit", () => rmSync(temporary, { recursive: true, force: true }));
     copyDocsWorkspace(repository, temporary);
     root = temporary;
-    console.log(`Editing a temporary copy at ${root}. Edits are discarded on exit.`);
-} else if (task === "docs") {
-    console.log(`Editing ${root} in place.`);
-} else {
+} else if (!paired) {
     root = join(repository, "build/dev", task);
     const testPage = readFileSync(new URL("./fixtures/iframe.html", import.meta.url));
     const testServer = createServer((_req, res) => {
@@ -95,9 +92,18 @@ const servers = applications.map(({ product, port }) =>
         },
     ),
 );
+let stopping = false;
 const stop = (signal: NodeJS.Signals = "SIGTERM") => {
+    if (stopping) return;
+    stopping = true;
     closePlayground?.();
-    for (const server of servers) server.kill(signal);
+    const forward = () => {
+        for (const server of servers)
+            if (server.exitCode === null && server.signalCode === null) server.kill(signal);
+    };
+    // Ctrl+C already reaches the foreground watchers. A second signal forces tsx to abort.
+    if (signal === "SIGINT") setTimeout(forward, 300).unref();
+    else forward();
 };
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => stop(signal));
 for (const server of servers) {

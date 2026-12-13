@@ -4,7 +4,7 @@ import { terminal } from "./terminal.js";
 export const logHttpOperation = (
     method: string,
     url: string,
-    status: number,
+    status: number | undefined,
     body?: unknown,
 ): void => {
     const path = url.split(/[?#]/)[0] ?? "/";
@@ -21,7 +21,8 @@ export const logHttpOperation = (
             // Invalid requests still report their HTTP status.
         }
     }
-    terminal.operation(`${method} ${path}`, `HTTP ${status}`);
+    if (status === undefined) terminal.warn(`${method} ${path} failed`);
+    else terminal.operation(`${method} ${path}`, `HTTP ${status}`);
 };
 
 /** Log actions without printing document bodies, credentials, or commit messages. */
@@ -30,7 +31,7 @@ export const loggedWorkspaceOps = <Session>(ops: WorkspaceOps<Session>): Workspa
         Object.entries(ops).map(([name, operation]) => [
             name,
             async (...args: Parameters<typeof operation>) => {
-                const [input] = args;
+                const [input, , signal] = args;
                 const action = typeof input.action === "string" ? input.action : "";
                 const visible =
                     ["files", "git", "history", "workspaces"].includes(name) &&
@@ -65,7 +66,16 @@ export const loggedWorkspaceOps = <Session>(ops: WorkspaceOps<Session>): Workspa
                     }
                     return result;
                 } catch (error) {
-                    if (visible || name === "http") terminal.warn(`${name} operation failed`);
+                    // Switching pages and closing a workspace cancel queued requests.
+                    if (signal?.aborted) throw error;
+                    if (name === "http")
+                        logHttpOperation(
+                            String(input.method),
+                            String(input.url),
+                            undefined,
+                            input.body,
+                        );
+                    else if (visible) terminal.warn(`${name} operation failed`);
                     throw error;
                 }
             },

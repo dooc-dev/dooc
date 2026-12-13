@@ -1,6 +1,6 @@
 <!--fig
 title: Editor header
-desc: A screen-like source editor header, with named callouts and explicit save and validation states.
+desc: A screen-like source editor header, with named callouts and save states.
 -->
 <style>
   .ux-figure { --ink: var(--doc-fg, #263244); --muted: var(--doc-fg-2, #526174);
@@ -51,28 +51,23 @@ desc: A screen-like source editor header, with named callouts and explicit save 
 </style>
 <div class="ux-figure">
   <div class="map-controls">
-    <p>Header above the source editor, with <b>Split view</b> enabled.</p>
+    <p>Header above the source editor, with <b>Split view</b> on and <b>Auto save</b> off.</p>
     <label><input class="map-names" type="checkbox" checked>Show area names</label>
   </div>
   <div class="screen-map" tabindex="0" role="region" aria-label="Editor header diagram; scroll horizontally on smaller screens">
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 560" role="img" aria-labelledby="header-title header-description">
       <title id="header-title">The dooc editor header, with named controls</title>
-      <desc id="header-description">A source editor with page language at the left of its header, two workspace and branch selectors in the center for split view, and Validate and apply, Save, Open chat, Split view, View settings and Open workspace at the right. Blue lines connect each name to its control.</desc>
+      <desc id="header-description">A source editor with Open project at the left of its header, two workspace and branch selectors in the center for split view, and Save, Open chat and View settings at the right. Blue lines connect each name to its control.</desc>
       <rect x="24" y="144" width="1032" height="260" rx="4" fill="var(--paper)"/>
       <path class="ui-line" d="M24 188h1032"/>
       <g aria-hidden="true">
-        <g class="ui-icon"><circle cx="48" cy="166" r="7"/><ellipse cx="48" cy="166" rx="3" ry="7"/><path d="M41 166h14"/></g>
-        <text x="60" y="171">eng</text>
-        <text x="370" y="171">main / project</text><path d="M370 179h100" stroke="var(--accent)" stroke-width="1.5"/>
-        <text x="542" y="171" class="muted">review / project</text>
-        <g class="ui-icon"><path d="m494 164 4 4 4-4m164-4 4 4 4-4"/></g>
-        <g class="ui-icon" transform="translate(765 156)"><path d="m5 5-4 5 4 5m10-10 4 5-4 5M7 10l2 2 4-5"/></g>
+        <g class="ui-icon" transform="translate(38 156)"><path d="m10 2 8 4-8 4-8-4zM2 10l8 4 8-4M2 14l8 4 8-4"/></g>
+        <text x="454" y="171">main</text><path d="M454 179h34" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="542" y="171" class="muted">review</text>
+        <g class="ui-icon"><path d="m496 164 4 4 4-4m96 0 4 4 4-4"/></g>
         <g fill="none" stroke="var(--doc-ok, #1f7a32)" stroke-width="1.5" stroke-linejoin="round" transform="translate(813 156)"><path d="M3 3h11l3 3v11H3zM6 3v5h7V3M6 17v-6h8v6"/></g>
         <g class="ui-icon" transform="translate(861 156)"><path d="m8 4 1.8 4.2L14 10l-4.2 1.8L8 16l-1.8-4.2L2 10l4.2-1.8ZM15 2v5m-2.5-2.5h5M16 13v4m-2-2h4"/></g>
-        <rect x="900" y="151" width="32" height="30" rx="3" fill="var(--raised)"/>
-        <g class="ui-icon" transform="translate(906 156)"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M10 3v14"/></g>
-        <g class="ui-icon" transform="translate(954 156)"><path d="M2 5h16M2 15h16M7 2v6m6 4v6"/></g>
-        <g class="ui-icon" transform="translate(1002 156)"><path d="M2 5h6l2 2h8v10H2zM2 5V3h6l2 2"/></g>
+        <g class="ui-icon" transform="translate(906 156)"><path d="M2 5h16M2 15h16M7 2v6m6 4v6"/></g>
         <g class="code"><g class="muted" text-anchor="end"><text x="48" y="224">1</text><text x="48" y="252">2</text><text x="48" y="280">3</text><text x="48" y="308">4</text><text x="48" y="336">5</text><text x="48" y="364">6</text></g>
           <text x="66" y="224">Keep the team's decisions close to the work.</text>
           <text x="66" y="280" class="accent">## First review</text>
@@ -82,39 +77,30 @@ desc: A screen-like source editor header, with named callouts and explicit save 
       </g>
       <rect x="24" y="144" width="1032" height="260" rx="4" class="ui-line"/>
       <g class="callouts" aria-hidden="true">
-        <g><text x="48" y="60">Page language</text><path d="M104 72v40l-27 54"/><circle cx="77" cy="166" r="3"/></g>
-        <g><text x="342" y="60">Workspace and branch</text><path d="M430 72v40l10 54"/><circle cx="440" cy="166" r="3"/></g>
-        <g><text x="666" y="60">Validate and apply</text><path d="M760 72v40l15 54"/><circle cx="775" cy="166" r="3"/></g>
-        <g><text x="924" y="60">Save</text><path d="M946 72v40l-123 54"/><circle cx="823" cy="166" r="3"/></g>
-        <g><text x="576" y="426">Open chat</text><path d="M666 420h205V182"/><circle cx="871" cy="182" r="3"/></g>
-        <g><text x="740" y="458">Split view</text><path d="M848 452h68V182"/><circle cx="916" cy="182" r="3"/></g>
-        <g><text x="740" y="502">View settings</text><path d="M892 496h72V182"/><circle cx="964" cy="182" r="3"/></g>
-        <g><text x="740" y="546">Open workspace</text><path d="M924 540h88V182"/><circle cx="1012" cy="182" r="3"/></g>
+        <g><text x="24" y="60">Open project</text><path d="M48 72v76"/><circle cx="48" cy="148" r="3"/></g>
+        <g><text x="454" y="60" text-anchor="middle">Workspace and branch</text><path d="M454 72v40l18 36"/><circle cx="472" cy="148" r="3"/></g>
+        <g><text x="823" y="60" text-anchor="middle">Save</text><path d="M823 72v76"/><circle cx="823" cy="148" r="3"/></g>
+        <g><text x="660" y="446" text-anchor="end">Open chat</text><path d="M676 440h195V182"/><circle cx="871" cy="182" r="3"/></g>
+        <g><text x="740" y="502">View settings</text><path d="M892 496h24V182"/><circle cx="916" cy="182" r="3"/></g>
       </g>
     </svg>
   </div>
   <p class="map-hint">Scroll the diagram horizontally to inspect each area.</p>
   <dl>
-    <div><dt>Page language</dt><dd>The three-letter code shows the page language. Open the menu to see full language names, switch languages or choose <b>Add translation</b>. The application language stays the same.</dd></div>
-    <div><dt>Workspace and branch</dt><dd>Select the workspace and branch for the active pane, or use <b>Create branch</b>. Split view shows one selector per pane; the active pane is underlined.</dd></div>
-    <div><dt>Validate and apply</dt><dd>Format and check the whole page. Shortcut: <b>Shift+Alt+F</b>. Inspect any diagnostics before continuing; publishing remains a separate build step.</dd></div>
-    <div><dt>Save</dt><dd>Write the page to its workspace. Shortcut: <b>Ctrl+S</b>. <b>Auto save</b> performs this automatically when enabled.</dd></div>
+    <div><dt>Workspace and branch</dt><dd>Select a branch to open it. Choose <b>Merge</b> at the bottom of the selector to bring changes into that branch. Split view shows one selector per pane and underlines the active pane.</dd></div>
+    <div><dt>Save</dt><dd>The button appears when <b>Auto save</b> is off. Press <b>Ctrl+S</b> to save in either mode.</dd></div>
     <div><dt>Open chat</dt><dd>Open the LLM conversation beside the source editor. Choose the key icon in the conversation to configure providers.</dd></div>
-    <div><dt>Split view</dt><dd>Open or close a second preview pane. Each preview keeps its own page, language and workspace selection.</dd></div>
-    <div><dt>View settings</dt><dd>Choose editor theme, editor font and application language. Toggle <b>Auto validate</b>, <b>Auto save</b>, <b>Source mapping</b>, <b>LLM features</b>, <b>Show Git changes</b> and <b>Wrap lines</b>. Preview theme and reader font remain in the preview pane.</dd></div>
-    <div><dt>Open workspace</dt><dd>Open a local folder, browser workspace, Git clone or server connection for the active pane.</dd></div>
+    <div><dt>View settings</dt><dd>Press <b>Shift+Alt+F</b> to format and check the active page or file. Choose <b>Split view</b> to open or close a second preview. Each pane keeps its own page, language and workspace. You can also choose the editor theme, font and application language. Toggle <b>Auto validate</b>, <b>Auto save</b>, <b>Source mapping</b>, <b>LLM features</b>, <b>Show Git changes</b> and <b>Wrap lines</b>. Choose the preview theme and reader font in the sidebar.</dd></div>
+    <div><dt>Open project</dt><dd>Create a project, open a folder or saved project, or clone a Git repository.</dd></div>
   </dl>
   <h3>Read the control states</h3>
   <table>
     <thead><tr><th>Control</th><th>State</th><th>Meaning</th></tr></thead>
     <tbody>
+      <tr><th>Save</th><td><span class="state-dot" style="--state:var(--accent)" aria-hidden="true"></span>Unsaved changes</td><td>The draft has changed.</td></tr>
+      <tr><th>Save</th><td><span class="state-dot" style="--state:var(--muted)" aria-hidden="true"></span>Saving</td><td>A write is in progress.</td></tr>
       <tr><th>Save</th><td><span class="state-dot" style="--state:var(--doc-ok, #1f7a32)" aria-hidden="true"></span>Saved</td><td>The write succeeded.</td></tr>
-      <tr><th>Save</th><td><span class="state-dot" style="--state:var(--doc-warn, #b97600)" aria-hidden="true"></span>Pending</td><td>Manual changes have not been saved.</td></tr>
-      <tr><th>Save</th><td><span class="state-dot" style="--state:var(--doc-danger, #b53030)" aria-hidden="true"></span>Failed</td><td>Read the error and retry after fixing its cause.</td></tr>
-      <tr><th>Validate</th><td><span class="state-dot" style="--state:var(--doc-ok, #1f7a32)" aria-hidden="true"></span>Passed</td><td>The current validation completed successfully.</td></tr>
-      <tr><th>Validate</th><td><span class="state-dot" style="--state:var(--doc-danger, #b53030)" aria-hidden="true"></span>Errors</td><td>Inspect the diagnostics in the source editor.</td></tr>
-      <tr><th>Validate</th><td><span class="state-dot" style="--state:var(--muted)" aria-hidden="true"></span>Pending</td><td>The current draft has not been validated.</td></tr>
-      <tr><th>Validate</th><td><span class="state-dot" style="--state:var(--doc-info, #0277bd)" aria-hidden="true"></span>Checking</td><td>Validation is in progress.</td></tr>
+      <tr><th>Save</th><td><span class="state-dot" style="--state:var(--doc-danger, #b53030)" aria-hidden="true"></span>Save failed</td><td>Read the error and retry after fixing its cause.</td></tr>
     </tbody>
   </table>
 </div>

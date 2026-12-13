@@ -6,9 +6,6 @@ import { prepareGitWorkspace } from "./git-workspace.js";
 // shortcut: refs stay pinned for this process; add refresh when live remote updates are needed.
 const workspaces = new Map<string, Promise<string>>();
 const disposers = new Set<() => void>();
-process.once("exit", () => {
-    for (const dispose of disposers) dispose();
-});
 
 export const prepareDocumentSources = (root: string): Promise<void> =>
     prepareRemoteManifests(root, (source) => {
@@ -31,6 +28,10 @@ export const prepareDocumentSources = (root: string): Promise<void> =>
                     public: true,
                     address,
                 });
+                if (!disposers.size)
+                    process.once("exit", () => {
+                        for (const dispose of disposers) dispose();
+                    });
                 disposers.add(workspace.dispose);
                 return projectRoot(workspace.manifest);
             })().catch((error) => {

@@ -18,7 +18,6 @@ import {
     rmSync,
     writeFileSync,
 } from "./host.js";
-import { withIgnoredFilesCache } from "./ignored-files.js";
 import { manifestFile, projectRoot } from "./manifest.js";
 import { textfilePath } from "./textfile.js";
 import { versionInput } from "./version-input.js";
@@ -80,7 +79,7 @@ export const storedDocumentVersions = (
 export const prepareStoredVersion = (root: string, config: VersionConfig) => {
     const name = manifestFile(root);
     const before = readStore(root);
-    const entries = withIgnoredFilesCache(() => exportEntries(root));
+    const entries = exportEntries(root);
     const state = advanceVersion(
         versionInput(root, config, entries),
         before.manifests[name]?.at(-1),

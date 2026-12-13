@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { primaryArticle } from "./reading-surface.mjs";
 
-export async function testViewerStartup(page, url, theme, fail = false) {
+export async function testViewerStartup(page, url, product, theme, fail = false) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: theme === "dark" ? "light" : "dark" });
     await page.addInitScript((value) => {
@@ -13,6 +13,19 @@ export async function testViewerStartup(page, url, theme, fail = false) {
     let releasePage;
     let heldNavigation = false;
     let heldPage = false;
+    const editor = product === "editor";
+    const expectedBody = fail ? /Home body\./ : /Other body\./;
+    const mcp = page.locator("#sidebar-display #continuous-reading + #open-mcp");
+    const checkMcp = async () => {
+        assert.equal(await mcp.isVisible(), editor);
+        if (editor) assert(await mcp.isDisabled());
+    };
+    const bundle = Promise.withResolvers();
+    if (editor)
+        await page.route("**/assets/mcp.js", async (route) => {
+            await bundle.promise;
+            await route.continue();
+        });
     await page.routeWebSocket(url.replace(/^http/, "ws"), (socket) => {
         const server = socket.connectToServer();
         socket.onMessage((message) => {
@@ -36,6 +49,7 @@ export async function testViewerStartup(page, url, theme, fail = false) {
     });
     await page.goto(url);
     await page.locator("#client-loading").filter({ hasText: "Loading navigation…" }).waitFor();
+    await checkMcp();
     const loadingCard = () =>
         page.locator("#client-loading").evaluate((status) => {
             const style = getComputedStyle(status, "::after");
@@ -59,6 +73,7 @@ export async function testViewerStartup(page, url, theme, fail = false) {
     await page.locator('#nav-groups a[title="Other"]').waitFor({ state: "attached" });
     assert.equal(await page.locator("#site-title").textContent(), "Guide");
     assert.equal(await page.locator("main article").count(), 0);
+    await checkMcp();
     if (fail) {
         await page.locator("#retry-document").waitFor();
         assert.equal(await loadingCard(), false);
@@ -82,9 +97,12 @@ export async function testViewerStartup(page, url, theme, fail = false) {
         await page.locator('#nav-groups a[title="Other"]').click();
         await page.locator(primaryArticle).filter({ hasText: "Other body." }).waitFor();
         releasePage();
-        await page.waitForLoadState("networkidle");
-        assert.match(await page.locator(primaryArticle).textContent(), /Other body\./);
     }
+    await checkMcp();
+    bundle.resolve();
+    if (editor) await page.locator("#open-mcp:enabled").waitFor();
+    await page.waitForLoadState("networkidle");
+    assert.match(await page.locator(primaryArticle).textContent(), expectedBody);
     assert.equal(await page.locator("#client-loading").count(), 0);
     assert.equal(await page.locator(".workspace-dialog").count(), 0);
 }

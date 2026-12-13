@@ -2,7 +2,7 @@ Run `dooc diff` to compare committed HEAD with the saved document. Text and JSON
 
 ## Command
 
-In the editor, open the **Git** card, select **Diff only** or **Diff in all**, then choose **Generate diff viewer**. The preview compares the current commit with the saved document. The frame shows your branch name. Use its download icon to save the review on screen for offline use, or close it with **Escape**. Both views let you switch between the rendered page and its source. Both Node and browser Git workspaces support this after the first commit.
+In the editor, open the **Git** card, select **Diff only** or **Diff in all**, then choose **Generate diff viewer**. The preview compares the current commit with the saved document. The frame shows your branch name. Use its download icon to save the review on screen for offline use, or close it with **Escape**. Both views let you switch between the rendered page and its source. This works after the first commit in Git repositories opened through the workspace server or in the browser.
 
 | View | How to read it |
 | --- | --- |
@@ -149,7 +149,7 @@ In the editor, reuse the existing base-text and CodeMirror diff decorations for 
 
 The changes list shows additions, modifications, deletions, and affected dependencies with text labels, not color alone. Provide next/previous change navigation, keyboard focus, accessible version labels, and a narrow-screen stacked layout. Large file lists render incrementally. Empty, loading, stale, missing-history, unavailable-preview, and denied-version states are explicit. If a page disappeared, retain its old content in review instead of routing to an unrelated page.
 
-Reader publication rules apply to both endpoints before any snapshot or diff data is returned. `--versions latest` cannot expose a hidden preceding version through comparison. If only one version is published, explain that comparison requires another published version. Apply the same checks in the Node workspace and browser worker; readers cannot resolve arbitrary `git:` refs or `current` to unpublished local content. A static reader can compare only snapshots already delivered to it.
+Reader publication rules apply to both endpoints before any snapshot or diff data is returned. `--versions latest` cannot expose a hidden preceding version through comparison. If only one version is published, explain that comparison requires another published version. Apply the same checks in the workspace server and browser Worker. Readers cannot resolve arbitrary `git:` refs or `current` to unpublished local content. A static reader can compare only snapshots already delivered to it.
 
 ## Portable HTML and PDF
 
@@ -175,12 +175,12 @@ Keep access tokens, cookies, and secrets out of HTML, JSON, and PDF. Connect onl
 | --- | --- |
 | Version selection and source capture | `packages/engine/src/core/document-version.ts`, `packages/server/src/document-versions.ts`, `packages/workspace/src/browser-versions.ts`, retained snapshot helpers |
 | Dependency scope | `packages/engine/src/compiler/export.ts`, `version-input.ts`, manifest ownership and source-origin helpers; collect both endpoints without executing configuration |
-| Shared comparison | A small engine module using the already installed `diff` package; pure inputs and one change model for Node and browser |
+| Shared comparison | A small engine module using the already installed `diff` package; pure inputs and one change model for the workspace server and browser Worker |
 | CLI and output | `packages/server/src/cli.ts`, `build-output.ts`; dedicated comparison dispatch and compact serializers |
 | Workspace access | `packages/server/src/workspace-server.ts`, `packages/frontend/src/workspace-worker.ts`, `packages/workspace/src/read-only.ts`, capability advertisement and request tests |
 | Reader/editor | `packages/frontend/src/document-versions-ui.ts`, `edit-git-diff.ts`, `document-application.ts`, shared controls and localization files |
 | Portable rendering | Existing compiler/frontend rendering and bundle infrastructure; a compact review entry without the whole editor application |
-| Packaging | `package.json`, lockfile and build assets; the Node package lists `diff` as a runtime dependency, and the standalone executable bundles it |
+| Packaging | `package.json`, lockfile and build assets; the npm package lists `diff` as a runtime dependency, and the standalone executable bundles it |
 | Documentation and verification | CLI/version documentation when released; version, section, browser-version, diff, read-only, CLI, build, package, and browser fixtures |
 
 Do not replace existing Git status operations or version-switch behavior with this feature. In particular, the editor can open the catalog's current entry as a mutable workspace today; comparison must use its pinned historical source reader instead. Raw Git endpoints require validated immutable snapshot access rather than bypassing published-version checks through the existing open-version operation. No new public SDK or MCP tool is required for this design.
@@ -194,7 +194,7 @@ Implement in coherent steps: shared comparison and text/JSON; compact standalone
 - Added/deleted files, reference removal, identical-content renames, changed dependencies, binary files, whitespace, missing final newlines, and malformed renderable content remain visible.
 - A one-paragraph change produces a file-level patch in JSON and a title-level comparison in Diff only. An unrelated unchanged chapter is absent from both artifacts and remains navigable in Diff in all.
 - Original files, drafts, index, HEAD, branches, and retained version state are unchanged after both successful and failed comparisons.
-- A reader cannot compare or export a hidden old version, unpublished dirty content, or an arbitrary SHA. Node and browser workspaces enforce the same endpoint restrictions.
+- A reader cannot compare or export a hidden old version, unpublished dirty content, or an arbitrary SHA. The workspace server and browser Worker enforce the same endpoint restrictions.
 - Text and JSON stdout remain clean; exit codes distinguish differences from errors. Failed writes retain the prior artifact, and source destinations are rejected.
 - A copied HTML file opened offline shows additions, deletions, comparison identity, and binary omission notices without repository access or network requests. Embedded hostile markup stays inert.
 - Reader full-document markers, deleted-page navigation, editor draft return, narrow layouts, keyboard review, and stale results are checked in browser tests.

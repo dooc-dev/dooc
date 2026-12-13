@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { pageWorkspace } from "../../workspace/src/client.js";
 import { type WorkspaceConnection, workspaceConnections } from "../../workspace/src/connection.js";
 import type { GitChange, GitState } from "../../workspace/src/git-types.js";
-import { readWorkspaceOptions } from "./workspace-options.js";
+import { incomingBranches, readWorkspaceOptions, unusedBranches } from "./workspace-options.js";
 
 vi.mock("../../workspace/src/client.js", () => ({ pageWorkspace: vi.fn() }));
 vi.mock("../../workspace/src/connection.js", () => ({ workspaceConnections: vi.fn() }));
@@ -253,18 +253,56 @@ it("uses a sibling provider that has the manifest when another provider lacks it
     expect(shared[0]?.missingManifest).toBeUndefined();
 });
 
-it("offers a conflict check only with a second branch in the same workspace family", async () => {
+it("marks the default branch within the current project, with or without an open workspace", async () => {
+    const topic = connection("current", "repo", "topic");
+    const other = connection("other", "unrelated", "trunk");
+    provide("current", {
+        ...state("topic", ["main", "trunk", "topic"]),
+        branchSync: { defaultBranch: "trunk", pull: false },
+    });
+    provide("other", state("trunk", ["trunk"]));
+    vi.mocked(workspaceConnections).mockReturnValue([topic, other]);
+    const marked = async () =>
+        (await readWorkspaceOptions("current")).filter((option) => option.isDefault);
+    expect(await marked()).toMatchObject([{ branch: "trunk" }]);
+    provide("default", state("trunk", ["trunk"]));
+    vi.mocked(workspaceConnections).mockReturnValue([
+        topic,
+        other,
+        connection("default", "repo", "trunk"),
+    ]);
+    expect(await marked()).toMatchObject([{ id: "default" }]);
+});
+
+it("offers merge targets and incoming branches only within the same workspace family", async () => {
     vi.mocked(workspaceConnections).mockReturnValue([
         { ...connection("main", "repo", "main"), branches: ["saved"] },
         connection("open", "repo", "open"),
         connection("wrong", "another", "unrelated"),
     ]);
-    provide("main", { ...state("main", ["main", "topic"]), localCapabilities: ["checkConflicts"] });
-    expect((await readWorkspaceOptions("main")).find((option) => option.compare)?.compare).toEqual({
-        target: "main",
-        branches: ["topic", "saved", "open"],
-    });
+    const current = {
+        ...state("main", ["main", "topic"]),
+        localCapabilities: ["checkConflicts"],
+        branchActions: { fetch: true, removable: [{ branch: "topic", oid: "1" }], origin: [] },
+    };
+    provide("main", current);
+    provide("open", state("open", ["main", "open"]));
+    const options = await readWorkspaceOptions("main");
+    expect(options.flatMap((option) => option.mergeTarget ?? [])).toEqual([
+        "main",
+        "open",
+        "topic",
+        "saved",
+    ]);
+    expect(options.flatMap((option) => option.manage ?? [])).toEqual(["fetch", "delete"]);
+    expect(incomingBranches("main", current)).toEqual(["topic", "saved", "open"]);
+    expect(
+        unusedBranches(
+            "main",
+            ["main", "saved", "open", "unused"].map((branch) => ({ branch, oid: "1" })),
+        ),
+    ).toEqual([{ branch: "unused", oid: "1" }]);
     vi.mocked(workspaceConnections).mockReturnValue([connection("main", "repo", "main")]);
     provide("main", { ...state("main", ["main"]), localCapabilities: ["checkConflicts"] });
-    expect((await readWorkspaceOptions("main")).some((option) => option.compare)).toBe(false);
+    expect((await readWorkspaceOptions("main")).some((option) => option.mergeTarget)).toBe(false);
 });

@@ -103,14 +103,7 @@ window.testUiConsistency = async () => {
             root.dataset.editorTheme = editor;
             pane.dataset.theme = documentTheme;
             await frame();
-            for (const selector of [
-                "body",
-                "#panel",
-                "#phead",
-                "#gearmenu",
-                "#cm .cm-gutters",
-                "#fm-lang-picker",
-            ]) {
+            for (const selector of ["body", "#panel", "#phead", "#gearmenu", "#cm .cm-gutters"]) {
                 const surface = document.querySelector(selector);
                 assert(surface, `Missing editor surface ${selector}`);
                 const style = getComputedStyle(surface);
@@ -135,12 +128,14 @@ window.testUiConsistency = async () => {
         }
         document.querySelector("#sidebar-display .pane-language").click();
         await frame();
-        const language = document.querySelector("#preview-language-menu");
+        const language = document.querySelector("#fm-lang-picker");
         assert(
             visible(language) && palette(language) === palette(pane),
             "The language menu follows its preview theme",
         );
-        language.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        language
+            .querySelector("input")
+            .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         const dismissed = showDialog("Theme check", "Temporary test dialog", [
             { value: "", label: "Close" },
         ]);

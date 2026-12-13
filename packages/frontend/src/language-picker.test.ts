@@ -81,6 +81,7 @@ it("opens, navigates, selects, and closes the readonly workspace picker from the
             input,
             workspace: true,
             translations: false,
+            trigger: null,
             settings: {},
             isOpen: () => opened,
             open,
@@ -167,11 +168,12 @@ it.each([true, false])("shows unavailable options only in workspace pickers (%s)
         list,
         document: { createElement: element, createDocumentFragment: element },
         empty: {},
+        actions: undefined,
         highlight: vi.fn(),
         t: (key: string) => key,
     });
     expect(list.children.map((item) => item.dataset.value)).toEqual(
-        workspace ? ["main", "offline", "create"] : ["main", "create"],
+        workspace ? ["main", "offline"] : ["main", "create"],
     );
     if (workspace) {
         const unavailable = list.children[1];
@@ -182,7 +184,6 @@ it.each([true, false])("shows unavailable options only in workspace pickers (%s)
             className: "workspace-unavailable-icon",
             attributes: { "aria-hidden": "true" },
         });
-        expect(list.children[2]?.dataset.create).toBe("true");
     }
 });
 
@@ -201,7 +202,15 @@ it("rejects disabled or removed workspace rows and dispatches the creation actio
     const sync = vi.fn();
     const context = run(
         `${extract("const choose =", "\n        const toggle =")}\nglobalThis.choose = choose;`,
-        { workspace: true, translations: false, select, popup: { hidePopover }, sync, Event },
+        {
+            workspace: true,
+            translations: false,
+            trigger: null,
+            select,
+            popup: { hidePopover },
+            sync,
+            Event,
+        },
     );
     context.choose({ dataset: { value: "offline" } });
     context.choose({ dataset: { value: "removed" } });

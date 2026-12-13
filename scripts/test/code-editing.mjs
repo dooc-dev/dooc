@@ -18,10 +18,12 @@ window.testCodeEditing = async () => {
     let content = "const value = 1;\n";
     let gitBase = content;
     let saves = 0;
+    let validations = 0;
     let mounts = 0;
     let failSave = false;
     window.fetch = async (_url, options) => {
         const input = JSON.parse(options.body);
+        if (input.action === "validate") validations++;
         if (input.action === "save") {
             if (failSave) return Response.json({ error: "Disk full" }, { status: 503 });
             assert(input.base === content, "Saving must compare against the loaded file");
@@ -48,6 +50,21 @@ window.testCodeEditing = async () => {
         const inner = EditorView.findFromDOM(
             parent.querySelector(".cm-textfile-editor .cm-content"),
         );
+        assert(!parent.querySelector(".cm-textfile-validate"), "File validation has no button");
+        inner.focus();
+        inner.contentDOM.dispatchEvent(
+            new KeyboardEvent("keydown", {
+                key: "F",
+                code: "KeyF",
+                keyCode: 70,
+                shiftKey: true,
+                altKey: true,
+                bubbles: true,
+                cancelable: true,
+            }),
+        );
+        await wait(() => validations === 1);
+        await editors.flush();
         const line = inner.contentDOM.firstChild;
         const status = parent.querySelector(".cm-textfile-save-status");
         inner.dispatch({ changes: { from: inner.state.doc.length, insert: "// Edited\n" } });

@@ -74,7 +74,9 @@ export const crc32 = (bytes: Uint8Array): number => {
 export const deflateRawSync = (bytes: Uint8Array): Buffer => Buffer.from(deflateSync(bytes));
 
 export const execFileSync = (): never => {
-    throw Object.assign(new Error("External commands require the Node server"), { code: "ENOENT" });
+    throw Object.assign(new Error("External commands require the workspace server"), {
+        code: "ENOENT",
+    });
 };
 export const execFile = execFileSync;
 export const spawnSync = () => ({

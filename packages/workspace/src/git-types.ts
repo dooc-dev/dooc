@@ -74,6 +74,25 @@ export const gitDiffSide = (side: unknown): GitDiffSide | undefined => {
     throw new Error("Invalid Git diff side");
 };
 
+export interface GitBranchTip {
+    branch: string;
+    oid: string;
+}
+
+export interface GitBranchActions {
+    fetch: boolean;
+    origin: GitBranchTip[];
+    removable: GitBranchTip[];
+}
+
+export const selectedBranchTip = (actions: GitBranchActions, input: Record<string, unknown>) => {
+    const choices = input.action === "trackBranch" ? actions.origin : actions.removable;
+    const tip = choices.find(({ branch }) => branch === input.branch);
+    if (!tip || tip.oid !== input.oid)
+        throw new Error("Repository changed. Reload before continuing.");
+    return tip;
+};
+
 export interface GitState {
     repo: string;
     branch: string;
@@ -81,6 +100,8 @@ export interface GitState {
     version: string;
     mergeHead?: string;
     branches: string[];
+    branchActions?: GitBranchActions;
+    branchSync?: { project?: string; defaultBranch: string; pull: boolean };
     branchWorkspaces?: { manifest: string; unavailable: string[]; canCreate: boolean };
     changes: GitChange[];
     scopedDiff?: boolean;

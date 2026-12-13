@@ -1,6 +1,5 @@
-// Japanese typo detection = the `ja` adapter's prose lint (language socket; attached in
-// languages.ts, served via /api/lint for the Node editor). textlint is not bundled into the
-// client (edit-client.ts) to avoid bloating the bundle; only offset-annotated findings are sent.
+// The server registers Japanese proofreading on the ja adapter in languages.ts.
+// Only findings with offsets reach the editor, keeping textlint out of the client bundle.
 import {
     TextlintKernel,
     type TextlintKernelRule,

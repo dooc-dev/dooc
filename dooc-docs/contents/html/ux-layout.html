@@ -49,7 +49,7 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
 </style>
 <div class="ux-figure">
   <div class="map-controls">
-    <p>Editor with <b>Split view</b> enabled.</p>
+    <p>Editor with <b>Split view</b> on and <b>Auto save</b> off.</p>
     <label><input id="layout-names" class="map-names" type="checkbox" checked>Show area names</label>
   </div>
   <div class="screen-map" tabindex="0" role="region" aria-label="Editor layout diagram; scroll horizontally on smaller screens">
@@ -78,14 +78,32 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
           <use href="#layout-file" x="42" y="237"/><text x="66" y="251">Usage</text>
           <use href="#layout-file" x="42" y="270"/><text x="66" y="284">Specification</text>
           <use href="#layout-file" x="42" y="303"/><text x="66" y="317">UseCases</text>
-          <rect x="32" y="452" width="168" height="116" rx="5" fill="none" stroke="var(--line)"/>
-          <text x="42" y="446" class="muted" style="font-size:11px">project / Local</text>
-          <g class="ui-icon"><path d="M44 470h5l2 3h10v11H44zM44 503v13h17M49 511v-6m5 6v-10m5 10v-8M45 536h15v15H45zM49 540h7v7h-7z"/></g>
-          <text x="70" y="481">Files</text><text x="70" y="513">Library</text><text x="70" y="547">Subformats</text>
+          <rect x="32" y="439" width="168" height="129" rx="5" fill="none" stroke="var(--line)"/>
+          <text x="42" y="433" class="muted" style="font-size:11px">project[main]</text>
+          <g class="ui-icon" transform="translate(44 444) scale(.8)"><path d="M4 6h7M15 6h1M4 14h1M9 14h7"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></g>
+          <text x="70" y="457">dooc.yaml</text>
+          <g class="ui-icon" transform="translate(44 462) scale(.8)"><path d="M2 5h6l2 2h8v10H2Z"/></g>
+          <text x="70" y="475">Files</text>
+          <g class="ui-icon" transform="translate(44 480) scale(.8)"><path d="M3 3v14h14M7 13V9m4 4V5m4 8V7"/></g>
+          <text x="70" y="493">Library</text>
+          <g class="ui-icon" transform="translate(44 498) scale(.8)"><path d="m7 6-4 4 4 4M13 6l4 4-4 4"/></g>
+          <text x="70" y="511">Format</text>
+          <g class="ui-icon" transform="translate(44 516) scale(.8)"><path d="m6 6-4 4 4 4M14 6l4 4-4 4"/><circle cx="10" cy="10" r="2"/></g>
+          <text x="70" y="529">Subformats</text>
+          <g class="ui-icon" transform="translate(44 534) scale(.8)"><path d="M5.5 6.5v7M14.5 6.5v1a4 4 0 0 1-4 4h-5"/><circle cx="5.5" cy="4.5" r="2"/><circle cx="5.5" cy="15.5" r="2"/><circle cx="14.5" cy="4.5" r="2"/></g>
+          <text x="70" y="547">Git</text>
+          <g class="ui-icon" transform="translate(44 552) scale(.8)"><path d="m10 2 4 2v5l-4 2-4-2V4Zm-4 2 4 2 4-2m-4 2v5M6 9l-4 2v5l4 2 4-2v-5m-8 0 4 2 4-2m-4 2v5m8-9 4 2v5l-4 2-4-2m0-5 4 2 4-2m-4 2v5"/></g>
+          <text x="70" y="565">Plugins</text>
 
           <use href="#layout-language" x="42" y="345"/><use href="#layout-theme" x="70" y="345"/><text x="98" y="358" class="muted">Aa</text>
-          <text x="42" y="394">Continuous reading</text><rect x="168" y="383" width="22" height="12" rx="6" fill="var(--muted)"/><circle cx="174" cy="389" r="4" fill="var(--rail)"/>
+          <g class="ui-icon"><rect x="127" y="346" width="14" height="14" rx="2"/><path d="M130 350h8m-8 5h8"/></g>
+          <g class="ui-icon" transform="translate(154 344) scale(.1)" style="stroke-width:14"><path d="M25 98 93 30a24 24 0 0 1 34 34l-51 51m51-51a24 24 0 0 1 34 34l-61 62a8 8 0 0 0 0 11l12 12M110 47 60 97a24 24 0 0 0 34 34l50-50"/></g>
+          <text x="44" y="380" class="muted" style="font-size:11px">version</text>
+          <rect x="36" y="385" width="158" height="28" rx="5" class="ui-line"/>
+          <text x="44" y="404">1.0.2</text><text x="130" y="404" class="muted" style="font-size:12px">latest</text>
+          <path class="ui-icon" d="m176 397 4 4 4-4"/>
           <text x="232" y="169" class="muted">Getting Started</text>
+          <path class="ui-icon" d="m350 162 4 4 4-4"/>
           <text x="232" y="235" class="page-title">Getting Started</text>
           <text x="232" y="269">Install dooc once with curl.</text>
           <rect x="224" y="280" width="228" height="64" rx="3" fill="var(--raised)"/>
@@ -108,9 +126,13 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
           <rect x="488" y="463" width="208" height="50" rx="3" fill="var(--raised)"/>
           <text x="500" y="493" class="code">Ctrl+S</text>
 
-          <use href="#layout-language" x="732" y="156"/><text x="754" y="169" style="font-size:11px">English</text>
-          <text x="834" y="169" style="font-size:11px">project</text>
-          <g class="ui-icon"><path d="m928 159-4 5 4 5m6-10 4 5-4 5M950 157h12v14h-12zM953 157v5h6v-5M977 157h14v14h-14zM984 157v14M1006 159h13m-13 9h13m-9-11v4m5 5v4M1032 157h5l2 3h10v11h-17z"/></g>
+          <g class="ui-icon" transform="translate(732 154)"><path d="m10 2 8 4-8 4-8-4zM2 10l8 4 8-4M2 14l8 4 8-4"/></g>
+          <text x="790" y="169">main</text><path d="M790 176h32" stroke="var(--accent)" stroke-width="1.5"/>
+          <text x="862" y="169" class="muted">review</text>
+          <path class="ui-icon" d="m828 162 4 4 4-4m78 0 4 4 4-4"/>
+          <g class="ui-icon" transform="translate(958 154)" style="stroke:var(--doc-ok, #1f7a32)"><path d="M3 3h11l3 3v11H3zM6 3v5h7V3M6 17v-6h8v6"/></g>
+          <g class="ui-icon" transform="translate(992 154)"><path d="m8 4 1.8 4.2L14 10l-4.2 1.8L8 16l-1.8-4.2L2 10l4.2-1.8ZM15 2v5m-2.5-2.5h5M16 13v4m-2-2h4"/></g>
+          <g class="ui-icon" transform="translate(1026 154)"><path d="M2 5h16M2 15h16M7 2v6m6 4v6"/></g>
           <g class="code">
             <g class="muted" text-anchor="end"><text x="744" y="211">1</text><text x="744" y="237">2</text><text x="744" y="263">3</text><text x="744" y="289">4</text><text x="744" y="344">5</text><text x="744" y="370">6</text><text x="744" y="396">7</text><text x="744" y="422">8</text><text x="744" y="448">9</text><text x="744" y="474">10</text><text x="744" y="500">11</text><text x="744" y="526">12</text><text x="744" y="552">13</text></g>
             <text x="758" y="211" class="code">Install dooc once with curl.</text>
@@ -130,11 +152,11 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
       </g>
       <rect x="24" y="144" width="1032" height="436" rx="4" class="ui-line"/>
       <g class="callouts" aria-hidden="true">
-        <g><text x="44" y="60">Sidebar</text><path d="M76 72v40l30 88"/><circle cx="106" cy="200" r="3"/></g>
-        <g><text x="274" y="60">Preview pane</text><path d="M326 72v40l-58 105"/><circle cx="268" cy="217" r="3"/></g>
-        <g><text x="458" y="114">Page outline</text><path d="M450 110H350l-28 54"/><circle cx="322" cy="164" r="3"/></g>
-        <g><text x="545" y="60">Second pane</text><path d="M595 72v40l-58 105"/><circle cx="537" cy="217" r="3"/></g>
-        <g><text x="852" y="60">Editor header</text><path d="M906 72v92"/><circle cx="906" cy="164" r="3"/></g>
+        <g><text x="44" y="60">Sidebar</text><path d="M76 72v40l64 52"/><circle cx="140" cy="164" r="3"/></g>
+        <g><text x="274" y="60">Preview pane</text><path d="M326 72v40l-58 36"/><circle cx="268" cy="148" r="3"/></g>
+        <g><text x="458" y="114">Page outline</text><path d="M450 110H382l-28 38"/><circle cx="354" cy="148" r="3"/></g>
+        <g><text x="545" y="60">Second pane</text><path d="M595 72v40l-58 36"/><circle cx="537" cy="148" r="3"/></g>
+        <g><text x="852" y="60">Editor header</text><path d="M944 72v92"/><circle cx="944" cy="164" r="3"/></g>
         <g><text x="44" y="638">Resize sidebar</text><path d="M190 632h18V495"/><circle cx="208" cy="495" r="3"/></g>
         <g><text x="548" y="638">Resize editor</text><path d="M680 632h40V505"/><circle cx="720" cy="505" r="3"/></g>
         <g><text x="792" y="638">Source editor</text><path d="M846 620v-25l-26-28"/><circle cx="820" cy="567" r="3"/></g>
@@ -144,16 +166,16 @@ desc: A screen-like view of the sidebar, two preview panes, and source editor, w
   </div>
   <p class="map-hint">Scroll the diagram horizontally to inspect each area.</p>
   <dl>
-    <div><dt>Sidebar</dt><dd>The site title, document tree, and workspace tools. Close it to give the page more room.</dd></div>
+    <div><dt>Sidebar</dt><dd>The site title, document tree, reading controls, version and workspace tools. Close it to give the page more room.</dd></div>
     <div><dt>Resize sidebar</dt><dd>Drag the sidebar's right edge to change its width.</dd></div>
     <div><dt>Preview pane</dt><dd>The rendered page. Click a pane to make it active; navigation and editing then apply to that pane.</dd></div>
-    <div><dt>Page outline</dt><dd>Jump to a heading in this pane. The sidebar contains the page language, preview theme, reader font and continuous reading controls.</dd></div>
+    <div><dt>Page outline</dt><dd>Jump to a heading in this pane.</dd></div>
     <div><dt>Second pane</dt><dd>Split view adds another preview with its own page, language, theme, and workspace selection.</dd></div>
     <div><dt>Resize editor</dt><dd>Drag the separator at the editor panel's left edge, or focus it and use the arrow keys.</dd></div>
     <div><dt>Editor panel</dt><dd>The right side of the editing screen: an editor header above the source editor.</dd></div>
-    <div><dt>Editor header</dt><dd>Page language, workspace and branch, validate, save, split view, view settings, and open workspace.</dd></div>
+    <div><dt>Editor header</dt><dd>Open a project, choose a branch for each pane, save manually or open chat. Choose <b>Split view</b> in <b>View settings</b> to add or remove the second preview.</dd></div>
     <div><dt>Source editor</dt><dd>The Markdown, record, or schema for the active page, with diagnostics as you type.</dd></div>
   </dl>
   <h3>In <code>Reader</code></h3>
-  <p>The reader uses the sidebar to adjust display settings. Turn on Continuous reading below Version to scroll across pages.</p>
+  <p>The reader uses the sidebar to adjust display settings. Choose <b>Page layout</b> beside <b>Aa</b> and select <b>Joined pages</b> to scroll across chapters.</p>
 </div>

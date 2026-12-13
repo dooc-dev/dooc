@@ -11,6 +11,9 @@ import { build } from "esbuild";
 import { unzipSync } from "fflate";
 import { chromium } from "playwright";
 import { parse } from "yaml";
+import { normalizeDrawioSvg } from "../../dist/engine/compiler/drawio.js";
+import { figureSrcdoc } from "../../dist/engine/core/figure-frame.js";
+import { parseHtml, parseSvg } from "../../dist/engine/core/figure-markup.js";
 import { parseApplicationOptions, runApplication } from "../../dist/server/application.js";
 import { buildBundle } from "../../dist/server/build.js";
 import { createDevWorkspace } from "../dev-workspace.ts";
@@ -22,10 +25,15 @@ import {
     testDocumentVersionReader,
 } from "./document-versions.mjs";
 import { testEditorButtons } from "./editor-buttons.mjs";
-import { testEditorLayout } from "./editor-layout.mjs";
+import { testEditorLayout, toggleSplitView } from "./editor-layout.mjs";
 import { testEditorPresence, testWebPresence } from "./editor-presence.mjs";
 import { testFileViewers } from "./file-viewers.mjs";
-import { testBranchConflicts, testGitConsole } from "./git-console.mjs";
+import {
+    testBranchConflicts,
+    testBranchMenu,
+    testConflictPager,
+    testGitConsole,
+} from "./git-console.mjs";
 import { testInteractivePreview } from "./interactive-preview.mjs";
 import { testLinkGraph } from "./link-graph.mjs";
 import { testTouchLinkPreviews } from "./link-preview-touch.mjs";
@@ -156,7 +164,7 @@ browserTest(
 );
 
 browserTest(
-    "Web Editor presence prefills partial hosting settings and leaves on workspace switch",
+    "Editor presence prefills partial hosting settings and leaves on browser workspace switch",
     (page) => testWebPresence(page, urls.web),
 );
 
@@ -164,6 +172,15 @@ browserTest(
     "Expanded interactive figures retain input, focus and running scripts across reader surfaces",
     (page) => testInteractivePreview(page, root, start, open, buildBundle),
     { hasTouch: true },
+);
+
+browserTest(
+    "Branch menu fetches and deletes locally and merges into the selected worktree",
+    (page) => testBranchMenu(page, root, start),
+);
+
+browserTest("Conflict pager stays fixed across digit boundaries and accepts direct jumps", (page) =>
+    testConflictPager(page, root, start),
 );
 
 browserTest("Branch conflicts resolve inline in a single editor pane", (page) =>
@@ -451,6 +468,35 @@ browserTest(
     },
 );
 
+browserTest("Editor keeps MCP in place on reload", async (page) => {
+    await open(page, urls.editor);
+    const mcp = page.locator("#sidebar-display #continuous-reading + #open-mcp");
+    await page.locator("#open-mcp:enabled").waitFor();
+    for (const expanded of [true, false]) {
+        if (!expanded) await page.locator("#nav-tools summary").click();
+        const position = await mcp.boundingBox();
+        const settings = Promise.withResolvers();
+        await page.route(
+            "**/dooc-client.json",
+            async (route) => {
+                await settings.promise;
+                await route.continue();
+            },
+            { times: 1 },
+        );
+        await page.reload({ waitUntil: "domcontentloaded" });
+        try {
+            assert(await mcp.isVisible());
+            assert(await mcp.isDisabled());
+            assert.deepEqual(await mcp.boundingBox(), position);
+        } finally {
+            settings.resolve();
+        }
+        await page.locator("#open-mcp:enabled").waitFor();
+        assert.deepEqual(await mcp.boundingBox(), position);
+    }
+});
+
 for (const product of ["editor", "reader"])
     for (const theme of ["light", "dark"])
         browserTest(`Progressive viewer startup (${product}, ${theme})`, async (page) => {
@@ -465,6 +511,7 @@ for (const product of ["editor", "reader"])
             await testViewerStartup(
                 page,
                 await start(product, "node", project),
+                product,
                 theme,
                 theme === "light",
             );
@@ -797,16 +844,62 @@ browserTest("Root document header navigation and title editing", async (page) =>
     }
 });
 
+browserTest(
+    "Page validation runs by shortcut and automatically without manual buttons",
+    async (page) => {
+        const project = join(root, "validation-controls");
+        mkdirSync(project);
+        writeFileSync(join(project, "dooc.yaml"), "document: { title: Guide, url: guide.md }\n");
+        writeFileSync(join(project, "guide.md"), "Original body.\n");
+        await open(page, await start("editor", "node", project));
+        await page.evaluate(() => {
+            const connection = window.__doocConnections.items.get(window.__doocConnections.active);
+            const fetch = connection.fetch;
+            window.validations = [];
+            connection.fetch = async (input, init) => {
+                const response = await fetch(input, init);
+                if (new URL(input, location.href).pathname.endsWith("/api/code-tool")) {
+                    const request = JSON.parse(init.body);
+                    if (response.ok && request.action === "validate")
+                        window.validations.push(request.body);
+                }
+                return response;
+            };
+        });
+        const editor = page.locator("#cm .cm-content");
+        await editor.press("Shift+Alt+f");
+        await page.waitForFunction(() => window.validations.length === 1);
+        const gear = page.locator("#gear > button");
+        await gear.click();
+        assert.equal(await page.getByRole("button", { name: "Validate and apply" }).count(), 0);
+        await page.locator("#opt-autovalidate").check();
+        await gear.click();
+        await editor.press("Control+End");
+        await page.keyboard.insertText("Check automatically.");
+        await page.waitForFunction(() =>
+            window.validations.some((body) => body.includes("Check automatically.")),
+        );
+    },
+);
+
 browserTest("Save messages appear only on failure and clear after retry", async (page) => {
     const project = join(root, "save-feedback");
     mkdirSync(project);
     writeFileSync(join(project, "dooc.yaml"), "document:\n  title: Guide\n  url: guide.md\n");
     writeFileSync(join(project, "guide.md"), "Original body.\n");
     await open(page, `${await start("editor", "node", project)}?lang=eng`);
-    await page.locator("#opt-autosave").evaluate((input) => {
-        input.checked = false;
-        input.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    const gear = page.locator("#gear > button");
+    const save = page.locator("#save");
+    const auto = page.locator("#opt-autosave");
+    assert.equal(await save.isVisible(), false);
+    assert.equal(await auto.isChecked(), true);
+    assert.equal(await page.locator("#validate, .cm-textfile-validate").count(), 0);
+    await gear.click();
+    await auto.uncheck();
+    assert.equal(await save.isVisible(), true);
+    await page.reload();
+    await save.waitFor();
+    assert.equal(await auto.isChecked(), false);
     const editor = page.locator("#cm .cm-content");
     await editor.focus();
     await page.keyboard.press("Control+End");
@@ -836,6 +929,17 @@ browserTest("Save messages appear only on failure and clear after retry", async 
     assert.equal(await page.locator("#status").textContent(), "");
     assert.equal(await page.locator("#status.err").count(), 0);
     assert.match(readFileSync(join(project, "guide.md"), "utf8"), /Kept after failure/);
+    await editor.press("Control+End");
+    await page.keyboard.insertText("\nSave when enabled.");
+    await gear.click();
+    await auto.check();
+    assert.equal(await save.isVisible(), false);
+    await page.locator('#save[data-state="saved"]').waitFor({ state: "attached" });
+    assert.match(readFileSync(join(project, "guide.md"), "utf8"), /Save when enabled/);
+    await page.reload();
+    await editor.waitFor();
+    assert.equal(await auto.isChecked(), true);
+    assert.equal(await save.isVisible(), false);
 });
 
 browserTest("Uploaded SVG previews load automatically in the editor and reader", async (page) => {
@@ -950,6 +1054,99 @@ browserTest(
     },
 );
 
+const luminance = (color) => {
+    const channels = color
+        .match(/[\d.]+/g)
+        .slice(0, 3)
+        .map((value) => {
+            const channel = Number(value) / 255;
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+};
+
+const textContrast = (text, surface) => {
+    const foreground = luminance(text);
+    const background = luminance(surface);
+    return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+};
+
+browserTest(
+    "Figure labels remain readable with an explicit theme opposite to the system",
+    async (page) => {
+        const source = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+        const errors = [];
+        const note = "dooc-docs/contents/html/note.html";
+        const delivery = "sample/dooc-sample-project/contents/html/delivery.html";
+        const drawing = "dooc-docs/contents/svg/hosting.drawio.svg";
+        const hosting = normalizeDrawioSvg("hosting", source(drawing));
+        const samples = [
+            [parseHtml(note, source(note), errors), ".badge", ".release-note"],
+            [parseHtml(delivery, source(delivery), errors), ".done", ".done"],
+            [parseSvg(drawing, hosting.markup, errors), "text", "rect"],
+        ];
+        assert.deepEqual(errors, []);
+        for (const theme of ["light", "dark"]) {
+            await page.emulateMedia({ colorScheme: theme === "dark" ? "light" : "dark" });
+            for (const [figure, label, surface] of samples) {
+                await page.setContent(figureSrcdoc(figure, theme));
+                const [text, background] = await page.evaluate(
+                    ([label, surface]) => {
+                        const svg = !!document.querySelector("svg[data-doc-figure]");
+                        const style = (selector) =>
+                            getComputedStyle(document.querySelector(selector));
+                        return [
+                            svg ? style(label).fill : style(label).color,
+                            svg ? style(surface).fill : style(surface).backgroundColor,
+                        ];
+                    },
+                    [label, surface],
+                );
+                const context = `${figure.title} in ${theme}: ${text} on ${background}`;
+                if (figure.kind === "svg")
+                    assert.equal(luminance(background) < 0.5, theme === "dark", context);
+                assert(textContrast(text, background) >= 4.5, context);
+            }
+        }
+    },
+);
+
+browserTest("HTML file pages include body margins and use a readable caption", async (page) => {
+    const project = join(root, "gallery");
+    const file = "contents/html/welcome.html";
+    mkdirSync(join(project, "contents/html"), { recursive: true });
+    writeFileSync(
+        join(project, file),
+        readFileSync(new URL(`../../sample/dooc-sample-urls/${file}`, import.meta.url)),
+    );
+    writeFileSync(
+        join(project, "dooc.yaml"),
+        `document:
+  title: Gallery
+  children:
+    - document: { title: Welcome, url: ${file} }
+`,
+    );
+    await page.goto(await start("reader", "node", project));
+    await page
+        .locator("#nav-docs a")
+        .filter({ hasText: /^Welcome$/ })
+        .click();
+    const iframe = page.locator('main iframe[data-doc-figure-frame="html"]');
+    const frame = await (await iframe.elementHandle()).contentFrame();
+    await frame.locator("main p:last-child").waitFor();
+    assert.equal(await page.locator("main figcaption").innerText(), file);
+    for (const width of [1440, 390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme: width === 390 ? "dark" : "light" });
+        await frame.waitForFunction(() => {
+            const end = document.querySelector("main p:last-child").getBoundingClientRect().bottom;
+            const height = document.documentElement.getBoundingClientRect().height;
+            return end <= innerHeight && Math.abs(height - innerHeight) <= 1;
+        });
+    }
+});
+
 browserTest("Website iframe text remains readable across light and dark themes", async (page) => {
     const html = readFileSync(new URL("../fixtures/iframe.html", import.meta.url));
     const website = createHttpServer((_req, res) => {
@@ -971,16 +1168,6 @@ browserTest("Website iframe text remains readable across light and dark themes",
     - document: { title: Website, url: "http://127.0.0.1:${website.address().port}/" }
 `,
     );
-    const luminance = (color) => {
-        const channels = color
-            .match(/[\d.]+/g)
-            .slice(0, 3)
-            .map((value) => {
-                const channel = Number(value) / 255;
-                return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-            });
-        return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
-    };
     for (const product of ["editor", "reader"]) {
         await page.setViewportSize({ width: 1440, height: 1000 });
         await page.goto(await start(product, "node", project));
@@ -1004,13 +1191,10 @@ browserTest("Website iframe text remains readable across light and dark themes",
                     background: getComputedStyle(document.documentElement).backgroundColor,
                 }));
                 assert.equal(colors.background, "rgba(0, 0, 0, 0)");
-                const foreground = luminance(colors.text);
-                const background = luminance(
+                const contrast = textContrast(
+                    colors.text,
                     await iframe.evaluate((element) => getComputedStyle(element).backgroundColor),
                 );
-                const contrast =
-                    (Math.max(foreground, background) + 0.05) /
-                    (Math.min(foreground, background) + 0.05);
                 assert(
                     contrast >= 4.5,
                     `${product} at ${width}px in ${colorScheme}: iframe text contrast ${contrast.toFixed(2)}`,
@@ -1301,7 +1485,7 @@ browserTest(
             "dark",
         );
         await page.keyboard.press("Escape");
-        await page.locator("#split-preview").click();
+        await toggleSplitView(page);
         await page.locator("#preview-panes.split").waitFor();
         await choose("light");
         await check("light");
@@ -1316,7 +1500,7 @@ browserTest(
 
 browserTest("Mermaid diagrams keep each split pane's palette", async (page) => {
     await open(page, urls.editor);
-    await page.locator("#split-preview").click();
+    await toggleSplitView(page);
     const panes = page.locator("#preview-panes.split .preview-pane");
     await panes.nth(1).waitFor();
     await panes.evaluateAll((panes) => {
@@ -1698,11 +1882,11 @@ for (const product of ["editor", "reader", "static"]) {
             await page.keyboard.insertText("\n## Added\n\nAdded body.\n");
             await header.locator('[data-toc-target="added"]').waitFor({ state: "attached" });
             assert.equal(await header.locator(".page-controls").count(), 1);
-            await page.locator("#save").click();
+            await page.keyboard.press("Control+s");
             await page.waitForFunction(
                 () => document.getElementById("save").dataset.state === "saved",
             );
-            await page.locator("#split-preview").click();
+            await toggleSplitView(page);
             await page.waitForFunction(
                 () => document.querySelectorAll(".pane-actions .page-controls").length === 2,
             );
@@ -1716,7 +1900,7 @@ for (const product of ["editor", "reader", "static"]) {
                 await panes.nth(1).locator("#parent .section-fold").getAttribute("aria-expanded"),
                 "true",
             );
-            await page.locator("#split-preview").click();
+            await toggleSplitView(page);
         } else assert.equal(readFileSync(source, "utf8"), markdown);
         await page
             .locator("#nav-groups a")
@@ -1847,7 +2031,7 @@ browserTest(
         await page.keyboard.insertText(line);
         await previews.last().getByText(line, { exact: true }).waitFor();
         await widgets.last().locator(".cm-line").filter({ hasText: line }).waitFor();
-        await page.locator('#save[data-state="saved"]').waitFor();
+        await page.locator('#save[data-state="saved"]').waitFor({ state: "attached" });
         assert.equal(readFileSync(file, "utf8"), `${original}\n\n${line}`);
         assert(await editor.evaluate((node) => document.activeElement === node));
         assert(
@@ -2301,6 +2485,10 @@ for (const mode of ["editor", "reader"]) {
             await page.waitForSelector("#file-editor .schema-builder");
             await page.locator(".file-editor-heading .schema-mode-switch").click();
             await page.waitForSelector("#file-editor .cm-content");
+            assert.equal(
+                await page.locator("#validate, .cm-textfile-validate, #save:visible").count(),
+                0,
+            );
             assert.match(
                 await page.locator(".file-editor-title").textContent(),
                 /task\.schema\.json/,
@@ -2316,7 +2504,16 @@ browserTest(
             await open(page, urls[mode], mode === "editor");
             const toggle = page.locator("#sidebar-toggle");
             if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
-            await page.waitForFunction(() => document.getElementById("sidebar").clientWidth <= 52);
+            await page.waitForFunction(() => {
+                const sidebar = document.getElementById("sidebar");
+                // The border and integer rounding let clientWidth reach 52 while still moving.
+                return (
+                    sidebar.getBoundingClientRect().width === 52 &&
+                    !sidebar
+                        .getAnimations({ subtree: true })
+                        .some((animation) => animation.transitionProperty === "width")
+                );
+            });
             const display = page.locator("#sidebar-display");
             const waitForStrip = (open) =>
                 page.waitForFunction((open) => {
@@ -2691,7 +2888,7 @@ browserTest("Working folders open discovered documents and receive Git clones", 
 
 for (const product of ["editor", "reader"])
     browserTest(
-        `The same ${product} can choose a folder or open a hosted workspace`,
+        `The same ${product} can choose a folder or start with a configured workspace`,
         async (page) => {
             const project = join(root, "workspace");
             const app = product === "editor" ? urls.web : await start(product, "web", project);
@@ -2701,16 +2898,20 @@ for (const product of ["editor", "reader"])
             ]);
             await page.goto(app);
             if (product === "editor") await page.locator("#editor-open-workspace:enabled").click();
-            const chooser = page.getByRole("dialog", { name: "Open a workspace" });
+            const chooser = page.getByRole("dialog", { name: "Open project" });
+            await chooser.getByRole("button", { name: "Choose folder" }).waitFor();
             assert.equal(
-                await chooser
-                    .getByRole("tab", { name: "Folder", exact: true })
-                    .getAttribute("aria-selected"),
-                "true",
+                await chooser.locator('[data-method="server"], input[name="server"]').count(),
+                0,
             );
-            await chooser.getByRole("tab", { name: "Server", exact: true }).click();
-            await chooser.getByLabel("dooc server address").fill(service);
-            await chooser.getByRole("button", { name: "Connect", exact: true }).click();
+            await page.route("**/dooc-client.json", async (route) => {
+                const response = await route.fetch();
+                await route.fulfill({
+                    response,
+                    json: { ...(await response.json()), server: service },
+                });
+            });
+            await page.reload();
             await page
                 .locator(product === "editor" ? "#cm .cm-content" : "main article")
                 .first()
@@ -2749,7 +2950,7 @@ browserTest(
             };
         });
         await page.locator("#editor-open-workspace").click();
-        const chooser = page.getByRole("dialog", { name: "Open a workspace" });
+        const chooser = page.getByRole("dialog", { name: "Open project" });
         assert.equal(
             await chooser
                 .getByRole("tab", { name: "Folder", exact: true })
@@ -2760,8 +2961,8 @@ browserTest(
         const editor = page.locator("#cm .cm-content");
         await editor.filter({ hasText: "Device folder document" }).waitFor();
         await editor.fill("Saved to the selected folder");
-        await page.locator("#save").click();
-        await page.locator('#save[data-state="saved"]').waitFor();
+        await editor.press("Control+s");
+        await page.locator('#save[data-state="saved"]').waitFor({ state: "attached" });
         assert.equal(
             await page.evaluate(async () => {
                 const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle(
@@ -2775,17 +2976,11 @@ browserTest(
     },
 );
 
-browserTest("A server-only reader connects to the selected hosted workspace", async (page) => {
+browserTest("A server-only reader connects to its configured workspace", async (page) => {
     await page.route("**/dooc-client.json", (route) =>
-        route.fulfill({ json: { worker: false, readOnly: true } }),
+        route.fulfill({ json: { worker: false, readOnly: true, server: urls.reader } }),
     );
     await page.goto(urls.reader);
-    const chooser = page.getByRole("dialog", { name: "Open a workspace" });
-    const address = chooser.getByLabel("dooc server address");
-    await address.waitFor();
-    assert.equal(await chooser.getByRole("tablist").count(), 0);
-    await address.fill(urls.reader);
-    await chooser.getByRole("button", { name: "Connect", exact: true }).click();
     await page.locator("main article").first().waitFor();
     assert.equal(await page.locator("#workspace-chooser").count(), 0);
     assert.equal(await page.evaluate(() => localStorage.getItem("dooc.browser.workspaces")), null);
@@ -2926,7 +3121,7 @@ document:
         await editor.focus();
         await page.keyboard.press("Control+End");
         await page.keyboard.insertText("\nShared saved edit.");
-        await page.locator("#save").click();
+        await editor.press("Control+s");
         await page.waitForFunction(() => document.getElementById("save").dataset.state === "saved");
         await reader.waitForFunction(() =>
             document.querySelector("main article")?.textContent.includes("Shared saved edit."),
@@ -3080,7 +3275,7 @@ browserTest(
 );
 
 browserTest(
-    "Library and Format keep file sources, inline controls and native previews in Node and web workspaces",
+    "Library and Format keep file sources, inline controls and native previews in server and browser workspaces",
     async (page) => {
         for (const runtime of ["node", "web"]) {
             const project = join(root, `format-${runtime}`);
@@ -3119,15 +3314,11 @@ document: {title: Formats, url: guide.md}
             else {
                 await page.goto(url);
                 await page.locator("#editor-open-workspace").click();
-                await page.getByRole("tab", { name: "New workspace", exact: true }).click();
-                await page.getByLabel("Save in", { exact: true }).selectOption("browser");
-                await page.locator("input[name=name]").fill("Format browser fixture");
-                await page.locator("summary").click();
-                await page.locator("input[name=author]").fill("Test");
-                await page.locator("input[name=email]").fill("test@example.com");
+                await page.getByRole("tab", { name: "New", exact: true }).click();
+                await page.getByRole("radio", { name: "Browser storage" }).check();
                 await page
                     .getByRole("dialog")
-                    .getByRole("button", { name: "Create workspace", exact: true })
+                    .getByRole("button", { name: "Create project", exact: true })
                     .click();
                 await page.locator("#cm .cm-content").waitFor({ timeout: 90_000 });
                 await page.evaluate(async (files) => {
@@ -3155,10 +3346,10 @@ document: {title: Formats, url: guide.md}
                 }, files);
                 await page.reload();
                 await page.locator("#editor-open-workspace").click();
-                await page.getByRole("tab", { name: "Saved", exact: true }).click();
+                await page.getByLabel("Open from", { exact: true }).selectOption({ index: 0 });
                 await page
                     .getByRole("dialog")
-                    .getByRole("button", { name: "Open workspace", exact: true })
+                    .getByRole("button", { name: "Open project", exact: true })
                     .click();
                 await page.locator("#cm .cm-content").waitFor({ timeout: 90_000 });
             }

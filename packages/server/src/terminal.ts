@@ -83,8 +83,19 @@ export function createTerminal(output: Writable & { isTTY?: boolean } = process.
         render();
     };
     return {
-        ready(mode: string, endpoints: Record<string, string>) {
+        ready(mode: string, endpoints: Record<string, string>, compact = false) {
             clear();
+            if (compact) {
+                const line = Object.entries(endpoints)
+                    .map(
+                        ([name, value]) =>
+                            `${color("bold", safeText(name))}  ${color("cyan", safeText(value))}`,
+                    )
+                    .join("  ");
+                log.message(line, options);
+                render();
+                return;
+            }
             const width =
                 Math.max(0, ...Object.keys(endpoints).map((name) => safeText(name).length)) + 1;
             log.message(
