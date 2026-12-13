@@ -12,7 +12,7 @@ These changes are available in the source checkout. The 0.0.38 packages predate 
 | [Git](dooc-docs/contents/md/workspaces.md#resolve-branch-conflicts) | Compare two local branches in the editor. Resolve text conflicts one block at a time, then stage the merge for review. This works with local Git and saved browser repositories. |
 | [Diagnostics](dooc-docs/contents/md/ux-sidebar.md) | Follow a conflict, broken reference or validation error from a folded branch to the affected page and source lines. The two sides of a row distinguish page issues from subpage totals. |
 | [Workspace tools](dooc-docs/contents/md/ux-sidebar.md#use-the-workspace-tools) | Open Files and start filtering while rows load. Switch away from a pending collection, then return to it without losing the document draft. |
-| [Previews](dooc-docs/contents/md/media.md) | Read preliminary Markdown while rich content loads. Images reserve space using their dimensions. Visible pages, collections and figures retry failed reads automatically. |
+| [Previews](dooc-docs/contents/md/media.md) | Read preliminary Markdown while rich content loads. Images reserve space using their dimensions. Loading content above the visible paragraph keeps that paragraph in place. Visible pages, collections and figures retry failed reads automatically. |
 | [Appearance](dooc-docs/contents/md/variants.md) | In split view, set one preview to light and the other to dark. The sidebar follows the selected pane. Each diagram and the **Create branch** dialog use the theme of their pane. The source editor keeps its own theme. |
 
 The standalone `dooc-loading.svg` in the repository root includes a static reduced-motion state. The applications keep their own loading cards.

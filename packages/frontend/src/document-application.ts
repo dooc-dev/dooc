@@ -2028,7 +2028,7 @@ body[data-empty-editor] main[aria-busy="true"] .preview-content:empty::after {
 [data-continuous="compact"] .reading-divider::before, [data-continuous="compact"] .reading-divider::after {
   content: ""; width: clamp(14px, 4%, 32px); border-top: 2px solid currentColor; }
 @media (forced-colors: active) { .reading-placeholder { border-color: GrayText; } .reading-divider { color: CanvasText; border-color: CanvasText; } }
-main[data-continuous], .preview-pane[data-continuous] { padding-bottom: 24px; }
+main[data-continuous], .preview-pane[data-continuous] { padding-bottom: 24px; overflow-anchor: none; }
 #sidebar-head:has(#site-title.cur) #site-icon-slot { color: var(--c-accent); }
 body.sidebar-closed #sidebar-head:has(#site-title.cur) #site-icon-slot { box-shadow: -3px 0 var(--c-accent); }
 body[data-client-loading] .pbtn { visibility: hidden; }

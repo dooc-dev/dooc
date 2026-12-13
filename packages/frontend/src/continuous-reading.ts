@@ -36,7 +36,7 @@ export function mountContinuousReading(
               primary: HTMLElement;
               path: string;
               key: string;
-              anchor: () => Element;
+              setLayout: () => void;
               close: () => void;
           }
         | undefined;
@@ -61,7 +61,8 @@ export function mountContinuousReading(
             return;
         }
         let primary = initial;
-        const articleOf = (surface: HTMLElement) => surface.querySelector("article") ?? surface;
+        const articleOf = (surface: HTMLElement) =>
+            surface.matches("article") ? surface : (surface.querySelector("article") ?? surface);
         const anchors = new WeakMap<HTMLElement, Element>();
         const contentAnchor = (surface: HTMLElement) => {
             const cached = anchors.get(surface);
@@ -118,12 +119,7 @@ export function mountContinuousReading(
             ]),
         ]);
         if (stream?.primary === primary && stream.path === path && stream.key === key) {
-            if (scroller.dataset.continuous !== mode) {
-                const anchor = stream.anchor();
-                const top = anchor.getBoundingClientRect().top;
-                scroller.dataset.continuous = mode;
-                scroller.scrollTop += anchor.getBoundingClientRect().top - top;
-            }
+            if (scroller.dataset.continuous !== mode) stream.setLayout();
             return;
         }
         stop();
@@ -160,9 +156,9 @@ export function mountContinuousReading(
         const bodyBlocks = (surface: HTMLElement) =>
             articleOf(surface).querySelectorAll(":scope > :not(.doc-title, .errors)");
         const readingAnchor = (surface: HTMLElement) => {
-            const layout = surface.querySelector(".reading-layout");
-            if (!layout) return { element: contentAnchor(surface), index: -1 };
-            const blocks = layout.children;
+            const article = articleOf(surface);
+            if (!article.matches("article")) return { element: contentAnchor(surface), index: -1 };
+            const blocks = article.children;
             const line = readingLine();
             let low = 0;
             let high = blocks.length;
@@ -171,29 +167,22 @@ export function mountContinuousReading(
                 if ((blocks[mid]?.getBoundingClientRect().top ?? Infinity) <= line) low = mid;
                 else high = mid;
             }
-            return { element: blocks[low] ?? surface, index: low };
+            const block = blocks[low];
+            return {
+                element: block?.getClientRects().length ? block : contentAnchor(surface),
+                index: article.classList.contains("reading-layout") ? low : -1,
+            };
         };
         const afterAnchor = (surface: HTMLElement, index: number) =>
             (index >= 0 ? bodyBlocks(surface)[index] : undefined) ?? contentAnchor(surface);
         const updateSection = (section: HTMLElement, update: () => void) => {
-            const rect = section.getBoundingClientRect();
-            const above = rect.bottom <= readingLine();
-            const anchor =
-                !above && readingInput && surfaces[atReadingLine()] === section
-                    ? readingAnchor(section)
-                    : undefined;
-            const anchorTop = anchor?.element.getBoundingClientRect().top;
-            const scroll = scroller.scrollTop;
+            restorePosition();
+            rememberPosition();
             update();
-            if (above || (anchor && anchorTop !== undefined)) {
-                const delta =
-                    anchor && anchorTop !== undefined
-                        ? afterAnchor(section, anchor.index).getBoundingClientRect().top - anchorTop
-                        : section.getBoundingClientRect().height - rect.height;
-                scroller.scrollTop = scroll + delta;
-                // Preserve a user's delta if layout changed before the pending scroll event.
-                lastScrollTop += scroller.scrollTop - scroll;
-            }
+            if (!position.element.isConnected)
+                position.element = afterAnchor(section, position.index);
+            restorePosition();
+            sizes.observe(section);
             scheduleMark();
         };
         const loadLayout = async (section: HTMLElement) => {
@@ -478,6 +467,46 @@ export function mountContinuousReading(
         let scrollFrame = 0;
         let lastScrollTop = scroller.scrollTop;
         let lastScrollTime = performance.now();
+        // Content coordinates isolate layout changes from concurrent wheel or touch movement.
+        const offsetOf = (element: Element) =>
+            element.getBoundingClientRect().top -
+            scroller.getBoundingClientRect().top +
+            scroller.scrollTop;
+        // Reader file wrappers use display: contents and have no measurable box.
+        const pageBox = (surface: HTMLElement) =>
+            surface === primary && !pane ? articleOf(surface) : surface;
+        let position: { element: Element; index: number; offset: number; scroll: number };
+        const rememberPosition = (index = atReadingLine()) => {
+            const surface = surfaces[index] ?? primary;
+            // In a divider, hold the upcoming page rather than the end of the preceding card.
+            const next = surfaces[index + 1];
+            const anchor = readingAnchor(
+                next && pageBox(surface).getBoundingClientRect().bottom <= readingLine()
+                    ? next
+                    : surface,
+            );
+            position = { ...anchor, offset: offsetOf(anchor.element), scroll: scroller.scrollTop };
+        };
+        const restorePosition = () => {
+            if (!position.element.isConnected || !scroller.clientHeight) return;
+            const offset = offsetOf(position.element);
+            const delta = offset - position.offset;
+            if (!delta) return;
+            position.offset = offset;
+            const scroll = scroller.scrollTop;
+            // A shorter document can already have clamped scrollTop to its new maximum.
+            const clamped =
+                delta < 0 &&
+                scroll < position.scroll &&
+                scroll + scroller.clientHeight >= scroller.scrollHeight - 1;
+            scroller.scrollTop = (clamped ? position.scroll : scroll) + delta;
+            position.scroll = scroller.scrollTop;
+            lastScrollTop = clamped ? position.scroll : lastScrollTop + (position.scroll - scroll);
+        };
+        // Embedded viewers can resize long after their section's HTML was installed.
+        const sizes = new ResizeObserver(restorePosition);
+        sizes.observe(before);
+        sizes.observe(pageBox(primary));
         let readingInput = false;
         let scrollIntent = editorResume?.path === path;
         let candidate = selected;
@@ -538,6 +567,8 @@ export function mountContinuousReading(
             }
             for (const page of [primary, section])
                 page.dispatchEvent(new Event("docs:before-reading-move", { bubbles: true }));
+            sizes.unobserve(pageBox(primary));
+            sizes.unobserve(section);
             const demoted = createSection(previous);
             const title = demoted.firstElementChild;
             title?.remove();
@@ -558,6 +589,7 @@ export function mountContinuousReading(
             }
             prepareContent(demoted, previous, title);
             loaded.add(demoted);
+            sizes.observe(demoted);
             if (loaded.has(section)) {
                 section.querySelector(":scope > .reading-page-title")?.remove();
                 restoreAnchors.get(section)?.();
@@ -590,13 +622,18 @@ export function mountContinuousReading(
                     : afterAnchor(primary, anchor.index)
                 ).getBoundingClientRect().top - top;
             lastScrollTop = scroller.scrollTop;
+            rememberPosition();
+            sizes.observe(pageBox(primary));
             scheduleMark();
             scheduleLoad();
         };
         const mark = () => {
             scrollFrame = 0;
-            if (!readingInput || scroller.closest('main[aria-busy="true"]')) return;
+            if (scroller.closest('main[aria-busy="true"]')) return;
+            restorePosition();
             const index = atReadingLine();
+            rememberPosition(index);
+            if (!readingInput) return;
             const entry = entries[index];
             const section = surfaces[index];
             if (!entry || !section) return;
@@ -790,7 +827,11 @@ export function mountContinuousReading(
             key,
             path,
             primary,
-            anchor: () => contentAnchor(surfaces[atReadingLine()] ?? primary),
+            setLayout() {
+                rememberPosition();
+                scroller.dataset.continuous = mode;
+                restorePosition();
+            },
             close() {
                 controller.abort();
                 cancelLoads();
@@ -802,6 +843,7 @@ export function mountContinuousReading(
                 clearTimeout(loadTimer);
                 cancelAnimationFrame(scrollFrame);
                 observer.disconnect();
+                sizes.disconnect();
                 const top = primaryTop();
                 before.remove();
                 after.remove();
@@ -818,6 +860,7 @@ export function mountContinuousReading(
             lastScrollTop = scroller.scrollTop;
             editorResume = undefined;
         }
+        rememberPosition();
     }
     let frame = 0;
     const schedule = () => {

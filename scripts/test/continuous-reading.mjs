@@ -1,6 +1,51 @@
 import assert from "node:assert/strict";
 import { primaryArticle } from "./reading-surface.mjs";
 
+async function testLateLayout(article) {
+    const shifts = await article.evaluate(async (current) => {
+        const scroller = current.closest(".preview-pane, main");
+        const previous = scroller.querySelector(".reading-before .reading-section article");
+        const paragraph = current.querySelectorAll("p")[12];
+        const top = () => paragraph.getBoundingClientRect().top;
+        const settle = async () => {
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+        };
+        const start = scroller.scrollTop;
+        // Simulate a browser without native scroll anchoring and a delayed embedded file.
+        const native = scroller.style.overflowAnchor;
+        scroller.style.overflowAnchor = "none";
+        const card = document.createElement("div");
+        card.className = "reading-placeholder";
+        previous.append(card);
+        await settle();
+        scroller.scrollTop += top() - scroller.getBoundingClientRect().top - 105;
+        await settle();
+        const measure = async (change, scroll = 0) => {
+            const before = top();
+            change();
+            if (scroll) scroller.scrollTop += scroll;
+            await settle();
+            return top() - before + scroll;
+        };
+        const grow = await measure(() => {
+            card.style.height = "650px";
+        });
+        const shrink = await measure(() => card.remove(), 37);
+        const inside = await measure(() => current.prepend(card));
+        card.remove();
+        await settle();
+        const below = await measure(() => current.append(card));
+        card.remove();
+        scroller.style.overflowAnchor = native;
+        scroller.scrollTop = start;
+        await settle();
+        return { grow, shrink, inside, below };
+    });
+    for (const [step, shift] of Object.entries(shifts))
+        assert.ok(Math.abs(shift) < 2, `Late layout (${step}) moved the paragraph by ${shift}px`);
+}
+
 async function testFastScroll(page, pane, mode) {
     // Keep an obsolete response pending even if its transport receives an abort.
     await page.evaluate((published) => {
@@ -400,6 +445,8 @@ export async function testContinuousReading(page, mode) {
     assert.equal(full.rule, "1px");
     assert.ok(full.centered);
     assert.ok(full.gap >= 20);
+    await testLateLayout(article);
+    await currentPage("/guide");
     const active = await article.elementHandle();
     const top = await active.evaluate((el) => el.getBoundingClientRect().top);
     await toggle.press("Space");
@@ -421,6 +468,8 @@ export async function testContinuousReading(page, mode) {
         ),
     );
     assert.ok(short.gap < full.gap);
+    await testLateLayout(article);
+    await currentPage("/guide");
     if (editor) {
         await readInPreview();
         await page.evaluate(() => {
@@ -479,6 +528,30 @@ export async function testContinuousReading(page, mode) {
     await choose("Joined pages");
     await verifyMode("joined");
     await pane.locator(".reading-section").first().waitFor({ state: "attached" });
+    if (editor) {
+        await readInPreview();
+        await pane
+            .locator('.reading-section[data-reading-path="/index"]')
+            .evaluate((section) => section.scrollIntoView({ block: "start" }));
+        await currentPage("/index");
+        const gap = await pane.evaluate(async (scroller) => {
+            const earlier = scroller.querySelector(".reading-before .reading-section article");
+            const card = document.createElement("div");
+            card.className = "reading-placeholder";
+            earlier.append(card);
+            const settle = async () => {
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+            };
+            await settle();
+            scroller.scrollTop = scroller.scrollHeight;
+            await settle();
+            card.remove();
+            await settle();
+            return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+        });
+        assert.ok(Math.abs(gap) < 2, `Shrinking a card moved the end of the document by ${gap}px`);
+    }
     if (!editor) {
         await choose("Joined pages (compact)");
         await page.reload();
