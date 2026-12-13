@@ -2,6 +2,35 @@ Work from a source checkout to change dooc itself. To install dooc and start the
 
 Feature records describe implemented work and open gaps. [Release](dooc-docs/contents/md/release.md) describes publication and distribution checks.
 
+## Changes since 0.0.38
+
+These changes are available in the source checkout. The 0.0.38 packages predate them.
+
+| Area | What to try |
+| --- | --- |
+| [Reading](dooc-docs/contents/md/ux-sidebar.md) | Choose joined, compact or single pages beside **Aa**. Scroll across a chapter boundary and back. The address, sidebar and editor follow the chapter while the editor retains drafts and undo history. |
+| [Git](dooc-docs/contents/md/workspaces.md#resolve-branch-conflicts) | Compare two local branches in the editor. Resolve text conflicts one block at a time, then stage the merge for review. This works with local Git and saved browser repositories. |
+| [Diagnostics](dooc-docs/contents/md/ux-sidebar.md) | Follow a conflict, broken reference or validation error from a folded branch to the affected page and source lines. The two sides of a row distinguish page issues from subpage totals. |
+| [Workspace tools](dooc-docs/contents/md/ux-sidebar.md#use-the-workspace-tools) | Open Files and start filtering while rows load. Switch away from a pending collection, then return to it without losing the document draft. |
+| [Previews](dooc-docs/contents/md/media.md) | Read preliminary Markdown while rich content loads. Images reserve space using their dimensions. Visible pages, collections and figures retry failed reads automatically. |
+| [Appearance](dooc-docs/contents/md/variants.md) | In split view, set one preview to light and the other to dark. The sidebar follows the selected pane. Each diagram and the **Create branch** dialog use the theme of their pane. The source editor keeps its own theme. |
+
+The standalone `dooc-loading.svg` in the repository root includes a static reduced-motion state. The applications keep their own loading cards.
+
+### Feature board on 2026-12-13
+
+The **Specification → Feature gaps** board lists 34 records. It marks 17 as shipped, 5 as planned and 12 as missing. The table lists all open records by area. Bold entries have high priority.
+
+| Area | Shipped | Planned | Missing |
+| --- | ---: | --- | --- |
+| Runtime | 12 | Versioned `dooc.yaml` interface, initial resource preview overflow | — |
+| Release | 3 | Separate releases for the manifest interface and editor | Signed executables, curated changelog |
+| MCP | 2 | — | **Subformat tools**, Library queries |
+| Security | 0 | Additional authorization for child manifests, plugin isolation | **Security policy**, security model guide, code scanning, reader approval before running plugins |
+| Supply chain | 0 | — | **Dependency audits in CI**, automated dependency updates, license checks, GitHub Actions pinned to commits |
+
+The preview overflow report still needs a reproducible example. The image sizing change above addresses text shifting while images load.
+
 ## Set up and run
 
 ```sh

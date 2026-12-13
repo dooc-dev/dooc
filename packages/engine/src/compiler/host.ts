@@ -6,13 +6,16 @@
 export { execFile, execFileSync, spawnSync } from "node:child_process";
 export { createHash, randomUUID } from "node:crypto";
 export {
+    closeSync,
     existsSync,
     linkSync,
     lstatSync,
     mkdirSync,
+    openSync,
     readdirSync,
     readFileSync,
     readlinkSync,
+    readSync,
     realpathSync,
     renameSync,
     rmdirSync,

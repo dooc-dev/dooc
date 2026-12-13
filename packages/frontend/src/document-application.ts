@@ -179,7 +179,7 @@ import { mountContinuousReading } from "./continuous-reading.js";
 import { documentDownloadContent, downloadTree } from "./document-download-content.js";
 import { mountDocumentLinks } from "./document-links.js";
 import { showDialog } from "./edit-dialog.js";
-import { deferredFigureHtml, mountFigurePreviews } from "./figure-preview.js";
+import { deferredFigureHtml, INLINE_FIGURE_LIMIT, mountFigurePreviews } from "./figure-preview.js";
 import { type FilePreviewResults, fileReferences } from "./file-references.js";
 import { mountFontPickers } from "./font-picker.js";
 import { createFontSettings } from "./font-settings.js";
@@ -195,6 +195,7 @@ import { focusNavTree } from "./nav-focus.js";
 import { readNavigationText, startNavLoading } from "./nav-loading.js";
 import { updateNav } from "./nav-update.js";
 import { OPENAPI_BUTTON, OPENAPI_CSS, openApiScript } from "./openapi-viewer.js";
+import { documentIssues, type PageIssue } from "./page-issues.js";
 import { mountPageJump } from "./page-jump.js";
 import { PLUGIN_BLOCK_CSS } from "./plugin-style.js";
 import {
@@ -240,6 +241,7 @@ import { mountTerms } from "./terms-ui.js";
 import { DARK_C, initializeThemes, LIGHT_C, mountThemePickers } from "./theme-picker.js";
 import { mountToc } from "./toc-ui.js";
 import { mountVideos } from "./video-ui.js";
+import { readWithVisibleRetry } from "./visible-read.js";
 
 const DEFAULT_SITE_LANGUAGES: SiteLanguages = { languages: [ja] };
 
@@ -348,6 +350,7 @@ type NavigationEntry = Pick<
 >;
 type NavigationSite = Pick<
     Site,
+    | "root"
     | "title"
     | "icon"
     | "iconVariants"
@@ -407,6 +410,7 @@ interface Resource {
  * display.
  */
 export interface EditorBoot {
+    issues?: PageIssue[];
     origin?: string;
     readOnly?: boolean;
     gitBase: string | null;
@@ -512,7 +516,9 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
     // (POST /api/render). Replaced in startServer once docs.config.mjs (language adapters)
     // has been loaded.
     let siteLanguages = DEFAULT_SITE_LANGUAGES;
-    let compiler = createCompiler(root);
+    const liveCompiler = (previews?: PreviewSettings, locale?: string) =>
+        createCompiler(root, { previews, locale, inlineFigureLimit: INLINE_FIGURE_LIMIT });
+    let compiler = liveCompiler();
     const layoutCache = createFileCache<string>();
     const ops = createDocOps(root);
 
@@ -638,8 +644,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             locale ??= source;
             let selected = compiler;
             if (locale !== source) {
-                selected =
-                    localeCompilers.get(locale) ?? createCompiler(root, { locale, previews });
+                selected = localeCompilers.get(locale) ?? liveCompiler(previews, locale);
                 localeCompilers.set(locale, selected);
             }
             const nodes = flattenTree(manifest.tree);
@@ -1143,15 +1148,12 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
         return entry;
     };
 
-    const filePreviewResults = (entry: Entry, site: Site): FilePreviewResults => {
+    const editorChecks = (entry: Entry, site: Site) => {
         const results = new Map<string, string[]>();
         const bodyOffset =
             entry.raw.slice(0, entry.raw.length - entry.body.length).split("\n").length - 1;
-        for (const { line, file, kind } of fileReferences(
-            entry.body,
-            site.previews,
-            entry.origin,
-        )) {
+        const references = fileReferences(entry.body, site.previews, entry.origin);
+        for (const { line, file, kind } of references) {
             const errors = results.get(file) ?? [];
             errors.push(
                 ...entry.errors.filter((error) => error.startsWith(`L${bodyOffset + line}:`)),
@@ -1182,7 +1184,8 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             }
             results.set(file, [...new Set(errors)]);
         }
-        return Object.fromEntries(results);
+        const filePreviews = Object.fromEntries(results);
+        return { filePreviews, issues: documentIssues(entry, filePreviews, references) };
     };
 
     // Render the raw being edited (unsaved draft) to body html — shared by the save / render APIs.
@@ -1204,6 +1207,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
         toc: TocEntry[];
         blockLines: number[];
         filePreviews: FilePreviewResults;
+        issues: PageIssue[];
         previews?: PreviewSettings;
         sourceFile?: string;
         origin?: string;
@@ -1218,7 +1222,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             errors: [...site.errors, ...entry.errors],
             toc: entry.toc,
             blockLines: entry.blockLines,
-            filePreviews: filePreviewResults(entry, site),
+            ...editorChecks(entry, site),
             previews: site.previews,
         };
     };
@@ -1359,6 +1363,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
         toc: TocEntry[];
         blockLines: number[];
         filePreviews: FilePreviewResults;
+        issues: PageIssue[];
         previews?: PreviewSettings;
         sourceFile?: string;
         origin?: string;
@@ -1375,7 +1380,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             errors: [...site.errors, ...entry.errors],
             toc: entry.toc,
             blockLines: entry.blockLines,
-            filePreviews: filePreviewResults(entry, site),
+            ...editorChecks(entry, site),
             previews: site.previews,
         };
     };
@@ -1515,26 +1520,20 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
     const FONT_ICON = icon(
         '<path d="M2.5 15 7 4l4.5 11M4 11h6M13 10.5c0-2.5 5-2.5 5 0V15M18 12h-2.5c-3.5 0-3.5 4 0 3L18 13.5"/>',
     );
-    const readingLayouts = {
-        joined: {
-            label: "Joined pages",
-            icon: icon(
-                '<rect x="4" y="2.5" width="12" height="15" rx="1.5"/><path d="M4 10h12M7 6h5M7 14h5"/>',
-            ),
-        },
-        compact: {
-            label: "Joined pages (compact)",
-            icon: icon(
-                '<rect x="4" y="2.5" width="12" height="15" rx="1.5"/><path d="M7 6.5h6M4 10h3m6 0h3M7 13.5h6"/>',
-            ),
-        },
-        separate: {
-            label: "Single page",
-            icon: icon(
-                '<rect x="4" y="2.5" width="12" height="6" rx="1.5"/><rect x="4" y="11.5" width="12" height="6" rx="1.5"/>',
-            ),
-        },
-    };
+    const PAGE_LAYOUT_ICON = icon(
+        '<rect x="4" y="2.5" width="12" height="15" rx="1.5"/><path d="M4 10h12M7 6h5M7 14h5"/>',
+    );
+    const readingLayouts = [
+        ["joined", "Joined pages", "Scroll through pages with space between them."],
+        ["compact", "Joined pages (compact)", "Scroll through pages with a narrow gap."],
+        ["separate", "Single page", "Read one page at a time."],
+    ];
+    const readingLayoutMenu = `<div id="reading-layout-menu" class="theme-picker" popover="auto" role="menu" aria-labelledby="continuous-reading">${readingLayouts
+        .map(
+            ([value, label, description]) =>
+                `<button type="button" role="menuitemradio" data-reading-value="${value}" aria-checked="${value === "joined"}" aria-labelledby="reading-label-${value}" aria-describedby="reading-description-${value}" tabindex="-1"><span><strong id="reading-label-${value}" data-i18n="${label}">${label}</strong><small id="reading-description-${value}" data-i18n="${description}">${description}</small></span></button>`,
+        )
+        .join("")}</div>`;
     const SELECT_ICON = icon('<path d="m5 7 5 5 5-5"/>', 12);
     const editorLayoutIcon = icon(
         '<rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M3 10h14"/>',
@@ -1546,19 +1545,20 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
         return `<button${target === "reader" ? ' id="sidebar-font"' : ""} class="pbtn font-control${target === "editor" ? " setting-picker" : ""}" type="button" data-font-picker="${target}" aria-haspopup="menu" aria-expanded="false" aria-label="${label}" title="${label}" disabled>${target === "editor" ? `<span data-picker-value></span>${SELECT_ICON}` : FONT_ICON}</button>`;
     };
 
+    // Resolve the active pane's colors on navigation and canvas before the first paint.
+    const canvas = ":is(main.editor-workspace, #sidebar-slot, .nav-page-menu)";
+    const preview = ":is(.preview-pane, .theme-picker, #preview-language-menu, .app-dialog)";
     const CSS = `
-:root { ${DARK_C} ${DOC_FROM_C} --doc-mono: ${MONO_FONT}; --font-sans: ${SANS_FONT}; }
+:root { --doc-mono: ${MONO_FONT}; --font-sans: ${SANS_FONT}; }
 html[data-theme] iframe[data-doc-figure-frame]:not([data-theme-ready]) { visibility: hidden; }
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { ${LIGHT_C} } }
-:root[data-theme="light"] { ${LIGHT_C} }
-body.edit :is(#sidebar, #panel, .resources-pane, .subformat-toast, .app-dialog, .workspace-dialog, #doc-search, #llm-chat), :is(.preview-pane, .theme-picker, #preview-language-menu)[data-theme] { ${DARK_C} ${DOC_FROM_C} }
+:root, body.edit, ${canvas}, ${preview}[data-theme] { ${DARK_C} ${DOC_FROM_C} }
 @media (prefers-color-scheme: light) {
-  :root:not([data-editor-theme="dark"]) body.edit :is(#sidebar, #panel, .resources-pane, .subformat-toast, .app-dialog, .workspace-dialog, #doc-search, #llm-chat),
-  :is(.preview-pane, .theme-picker, #preview-language-menu)[data-theme="auto"] { ${LIGHT_C} }
+  :root:not([data-theme="dark"]), :root:not([data-theme="dark"]) ${canvas},
+  :root:not([data-editor-theme="dark"]) body.edit, ${preview}[data-theme="auto"] { ${LIGHT_C} }
 }
-:root[data-editor-theme="light"] body.edit :is(#sidebar, #panel, .resources-pane, .subformat-toast, .app-dialog, .workspace-dialog, #doc-search, #llm-chat),
-:is(.preview-pane, .theme-picker, #preview-language-menu)[data-theme="light"] { ${LIGHT_C} }
-.preview-pane { background: var(--c-bg0); color: var(--c-fg); }
+:root[data-theme="light"], :root[data-theme="light"] ${canvas},
+:root[data-editor-theme="light"] body.edit, ${preview}[data-theme="light"] { ${LIGHT_C} }
+main.editor-workspace, .preview-pane { background: var(--c-bg0); color: var(--c-fg); }
 .theme-picker { position: fixed; margin: 0; padding: 5px; width: 148px; border: 1px solid var(--c-line);
   border-radius: 6px; background: var(--c-bg1); color: var(--c-fg); box-shadow: 0 8px 24px var(--c-shadow); }
 .theme-picker button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px;
@@ -1569,6 +1569,11 @@ body.edit :is(#sidebar, #panel, .resources-pane, .subformat-toast, .app-dialog, 
 .font-control:focus-visible, .font-picker button:focus-visible { outline: 1px solid var(--c-accent); outline-offset: 1px; }
 .font-control:disabled { opacity: .5; cursor: wait; }
 .font-picker { width: min(240px, calc(100vw - 16px)); overflow-y: auto; }
+#reading-layout-menu { box-sizing: border-box; width: min(264px, calc(100vw - 16px)); overflow-y: auto; }
+#reading-layout-menu button { padding: 9px 10px; align-items: baseline; }
+#reading-layout-menu button > span { display: grid; gap: 2px; }
+#reading-layout-menu strong { font-weight: 600; }
+#reading-layout-menu small { color: var(--c-fg-muted); font-size: 12px; line-height: 1.4; }
 .font-picker button { overflow-wrap: anywhere; }
 .font-picker [aria-checked="true"]::after { flex: none; }
 .font-status { padding: 8px; font-size: 11px; color: var(--c-danger); }
@@ -1631,13 +1636,19 @@ body { margin: 0; display: flex; min-height: 100dvh; background: var(--c-bg0); c
   font-family: var(--font-sans); font-weight: var(--fw-body); font-size: 13px; line-height: 1.55;
   overflow-x: hidden; }
 button { font-family: inherit; font-size: inherit; font-weight: var(--fw-body); }
+:where(input, select, textarea, progress) { accent-color: var(--c-accent); }
+@media (forced-colors: none) {
+  :where(#sidebar, #panel, .resources-pane, .app-dialog, .workspace-dialog, #doc-search) :where(input, textarea)::selection {
+    background: color-mix(in srgb, var(--c-accent) 25%, var(--c-bg0)); color: var(--c-fg);
+  }
+}
 :focus-visible { outline: 1px solid var(--c-accent); outline-offset: 1px; }
 
 #doc-search { position: fixed; top: 12px; left: 0; right: 0; z-index: 20;
   width: min(420px, calc(100vw - 24px)); min-height: 44px; max-height: min(420px, calc(100dvh - 24px)); margin: 0 auto;
   padding: 0 8px 6px; color: var(--c-fg); background: color-mix(in srgb, var(--c-bg1) 82%, transparent);
   border: 1px solid color-mix(in srgb, var(--c-fg-muted) 55%, transparent);
-  backdrop-filter: blur(16px); border-radius: 8px; box-shadow: 0 8px 24px #0003; overflow: hidden; }
+  backdrop-filter: blur(16px); border-radius: 8px; box-shadow: 0 8px 24px var(--c-shadow); overflow: hidden; }
 #doc-search[open] { display: flex; flex-direction: column; }
 #doc-search :focus-visible { outline-color: var(--c-fg-muted); }
 .search-grip { position: relative; flex: none; height: 8px; margin: 0 -8px; cursor: grab; touch-action: none; }
@@ -1708,23 +1719,75 @@ body:has(#doc-search.search-docked[open]) #panel { flex-shrink: 100; min-width: 
 .search-resize-w { top: 0; left: 0; bottom: 0; width: 6px; cursor: ew-resize; }
 
 /* ── sidebar ── */
-#sidebar { --sidebar-width: 260px; --sidebar-motion: 220ms cubic-bezier(.2, .8, .2, 1);
+/* Let the rail slide above a stable canvas. Release space on close, claim it once open. */
+#sidebar-slot { --sidebar-width: 260px; --sidebar-duration: 220ms; flex: none; color: var(--c-fg);
+  width: var(--sidebar-width); max-width: 100%; transition: max-width 0s var(--sidebar-duration); }
+body.sidebar-closed #sidebar-slot { max-width: 52px; transition: none; }
+#sidebar { --sidebar-motion: var(--sidebar-duration) cubic-bezier(.2, .8, .2, 1); z-index: 10;
   --nav-available-width: calc(var(--sidebar-width) - 16px); width: var(--sidebar-width); height: 100dvh; position: sticky; top: 0; flex: none;
   display: flex; flex-direction: column; background: var(--c-bg1);
-  border-right: 1px solid var(--c-line); overflow: hidden; transition: width var(--sidebar-motion); }
-@media (prefers-reduced-motion: reduce) { #sidebar { --sidebar-motion: 0s; } }
+  border-right: 1px solid var(--c-line); overflow: clip; transition: width var(--sidebar-motion); }
+@media (prefers-reduced-motion: reduce) { #sidebar-slot { --sidebar-duration: 0s; } }
 body.resizing #sidebar, #sidebar:has(> #sidebar-resize:focus) { transition: none; }
 body.sidebar-closed #sidebar { width: 52px; }
 body.sidebar-closed #sidebar :is(#sidebar-head, .nav-row, .workspace-location, .version-select > input[aria-expanded=false]) {
   -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 #sidebar :is(.nav-row, #sidebar-head):has(> [aria-describedby~="sidebar-tooltip"]),
 #sidebar :is(.workspace-location, .version-select > input)[aria-describedby~="sidebar-tooltip"] {
-  --nav-row-surface: var(--c-raised); background-color: var(--nav-row-surface); box-shadow: inset -2px 0 var(--c-accent); }
+  --nav-row-surface: var(--c-raised); background-color: var(--nav-row-surface);
+  box-shadow: inset var(--tip-accent-x, -2px) 0 var(--c-accent); }
 #sidebar-tooltip { position: fixed; inset: auto; left: var(--tip-left); box-sizing: border-box; margin: 0;
   width: max-content; max-width: min(40ch, calc(100vw - var(--tip-left) - 8px)); padding: 0; overflow: visible; pointer-events: none;
   border: 1px solid var(--c-line); border-radius: 5px; background: var(--c-surface); color: var(--c-fg);
   box-shadow: 0 3px 10px var(--c-shadow); font: var(--fw-body) 13px/1.4 var(--font-sans); overflow-wrap: anywhere; }
-#sidebar-tooltip > span { display: block; max-height: calc(100dvh - 10px); padding: 4px 9px; overflow: hidden; }
+#sidebar-tooltip > span { display: block; max-height: calc(100dvh - 10px); padding: 4px 9px; overflow: hidden; white-space: pre-line; }
+#sidebar-tooltip .subpage-issues { display: block; margin-top: 4px; padding-top: 4px;
+  border-top: 1px solid var(--c-line); color: var(--c-fg-muted); font-size: 12px; }
+#sidebar-tooltip[data-inset]::before { display: none; }
+/* Place diagnostics in the space before the page icon, over the incoming guide. */
+.nav-issues { --issue-size: 10px; position: absolute; z-index: 5; top: 50%; left: 9px; transform: translate(-50%, -50%);
+  display: flex; align-items: center; justify-content: center; width: 18px; min-height: 24px;
+  color: var(--c-danger); cursor: help; }
+.nav-issues:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; border-radius: 3px; }
+.nav-issues .git-icon { display: flex; }
+.nav-issues svg { width: var(--issue-size); height: var(--issue-size); stroke-width: 2; }
+.nav-issues [data-issue="conflict"] svg { stroke-width: 2.4; }
+.nav-issues [data-issue="mixed"] svg { fill: currentColor; stroke: none; }
+.nav-row.renaming .nav-issues { display: none; }
+#nav-docs .nav-issues { top: var(--nav-junction); }
+/* Inset the outer symbols without extending the hit area into the page icon. */
+body:not(.sidebar-closed) :is(#sidebar-head, #nav-docs > .nav-item > .nav-row) > .nav-issues:not(.nav-descendant-issues) {
+  box-sizing: border-box; padding-left: 6px; }
+/* The book extends 6 viewBox units from its center plus half its 1.5-unit stroke. */
+#nav-docs .nav-tree .nav-row:has(.nav-book-pages) { --nav-ink-radius: calc(6.75 / 20); }
+body:not(.sidebar-closed) #nav-docs .nav-tree .nav-issues:not(.nav-descendant-issues) {
+  --art-size: var(--nav-art-size, 15px);
+  --art-edge: calc(var(--nav-icon-x) - var(--art-size) * var(--nav-ink-radius, .5));
+  --midpoint: calc((var(--nav-line) + 1px + var(--art-edge)) / 2);
+  /* Keep subpixel positions between the parent stroke and the visible artwork. */
+  width: 16px; left: 0;
+  --marker-x: clamp(8px, var(--midpoint), var(--nav-icon-x) - var(--art-size) / 2 - 8px);
+  transform: translate(calc(var(--marker-x) - 50%), calc(.5px - 50%));
+  background: linear-gradient(var(--nav-row-surface) 0 0) center / var(--issue-size) 4px no-repeat; }
+/* Keep the arrow aligned and the summary inside the same click target on its right. */
+body.edit:not(.sidebar-closed) :is(#sidebar-head, #nav-docs) .nav-tree-toggle {
+  box-sizing: border-box; width: 32px; padding-right: 14px; margin-right: 0; }
+body.edit:not(.sidebar-closed) #sidebar-head .nav-tree-toggle { margin-right: 7px; }
+/* The scrollbar gutter normally covers the 8px resize handle. Reserve only the missing space. */
+body.edit:not(.sidebar-closed) #nav-docs .nav-row:has(> .nav-tree-toggle) {
+  --tip-accent-x: 2px;
+  padding-right: max(0px, 100% - (var(--sidebar-width) - 1px) + 8px); }
+body:not(.sidebar-closed) .nav-descendant-issues {
+  position: static; transform: translateX(14px); flex: none; justify-content: flex-end;
+  margin-right: calc(-18px - var(--nav-row-gap, 0px)); pointer-events: none; }
+body:not(.sidebar-closed) .nav-row .nav-descendant-issues { translate: 0 1px; }
+body.edit:not(.sidebar-closed) #site-icon-slot { margin-inline: 18px 6px; }
+body.edit:not(.sidebar-closed) #nav-tools { padding-left: 0; }
+body.edit:not(.sidebar-closed) #nav-tools .nav-link { padding-left: 16px; }
+#nav-tools .nav-issues { left: 8px; }
+body.sidebar-closed .nav-issues { --issue-size: 9px; width: 15px; pointer-events: none; }
+body.sidebar-closed #sidebar .nav-descendant-issues { left: 42px; }
+body.sidebar-closed #nav-tools .nav-issues { left: 6px; }
 #sidebar-tooltip::before { content: ""; position: absolute; left: -1px;
   top: clamp(9px, calc(var(--tip-anchor-y) - 1px), calc(100% - 9px)); width: 10px; height: 10px;
   box-sizing: border-box; transform: translate(-50%, -50%) rotate(45deg);
@@ -1766,12 +1829,32 @@ body.sidebar-closed #sidebar-toggle svg { visibility: hidden; }
   padding: 10px 0 8px; }
 #nav-groups { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #nav-groups > .nav-root { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
-#sidebar-display { flex: none; display: flex; align-items: center; gap: 4px; margin: 4px 12px 0; }
+/* Clip the full tree during the slide instead of laying out every row at each width. */
+#nav-docs { width: calc(var(--sidebar-width) - 1px); }
+body.sidebar-closed #nav-docs { width: 51px; transition: width 0s var(--sidebar-duration); }
+.sidebar-display-slot { flex: none; margin: 4px 12px 0; }
+#sidebar-display { display: flex; align-items: center; gap: 4px; }
 #sidebar-display .pbtn { width: 30px; height: 30px; }
 .reader-language { position: relative; }
 .reader-language select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .reader-language:focus-within, #continuous-reading:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
-body.sidebar-closed #sidebar-display { flex-direction: column; gap: 0; margin-inline: 0; }
+/* Keep one slot in the rail. The fixed row opens over the page without moving the tree. */
+body.sidebar-closed .sidebar-display-slot { --display-size: 36px; align-self: center; margin-inline: 0;
+  width: var(--display-size); height: var(--display-size); }
+body.sidebar-closed #sidebar-display { position: fixed; z-index: 7; padding: 2px; border-radius: 8px;
+  box-sizing: border-box; width: max-content; max-width: var(--display-size); overflow: clip;
+  border: 1px solid var(--c-line); background: var(--c-surface); box-shadow: 0 1px 3px var(--c-shadow); }
+body.sidebar-closed #sidebar-display .pbtn:not(:hover, :focus-visible) { color: var(--c-fg-muted); }
+body.sidebar-closed #sidebar-display > .pane-language:disabled { display: none; }
+/* Keep the buttons focusable when a menu returns focus to its trigger. */
+body.sidebar-closed #sidebar-display:is([data-open], :has(:focus-visible, [aria-expanded="true"])) {
+  max-width: min(180px, 100vw - 16px); box-shadow: 0 3px 10px var(--c-shadow); }
+@media (prefers-reduced-motion: no-preference) {
+  body.sidebar-closed #sidebar-display { transition: max-width 180ms cubic-bezier(.2,.8,.2,1), box-shadow 140ms ease; }
+}
+@media (hover: none) {
+  body.sidebar-closed #sidebar-display:not([data-open]) > .pbtn { pointer-events: none; }
+}
 #nav-groups:has(> #nav-docs[hidden]):not(:has(.nav-drop-preview))::before { content: ""; flex: 1; }
 body.sidebar-closed [data-root-source], body[data-version-read-only=true] [data-root-source] { display: none; }
 .root-source-fields { display: grid; gap: 12px; }
@@ -1813,7 +1896,10 @@ select:focus-visible, .language-select-input:focus-visible, .subformat-control >
 #document-versions .language-select, #document-versions .language-select-input { min-width: 0; width: 100%; }
 #document-versions .version-select .language-select-input { padding-right: 76px; background: transparent; font-variant-numeric: tabular-nums; }
 #document-versions > .subformat-control { width: 100%; min-width: 0; max-width: none; }
-#document-versions p { margin: 0; color: var(--c-danger); font-size: 12px; overflow-wrap: anywhere; }
+#document-versions p { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--c-danger); font-size: 12px; cursor: help; }
+#document-versions p .git-icon { display: flex; }
+body.sidebar-closed #document-versions p { justify-content: center; }
+body.sidebar-closed #document-versions p > :not(.git-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .version-select > .version-status { position: absolute; right: 26px; top: 5px; pointer-events: none; }
 .version-status { flex: none; color: var(--c-fg-muted); font-size: 12px; }
 .version-picker .language-options button { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-variant-numeric: tabular-nums; }
@@ -1930,7 +2016,6 @@ body[data-empty-editor] main[aria-busy="true"] .preview-content:empty::after {
 .reading-page-title { margin: 0 0 12px; color: var(--doc-fg); font: 600 18px/1.35 var(--reader-font, system-ui, sans-serif); }
 .reading-page-title a { color: inherit; text-decoration: none; }
 .reading-page-title a:is(:hover, :focus-visible) { text-decoration: underline; }
-.reading-section > button { margin-inline-start: 12px; }
 .reading-neighbors:empty { display: none; }
 .reading-after:not(:empty) { display: contents; }
 .reading-after > .reading-section:last-child, [data-continuous] > :has(+ .reading-after:empty),
@@ -1977,7 +2062,7 @@ body[data-download="normal"] a[download], body[data-download="block"] a[download
   --preview-header-height: 32px;
   position: fixed; inset: var(--preview-top) auto auto var(--preview-left); box-sizing: border-box; margin: 0; padding: 0; overflow: hidden;
   width: var(--window-width); height: var(--window-height); max-width: none; max-height: none;
-  border: 1px solid var(--doc-border); border-radius: 10px; color: var(--doc-fg); background: var(--doc-panel); box-shadow: 0 8px 32px #0003; }
+  border: 1px solid var(--doc-border); border-radius: 10px; color: var(--doc-fg); background: var(--doc-panel); box-shadow: 0 8px 32px var(--c-shadow); }
 :is(.resource-modal, .codeblk):popover-open::backdrop { background: transparent; pointer-events: none; }
 .downloadable-resource.resource-modal:popover-open { display: flex; flex-direction: column; padding-block: var(--preview-header-height) 38px; }
 .downloadable-resource.resource-modal:popover-open > .resource-download-tools { display: none; }
@@ -1992,7 +2077,7 @@ body[data-download="normal"] a[download], body[data-download="block"] a[download
 .codeblk:popover-open > .openapi-frame { height: 100%; max-height: none; padding: 0; }
 .codeblk:popover-open > :is(pre, .openapi-frame) { zoom: var(--code-zoom, 1); width: 100%; height: 100%; }
 .codeblk:popover-open .codefold { display: none; }
-.code-zoom, .resource-zoom-controls { position: absolute; z-index: 2; bottom: 8px; left: 8px; display: inline-flex; align-items: center; overflow: hidden; border: 1px solid var(--doc-border); border-radius: 6px; background: var(--doc-panel); box-shadow: 0 1px 4px #0002; }
+.code-zoom, .resource-zoom-controls { position: absolute; z-index: 2; bottom: 8px; left: 8px; display: inline-flex; align-items: center; overflow: hidden; border: 1px solid var(--doc-border); border-radius: 6px; background: var(--doc-panel); box-shadow: 0 1px 4px var(--c-shadow); }
 .codeblk:popover-open .resource-expand svg path:first-child { display: none; }
 .codeblk:popover-open .resource-expand svg path:last-child { display: block; }
 .codeblk:popover-open .codeblk-head { background: var(--doc-bg); inset-inline: 0; transform: none; border-radius: inherit; }
@@ -2120,9 +2205,9 @@ ${LINK_GRAPH_CSS}
 @container (max-width: 420px) { .video-controls .video-volume { display: none; } }
 .fig-frame { display: block; max-width: 100%; border: 0; background: transparent; }
 .figure-placeholder { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 120px; padding: 20px; border: 1px solid var(--doc-border); background: var(--doc-bg-2); color: var(--doc-fg-2); overflow-wrap: anywhere; }
-.figure-placeholder button { font: inherit; padding: 6px 12px; border: 1px solid var(--doc-border); border-radius: 4px; background: var(--doc-bg); color: var(--doc-fg); cursor: pointer; }
-.figure-placeholder button:focus-visible { outline: 2px solid var(--doc-accent); outline-offset: 2px; }
-.figure-placeholder button:disabled { cursor: wait; }
+.figure-placeholder[data-figure-size] { max-width: 100%; min-height: 0; overflow: hidden; padding: 0; border: 0; box-shadow: inset 0 0 0 1px var(--doc-border); flex-wrap: nowrap; justify-content: center; }
+.figure-placeholder[data-figure-size] > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.figure-placeholder[data-figure-size] > [role="status"]:empty { display: none; }
 /* Code and file blocks share a border label; clicking it collapses the content. */
 ${OPENAPI_CSS}
 ${READER_CODE_FRAME_CSS}
@@ -2317,6 +2402,8 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 
 
 .resource-library { width: 100%; max-width: none; }
+.tool-status { display: flex; align-items: center; gap: 12px; padding-block: 16px; color: var(--c-fg-muted); font: 13px/1.5 var(--font-sans); }
+.tool-status strong { color: var(--c-fg); font-weight: 500; }
 .manifest-page { container-type: inline-size; font: 12px/1.55 var(--font-sans); color: var(--c-fg); }
 #manifest-manager { max-width: 760px; margin-inline: auto; }
 .manifest-toolbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-block: 8px; background: var(--c-bg1); }
@@ -2599,6 +2686,7 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .format-collection [data-subformat-board][data-subformat-view="expand"] { max-height: none; overflow: visible; }
 .format-collection [data-subformat-view="expand"] .format-card > .format-preview:has(.fig) { container-type: normal; min-height: 0; max-height: none; }
 .format-collection [data-subformat-view="expand"] .format-preview .fig > img:not(.resource-modal *) { width: 100%; height: auto; max-height: none; }
+.format-collection [data-subformat-view="expand"] .format-preview .fig > [data-figure-size="image"] { width: 100% !important; }
 .format-collection .format-card { display: flex; flex-direction: column; padding: 0; border-radius: 8px; overflow: hidden; }
 .format-card-header { display: flex; align-items: center; gap: 8px; padding: 3px 8px; min-height: 32px; border-bottom: 1px solid var(--c-line); }
 .format-card-header > h3 { flex: 1; min-width: 0; margin: 0; font: 500 13px/1.4 var(--font-sans); }
@@ -2611,9 +2699,9 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .format-preview figcaption { display: none; }
 .format-preview :is(img, video, iframe):not(.resource-modal *) { max-width: 100%; max-height: 220px; object-fit: contain; }
 .format-card > .format-preview { display: grid; flex: 1; align-items: center; min-height: 180px; padding: 12px; box-sizing: border-box; background: var(--doc-bg-2); }
-.format-card > .format-preview .fig > :is(img, iframe) { margin-inline: auto; }
-.format-card > .format-preview:has(.fig > :is(img, iframe[data-doc-figure-frame="svg"])) { container-type: size; grid-template-columns: minmax(0, 1fr); }
-.format-card > .format-preview .fig > :is(img, iframe[data-doc-figure-frame="svg"]):not(.resource-modal *) { max-height: 100cqh; }
+.format-card > .format-preview .fig > :is(img, iframe, [data-figure-size]) { margin-inline: auto; }
+.format-card > .format-preview:has(.fig > :is(img, iframe[data-doc-figure-frame="svg"], [data-figure-size="image"], [data-figure-size="svg"])) { container-type: size; grid-template-columns: minmax(0, 1fr); }
+.format-card > .format-preview .fig > :is(img, iframe[data-doc-figure-frame="svg"], [data-figure-size="image"], [data-figure-size="svg"]):not(.resource-modal *) { max-height: 100cqh; }
 .format-card > .format-preview:has(video) { display: block; min-height: 0; max-height: none; padding: 0; overflow: visible; }
 .format-card > .format-preview .video-player > video:not(.resource-modal *) { height: 180px; border-radius: 0; }
 .format-card .video-controls:not(.resource-modal *) { flex-wrap: wrap; padding: 6px 10px; gap: 4px; border-top: 1px solid var(--c-line); }
@@ -2668,7 +2756,7 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .format-list-record > .subformat-card-tools { grid-column: 4; }
 .format-list-preview { grid-column: 1; grid-row: 1; display: grid; place-items: center; width: 56px; height: 48px; padding: 4px; box-sizing: border-box; overflow: hidden; border: 1px solid var(--c-line); border-radius: 3px; background: var(--doc-bg-2); }
 .format-list-preview > * { max-width: 100%; max-height: 100%; overflow: hidden; }
-.format-list-preview :is(img, iframe, video):not(.resource-modal *) { width: 46px !important; height: 38px !important; max-height: 38px; object-fit: contain; }
+.format-list-preview :is(img, iframe, video, [data-figure-size]):not(.resource-modal *) { width: 46px !important; height: 38px !important; max-height: 38px; object-fit: contain; }
 .format-list-preview :is(.codeblk-head, figcaption) { display: none; }
 .format-list-preview pre { padding: 0; font-size: 5px; line-height: 1.2; }
 @media (hover: hover) and (pointer: fine) {
@@ -2736,7 +2824,7 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .subformat-drag-preview { position: fixed; z-index: 1000; box-sizing: border-box; pointer-events: none; background: var(--c-bg1); will-change: transform; }
 .app-dialog { width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 22px;
   color: var(--c-fg); background: color-mix(in srgb, var(--c-bg1) 90%, transparent);
-  border: 1px solid var(--c-fg-faint); border-radius: 10px; box-shadow: 0 16px 48px #0004; backdrop-filter: blur(16px); }
+  border: 1px solid var(--c-fg-faint); border-radius: 10px; box-shadow: 0 16px 48px var(--c-shadow); backdrop-filter: blur(16px); }
 .app-dialog::backdrop { background: #0005; backdrop-filter: blur(2px); }
 .app-dialog h2 { margin: 0 0 14px; font-size: 16px; overflow-wrap: anywhere; }
 .app-dialog p { margin: 0 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--c-fg-muted); }
@@ -2784,8 +2872,14 @@ details[open] > summary.removal-stat::before { transform: rotate(45deg); }
 }
 .app-dialog button.danger { color: var(--c-danger); }
 .file-placement, .icon-picker { display: grid; gap: 14px; margin-bottom: 18px; }
-.file-placement label { display: grid; gap: 5px; font-weight: 600; }
-.file-placement :is(input, select), .icon-picker input[type=search] { width: 100%; box-sizing: border-box; min-width: 0; min-height: 34px; padding: 5px 8px; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-bg0); color: var(--c-fg); font: inherit; }
+.file-placement label, .branch-creation label { display: grid; gap: 5px; font-weight: 600; }
+.file-placement :is(input, select), .icon-picker input[type=search], .branch-creation input { width: 100%; box-sizing: border-box; min-width: 0; min-height: 34px; padding: 5px 8px; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-bg0); color: var(--c-fg); font: inherit; }
+.app-dialog.branch-creation { background: var(--c-surface); border-color: var(--c-line); }
+.branch-creation input { font-weight: var(--fw-body); }
+.branch-creation input::placeholder { color: var(--c-fg-faint); }
+.branch-creation input:focus { border-color: var(--c-fg-muted); outline: 2px solid transparent; }
+.branch-creation p { margin-top: 8px; font-size: 12px; text-wrap: balance; }
+.branch-creation button:disabled { background: var(--c-raised); color: var(--c-fg-faint); border-color: transparent; cursor: default; }
 .file-placement-list { max-height: min(36dvh, 280px); overflow: auto; padding: 0; margin: 0; list-style: none; }
 .file-placement-list li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 4px 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--c-line); overflow-wrap: anywhere; }
 .file-placement-list li > :is(small, select, input) { grid-column: 2; }
@@ -2796,7 +2890,8 @@ details[open] > summary.removal-stat::before { transform: rotate(45deg); }
 .icon-picker-grid button[hidden] { display: none; }
 .icon-picker-grid img { width: 36px; height: 36px; object-fit: contain; margin: 3px 0 5px; }
 .icon-picker > button { justify-self: start; }
-.app-dialog:has(.file-placement) .dialog-actions button:last-child { color: var(--c-bg0); background: var(--c-fg); }
+.app-dialog:has(.file-placement) .dialog-actions button:last-child,
+.branch-creation .dialog-actions button:last-child:enabled { color: var(--c-bg0); background: var(--c-fg); }
 
 .history-dialog input { box-sizing: border-box; width: 100%; padding: 8px; color: var(--c-fg); background: var(--c-bg0); border: 1px solid var(--c-line); border-radius: 4px; font: inherit; }
 .presence-fields, .presence-fields label { display: grid; gap: 6px; }
@@ -2903,11 +2998,11 @@ details[open] > summary.removal-stat::before { transform: rotate(45deg); }
     const EDIT_CSS = `
 ${GIT_CSS}
 #sidebar dooc-editor-buttons[data-buttons] { --editor-buttons-width: calc(var(--nav-available-width) - 1px); flex: none; margin: 4px 8px 0; }
-body.sidebar-closed #sidebar:has(dooc-editor-buttons[data-buttons]) { z-index: 10; }
 body.line-wrap-off .cm-content { white-space: pre; }
 a.file-editor-title { color: inherit; text-decoration: none; }
 a.file-editor-title:hover { color: var(--c-accent); text-decoration: underline; }
 #cm .cm-lineNumbers .cm-gutterElement:hover { color: var(--c-accent); text-decoration: underline; cursor: pointer; }
+#panel .cm-lineNumbers .cm-gutterElement.cm-issue { color: var(--c-danger); font-weight: 650; background-color: color-mix(in srgb, var(--c-danger) 10%, transparent); }
 body.git-diff-hidden .cm-lineNumbers :is(.cm-git-added, .cm-git-modified, .cm-git-deleted-start, .cm-git-deleted-end) { box-shadow: none; }
 body.git-diff-hidden .cm-line:is(.cm-git-added, .cm-git-modified, .cm-git-deleted-start, .cm-git-deleted-end) { background-color: transparent; }
 #site-title .nav-rename-form { inset: 0; padding: 0; }
@@ -3102,13 +3197,17 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
 .workspace-picker .language-options button[data-create="true"] { margin-top: 4px; border-top: 1px solid var(--c-line); }
 .workspace-picker .language-options button[aria-selected="true"] { text-decoration: underline; text-underline-offset: 3px; }
 .workspace-picker .language-options button:focus-visible { outline: 0; background: var(--c-raised); }
-#phead .fm-language { flex: 0 1 144px; min-width: 44px; }
+#phead .fm-language { flex: 0 0 58px; gap: 0; }
+#phead .fm-language [data-language-open] { justify-content: flex-end; padding-right: 1px; }
+#phead .fm-language .language-select-input { padding-inline: 1px 0; text-align: left; }
 #phead #status { padding-inline: 0; }
-#fm-lang-picker { min-width: 120px; }
+#fm-lang-picker .language-options button { white-space: normal; overflow-wrap: anywhere; }
 @container editor-panel (min-width: 564px) {
   #phead:has(#editor-header-workspace[data-split="true"]) { grid-template-columns: minmax(0, 1fr) 248px minmax(0, 1fr); }
 }
 @container editor-panel (max-width: 459px) {
+  #phead .fm-language { flex-basis: 36px; }
+  #phead .fm-language [data-language-open] { display: none; }
   #phead { grid-template-columns: minmax(44px, 1fr) minmax(52px, 1fr) auto; }
   body.textfile-open #phead { grid-template-columns: minmax(0, 1fr) 52px auto; }
 }
@@ -3118,9 +3217,10 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
   .subformat-register-fields .language-select::after { right: 4px; }
 }
 /* Document metadata is edited in the tree, without changing the row's size. */
-#nav-docs > .nav-item:has(> .nav-doc-row) { --nav-pad: 12px; }
+body.edit #nav-docs { --nav-pad: 21px; --nav-tree-start: 56px; }
+#nav-docs > .nav-item:has(> .nav-doc-row) { --nav-pad: 20px; }
 #nav-docs .nav-item:has(> .nav-doc-row) { --nav-icon-half: 10px; }
-.nav-doc-row { gap: 3px; min-height: 38px; }
+.nav-doc-row { --nav-art-size: 18px; --nav-row-gap: 3px; gap: var(--nav-row-gap); min-height: 38px; }
 .nav-row.nav-doc-row > a { padding: 4px 2px; background: transparent; }
 .nav-doc-row > a::before { display: none; }
 .nav-doc-name { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 17px; }
@@ -3128,7 +3228,7 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
   width: 20px; height: 24px; cursor: pointer; border-radius: 3px; color: var(--c-fg-faint); }
 .nav-doc-icon:hover, .nav-doc-icon.file-drop-over, .nav-doc-icon:focus-within { --nav-icon-surface: var(--c-line); background: var(--nav-icon-surface); color: var(--c-fg); }
 .nav-doc-icon .nav-icon-pick { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.nav-doc-icon > :is(.nav-icon, .doc-icon-frame) { width: 18px; height: 18px; }
+.nav-doc-icon > :is(.nav-icon, .doc-icon-frame) { width: var(--nav-art-size, 18px); height: var(--nav-art-size, 18px); }
 .nav-icon-clear { position: absolute; right: -4px; top: -4px; width: 13px; height: 13px; padding: 0;
   border: 1px solid var(--c-line); border-radius: 50%; font: 10px/11px sans-serif;
   color: var(--c-fg); background: var(--c-surface); cursor: pointer; visibility: hidden; }
@@ -3170,7 +3270,7 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
 .conflict-columns pre { max-height: 45vh; overflow: auto; font-size: 12px; padding: 10px; border: 1px solid var(--c-line); }
 @media (max-width: 600px) { .conflict-columns { grid-template-columns: 1fr; } .conflict-columns pre { max-height: 25vh; } }
 #gear { position: relative; flex: none; }
-body.edit:not(.llm-enabled) :is(#editor-llm, #panel .llm-trigger, .pane-resource .llm-page) { display: none; }
+#editor-llm[hidden], body.edit:not(.llm-enabled) :is(#panel .llm-trigger, .pane-resource .llm-page) { display: none; }
 #gearmenu { display: none; position: absolute; right: 0; top: calc(100% + 6px); z-index: 8;
   min-width: 220px; padding: 4px; flex-direction: column; gap: 1px; color: var(--c-fg);
   background: var(--c-surface); border: 1px solid var(--c-line); border-radius: 6px;
@@ -3235,7 +3335,7 @@ body[data-editor-page="read"] .preview-pane:not([data-continuous]) .document-web
 @media (max-width: 820px) {
   body.edit:has(#panel) { --editor-head-height: 52px; display: grid; grid-template-columns: 52px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) clamp(var(--editor-head-height), var(--editor-height, 50%), 100%); height: 100dvh; min-height: 0; overflow: hidden; }
-  body.edit:has(#panel) #sidebar { grid-column: 1; grid-row: 1 / -1; height: 100dvh; z-index: 10; }
+  body.edit:has(#panel) #sidebar-slot { grid-column: 1; grid-row: 1 / -1; width: 52px; }
   body.edit:has(#panel) main.editor-workspace { grid-column: 2; grid-row: 1; height: 100%; min-height: 0; min-width: 0; }
   body.edit:has(#panel) #panel { grid-column: 2; grid-row: 2; width: auto; height: 100%; min-width: 0; min-height: 0; border-left: 0; }
   body.edit:has(#panel) #sidebar-resize { display: none; }
@@ -3365,7 +3465,7 @@ body.corr main article > [data-ln].corr-hi {
 .res-card:hover { border-color: var(--c-fg-faint); }
 .res-thumb { aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; padding: 10px;
   background: var(--c-bg0); overflow: hidden; }
-.res-thumb .res-img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.res-thumb .res-img { max-width: 100%; max-height: 100%; height: auto; object-fit: contain; }
 .res-thumb .res-icon { width: 48px; height: 48px; }
 .res-thumb .fig-frame { width: 100% !important; height: 100% !important; aspect-ratio: auto !important;
   pointer-events: none; }
@@ -3375,7 +3475,7 @@ body.corr main article > [data-ln].corr-hi {
 .res-name { font-family: var(--doc-mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .res-preview { display: flex; align-items: center; justify-content: center; min-height: 160px; padding: 16px;
   border: 1px solid var(--c-line); border-radius: 6px; background: var(--c-bg0); }
-.res-preview .res-img { max-width: 100%; max-height: 480px; }
+.res-preview .res-img { max-width: 100%; max-height: 480px; height: auto; object-fit: contain; }
 .res-preview.square .res-img { width: 160px; height: 160px; outline: 1px dashed var(--c-line); }
 .res-markdown { width: 100%; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .res-thumb .res-markdown { max-height: 100%; overflow: hidden; font-size: 11px; }
@@ -3545,7 +3645,7 @@ body.edit .nav-row { cursor: grab; }
                     ? `<div class="nav-item nav-placeholder"><div class="nav-row"><button class="nav-create" type="button" data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}" popovertarget="nav-page-menu" aria-haspopup="menu" title="Add doc" data-i18n-title="Add doc" aria-label="Add doc" data-i18n-aria-label="Add doc">${PLUS_ICON}</button></div></div>`
                     : "";
             return depth === 0
-                ? `<div class="nav-list nav-root" id="nav-docs" data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}"${rootPage ? ` ${readingAttributes("/", rootPage)}` : ""}${rootPage && !isContentPage(rootPage) ? " data-root-resource" : ""}${rootPage && isLinkedEntry(rootPage) ? " data-document-link" : ""}>${items}${placeholder}</div>`
+                ? `<div class="nav-list nav-root" id="nav-docs" data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}"${rootPage ? ` ${readingAttributes("/", rootPage)}` : ""}${mode === "edit" && rootPage && isContentPage(rootPage) ? ` data-source-file="${escapeHtml(rootPage.sourceFile ?? CONTENT_PREFIX + rootPage.file)}"` : ""}${rootPage && !isContentPage(rootPage) ? " data-root-resource" : ""}${rootPage && isLinkedEntry(rootPage) ? " data-document-link" : ""}>${items}${placeholder}</div>`
                 : `<div class="nav-list nav-tree" data-parent="${escapeHtml(parent ?? "")}" style="--nav-depth:${depth + 1}">${items}${placeholder}</div>`;
         };
         const languages =
@@ -3555,15 +3655,14 @@ body.edit .nav-row { cursor: grab; }
             : !published && languages.length > 1
               ? `<label class="pbtn reader-language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}<select aria-label="Change language" data-i18n-aria-label="Change language">${languages.map((code) => `<option value="${escapeHtml(code)}"${code === site.contentLanguage ? " selected" : ""}>${escapeHtml(contentLanguages.find((language) => language.code === code)?.name ?? code)}</option>`).join("")}</select></label>`
               : "";
-        const { label, icon: joinedIcon } = readingLayouts.joined;
-        const reading = `<button type="button" id="continuous-reading" class="pbtn" data-reading-mode="joined" aria-label="${label}" data-i18n-aria-label="${label}" title="${label}" data-i18n-title="${label}"${empty ? " disabled" : ""}>${joinedIcon}</button>`;
-        const display = `<div id="sidebar-display">${languageControl}<button id="sidebar-theme" class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}${reading}${editor || published ? "" : `<a class="pbtn" id="nav-extensions" data-scope="${viewerProject}" href="/_extensions" aria-label="Plugins" title="Plugins">${PLUGINS_ICON}</a>`}</div>`;
+        const reading = `<button type="button" id="continuous-reading" class="pbtn" data-reading-mode="joined" aria-label="Page layout" data-i18n-aria-label="Page layout" title="Page layout" data-i18n-title="Page layout" aria-haspopup="menu" aria-expanded="false" aria-controls="reading-layout-menu" popovertarget="reading-layout-menu"${empty ? " disabled" : ""}>${PAGE_LAYOUT_ICON}</button>`;
+        const display = `<div class="sidebar-display-slot"><div id="sidebar-display">${languageControl}<button id="sidebar-theme" class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}${reading}${editor || published ? "" : `<a class="pbtn" id="nav-extensions" data-scope="${viewerProject}" href="/_extensions" aria-label="Plugins" title="Plugins">${PLUGINS_ICON}</a>`}</div></div>`;
         const html =
             list(rootPage?.id, 0) +
             display +
             '<div id="document-versions" hidden></div>' +
             (mode === "edit"
-                ? `<template data-page-libraries>${escapeHtml(JSON.stringify([...REFERENCE_LIBRARIES].filter((view) => !site.entries.some((entry) => entry.library === view))))}</template><template data-page-subformats>${escapeHtml(JSON.stringify((site.subformats ?? []).map((format) => ({ ext: format.ext, added: site.entries.some((entry) => entry.subformat?.ext === format.ext) }))))}</template>${navFilesHtml(site, currentRes)}`
+                ? `<template data-page-libraries>${escapeHtml(JSON.stringify([...REFERENCE_LIBRARIES].filter((view) => !site.entries.some((entry) => entry.library === view))))}</template><template data-page-subformats>${escapeHtml(JSON.stringify((site.subformats ?? []).map((format) => ({ ext: format.ext, added: site.entries.some((entry) => entry.subformat?.ext === format.ext) }))))}</template>${managerTemplates(site)}${navFilesHtml(site, currentRes)}`
                 : "");
         const links = docLinks(site, html);
         return site.contentLanguage ? languageLinks(links, site.contentLanguage) : links;
@@ -3740,6 +3839,19 @@ body.edit .nav-row { cursor: grab; }
             ? `<div class="errors" role="status">${errors.map(escapeHtml).join("<br>")}</div>`
             : html;
     };
+    const withMissingFigures = (site: Site, missing: string[]) => {
+        if (!missing.length) return site.ctx.figures;
+        const figures = new Map(site.ctx.figures);
+        const loaded = loadFigures(
+            join(site.root ?? root, "figures"),
+            missing,
+            new Set(missing),
+            site.ctx.figurePreview === deferredFigureHtml ? INLINE_FIGURE_LIMIT : undefined,
+        );
+        for (const figure of loaded.figures) figures.set(figure.name, figure);
+        return figures;
+    };
+
     const fileViews = (site: Site, interactive: boolean): NonNullable<RenderCtx["fileView"]> => {
         const active = new Set<string>();
         const minimum = site.previews?.viewers === "minimum";
@@ -3773,17 +3885,9 @@ body.edit .nav-row { cursor: grab; }
                                 names.has(figureName(file)) &&
                                 !site.ctx.figures.has(figureName(file)),
                         );
-                        const figures = new Map(site.ctx.figures);
-                        if (missing.length)
-                            for (const figure of loadFigures(
-                                join(site.root ?? root, "figures"),
-                                missing,
-                                new Set(missing),
-                            ).figures)
-                                figures.set(figure.name, figure);
                         html = blocksHtml(doc.blocks, {
                             ...site.ctx,
-                            figures,
+                            figures: withMissingFigures(site, missing),
                             linkGraph: draftLinkGraph(site, doc.file, doc.refs.documents),
                             terms: [...site.ctx.terms, ...source.terms],
                         });
@@ -3877,17 +3981,13 @@ body.edit .nav-row { cursor: grab; }
     const formatPreview = (site: Site, files: string[]): ((file: string) => string) => {
         const visual = files.filter(isFigureFile);
         const missing = visual.filter((file) => !site.ctx.figures.has(figureName(file)));
-        const figures = new Map(site.ctx.figures);
-        if (missing.length)
-            for (const figure of loadFigures(join(site.root ?? root, "figures"), missing).figures)
-                figures.set(figure.name, figure);
+        const figures = withMissingFigures(site, missing);
         return (file) => {
             const figure = figures.get(figureName(file));
             if (figure)
                 return blocksHtml([{ type: "figureRef", name: figure.name }], {
                     ...site.ctx,
                     figures,
-                    figurePreview: figureFrameHtml,
                 });
             try {
                 const html = textfilePreviewHtml(
@@ -3926,25 +4026,23 @@ body.edit .nav-row { cursor: grab; }
                 ),
             )
             .map((record) => record.file);
-        const figures = new Map(site.ctx.figures);
-        if (missing.length)
-            for (const figure of loadFigures(join(project, "figures"), missing).figures)
-                figures.set(figure.name, figure);
         return blocksHtml([formatCollectionBlock(collection, options)], {
             ...site.ctx,
-            figures,
-            figurePreview: figureFrameHtml,
+            figures: withMissingFigures(site, missing),
         });
     };
 
-    const resourcesMain = (
-        site: Site,
+    // These tools read their own data after mounting. Share their empty hosts with direct URLs.
+    const managerPage = (
+        site: Pick<Site, "root" | "workspace">,
         rest: string,
     ): { title: string; main: string; sourceFile?: string } | undefined => {
-        const download = (file: string): string => {
-            const href = site.ctx.downloads?.get(file);
-            return href ? resourceDownloadHtml(file, href) : "";
-        };
+        if (rest === "") {
+            return {
+                title: workspaceName(site),
+                main: `<article class="res-page files-page resource-library"><div id="files-manager"></div></article>`,
+            };
+        }
         if (rest === "_manifest") {
             const file = manifestFile(site.root ?? root);
             return {
@@ -3970,6 +4068,28 @@ body.edit .nav-row { cursor: grab; }
                       main: '<article class="res-page resource-library git-page"><div id="git-manager"></div></article>',
                   }
                 : undefined;
+    };
+
+    const managerTemplates = (site: NavigationSite): string =>
+        ["_files", "_manifest", "_git", "_extensions"]
+            .map((name) => {
+                const page = managerPage(site, name === "_files" ? "" : name);
+                if (!page) return "";
+                const title = pageTitle("edit", page.title, site);
+                return `<template data-tool="/${name}" data-title="${escapeHtml(title)}"${page.sourceFile ? ` data-file="${escapeHtml(page.sourceFile)}"` : ""}>${page.main}</template>`;
+            })
+            .join("");
+
+    const resourcesMain = (
+        site: Site,
+        rest: string,
+    ): { title: string; main: string; sourceFile?: string } | undefined => {
+        const download = (file: string): string => {
+            const href = site.ctx.downloads?.get(file);
+            return href ? resourceDownloadHtml(file, href) : "";
+        };
+        const manager = managerPage(site, rest);
+        if (manager) return manager;
         if (/^_format(?:[/?]|$)/.test(rest)) {
             const [path, query = ""] = rest.split("?");
             const selector = path?.slice(8) ?? "";
@@ -4001,15 +4121,8 @@ body.edit .nav-row { cursor: grab; }
                 ? resourcesMain(site, view)
                 : undefined;
         }
-        const all = siteResources(site);
-        const [kind, ...tail] = rest === "" ? [] : rest.split("/");
+        const [kind = "", ...tail] = rest.split("/");
         const file = tail.length > 0 ? decodeURIComponent(tail.join("/")) : undefined;
-        if (kind == null) {
-            return {
-                title: workspaceName(site),
-                main: `<article class="res-page files-page resource-library"><div id="files-manager"></div></article>`,
-            };
-        }
         if (!file && (kind === "dictionary" || kind === "code"))
             return resourcesMain(site, "codeblocks");
         if (!file && kind === "link-graph") {
@@ -4087,6 +4200,7 @@ body.edit .nav-row { cursor: grab; }
                 main: `<article class="res-page files-page resource-library">${kind === "_subformats" ? "" : resourceTabs(kind, index.libraries)}${resourceLibraryHtml(index, kind === "_subformats" ? "subformats" : kind, undefined, false, formatPreview(site, index.files?.map((item) => item.file) ?? []))}</article>`,
             };
         }
+        const all = siteResources(site);
         if (kind === "file" && file) {
             const resource = all.find((item) => item.path === file);
             if (resource)
@@ -4201,7 +4315,7 @@ body.edit .nav-row { cursor: grab; }
     };
 
     // Browser tab title — shared by page() and `/api/page` (doc switching via client-side navigation).
-    const pageTitle = (mode: ServeMode, title: string, site: Site): string =>
+    const pageTitle = (mode: ServeMode, title: string, site: NavigationSite): string =>
         mode === "preview"
             ? (site.entries.find((entry) => entry.root)?.frontmatter?.title ?? site.title ?? title)
             : title === site.title
@@ -4305,7 +4419,7 @@ ${script(`var __name = (f) => f;
 ${selectionSearch ? "if (!document.documentElement.dataset.theme) " : ""}(${initializeThemes.toString()})(${JSON.stringify(site.themes)});
 (${mountFigureFrames.toString()})(document);`)}
 ${stylesheet}</head>
-<body${opts.client === "loading" ? " data-client-loading" : emptyEditor ? " data-empty-editor" : ""}${!opts.publish && mode === "preview" ? " data-viewer-read-only" : ""}${opts.publish ? "" : ` data-viewer-scope="${viewerProject}" data-viewer-records="${escapeHtml((site.subformats ?? []).map(({ ext }) => ext).join(","))}"`}${site.previews?.viewers === "minimum" ? " data-minimum" : ""}${mode === "edit" ? ` data-draft-project="${escapeHtml(root)}"` : ""} data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : mode === "edit" ? "/" : "")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}"${emptyEditor ? "" : ' href="/"'}${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" && !emptyEditor ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a>${rootEdit}<button class="nav-tree-toggle" type="button"${emptyEditor ? " disabled" : ""} data-nav-root-toggle aria-controls="nav-docs" aria-expanded="true" aria-label="Toggle ${siteTitle}">${DISCLOSURE_ICON}</button><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div>${editorButtons}<div id="nav-status" role="status" aria-live="polite"></div></div></nav>${languageMenu}${main}${opts.aside ?? ""}
+<body${opts.client === "loading" ? " data-client-loading" : emptyEditor ? " data-empty-editor" : ""}${!opts.publish && mode === "preview" ? " data-viewer-read-only" : ""}${opts.publish ? "" : ` data-viewer-scope="${viewerProject}" data-viewer-records="${escapeHtml((site.subformats ?? []).map(({ ext }) => ext).join(","))}"`}${site.previews?.viewers === "minimum" ? " data-minimum" : ""}${mode === "edit" ? ` data-draft-project="${escapeHtml(root)}"` : ""} data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : mode === "edit" ? "/" : "")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><div id="sidebar-slot"><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}"${emptyEditor ? "" : ' href="/"'}${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" && !emptyEditor ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a>${rootEdit}<button class="nav-tree-toggle" type="button"${emptyEditor ? " disabled" : ""} data-nav-root-toggle aria-controls="nav-docs" aria-expanded="true" aria-label="Toggle ${siteTitle}">${DISCLOSURE_ICON}</button><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div>${editorButtons}<div id="nav-status" role="status" aria-live="polite"></div></div></nav></div>${languageMenu}${readingLayoutMenu}${main}${opts.aside ?? ""}
 `;
         const sidebarScripts = `(${mountSidebarTooltips.toString()})();
 (${mountCollapsedSidebarNavigation.toString()})();`;
@@ -4339,6 +4453,7 @@ ${script(`
 // Functions toString'd under tsx (esbuild keepNames) contain __name(...) calls; define a no-op.
 var __name = (f) => f;
 const focusPage = ${focusNavTree.toString()};
+const readVisible = ${readWithVisibleRetry.toString()};
 const contentLanguage = () => JSON.parse(document.getElementById("boot")?.textContent || "null")?.contentLanguage || ${JSON.stringify(site.contentLanguage ?? site.defaultLang)};
 const localeFetch = (url, init = {}) => (${workspaceFetch.toString()})(url, { ...init, headers: { ...init.headers, "x-docs-language": contentLanguage() } });
 (${mountTerms.toString()})(document);
@@ -4349,7 +4464,7 @@ ${site.ctx.downloads ? `(${mountResourceDownloads.toString()})(${workspaceFetch.
 ${linkGraphScript()}
 (${mountSectionFolds.toString()})(document);
 (${mountVideos.toString()})(document);
-${opts.publish ? "" : `(${mountFigurePreviews.toString()})(${workspaceFetch.toString()});`}
+${opts.publish ? "" : `(${mountFigurePreviews.toString()})(readVisible, ${workspaceFetch.toString()});`}
 void (${mountFontPickers.toString()})(${createFontSettings.toString()}, projectFonts);
 (() => {
   const KEY = "docs:sidebar-open";
@@ -4385,6 +4500,7 @@ void (${mountFontPickers.toString()})(${createFontSettings.toString()}, projectF
   // Open/close: by default "the branch containing the current doc is open" (the server adds
   // .open), overridden by explicit user actions (sessionStorage = per tab only).
   const OPEN_KEY = "docs:nav-open";
+  const nav = document.getElementById("nav-groups");
   const readOpen = () => { try { return JSON.parse(sessionStorage.getItem(OPEN_KEY) || "{}"); } catch { return {}; } };
   const applyOpen = () => {
     const o = readOpen();
@@ -4395,15 +4511,14 @@ void (${mountFontPickers.toString()})(${createFontSettings.toString()}, projectF
     for (const it of document.querySelectorAll("#nav-groups .nav-item")) {
       const key = it.dataset.docId || it.dataset.nodeId;
       if (key in o) it.classList.toggle("open", o[key]);
-      for (const button of it.querySelectorAll(":scope > .nav-row > [aria-expanded]")) button.setAttribute("aria-expanded", String(it.classList.contains("open")));
     }
-    focusPage(document.getElementById("nav-groups"));
+    focusPage(nav);
   };
   window.__docsNavOpen = (id, v) => {
     const o = readOpen();
     o[id] = v;
     try { sessionStorage.setItem(OPEN_KEY, JSON.stringify(o)); } catch {}
-    applyOpen();
+    if (id !== "_tools") applyOpen();
   };
   document.addEventListener("click", (ev) => {
     const t = ev.target instanceof Element ? ev.target.closest(".nav-tree-toggle") : null;
@@ -4412,15 +4527,19 @@ void (${mountFontPickers.toString()})(${createFontSettings.toString()}, projectF
     const it = t.closest(".nav-item");
     const list = it?.querySelector(":scope > .nav-list") ?? document.getElementById("nav-docs");
     if (!list) return;
-    const descendants = [...list.querySelectorAll(".nav-item")].filter((child) => child.querySelector(":scope > .nav-row > .nav-tree-toggle"));
+    const descendants = [...list.querySelectorAll(".nav-tree-toggle")];
     const open = it ? it.classList.contains("open") : !list.hidden;
-    const all = descendants.length > 0 && descendants.every((child) => child.classList.contains("open"));
-    const expandAll = open && descendants.length > 0 && !all;
+    const expandAll = open && descendants.length > 0 && t.dataset.expansion !== "all";
     const o = readOpen();
-    o[it?.dataset.docId || it?.dataset.nodeId || "_document"] = !open || expandAll;
-    for (const child of descendants) o[child.dataset.docId || child.dataset.nodeId] = expandAll;
+    const set = (item, value) => {
+      o[item?.dataset.docId || item?.dataset.nodeId || "_document"] = value;
+      if (item) item.classList.toggle("open", value);
+      else list.hidden = !value;
+    };
+    set(it, !open || expandAll);
+    for (const child of descendants) set(child.closest(".nav-item"), expandAll);
     try { sessionStorage.setItem(OPEN_KEY, JSON.stringify(o)); } catch {}
-    applyOpen();
+    focusPage(nav, undefined, false, [t, ...descendants]);
   });
   document.addEventListener("toggle", (event) => {
     const tools = event.target;
@@ -4429,11 +4548,18 @@ void (${mountFontPickers.toString()})(${createFontSettings.toString()}, projectF
   }, true);
   applyOpen();
   window.__docsNavRestore = applyOpen;
-  const nav = document.getElementById("nav-groups");
-  new ResizeObserver(() => focusPage(nav)).observe(document.getElementById("sidebar-head"));
+  // The focused path depends on the preferred width, never the animated rail width.
+  const slot = document.getElementById("sidebar-slot");
+  let width = slot.style.getPropertyValue("--sidebar-width");
+  new MutationObserver(() => {
+    const next = slot.style.getPropertyValue("--sidebar-width");
+    if (next === width) return;
+    width = next;
+    focusPage(nav);
+  }).observe(slot, { attributes: true, attributeFilter: ["style"] });
 })();
 (${mountPageJump.toString()})(focusPage);
-(${mountContinuousReading.toString()})(${workspaceFetch.toString()}, ${!!opts.publish}, focusPage, ${JSON.stringify(readingLayouts)});
+(${mountContinuousReading.toString()})(${workspaceFetch.toString()}, ${!!opts.publish}, focusPage, readVisible);
 ${
     mode === "edit"
         ? `(() => {
@@ -5387,7 +5513,7 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
             defaultLang: site.defaultLang,
             spellcheckLang:
                 resolveLanguage(entry.lang, site.languages).spellcheckLang ?? entry.lang,
-            filePreviews: filePreviewResults(entry, site),
+            ...editorChecks(entry, site),
             previews: site.previews,
         };
     };
@@ -5401,7 +5527,7 @@ ${entry ? `${languageFieldHtml(site.defaultLang, site.contentLanguage, entry.tra
 </div><div id="editor-header-workspace"></div><div id="editor-header-actions">
 <button id="validate" class="pbtn" type="button"${disabled} title="Validate and apply" data-i18n-title="Validate and apply" aria-label="Validate and apply" data-i18n-aria-label="Validate and apply">${icon('<path d="M5 5l-4 5 4 5M15 5l4 5-4 5M7 10l2 2 4-5"/>')}</button>
 <button id="save" class="pbtn"${entry ? ' data-state="saved"' : disabled} type="button" title="Save (Ctrl+S)" data-i18n-title="Save (Ctrl+S)" aria-label="Save" data-i18n-aria-label="Save">${icon('<path d="M3 3h11l3 3v11H3z"/><path d="M6 3v5h7V3M6 17v-6h8v6"/>')}</button>
-<button id="editor-llm" class="pbtn" type="button"${disabled} aria-controls="llm-chat" aria-label="Open chat" data-i18n-aria-label="Open chat" title="Open chat" data-i18n-title="Open chat">${LLM_ICON}</button>
+<button id="editor-llm" class="pbtn" type="button" hidden${disabled} aria-controls="llm-chat" aria-label="Open chat" data-i18n-aria-label="Open chat" title="Open chat" data-i18n-title="Open chat">${LLM_ICON}</button>
 <button id="split-preview" class="pbtn" type="button"${disabled} aria-pressed="false" aria-label="Split view" data-i18n-aria-label="Split view" title="Split view" data-i18n-title="Split view">${icon('<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M10 3v14"/>')}</button>
 <div id="gear"><button class="pbtn" type="button" aria-expanded="false" aria-controls="gearmenu" aria-label="View settings" data-i18n-aria-label="View settings" title="View settings" data-i18n-title="View settings">${GEAR_ICON}</button><div id="gearmenu">
 <div id="compact-editor-tools"></div>
@@ -5512,6 +5638,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                 },
             };
         const errors = [...site.errors, ...doc.errors];
+        const boot = editorBoot(doc, site);
         return {
             status: 200,
             body: {
@@ -5520,8 +5647,8 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                 html,
                 errors,
                 toc: doc.toc,
-                boot: editorBoot(doc, site),
-                filePreviews: filePreviewResults(doc, site),
+                boot,
+                filePreviews: boot.filePreviews,
             },
         };
     };
@@ -6456,6 +6583,29 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             res.end(html);
             return;
         }
+        if (mode === "edit" && req.method === "GET" && path === "/api/editor-issues") {
+            const site = loadSite(locale);
+            const pages = new Map<string, PageIssue[]>();
+            for (const entry of site.entries) {
+                if (!isContentPage(entry) || !entry.sourceFile) continue;
+                if (
+                    !entry.errors.length &&
+                    !entry.referencedFiles?.length &&
+                    !entry.body.includes("<<<<<<<")
+                )
+                    continue;
+                const { issues } = editorChecks(entry, site);
+                if (issues.length) pages.set(entry.sourceFile, issues);
+            }
+            for (const message of new Set(site.errors)) {
+                const file = message.split(":")[0] || "dooc.yaml";
+                const issues = pages.get(file) ?? [];
+                issues.push({ kind: "validation", line: 0 });
+                pages.set(file, issues);
+            }
+            sendJson(res, 200, Object.fromEntries(pages));
+            return;
+        }
         if (req.method === "GET" && path === "/api/nav") {
             const site = loadNavigation(locale, requestUrl.searchParams.get("current"));
             const params = new URL(req.url ?? "/", "http://localhost").searchParams;
@@ -6734,7 +6884,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             });
         },
         siteFrom,
-        filePreviewResults,
+        filePreviewResults: (entry: Entry, site: Site) => editorChecks(entry, site).filePreviews,
         renderEntryHtml,
         renderDocFile,
         docQueryResponse,
@@ -6771,7 +6921,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             if ("watch" in settings) watchTextfiles = settings.watch;
             if (settings.previews) {
                 applicationPreviews = settings.previews;
-                compiler = createCompiler(root, { previews: settings.previews });
+                compiler = liveCompiler(settings.previews);
                 localeCompilers.clear();
             }
         },

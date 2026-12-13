@@ -48,22 +48,19 @@ export const mermaidThemeVariables = (
     return variables;
 };
 
-const applyTheme = (diagram: HTMLElement): void => {
+const diagramTheme = (diagram: HTMLElement) => {
     const style = getComputedStyle(diagram);
-    const themeVariables = mermaidThemeVariables(
+    return mermaidThemeVariables(
         (name) => style.getPropertyValue(`--doc-${name}`).trim(),
         style.colorScheme === "dark",
-    );
-    // shortcut: config is global, so diagrams queued together share the last palette; pass
-    // per-diagram frontmatter if nested [data-theme] regions ever need distinct diagram colors.
-    mermaid.initialize(
-        themeVariables ? { ...BASE_CONFIG, theme: "base", themeVariables } : BASE_CONFIG,
     );
 };
 
 let nextId = 0;
-const sources = new WeakMap<HTMLElement, string>();
-
+// Mermaid shares its configuration globally. Set the palette only when the
+// preceding render has finished, even across side-by-side document panes.
+let queue = Promise.resolve();
+const rendered = new WeakMap<HTMLElement, { source: string; palette: string | undefined }>();
 const rendering = new WeakMap<HTMLElement, Promise<void>>();
 
 export const renderMermaid = (
@@ -75,22 +72,35 @@ export const renderMermaid = (
     if (diagram.dataset.mermaid !== "pending") return;
     diagram.dataset.mermaid = "rendering";
     // A themed re-render still shows the old SVG, so its source comes from the cache.
-    const source = (diagram.firstElementChild && sources.get(diagram)) ?? diagram.textContent ?? "";
-    applyTheme(diagram);
-    const result = mermaid.render(`dooc-mermaid-${++nextId}`, source).then(
-        ({ svg }) => {
-            if (!root.contains(diagram)) return;
-            diagram.innerHTML = svg;
-            sources.set(diagram, source);
-            diagram.dataset.mermaid = "ready";
-        },
-        (error: unknown) => {
+    const source =
+        (diagram.firstElementChild && rendered.get(diagram)?.source) ?? diagram.textContent ?? "";
+    const result = queue.then(async () => {
+        try {
+            while (root.contains(diagram)) {
+                const themeVariables = diagramTheme(diagram);
+                const palette = JSON.stringify(themeVariables);
+                mermaid.initialize(
+                    themeVariables
+                        ? { ...BASE_CONFIG, theme: "base", themeVariables }
+                        : BASE_CONFIG,
+                );
+                const { svg } = await mermaid.render(`dooc-mermaid-${++nextId}`, source);
+                if (!root.contains(diagram)) return;
+                // The user can switch themes while Mermaid lays out a large graph.
+                if (palette !== JSON.stringify(diagramTheme(diagram))) continue;
+                diagram.innerHTML = svg;
+                rendered.set(diagram, { source, palette });
+                diagram.dataset.mermaid = "ready";
+                return;
+            }
+        } catch (error) {
             if (!root.contains(diagram)) return;
             diagram.dataset.mermaid = "error";
             diagram.textContent = `${source}\n\n${error instanceof Error ? error.message : String(error)}`;
             diagram.setAttribute("role", "status");
-        },
-    );
+        }
+    });
+    queue = result;
     rendering.set(diagram, result);
     return result;
 };
@@ -132,9 +142,12 @@ export const watchMermaid = (root: ParentNode & Node): (() => void) => {
     });
     observer.observe(root, { childList: true, subtree: true });
     const retheme = (): void => {
-        for (const diagram of root.querySelectorAll<HTMLElement>('[data-mermaid="ready"]'))
+        for (const diagram of root.querySelectorAll<HTMLElement>('[data-mermaid="ready"]')) {
+            const previous = rendered.get(diagram);
+            if (!previous || previous.palette === JSON.stringify(diagramTheme(diagram))) continue;
             diagram.dataset.mermaid = "pending";
-        render(root);
+            render(diagram);
+        }
     };
     const themeObserver = new MutationObserver(retheme);
     themeObserver.observe(document.documentElement, {

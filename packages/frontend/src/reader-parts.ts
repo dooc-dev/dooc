@@ -72,7 +72,7 @@ export const READER_NAV_CSS = `
 .nav-tree-toggle[data-expansion="all"] .nav-chevron-double { display: block; }
 body.sidebar-closed [data-nav-root-toggle] { display: none; }
 #nav-groups { --nav-motion: 260ms cubic-bezier(.2, .8, .2, 1); }
-.nav-tree { --nav-pad: min(calc(48px + (var(--nav-depth, 2) - 2) * 29px), max(24px, var(--nav-available-width, 100%) - 96px));
+.nav-tree { --nav-pad: min(calc(var(--nav-tree-start, 48px) + (var(--nav-depth, 2) - 2) * 29px), max(24px, var(--nav-available-width, 100%) - 96px));
   --nav-line: calc(var(--nav-pad) - 23px); margin: 0; }
 .nav-tree > .nav-item { position: relative; }
 .nav-tree > .nav-item:not(:last-child)::before {
@@ -88,10 +88,23 @@ body.sidebar-closed [data-nav-root-toggle] { display: none; }
 @property --nav-icon-x { syntax: "<length>"; inherits: true; initial-value: 25px; }
 #nav-docs { --nav-pad: 16px; --nav-icon-half: 9px; --nav-row-surface: var(--c-bg1); }
 #nav-docs .nav-item {
+  grid-template-columns: minmax(0, 1fr);
   --nav-icon-x: calc(var(--nav-pad) + var(--nav-icon-half));
   --nav-icon-start: calc(var(--nav-icon-x) - var(--nav-icon-half));
-  --nav-stem: calc(var(--nav-icon-x) - .5px);
+  --nav-stem: calc(var(--nav-icon-x) - .5px); }
+#nav-docs .nav-item.nav-in-view {
   transition: grid-template-rows var(--nav-motion), --nav-icon-x var(--sidebar-motion); }
+#nav-docs .nav-item:not(.nav-in-view),
+#nav-docs .nav-item:not(.nav-in-view) > .nav-row .nav-tree-toggle svg,
+#nav-docs .nav-item:not(.nav-in-view) > .nav-list { transition: none; }
+#nav-docs .nav-item:not(.nav-in-view, .open) > .nav-list[inert] { display: none; }
+/* Skip offscreen rows as a unit, keeping the visible row and its guide in one paint layer. */
+#nav-docs .nav-item[data-doc-id]:not(.nav-in-view, .open, :has(.nav-drop-preview)) {
+  content-visibility: auto; contain-intrinsic-block-size: calc(1lh + 18px); }
+#nav-docs .nav-tree > .nav-item[data-doc-id]:not(.nav-in-view, .open) {
+  contain-intrinsic-block-size: calc(1lh + 12px); }
+#nav-docs .nav-item[data-doc-id]:not(.nav-in-view, .open):has(> .nav-doc-row) {
+  contain-intrinsic-block-size: 38px; }
 #nav-docs .nav-tree { --nav-line: var(--nav-stem); --nav-icon-half: 7.5px; }
 #nav-docs .nav-row { --nav-branch: max(1px, calc(var(--nav-icon-x) - var(--nav-line))); --nav-junction: calc(50% + .5px); }
 #nav-docs .nav-ancestor, body.sidebar-closed #nav-docs .nav-item { --nav-icon-x: 25.5px; }

@@ -27,6 +27,9 @@ const run = (code: string, globals: Record<string, unknown>) => {
         pendingNavigationPath: undefined,
         resourceView: undefined,
         fileEditor: undefined,
+        workspaceOptions: new Map(),
+        syncConflictPanels: vi.fn(),
+        sidebarIssues: { update: vi.fn(), refresh: vi.fn() },
         hasManifestDraft: () => false,
         paneBusy: false,
         paneIdle: Promise.resolve(),
@@ -327,11 +330,17 @@ it.each([
         disabled = false;
         append = vi.fn();
         focus = vi.fn();
-        closest = () => ({ querySelector: () => submit });
+        setAttribute = vi.fn();
+        closest = () => dialog;
     }
     const submit = new Field();
+    const dialog = {
+        dataset: { theme: "" },
+        classList: { add: vi.fn() },
+        querySelector: () => submit,
+    };
     const name = new Field();
-    const owner = { id: 1, workspace: "source" };
+    const owner = { id: 1, workspace: "source", element: { dataset: { theme: "dark" } } };
     const other = { id: 0, workspace: "other" };
     const context = run(
         [
@@ -367,7 +376,10 @@ it.each([
         value: "create-option",
         selectedOptions: [{ dataset: { create: "true", workspace: "source" } }],
     });
+    expect(context.setStatus).not.toHaveBeenCalled();
     expect(context.showDialog).toHaveBeenCalledOnce();
+    expect(dialog.dataset.theme).toBe("dark");
+    expect(name.setAttribute).toHaveBeenCalledWith("aria-describedby", "branch-creation-hint");
     expect(context.changeWorkspace).not.toHaveBeenCalled();
     if (answer) {
         expect(context.openWorkspaceBranch).toHaveBeenCalledWith(

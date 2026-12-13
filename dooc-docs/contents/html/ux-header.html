@@ -61,8 +61,8 @@ desc: A screen-like source editor header, with named callouts and explicit save 
       <rect x="24" y="144" width="1032" height="260" rx="4" fill="var(--paper)"/>
       <path class="ui-line" d="M24 188h1032"/>
       <g aria-hidden="true">
-        <g class="ui-icon"><circle cx="48" cy="166" r="7"/><ellipse cx="48" cy="166" rx="3" ry="7"/><path d="M41 166h14m88-2 4 4 4-4"/></g>
-        <text x="64" y="171">English</text>
+        <g class="ui-icon"><circle cx="48" cy="166" r="7"/><ellipse cx="48" cy="166" rx="3" ry="7"/><path d="M41 166h14"/></g>
+        <text x="60" y="171">eng</text>
         <text x="370" y="171">main / project</text><path d="M370 179h100" stroke="var(--accent)" stroke-width="1.5"/>
         <text x="542" y="171" class="muted">review / project</text>
         <g class="ui-icon"><path d="m494 164 4 4 4-4m164-4 4 4 4-4"/></g>
@@ -82,7 +82,7 @@ desc: A screen-like source editor header, with named callouts and explicit save 
       </g>
       <rect x="24" y="144" width="1032" height="260" rx="4" class="ui-line"/>
       <g class="callouts" aria-hidden="true">
-        <g><text x="48" y="60">Page language</text><path d="M104 72v40l-10 54"/><circle cx="94" cy="166" r="3"/></g>
+        <g><text x="48" y="60">Page language</text><path d="M104 72v40l-27 54"/><circle cx="77" cy="166" r="3"/></g>
         <g><text x="342" y="60">Workspace and branch</text><path d="M430 72v40l10 54"/><circle cx="440" cy="166" r="3"/></g>
         <g><text x="666" y="60">Validate and apply</text><path d="M760 72v40l15 54"/><circle cx="775" cy="166" r="3"/></g>
         <g><text x="924" y="60">Save</text><path d="M946 72v40l-123 54"/><circle cx="823" cy="166" r="3"/></g>
@@ -95,7 +95,7 @@ desc: A screen-like source editor header, with named callouts and explicit save 
   </div>
   <p class="map-hint">Scroll the diagram horizontally to inspect each area.</p>
   <dl>
-    <div><dt>Page language</dt><dd>Select the page language or use <b>Add translation</b>. This changes document content, not the language of the application controls.</dd></div>
+    <div><dt>Page language</dt><dd>The three-letter code shows the page language. Open the menu to see full language names, switch languages or choose <b>Add translation</b>. The application language stays the same.</dd></div>
     <div><dt>Workspace and branch</dt><dd>Select the workspace and branch for the active pane, or use <b>Create branch</b>. Split view shows one selector per pane; the active pane is underlined.</dd></div>
     <div><dt>Validate and apply</dt><dd>Format and check the whole page. Shortcut: <b>Shift+Alt+F</b>. Inspect any diagnostics before continuing; publishing remains a separate build step.</dd></div>
     <div><dt>Save</dt><dd>Write the page to its workspace. Shortcut: <b>Ctrl+S</b>. <b>Auto save</b> performs this automatically when enabled.</dd></div>

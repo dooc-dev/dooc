@@ -61,6 +61,12 @@ import {
 } from "../../workspace/src/connection.js";
 import type { ReadingFollow } from "./continuous-reading.js";
 import { mountDocumentVersions } from "./document-versions-ui.js";
+import {
+    hasConflictDraft,
+    openBranchConflicts,
+    reviewConflicts,
+    syncConflictPanels,
+} from "./edit-branch-conflicts.js";
 import { codeFileButtons } from "./edit-code-file.js";
 import { editorCodeHighlight } from "./edit-code-highlight.js";
 import { chooseConflict } from "./edit-conflict.js";
@@ -75,6 +81,7 @@ import {
 } from "./edit-file-preview.js";
 import { inlineFoldButtons } from "./edit-fold.js";
 import { gitBaseState, gitDiffState, gitDiffTheme, setGitBase } from "./edit-git-diff.js";
+import { pageIssues, toolIssues } from "./edit-issue-lines.js";
 import { jsonEditor } from "./edit-json.js";
 import { filePathCompletion } from "./edit-path-completion.js";
 import {
@@ -114,14 +121,18 @@ import { hasManifestDraft, mountManifest } from "./manifest-ui.js";
 import { focusNavTree } from "./nav-focus.js";
 import { type NavigationProgress, readNavigationText, startNavLoading } from "./nav-loading.js";
 import { updateNav } from "./nav-update.js";
+import type { PageIssue } from "./page-issues.js";
 import { mountPlugins } from "./plugins-ui.js";
 import { createPreviewUpdater, refreshLinkGraphs } from "./preview-update.js";
 import { mountResourceLibrary, restoreResourceFilters } from "./resource-library-ui.js";
+import { mountSidebarIssues } from "./sidebar-issues.js";
 import { sidebarWindow } from "./sidebar-removal.js";
 import { hasSubformatDraft, showSubformatError } from "./subformats-ui.js";
+import { readWithVisibleRetry } from "./visible-read.js";
 import { readWorkspaceOptions, type WorkspaceOption } from "./workspace-options.js";
 
 interface Boot {
+    issues?: PageIssue[];
     readOnly?: boolean;
     gitBase: string | null;
     resource?: ResourcePage;
@@ -183,6 +194,7 @@ interface DraftFrontmatter {
  * render/save/doc responses).
  */
 interface RenderSnapshot {
+    issues?: PageIssue[];
     gitBase: string | null;
     frontmatter?: DraftFrontmatter;
     sourceFile?: string;
@@ -450,6 +462,7 @@ const setDirty = (v: boolean): void => {
     setSaveState(pending ? (autosaveEl.checked ? "saving" : "pending") : "saved");
     hmr()?.setDirty?.(
         v ||
+            hasConflictDraft() ||
             hasManifestDraft() ||
             hasSubformatDraft() ||
             [...textfileWorkspaces.values()].some((files) => files.hasUnsavedChanges()) ||
@@ -813,7 +826,30 @@ const theme = EditorView.theme({
     ".cm-scroller": { fontFamily: MONO_FONT, lineHeight: "20px" },
     ".cm-line": { minHeight: "20px" },
     ".cm-gutterElement": { lineHeight: "20px", fontVariantNumeric: "tabular-nums" },
-    ".cm-gutters": { backgroundColor: "transparent", color: "var(--doc-fg-4)", border: "none" },
+    ".cm-gutters": { backgroundColor: "transparent", color: "var(--doc-fg-3)", border: "none" },
+    ".cm-panels": {
+        backgroundColor: "var(--c-bg1)",
+        color: "var(--c-fg)",
+        borderColor: "var(--c-line)",
+    },
+    ".cm-panel .cm-textfield, .cm-panel .cm-button": {
+        background: "var(--c-surface)",
+        color: "var(--c-fg)",
+        borderColor: "var(--c-line)",
+    },
+    ".cm-panel .cm-button:hover, .cm-panel .cm-button:active": {
+        background: "var(--c-raised)",
+    },
+    ".cm-selectionMatch, .cm-matchingBracket": {
+        backgroundColor: "color-mix(in srgb, var(--c-info) 22%, transparent)",
+    },
+    ".cm-nonmatchingBracket": {
+        backgroundColor: "color-mix(in srgb, var(--c-danger) 24%, transparent)",
+    },
+    ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, var(--c-warn) 25%, transparent)" },
+    ".cm-searchMatch-selected": {
+        backgroundColor: "color-mix(in srgb, var(--c-accent) 38%, transparent)",
+    },
     ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--doc-accent) 7%, transparent)" },
     ".cm-activeLineGutter": {
         backgroundColor: "color-mix(in srgb, var(--doc-accent) 7%, transparent)",
@@ -921,6 +957,8 @@ const editorExtensions = (): Extension[] => [
     gitBaseState.init(() => boot.gitBase),
     gitDiffState,
     gitDiffTheme,
+    pageIssues.field,
+    toolIssues.field,
     inlineFoldButtons,
     codeFileButtons(() => boot.docId),
     previewSettingsState.init(() => boot.previews),
@@ -995,6 +1033,7 @@ const view = new EditorView({
     parent: $("cm"),
 });
 applyFilePreviews(boot.filePreviews);
+if (boot.issues?.length) view.dispatch({ effects: pageIssues.set.of(boot.issues) });
 
 const setValidationState = (state: "pending" | "checking" | "valid" | "error"): void => {
     const button = $("validate");
@@ -1085,12 +1124,22 @@ const validatePage = async (automatic = false): Promise<void> => {
             markValidationPending();
             return;
         }
+        const findings = [...(proseFindings ?? []), ...(result.findings ?? [])];
+        if (findings.length || view.state.field(toolIssues.field).issues.length) {
+            const issues = findings.map(({ range }) => ({
+                kind: "validation" as const,
+                line: validatedDoc.lineAt(Math.max(0, Math.min(range[0], validatedDoc.length)))
+                    .number,
+            }));
+            view.dispatch({ effects: toolIssues.set.of(issues) });
+            sidebarIssues.update();
+        }
         setValidationState(
             !snapshot ||
                 !proseFindings ||
                 snapshot.errors.length > 0 ||
-                proseFindings.length > 0 ||
-                (result.findings?.length ?? 0) > 0
+                snapshot.issues?.length ||
+                findings.length > 0
                 ? "error"
                 : "valid",
         );
@@ -1219,6 +1268,8 @@ const updateNavLocation = (scrolling = false): void => {
 };
 
 const apply = (r: RenderSnapshot, keepLastValid = true, scrolling = false): void => {
+    view.dispatch({ effects: pageIssues.set.of(r.issues ?? []) });
+    sidebarIssues.update();
     if (r.frontmatter && boot.baseTitle === undefined) applyFm(r.frontmatter);
     if (view.state.field(gitBaseState) !== r.gitBase) {
         boot.gitBase = r.gitBase;
@@ -1404,6 +1455,7 @@ const refreshNav = async (): Promise<void> => {
         const navGroups = document.getElementById("nav-groups");
         if (navGroups) {
             updateNav(navGroups, data.html);
+            sidebarIssues.update();
             if (resourceView && resourceView === requestedResource && pageId) {
                 const link = navGroups.querySelector<HTMLAnchorElement>(
                     `[data-doc-id="${CSS.escape(pageId)}"] > .nav-row > a`,
@@ -1453,6 +1505,7 @@ const ownWatchPath = (): string => boot.sourceFile ?? `content/${boot.file}`;
 
 let contentRevision = 0;
 const handleContentChange = async (files: string[]): Promise<void> => {
+    sidebarIssues.refresh();
     const revision = contentRevision;
     const currentBoot = boot;
     const currentFiles = textfiles;
@@ -1625,6 +1678,7 @@ const saveCurrent = async (automatic = false): Promise<void> => {
             return;
         }
         if (sameFiles) apply(r);
+        sidebarIssues.refresh();
         updateLanguageControls();
         setDirty(false);
         conflictPending = false;
@@ -1657,6 +1711,7 @@ const validateSoon = debounce(600, () => {
     if (autovalidateEl.checked) void validatePage(true);
 });
 const onChange = (): void => {
+    sidebarIssues.update();
     markValidationPending();
     setDirty(true);
     schedulePreview();
@@ -2144,6 +2199,7 @@ mountEditorSettings($("gear"));
 
 let leavingPage = false;
 const otherUnsaved = (): boolean =>
+    hasConflictDraft() ||
     hasManifestDraft() ||
     hasSubformatDraft() ||
     panes.some((pane) => pane.readingDrafts?.size) ||
@@ -2362,6 +2418,21 @@ const capturePane = (): void => {
     fileEditor?.heading.remove();
     fileEditor = undefined;
 };
+const sidebarIssues = mountSidebarIssues(() => {
+    const workspace = activePane.workspace;
+    const current = workspaceOptions.get(workspace)?.find((option) => option.id === workspace);
+    return {
+        workspace,
+        language: boot.contentLanguage ?? boot.defaultLang,
+        file: ownWatchPath(),
+        active: [
+            ...view.state.field(pageIssues.field).issues,
+            ...view.state.field(toolIssues.field).issues,
+        ],
+        unmerged: current?.conflicts ?? [],
+        review: reviewConflicts(workspace),
+    };
+}, localeFetch);
 const workspaceOptions = new Map<string, WorkspaceOption[]>();
 const workspaceOptionsTasks = new Map<string, Promise<void>>();
 const workspaceOptionsInvalidated = new Set<string>();
@@ -2371,6 +2442,9 @@ const workspacePickers = new Map<number, { selector: HTMLSelectElement; dispose:
 const syncWorkspaceSelectors = (): void => {
     const host = $("editor-header-workspace");
     host.dataset.split = String(panes.length === 2);
+    const canCompare = panes.length === 1 && !resourceView && !boot.readOnly;
+    syncConflictPanels(canCompare ? activePane.workspace : undefined);
+    sidebarIssues.update();
     for (const [id, picker] of workspacePickers) {
         if (panes.some((pane) => pane.id === id)) continue;
         picker.dispose();
@@ -2406,11 +2480,14 @@ const syncWorkspaceSelectors = (): void => {
                 id: pane.workspace,
                 label: pane.workspace === "local" ? t("Local workspace") : pane.workspace,
             });
+        const visible = options.filter((option) => !option.compare || canCompare);
         selector.replaceChildren(
-            ...options.map(({ id, label, branch, workspace, change, missingManifest, create }) => {
+            ...visible.map((item) => {
+                const { id, label, branch, workspace, change, missingManifest, create, compare } =
+                    item;
                 const option = document.createElement("option");
                 option.value = id;
-                option.textContent = option.title = create ? t("Create branch") : label;
+                option.textContent = option.title = create || compare ? t(label) : label;
                 option.setAttribute("aria-label", option.textContent);
                 if (branch !== undefined) option.dataset.branch = branch;
                 if (workspace !== undefined) option.dataset.workspace = workspace;
@@ -2906,7 +2983,7 @@ const openLibraryFile = async (file: string): Promise<void> => {
         await showNotice(error instanceof Error ? error.message : String(error));
     }
 };
-const showResource = (resource: ResourcePage, scrolling = false): void => {
+const showResource = (resource: ResourcePage, scrolling = false): ResourceView | undefined => {
     if (resource.path === "/_llm" && !llmToggle.checked) {
         returnFromLlmPage();
         return;
@@ -2965,6 +3042,7 @@ const showResource = (resource: ResourcePage, scrolling = false): void => {
                         activePane.workspace,
                     ),
     };
+    syncWorkspaceSelectors();
     document.body.dataset.documentManifest = resource.versionManifest ?? boot.origin ?? "";
     document.body.dataset.documentPath = resource.path;
     document.dispatchEvent(new Event("dooc:document-changed"));
@@ -2975,7 +3053,8 @@ const showResource = (resource: ResourcePage, scrolling = false): void => {
     void refreshResourcePreview();
     closeLanguageMenu();
     updateNavLocation(scrolling);
-    applyUiLanguage();
+    applyUiLanguage(element);
+    return resourceView;
 };
 let resourceRevision = 0;
 const openResource = async (
@@ -2986,24 +3065,100 @@ const openResource = async (
     const revision = ++resourceRevision;
     const requestedBoot = boot;
     try {
-        const response = await localeFetch(`/api/page?route=${encodeURIComponent(path)}`, {
-            signal,
-        });
+        const data = await requestResource(path, signal, progress);
         if (signal?.aborted || revision !== resourceRevision) return;
-        if (!response.ok) return false;
-        const data = JSON.parse(
-            await readNavigationText(response, progress, signal),
-        ) as ResourcePage & {
-            resource?: boolean;
-        };
-        if (signal?.aborted || revision !== resourceRevision) return;
-        if (!data.resource || boot !== requestedBoot) return false;
+        if (!data || boot !== requestedBoot) return false;
         showResource(data);
         return true;
     } catch {
-        if (signal?.aborted) return;
+        if (signal?.aborted || revision !== resourceRevision) return;
         return false;
     }
+};
+const requestResource = async (
+    path: string,
+    signal?: AbortSignal,
+    progress?: NavigationProgress,
+    id = workspaceId(),
+    language = boot.contentLanguage ?? boot.defaultLang,
+): Promise<ResourcePage | undefined> => {
+    const response = await localeFetch(
+        `/api/page?route=${encodeURIComponent(path)}`,
+        { signal },
+        id,
+        language,
+    );
+    if (!response.ok || signal?.aborted) return;
+    const data = JSON.parse(
+        await readNavigationText(response, progress, signal),
+    ) as ResourcePage & {
+        resource?: boolean;
+    };
+    return data.resource ? data : undefined;
+};
+
+// Only generated collections need a page request. The other tools load their own data.
+const toolPage = (path: string): (ResourcePage & { pending?: boolean }) | undefined => {
+    const template = $("nav-groups").querySelector<HTMLTemplateElement>(
+        `template[data-tool="${CSS.escape(path)}"]`,
+    );
+    if (template)
+        return {
+            path,
+            title: template.dataset.title ?? "",
+            html: template.innerHTML,
+            sourceFile: template.dataset.file,
+        };
+    const label = /^\/_library(?:\/|$)/.test(path)
+        ? "Library"
+        : /^\/_format(?:[/?]|$)/.test(path)
+          ? "Format"
+          : path === "/_subformats"
+            ? "Subformats"
+            : undefined;
+    if (!label) return;
+    // A refresh of the current collection keeps its scroll position and filters.
+    if (resourceView?.path === path && !resourceView.element.querySelector(".tool-status")) return;
+    return {
+        path,
+        title: t(label),
+        pending: true,
+        html: `<article class="resource-library tool-status" role="status"><strong data-i18n="${label}"></strong><span data-i18n="Loading…"></span></article>`,
+    };
+};
+const loadTool = async (tool: ResourceView, progress: NavigationProgress): Promise<boolean> => {
+    // An inactive split pane can still finish loading. Closing its view cancels the request.
+    const controller = new AbortController();
+    tool.dispose = () => controller.abort();
+    const content = tool.element.querySelector(".preview-content") as HTMLElement;
+    const id = workspaceId();
+    const language = boot.contentLanguage ?? boot.defaultLang;
+    const { signal } = controller;
+    content.setAttribute("aria-busy", "true");
+    const page = await readWithVisibleRetry(
+        content,
+        signal,
+        async () => {
+            const page = await requestResource(tool.path, signal, progress, id, language);
+            if (!page || page.path !== tool.path) throw new Error(t("Failed to load pane"));
+            return page;
+        },
+        () => {
+            const status = content.querySelector<HTMLElement>(".tool-status span");
+            if (status) {
+                status.dataset.i18n = "Failed to load pane";
+                applyUiLanguage(content);
+            }
+        },
+    );
+    content.removeAttribute("aria-busy");
+    if (!page || signal.aborted) return false;
+    tool.title = page.title;
+    tool.html = page.html;
+    content.innerHTML = page.html;
+    restoreResourceFilters(undefined, content);
+    applyUiLanguage(content);
+    return true;
 };
 const activatePane = async (pane: PreviewPane): Promise<void> => {
     if (!panes.includes(pane) || pane === activePane || paneBusy) return;
@@ -3154,6 +3309,33 @@ const selectPaneWorkspace = async (
     const option = selector.selectedOptions[0];
     if (!option || option.disabled) return;
     const id = selector.value;
+    const compare = workspaceOptions.get(pane.workspace)?.find((item) => item.id === id)?.compare;
+    if (compare) {
+        syncWorkspaceSelectors();
+        const workspace = pane.workspace;
+        openBranchConflicts(compare, {
+            workspace,
+            theme,
+            currentFile: ownWatchPath,
+            canApply: () =>
+                activePane.workspace === workspace &&
+                !paneBusy &&
+                !boot.readOnly &&
+                !dirty &&
+                !saveTask &&
+                !textfiles.hasUnsavedChanges() &&
+                !hasManifestDraft() &&
+                !hasSubformatDraft(),
+            onDirty: () => setDirty(dirty),
+            onIssues: sidebarIssues.update,
+            onApplied: () => {
+                invalidateWorkspaceOptions();
+                if (activePane.workspace === workspace)
+                    void handleContentChange([ownWatchPath(), "dooc.yaml"]);
+            },
+        });
+        return;
+    }
     let branch = option.dataset.branch;
     const create = option.dataset.create === "true";
     const source = option.dataset.workspace;
@@ -3171,8 +3353,11 @@ const selectPaneWorkspace = async (
             name.maxLength = 256;
             name.autocomplete = "off";
             name.required = true;
+            name.placeholder = t("Branch name");
             label.append(name);
             const hint = document.createElement("p");
+            hint.id = "branch-creation-hint";
+            name.setAttribute("aria-describedby", hint.id);
             hint.textContent = t(
                 "New branches start from the latest commit. Unsaved changes stay in the current workspace.",
             );
@@ -3181,9 +3366,15 @@ const selectPaneWorkspace = async (
                 { value: "", label: t("Cancel") },
                 { value: "create", label: t("Create branch") },
             ]);
-            const submit = body
-                .closest("dialog")
-                ?.querySelector<HTMLButtonElement>(".dialog-actions button:last-child");
+            const dialog = body.closest("dialog");
+            if (dialog) {
+                dialog.classList.add("branch-creation");
+                dialog.dataset.theme =
+                    pane.element.dataset.theme ?? document.documentElement.dataset.theme ?? "auto";
+            }
+            const submit = dialog?.querySelector<HTMLButtonElement>(
+                ".dialog-actions button:last-child",
+            );
             if (submit) {
                 submit.disabled = true;
                 name.addEventListener("input", () => {
@@ -3467,6 +3658,7 @@ const swapDoc = (data: PageResponse, remember = true, following = false): void =
             html: draft?.html ?? data.html,
             gitBase: boot.gitBase,
             errors: data.errors,
+            issues: boot.issues,
             toc: data.toc,
             blockLines: draft?.blockLines ?? boot.blockLines,
             filePreviews: boot.filePreviews,
@@ -3590,12 +3782,15 @@ const navigateTo = async (path: string, hash = "", popped?: URL, reload = false)
         });
         return (await documentLeaveTask) && !signal.aborted;
     };
-    const complete = (): void => {
+    const commitUrl = (): void => {
         completed = true;
         const url = currentUrl(hash);
         const current = workspacePage();
         if (!popped && current.pathname + current.search + current.hash !== url)
             history.pushState(null, "", applicationHref(url));
+    };
+    const complete = (): void => {
+        commitUrl();
         scrollToAnchor(hash);
         loading.finish(true);
     };
@@ -3625,6 +3820,19 @@ const navigateTo = async (path: string, hash = "", popped?: URL, reload = false)
                 );
                 if (signal.aborted || opened === undefined) return;
                 if (!opened) return;
+            }
+            const tool = path.startsWith("/_") && toolPage(path);
+            if (tool) {
+                const current = showResource(tool);
+                if (!current) return;
+                commitUrl();
+                pendingNavigationPath = undefined;
+                workspace.removeAttribute("aria-busy");
+                if (tool.pending && !(await loadTool(current, loading.update))) return;
+                if (signal.aborted || resourceView !== current) return;
+                scrollToAnchor(hash);
+                loading.finish(true);
+                return;
             }
             const opened = await openResource(path, signal, loading.update);
             if (signal.aborted || opened === undefined) return;
@@ -3983,6 +4191,7 @@ const llmRange = (source: EditorView, start = 1, end = source.state.doc.lines): 
 };
 
 bindToggle(llmToggle.id, "docs-edit:llm", true, (enabled) => {
+    $("editor-llm").hidden = !enabled;
     document.body.classList.toggle("llm-enabled", enabled);
     if (enabled)
         mountLlm(llmToggle, {

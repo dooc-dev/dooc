@@ -643,7 +643,9 @@ export const mountGit = (
             }
             const validate = () => {
                 localOnly.disabled = save.disabled =
-                    !groups.staged.length || !!groups.conflicts.length || !drafts.message.trim();
+                    (!groups.staged.length && !current.mergeHead) ||
+                    !!groups.conflicts.length ||
+                    !drafts.message.trim();
             };
             const message = element("textarea");
             message.dataset.gitFocus = "Commit message";
@@ -657,7 +659,19 @@ export const mountGit = (
                 drafts.message = message.value;
                 validate();
             };
-            if (reviewing && groups.staged.length && !groups.conflicts.length) {
+            if (current.mergeHead)
+                commit.append(
+                    element(
+                        "p",
+                        "git-hint",
+                        t("Pending merge · {commit}", { commit: current.mergeHead.slice(0, 7) }),
+                    ),
+                );
+            if (
+                reviewing &&
+                (groups.staged.length || current.mergeHead) &&
+                !groups.conflicts.length
+            ) {
                 const jump = button("Commit", () => message.focus());
                 jump.className += " git-commit-jump";
                 tabs.append(jump);
@@ -713,7 +727,9 @@ export const mountGit = (
                 const control = button(
                     label,
                     () => void act({ action }),
-                    !current.branch || !current.head || (action === "pull" && hasChanges),
+                    !current.branch ||
+                        !current.head ||
+                        (action === "pull" && (hasChanges || !!current.mergeHead)),
                 );
                 if (action === "pull") {
                     control.replaceChildren(gitIcon(label), element("span", "", t("Pull")));
@@ -741,9 +757,10 @@ export const mountGit = (
                 const stashButton = button(
                     stashAction,
                     () => void act({ action: current.stash ? "restoreStash" : "stash" }),
-                    current.stash
-                        ? hasChanges
-                        : !hasChanges || !current.head || !!groups.conflicts.length,
+                    !!current.mergeHead ||
+                        (current.stash
+                            ? hasChanges
+                            : !hasChanges || !current.head || !!groups.conflicts.length),
                 );
                 stashButton.replaceChildren(gitIcon("Stash"), element("span", "", t(stashAction)));
                 stash.append(stashButton);

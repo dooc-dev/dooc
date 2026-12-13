@@ -252,3 +252,19 @@ it("uses a sibling provider that has the manifest when another provider lacks it
     expect(shared[0]?.workspace).toBe("feature");
     expect(shared[0]?.missingManifest).toBeUndefined();
 });
+
+it("offers a conflict check only with a second branch in the same workspace family", async () => {
+    vi.mocked(workspaceConnections).mockReturnValue([
+        { ...connection("main", "repo", "main"), branches: ["saved"] },
+        connection("open", "repo", "open"),
+        connection("wrong", "another", "unrelated"),
+    ]);
+    provide("main", { ...state("main", ["main", "topic"]), localCapabilities: ["checkConflicts"] });
+    expect((await readWorkspaceOptions("main")).find((option) => option.compare)?.compare).toEqual({
+        target: "main",
+        branches: ["topic", "saved", "open"],
+    });
+    vi.mocked(workspaceConnections).mockReturnValue([connection("main", "repo", "main")]);
+    provide("main", { ...state("main", ["main"]), localCapabilities: ["checkConflicts"] });
+    expect((await readWorkspaceOptions("main")).some((option) => option.compare)).toBe(false);
+});

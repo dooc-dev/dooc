@@ -691,6 +691,7 @@ describe("editorBoot / pageDataResponse (backing `GET /api/page`)", () => {
             defaultLang: "en",
             spellcheckLang: "en",
             filePreviews: {},
+            issues: [],
         });
     });
 

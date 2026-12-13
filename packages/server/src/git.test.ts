@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { projectRoot } from "../../engine/src/compiler/manifest.js";
+import type { BranchConflicts } from "../../workspace/src/git-conflicts.js";
 import type { GitOrigin, GitPullRequest, GitState } from "../../workspace/src/git-types.js";
 import { createGitHandler, parseGitChanges, validateGitOrigin } from "./git.js";
 
@@ -348,4 +349,120 @@ it("delegates origin actions without credentials, validates PR revisions and sup
     connect(undefined);
     await expect(act("push")).rejects.toThrow("not available");
     expect(() => validateGitOrigin({ ...origin, capabilities: ["shell"] })).toThrow();
+});
+
+const conflictingBranches = () => {
+    const repo = fixture();
+    const { root, git } = repo;
+    const file = "docs/doc name.md";
+    mkdirSync(join(root, "docs"));
+    const write = (text: string) => writeFileSync(join(root, file), text);
+    write("title\n\nbase\n\nend\n");
+    git("add", ".");
+    git("commit", "-m", "base");
+    git("switch", "-qc", "topic/one");
+    write("title\n\nincoming\n\nupdated end\n");
+    writeFileSync(join(root, "other.md"), "new file\n");
+    git("add", ".");
+    git("commit", "-m", "theirs");
+    git("switch", "-q", "main");
+    write("updated title\n\ncurrent\n\nend\n");
+    git("commit", "-am", "ours");
+    const pair = { target: "main", branch: "topic/one" };
+    const check = () => repo.act("checkConflicts", pair) as Promise<BranchConflicts>;
+    return { ...repo, file, pair, check };
+};
+
+it("previews a three-way merge without changing either branch, then stages the resolution and clean files for a merge commit", async () => {
+    const { root, git, check, act, read, file, pair } = conflictingBranches();
+    const before = await read();
+    const preview = await check();
+    expect(preview.dates).toEqual({
+        current: git("show", "-s", "--format=%cI", before.head).slice(0, 19),
+        incoming: git("show", "-s", "--format=%cI", preview.incoming).slice(0, 19),
+    });
+    expect(preview.files).toEqual([
+        {
+            path: file,
+            text: "updated title\n\n<<<<<<< main\ncurrent\n=======\nincoming\n>>>>>>> topic/one\n\nupdated end\n",
+        },
+    ]);
+    expect(await read()).toEqual(before);
+    const text = "updated title\n\ncombined\n\nupdated end\n";
+    await act("resolveConflicts", {
+        ...pair,
+        incoming: preview.incoming,
+        resolutions: [{ path: file, text }],
+    });
+    expect(git("rev-parse", "HEAD").trim()).toBe(before.head);
+    expect(git("ls-files", "-u")).toBe("");
+    expect(git("show", `:${file}`)).toBe(text);
+    expect(readFileSync(join(root, file), "utf8")).toBe(text);
+    expect(git("show", ":other.md")).toBe("new file\n");
+    expect((await read()).mergeHead).toBe(preview.incoming);
+    await act("commit", { message: "Merge topic" });
+    expect(git("log", "-1", "--format=%P").trim()).toBe(`${before.head} ${preview.incoming}`);
+    expect((await read()).changes).toEqual([]);
+});
+
+it("rejects unsafe or outdated resolutions before changing the index or worktree", async () => {
+    const { root, git, check, handle, read, pair, file } = conflictingBranches();
+    const { version } = await read();
+    const act = (action: string, args: Record<string, unknown>) =>
+        handle({ action, version, ...args });
+    for (const branch of ["main", "--help", "topic/one~1", "missing"])
+        await expect(act("checkConflicts", { ...pair, branch })).rejects.toThrow(
+            "different local branches",
+        );
+    const { incoming } = await check();
+    const resolve = (path: string, text: string) =>
+        act("resolveConflicts", { ...pair, incoming, resolutions: [{ path, text }] });
+    await expect(resolve("../escape", "text")).rejects.toThrow("Resolve all");
+    await expect(resolve(file, "<<<<<<< main\n")).rejects.toThrow("Resolve all");
+    writeFileSync(join(root, file), "draft");
+    expect((await check()).files).toHaveLength(1);
+    await expect(resolve(file, "text")).rejects.toThrow("Repository changed");
+    await expect(
+        handle({
+            action: "resolveConflicts",
+            version: (await read()).version,
+            ...pair,
+            incoming,
+            resolutions: [{ path: file, text: "text" }],
+        }),
+    ).rejects.toThrow("clean working tree");
+    expect(readFileSync(join(root, file), "utf8")).toBe("draft");
+    git("restore", file);
+    git("branch", "-f", pair.branch, "HEAD");
+    expect((await check()).files).toEqual([]);
+    await expect(resolve(file, "text")).rejects.toThrow("Incoming branch changed");
+    expect(git("status", "--porcelain")).toBe("");
+});
+
+it("reports binary conflicts and refuses to stage a partial resolution", async () => {
+    const { root, git, read, act } = fixture();
+    for (const [branch, value] of [
+        ["main", 0],
+        ["feature", 1],
+        ["main", 2],
+    ] as const) {
+        if (value === 1) git("switch", "-qc", branch);
+        if (value === 2) git("switch", "-q", branch);
+        writeFileSync(join(root, "image.png"), Buffer.from([0, value]));
+        writeFileSync(join(root, "file.txt"), String(value));
+        git("add", ".");
+        git("commit", "-m", String(value));
+    }
+    const before = await read();
+    const pair = { target: "main", branch: "feature" };
+    const preview = (await act("checkConflicts", pair)) as BranchConflicts;
+    expect(preview.files).toContainEqual({ path: "image.png", text: null });
+    await expect(
+        act("resolveConflicts", {
+            ...pair,
+            incoming: preview.incoming,
+            resolutions: preview.files.map(({ path }) => ({ path, text: "merged" })),
+        }),
+    ).rejects.toThrow("Resolve all");
+    expect(await read()).toEqual(before);
 });

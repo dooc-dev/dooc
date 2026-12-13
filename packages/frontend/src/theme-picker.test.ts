@@ -23,12 +23,15 @@ it.each([
     let sync = () => {};
     vi.stubGlobal("document", {
         documentElement: root,
-        body: { append: vi.fn(), classList: { contains: () => editing } },
+        body: { append: vi.fn() },
+        getElementById: (id: string) => (id === "sidebar" ? sidebar : null),
         createElement: () => ({ setAttribute: vi.fn(), addEventListener: vi.fn() }),
         addEventListener: vi.fn(),
+        querySelector: (selector: string) =>
+            editing && selector === ".preview-pane.active" ? pane : null,
         querySelectorAll: (selector: string) =>
-            selector === ".resources-pane, #sidebar, #panel"
-                ? [resource, sidebar]
+            selector === ".resources-pane, .pane-resource, #panel"
+                ? [resource]
                 : selector === ".preview-pane:not(.resources-pane)"
                   ? [pane]
                   : [],
@@ -50,12 +53,18 @@ it.each([
     expect(pane.dataset.theme).toBe(expected);
     expect(root.dataset.editorTheme).toBe(stored === "light" ? "light" : "auto");
     expect(resource.dataset.theme).toBe(root.dataset.editorTheme);
-    expect(sidebar.dataset.theme).toBe(editing ? root.dataset.editorTheme : expected);
+    expect(sidebar.dataset.theme).toBe(expected);
     for (const theme of ["dark", "light", "auto"]) {
         root.dataset.editorTheme = theme;
         sync();
         expect(resource.dataset.theme).toBe(theme);
-        expect(sidebar.dataset.theme).toBe(editing ? theme : expected);
+        expect(sidebar.dataset.theme).toBe(expected);
         expect(pane.dataset.theme).toBe(expected);
+    }
+    if (editing && themes.length > 1) {
+        pane.dataset.theme = "dark";
+        sync();
+        expect(root.dataset.theme).toBe("dark");
+        expect(sidebar.dataset.theme).toBe("dark");
     }
 });

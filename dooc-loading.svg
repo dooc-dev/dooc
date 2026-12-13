@@ -1,0 +1,308 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="dooc-loading" width="148" height="80" viewBox="-68 0 296 160"
+     role="img" aria-label="Loading dooc" color="#1a1e23">
+  <title>Loading dooc</title>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      .dooc-loading { color: #fff }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      /* One percent is 56 ms. Free flight uses y = y0 + v0*t + 0.75*t*t in SVG units.
+         Split each arc at its apex. With time controls at 1/3 and 2/3, the rise uses
+         2u - u² and the fall uses u². For contact use endpoint slopes v*dt/dy. */
+      .dooc-loading [class] {
+        animation-duration: 5.6s;
+        animation-iteration-count: infinite;
+        animation-timing-function: cubic-bezier(.33333, 0, .66667, 1);
+      }
+      .dooc-loading .lever { animation-name: dooc-lever }
+      .dooc-loading .lift { animation-name: dooc-lift }
+      .dooc-loading .d { animation-name: dooc-d }
+      .dooc-loading .drift { animation-name: dooc-drift }
+      .dooc-loading .first { animation-name: dooc-first }
+      .dooc-loading .roll { animation-name: dooc-roll }
+      .dooc-loading .second { animation-name: dooc-second }
+      .dooc-loading .squeeze { animation-name: dooc-squeeze }
+      .dooc-loading .c { animation-name: dooc-c }
+      .dooc-loading .shadows .lever { animation-name: dooc-lever, dooc-d-shadow }
+      .dooc-loading .shadows .drift { animation-name: dooc-drift, dooc-first-shadow }
+      .dooc-loading .shadows .roll { animation-name: dooc-roll, dooc-second-shadow }
+      .dooc-loading .shadows .c { animation-name: dooc-c, dooc-c-shadow }
+    }
+
+    /* Keep the stem on the rim, then carry the push-off speed through the jump. */
+    @keyframes dooc-lever {
+      0% { transform: translateX(-21px) }
+      8% { transform: translateX(-19.449px); animation-timing-function: cubic-bezier(.33333, .25, .66667, .562) }
+      9.75% { transform: translateX(-23.905px); animation-timing-function: cubic-bezier(.33333, .443, .66667, .768) }
+      11.5% { transform: translateX(-28.304px); animation-timing-function: cubic-bezier(.33333, .796, .66667, 1.006) }
+      15% { transform: translateX(-30.866px); animation-timing-function: cubic-bezier(.33333, .002, .66667, .3) }
+      18% { transform: translateX(-24.967px); animation-timing-function: cubic-bezier(.33333, .282, .66667, .662) }
+      20% { transform: translateX(-15.21px); animation-timing-function: cubic-bezier(.33333, .542, .66667, 1) }
+      22% { transform: translateX(-9.117px) }
+      28%, 30% { transform: translateX(-13.5px) }
+      32.85% { transform: translateX(-15.78px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .302) }
+      34% { transform: translateX(-14.5px); animation-timing-function: cubic-bezier(.33333, .452, .66667, .678) }
+      37% { transform: translateX(-9.35px); animation-timing-function: cubic-bezier(.33333, .245, .66667, .295) }
+      41.375% { transform: translateX(.55px); animation-timing-function: linear }
+      53.867% { transform: translateX(60.35px); animation-timing-function: cubic-bezier(.33333, .576, .66667, 1) }
+      55.517% { transform: translateX(62.45px) }
+      59%, 64.8% { transform: translateX(60.201px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .647) }
+      69.117% { transform: translateX(38px); animation-timing-function: cubic-bezier(.33333, .374, .66667, .687) }
+      70.437% { transform: translateX(31.6px); animation-timing-function: linear }
+      82.431% { transform: translateX(-23px); animation-timing-function: cubic-bezier(.33333, .737, .66667, 1.238) }
+      84.643% { transform: translateX(-24.7px); animation-timing-function: linear }
+      88.209% { transform: translateX(-22.739px); animation-timing-function: cubic-bezier(.33333, .505, .66667, 1) }
+      93%, 100% { transform: translateX(-21px) }
+    }
+
+    /* The d springs off the baseline, compresses the lower ring and settles into the icon. */
+    @keyframes dooc-lift {
+      0%, 22% { transform: translateY(99.799px) }
+      28%, 30% {
+        transform: translateY(104.359px) scaleY(.84);
+        animation-timing-function: cubic-bezier(.33333, 0, .66667, .467);
+      }
+      34% { transform: translateY(95.799px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      36.28% { transform: translateY(91.9px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .33333) }
+      39.525% { transform: translateY(99.799px); animation-timing-function: cubic-bezier(.33333, .427, .66667, 1) }
+      40.5% {
+        transform: translateY(103.499px) scaleY(.8702);
+        animation-timing-function: cubic-bezier(.33333, 0, .66667, .086);
+      }
+      41.375% { transform: translateY(99.799px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      49.104% { transform: translateY(55px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .33333) }
+      53.867% { transform: translateY(72.014px); animation-timing-function: cubic-bezier(.33333, .562, .66667, 1) }
+      54.622% { transform: translateY(75.214px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .195) }
+      55.117% { transform: translateY(73.9px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      59.391%, 65.8% {
+        transform: translateY(60.201px);
+        animation-timing-function: cubic-bezier(.33333, 0, .66667, .33333);
+      }
+      69.117% { transform: translateY(68.454px); animation-timing-function: cubic-bezier(.33333, .457, .66667, 1) }
+      69.887% { transform: translateY(71.25px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .351) }
+      70.437% { transform: translateY(69.424px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      74.746% { transform: translateY(55.5px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .33333) }
+      82.431% { transform: translateY(99.799px); animation-timing-function: cubic-bezier(.33333, .517, .66667, 1) }
+      82.889% {
+        transform: translateY(103.199px) scaleY(.8807);
+        animation-timing-function: cubic-bezier(.33333, 0, .66667, .54);
+      }
+      84.643% { transform: translateY(99.799px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      86.426% { transform: translateY(97.415px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .33333) }
+      88.209% { transform: translateY(99.799px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      88.809% { transform: translateY(100.601px) scaleY(.9718) }
+      89.759%, 100% { transform: translateY(99.799px) }
+    }
+
+    /* The d rotates back after the throw. At icon size, a 12-unit stroke scales down to nine. */
+    @keyframes dooc-d {
+      0% { transform: rotate(0deg); stroke-width: 9; animation-timing-function: cubic-bezier(.33333, 0, .66667, .625) }
+      8% { transform: rotate(32deg); animation-timing-function: linear }
+      15% { transform: rotate(63.5deg); animation-timing-function: cubic-bezier(.33333, .344, .66667, 1) }
+      22%, 30% { transform: rotate(94deg); animation-timing-function: cubic-bezier(.33333, 0, .66667, .324) }
+      34% { transform: rotate(72.9deg); animation-timing-function: cubic-bezier(.33333, .32, .66667, .552) }
+      36.5% { transform: rotate(45deg); animation-timing-function: cubic-bezier(.33333, .428, .66667, 1) }
+      41.375% { transform: rotate(-12deg); stroke-width: 9 }
+      53.867% {
+        transform: rotate(4.5deg) scale(.75);
+        stroke-width: 12;
+        animation-timing-function: cubic-bezier(.33333, .385, .66667, 1);
+      }
+      56.367% { transform: rotate(-2deg) scale(.75); stroke-width: 12 }
+      60%, 70.437% { transform: rotate(0deg) scale(.75); stroke-width: 12 }
+      82.431% { transform: rotate(-6deg); stroke-width: 9 }
+      85% { transform: rotate(2deg) }
+      89%, 100% { transform: rotate(0deg); stroke-width: 9 }
+    }
+
+    /* The thrown ring travels horizontally at constant speed between contacts. */
+    @keyframes dooc-drift {
+      0%, 8% { transform: translateX(48px); animation-timing-function: cubic-bezier(.33333, .408, .66667, 1) }
+      15%, 22% { transform: translateX(56px) }
+      28%, 30% { transform: translateX(52px); animation-timing-function: cubic-bezier(.33333, 0, .66667, -.487) }
+      34% { transform: translateX(57.15px); animation-timing-function: linear }
+      45.431% { transform: translateX(122.8px); animation-timing-function: linear }
+      50.602% { transform: translateX(119.1px); animation-timing-function: cubic-bezier(.33333, .796, .66667, 1) }
+      54%, 70% { transform: translateX(119.598px) }
+      73% { transform: translateX(115.1px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .209) }
+      75% { transform: translateX(116px); animation-timing-function: linear }
+      86.705% { transform: translateX(128.5px); animation-timing-function: cubic-bezier(.33333, .345, .66667, .753) }
+      88.732% { transform: translateX(124.94px); animation-timing-function: linear }
+      93.561% { transform: translateX(118.663px); animation-timing-function: cubic-bezier(.33333, .65, .66667, 1) }
+      98%, 100% { transform: translateX(117px) }
+    }
+
+    /* The first ring rebounds off the c, then drops back to the baseline on the return. */
+    @keyframes dooc-first {
+      0%, 30% { transform: translateY(99.799px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .359) }
+      34% { transform: translateY(76.199px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      41.563% { transform: translateY(33.3px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .33333) }
+      45.431% { transform: translateY(44.52px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      48.264% { transform: translateY(38.5px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .33333) }
+      50.602% { transform: translateY(42.599px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      52.313%, 72% { transform: translateY(40.402px) }
+      74.15% {
+        transform: translateY(44.3px) scale(1.0258, .94);
+        animation-timing-function: cubic-bezier(.33333, 0, .66667, .352);
+      }
+      75% { transform: translateY(42.599px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      77.595% { transform: translateY(37.55px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .33333) }
+      86.705% { transform: translateY(99.799px); animation-timing-function: cubic-bezier(.33333, .517, .66667, 1) }
+      87.17% {
+        transform: translateY(103.899px) scale(1.0619, .8561);
+        animation-timing-function: cubic-bezier(.33333, 0, .66667, .54);
+      }
+      88.732% { transform: translateY(99.799px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      91.147% { transform: translateY(95.428px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .33333) }
+      93.561% { transform: translateY(99.799px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      94.161% { transform: translateY(100.885px) scale(1.0164, .9619) }
+      95.111%, 100% { transform: translateY(99.799px) }
+    }
+
+    /* The lower ring slips left as the gap opens, then slows under the weight of the d. */
+    @keyframes dooc-roll {
+      0%, 16% { transform: translateX(117px); animation-timing-function: cubic-bezier(.33333, .526, .66667, 1) }
+      22% { transform: translateX(113.2px) }
+      28%, 30% { transform: translateX(101.79px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .703) }
+      32.5% { transform: translateX(100.92px); animation-timing-function: cubic-bezier(.33333, .216, .66667, 1) }
+      33.4% { transform: translateX(100.49px) }
+      33.94% { transform: translateX(100.57px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .147) }
+      34.2% { transform: translateX(100.32px); animation-timing-function: cubic-bezier(.33333, .19, .66667, .68) }
+      35.8% { transform: translateX(93.4px); animation-timing-function: cubic-bezier(.33333, .481, .66667, .751) }
+      53.867% { transform: translateX(41.45px); animation-timing-function: cubic-bezier(.33333, .753, .66667, 1) }
+      56% { transform: translateX(38.9px) }
+      59%, 69.117% {
+        transform: translateX(40.402px);
+        animation-timing-function: cubic-bezier(.33333, .393, .66667, .795);
+      }
+      70.437% { transform: translateX(41.8px); animation-timing-function: cubic-bezier(.33333, .68, .66667, .596) }
+      76.4% { transform: translateX(43.7px); animation-timing-function: linear }
+      84.952% { transform: translateX(47px); animation-timing-function: cubic-bezier(.33333, .404, .66667, .783) }
+      87.335% { transform: translateX(47.55px); animation-timing-function: linear }
+      89.357% { transform: translateX(47.853px); animation-timing-function: cubic-bezier(.33333, .662, .66667, 1) }
+      91.3%, 100% { transform: translateX(48px) }
+    }
+
+    /* Floor impacts compress the ring about its bottom edge before it rebounds. */
+    @keyframes dooc-second {
+      0%, 30.3% { transform: translateY(99.799px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .33333) }
+      35.438% { transform: translateY(119.598px); animation-timing-function: cubic-bezier(.33333, .517, .66667, 1) }
+      36.031% {
+        transform: translateY(122.548px) scale(1.0445, .8965);
+        animation-timing-function: cubic-bezier(.33333, 0, .66667, .54);
+      }
+      37.763% { transform: translateY(119.598px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      39.33% { transform: translateY(117.756px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .33333) }
+      40.897% { transform: translateY(119.598px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      41.497% { transform: translateY(120.303px) scale(1.0106, .9753) }
+      42.447% { transform: translateY(119.598px) }
+      53.867% { transform: translateY(119.598px); animation-timing-function: cubic-bezier(.33333, .496, .66667, 1) }
+      54.467% {
+        transform: translateY(120.748px) scale(1.0174, .9596);
+        animation-timing-function: cubic-bezier(.33333, 0, .66667, .31);
+      }
+      55.117% { transform: translateY(119.598px) }
+      69.117% { transform: translateY(119.598px); animation-timing-function: cubic-bezier(.33333, .527, .66667, 1) }
+      69.837% {
+        transform: translateY(120.828px) scale(1.0186, .9568);
+        animation-timing-function: cubic-bezier(.33333, 0, .66667, .398);
+      }
+      70.437%, 74.5% { transform: translateY(119.598px) }
+      75.55% {
+        transform: translateY(122.248px) scale(1.04, .907);
+        animation-timing-function: cubic-bezier(.33333, 0, .66667, .067);
+      }
+      76.4% { transform: translateY(119.598px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      82.219% { transform: translateY(94.2px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .33333) }
+      84.952% { transform: translateY(99.799px); animation-timing-function: cubic-bezier(.33333, .517, .66667, 1) }
+      85.651% {
+        transform: translateY(101.649px) scale(1.0279, .9351);
+        animation-timing-function: cubic-bezier(.33333, 0, .66667, .54);
+      }
+      87.335% { transform: translateY(99.799px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      88.346% { transform: translateY(99.032px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .33333) }
+      89.357% { transform: translateY(99.799px); animation-timing-function: cubic-bezier(.33333, .66667, .66667, 1) }
+      89.957% { transform: translateY(100.254px) scale(1.0069, .984) }
+      90.907%, 100% { transform: translateY(99.799px) }
+    }
+
+    /* The c stays level, driving the squeeze and yielding on contact. */
+    @keyframes dooc-c {
+      0% { transform: translateX(186px) }
+      5% { transform: translateX(188.5px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .744) }
+      16% { transform: translateX(174.2px); animation-timing-function: cubic-bezier(.33333, .526, .66667, 1) }
+      22% { transform: translateX(170.4px) }
+      28%, 30% { transform: translateX(155.285px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .62) }
+      32.5% { transform: translateX(154.32px); animation-timing-function: cubic-bezier(.33333, .203, .66667, .778) }
+      33.4% { transform: translateX(153.67px); animation-timing-function: cubic-bezier(.33333, -.173, .66667, 1) }
+      34.07% { transform: translateX(154.29px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .162) }
+      34.2% { transform: translateX(154.23px); animation-timing-function: cubic-bezier(.33333, .155, .66667, .806) }
+      37.5% { transform: translateX(146px); animation-timing-function: cubic-bezier(.33333, .451, .66667, .565) }
+      45.431% { transform: translateX(137.5px); animation-timing-function: cubic-bezier(.33333, .061, .66667, .681) }
+      50.602% { transform: translateX(119.1px); animation-timing-function: cubic-bezier(.33333, .477, .66667, .523) }
+      55% { transform: translateX(108.65px); animation-timing-function: cubic-bezier(.33333, .64, .66667, 1) }
+      60%, 69% { transform: translateX(99.799px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .21) }
+      75% { transform: translateX(116px); animation-timing-function: cubic-bezier(.33333, .291, .66667, 1) }
+      84.7% { transform: translateX(187.1px); animation-timing-function: cubic-bezier(.33333, 0, .66667, .381) }
+      86.705% { transform: translateX(186.02px); animation-timing-function: cubic-bezier(.33333, .754, .66667, 1) }
+      89.4% { transform: translateX(189px) }
+      95%, 100% { transform: translateX(186px) }
+    }
+
+    /* Both rings narrow under pressure and round out together as they separate. */
+    @keyframes dooc-squeeze {
+      0%, 22% { transform: scale(1, 1) }
+      28%, 33.35% { transform: scale(.87, 1.13) }
+      35.4%, 100% { transform: scale(1, 1) }
+    }
+
+    /* Each shadow returns as its letter approaches the baseline. */
+    @keyframes dooc-d-shadow {
+      0%, 21%, 82.431%, 100% { opacity: 1 }
+      28%, 79% { opacity: 0 }
+    }
+    @keyframes dooc-first-shadow {
+      0%, 21%, 86.705%, 100% { opacity: 1 }
+      28%, 83.8% { opacity: 0 }
+    }
+    @keyframes dooc-second-shadow {
+      0%, 21%, 84.952%, 100% { opacity: 1 }
+      28%, 79% { opacity: 0 }
+    }
+    @keyframes dooc-c-shadow {
+      0%, 21%, 83%, 100% { opacity: 1 }
+      28%, 76% { opacity: 0 }
+    }
+  </style>
+
+  <g class="shadows" fill="currentColor" opacity=".14" transform="translate(0 129.799)">
+    <ellipse class="lever" transform="translate(-21)" rx="18" ry="2.5"/>
+    <ellipse class="drift" transform="translate(48)" rx="18" ry="2.5"/>
+    <ellipse class="roll" transform="translate(117)" rx="18" ry="2.5"/>
+    <ellipse class="c" transform="translate(186)" rx="18" ry="2.5"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round">
+    <g class="lever" transform="translate(-21)">
+      <g class="lift" transform="translate(0 99.799)">
+        <g class="d">
+          <circle r="24"/>
+          <path d="M24 0V-48"/>
+        </g>
+      </g>
+    </g>
+    <g class="drift" transform="translate(48)">
+      <g class="first" transform="translate(0 99.799)">
+        <circle class="squeeze" r="24"/>
+      </g>
+    </g>
+    <g class="roll" transform="translate(117)">
+      <g class="second" transform="translate(0 99.799)">
+        <circle class="squeeze" r="24"/>
+      </g>
+    </g>
+    <g transform="translate(0 99.799)">
+      <path class="c" transform="translate(186)" d="M13.7658 19.6596A24 24 0 1 1 13.7658-19.6597"/>
+    </g>
+  </g>
+</svg>

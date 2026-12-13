@@ -29,14 +29,14 @@ let language = "eng";
 export const t = (key: string, values?: Record<string, string | number>): string =>
     translate(language, key, values);
 
-export const applyUiLanguage = (): void => {
-    for (const element of document.querySelectorAll("button.codecopy")) {
+export const applyUiLanguage = (root: ParentNode = document): void => {
+    for (const element of root.querySelectorAll("button.codecopy")) {
         element.setAttribute("title", t("Copy code"));
         element.setAttribute("aria-label", t("Copy code"));
     }
     for (const attr of ["text", "title", "aria-label", "placeholder"]) {
         const marker = attr === "text" ? "data-i18n" : `data-i18n-${attr}`;
-        for (const element of document.querySelectorAll(`[${marker}]`)) {
+        for (const element of root.querySelectorAll(`[${marker}]`)) {
             const value = t(element.getAttribute(marker) ?? "");
             if (attr === "text") {
                 if (element.textContent !== value) element.textContent = value;
@@ -70,6 +70,6 @@ export const mountUiLanguage = (): void => {
             /* Persistence may be blocked by the browser. */
         }
     });
-    document.addEventListener("docs:ui-refresh", applyUiLanguage);
+    document.addEventListener("docs:ui-refresh", () => applyUiLanguage());
     mountSelectPickers(t);
 };

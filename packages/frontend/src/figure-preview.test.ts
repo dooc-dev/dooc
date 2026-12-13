@@ -1,6 +1,33 @@
 import { expect, it } from "vitest";
+import type { FigureEntry } from "../../engine/src/core/content-types.js";
 import { blocksHtml } from "../../engine/src/core/html.js";
 import { deferredFigureHtml } from "./figure-preview.js";
+
+it("reserves the natural image width and ratio without evaluating the lazy markup", () => {
+    const image: FigureEntry = {
+        name: "shot",
+        file: "shot.png",
+        kind: "image",
+        dimensions: { width: 1600, height: 880 },
+        deferred: true,
+        get markup(): string {
+            throw new Error("Unexpected image read");
+        },
+    };
+    expect(deferredFigureHtml(image)).toContain('style="width:1600px;aspect-ratio:1600 / 880"');
+    image.dimensions = undefined;
+    expect(deferredFigureHtml(image)).not.toContain("data-figure-size");
+});
+
+it("uses the same display width and viewBox ratio as the loaded SVG frame", () => {
+    const svg = {
+        name: "drawing",
+        file: "drawing.svg",
+        kind: "svg" as const,
+        markup: `<svg width="300" viewBox="0 0 600 200">${" ".repeat(100_001)}</svg>`,
+    };
+    expect(deferredFigureHtml(svg)).toContain('style="width:300px;aspect-ratio:600 / 200"');
+});
 
 it("defers large local figures without embedding bytes, preserving offline exports and labels", () => {
     const figure = {
@@ -17,7 +44,8 @@ it("defers large local figures without embedding bytes, preserving offline expor
     );
     expect(local).toContain("&lt;Demo&gt; &quot;PDF&quot;");
     expect(local).toContain('role="status"');
-    expect(local).toContain('data-i18n="Retry" hidden');
+    expect(local).toContain("height:640px;max-height:80vh;min-height:320px");
+    expect(local).not.toContain("Retry");
     expect(local).not.toContain("Load preview");
     expect(local).not.toContain(figure.markup);
     expect(local).toContain("data-resource-interactive");

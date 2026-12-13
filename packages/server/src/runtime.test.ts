@@ -248,4 +248,20 @@ it("injects and replaces network policy at runtime without editor controls or pe
     expect((await call("/api/figure-preview?file=../private.svg")).status).toBe(404);
     writeFileSync(join(root, ".gitignore"), "figures/large.svg\n");
     expect((await call("/api/figure-preview?file=figures%2Flarge.svg")).status).toBe(404);
+
+    const png = Buffer.alloc(80_000);
+    png.write("89504e470d0a1a0a0000000d494844520000032000000190", "hex");
+    writeFileSync(join(root, "figures/screen.png"), png);
+    writeFileSync(join(root, "content/guide.md"), "![Screen](figures/screen.png)\n");
+    for (const route of ["/guide", "/_format/png"]) {
+        const html = (await call(route)).body;
+        expect(html).toContain(
+            'data-figure-size="image" style="width:800px;aspect-ratio:800 / 400"',
+        );
+        expect(html).not.toContain(png.toString("base64"));
+    }
+    const image = await call("/api/figure-preview?file=figures%2Fscreen.png&label=Screen");
+    expect(image.body).toContain('width="800" height="400"');
+    expect(image.body).toContain('alt="Screen"');
+    expect(image.body).toContain(png.toString("base64"));
 });

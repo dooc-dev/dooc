@@ -17,6 +17,10 @@ export interface FigureEntry {
     name: string;
     file: string;
     kind: "svg" | "html" | "image" | "video" | "pdf";
+    /** Display dimensions in pixels after applying image orientation. */
+    dimensions?: { width: number; height: number };
+    /** Live previews can defer reading the file until markup is requested. */
+    deferred?: boolean;
     /**
      * Full figure content (SVG / HTML fragment / <img> data URI for rasters). Consumers render it
      * inline; MCP can pass it as text.

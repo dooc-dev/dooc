@@ -14,6 +14,7 @@ import type {
 } from "../../workspace/src/git-types.js";
 import { gitDiffSide } from "../../workspace/src/git-types.js";
 import { createDocumentVersions } from "./document-versions.js";
+import { branchConflicts } from "./git-conflicts.js";
 import { nativeGitOrigin } from "./git-origin.js";
 import { readWorkspaceSource } from "./workspace.js";
 
@@ -134,33 +135,41 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
             originRevision++;
         }
         const root = (await git(documentRoot, ["rev-parse", "--show-toplevel"])).trim();
-        const [branch, head, status, branches, upstream, remote, unstaged, staged, stash] =
-            await Promise.all([
-                git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).then(
-                    (s) => s.trim(),
-                    () => "",
-                ),
-                git(root, ["rev-parse", "--verify", "HEAD"]).then(
-                    (s) => s.trim(),
-                    () => "",
-                ),
-                git(root, [
-                    "status",
-                    "--porcelain=v1",
-                    "-z",
-                    "--untracked-files=all",
-                    "--no-renames",
-                ]),
-                git(root, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]),
-                git(root, ["rev-parse", "--abbrev-ref", "@{upstream}"]).then(
-                    (s) => s.trim(),
-                    () => "",
-                ),
-                git(root, ["config", "--get-regexp", "^remote\\.origin\\."]).catch(() => ""),
-                git(root, ["diff", "--raw", "--no-abbrev", "--no-renames"]),
-                git(root, ["diff", "--cached", "--raw", "--no-abbrev", "--no-renames"]),
-                git(root, ["stash", "list", "-1", "--format=%H%x00%gs"]),
-            ]);
+        const [
+            branch,
+            head,
+            status,
+            branches,
+            upstream,
+            remote,
+            unstaged,
+            staged,
+            stash,
+            mergeHead,
+        ] = await Promise.all([
+            git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).then(
+                (s) => s.trim(),
+                () => "",
+            ),
+            git(root, ["rev-parse", "--verify", "HEAD"]).then(
+                (s) => s.trim(),
+                () => "",
+            ),
+            git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"]),
+            git(root, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]),
+            git(root, ["rev-parse", "--abbrev-ref", "@{upstream}"]).then(
+                (s) => s.trim(),
+                () => "",
+            ),
+            git(root, ["config", "--get-regexp", "^remote\\.origin\\."]).catch(() => ""),
+            git(root, ["diff", "--raw", "--no-abbrev", "--no-renames"]),
+            git(root, ["diff", "--cached", "--raw", "--no-abbrev", "--no-renames"]),
+            git(root, ["stash", "list", "-1", "--format=%H%x00%gs"]),
+            git(root, ["rev-parse", "--verify", "MERGE_HEAD"]).then(
+                (s) => s.trim(),
+                () => "",
+            ),
+        ]);
         const changes = parseGitChanges(status);
         const hash = createHash("sha256").update(
             JSON.stringify([
@@ -173,6 +182,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 staged,
                 stash,
                 originRevision,
+                mergeHead,
             ]),
         );
         for (const change of changes) {
@@ -224,10 +234,11 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 branch,
                 head,
                 version: hash.digest("hex"),
+                ...(mergeHead ? { mergeHead } : {}),
                 branches: branches.trim().split("\n").filter(Boolean),
                 changes,
                 scopedDiff: true,
-                localCapabilities: ["stash", "restoreStash", "diffReport"],
+                localCapabilities: ["stash", "restoreStash", "diffReport", "checkConflicts"],
                 ...(stash
                     ? {
                           stash: {
@@ -282,6 +293,13 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
             }
             if (input.version !== state.version)
                 throw new Error("Repository changed. Reload before continuing.");
+            if (
+                state.mergeHead &&
+                ["pull", "stash", "restoreStash", "switch", "branch"].includes(input.action)
+            )
+                throw new Error("Finish the pending merge before continuing.");
+            if (input.action === "checkConflicts" || input.action === "resolveConflicts")
+                return await branchConflicts(git, context.root, state, input);
             if (input.action === "diffReport")
                 return await gitDiffHtml(
                     documentRoot,
@@ -375,7 +393,10 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 }
             } else if (input.action === "commit") {
                 const message = text(input.message, 65_536);
-                if (!state.changes.some((change) => ![" ", "?"].includes(change.index)))
+                if (
+                    !state.mergeHead &&
+                    !state.changes.some((change) => ![" ", "?"].includes(change.index))
+                )
                     throw new Error("No staged changes");
                 await git(context.root, ["commit", "--file=-"], message);
                 return {

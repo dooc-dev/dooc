@@ -3,8 +3,7 @@ import { parseHtml, parseSvg } from "../core/figure-markup.js";
 export { withSvgTheme } from "../core/figure-markup.js";
 
 import type { FigureEntry } from "../core/content-types.js";
-import { escapeHtml } from "../core/escape-html.js";
-import { fileExtension } from "../core/files.js";
+import { loadBinaryFigure } from "./binary-figure.js";
 import { extractMxfile, isDrawioSvg, normalizeDrawioSvg } from "./drawio.js";
 import { dxfSvg } from "./dxf.js";
 // figures/ = the SoT for HTML-based Figs (figures). Two formats:
@@ -35,13 +34,6 @@ import { textfilePath } from "./textfile.js";
 const EXT_RE = /\.(drawio\.svg|svg|html?|png|webp|gif|mp4|webm|ogg|jpe?g|pdf|dxf)$/i;
 const FILE_RE =
     /^[a-z0-9][a-z0-9_-]*\.(drawio\.svg|svg|html?|png|webp|gif|mp4|webm|ogg|jpe?g|pdf|dxf)$/;
-const IMAGE_MIME: Record<string, string> = {
-    png: "image/png",
-    webp: "image/webp",
-    gif: "image/gif",
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-};
 
 /** File relative to figures/ → the figure's registered name (stem without the extension). */
 export const figureName = (file: string): string =>
@@ -73,6 +65,7 @@ export const loadFigures = (
     figuresDir: string,
     extraFiles: string[] = [],
     selectedFiles?: ReadonlySet<string>,
+    inlineLimit?: number,
 ): { figures: FigureEntry[]; errors: string[] } => {
     const errors: string[] = [];
     const figures: FigureEntry[] = [];
@@ -107,60 +100,28 @@ export const loadFigures = (
             errors.push(`${file}: duplicate name "${name}" (also used by ${dup.file})`);
             continue;
         }
+        const relative = file.startsWith("figures/")
+            ? `${basename(figuresDir)}/${file.slice(8)}`
+            : file;
+        const checkedPath = () => {
+            const path = textfilePath(root, relative);
+            assertNotIgnored(root, relative);
+            return path;
+        };
         let path: string;
         try {
-            const relative = file.startsWith("figures/")
-                ? `${basename(figuresDir)}/${file.slice(8)}`
-                : file;
-            path = textfilePath(root, relative);
-            assertNotIgnored(root, relative);
-        } catch (error) {
-            errors.push(`${file}: ${error instanceof Error ? error.message : error}`);
-            continue;
-        }
-        if (/\.(pdf|dxf)$/i.test(file)) {
-            try {
-                const data = readFileSync(path);
-                if (/\.dxf$/i.test(file)) {
-                    const raw = new TextDecoder("utf-8", { fatal: true }).decode(data);
-                    figures.push({ name, file, ...parseSvg(file, dxfSvg(raw), errors) });
-                } else {
-                    if (data.subarray(0, 5).toString("ascii") !== "%PDF-")
-                        throw new Error("Expected a PDF file beginning with %PDF-");
-                    const uri = `data:application/pdf;base64,${data.toString("base64")}`;
-                    const download = `<a href="${uri}" download="${escapeHtml(file.split("/").at(-1) ?? "document.pdf")}" data-i18n="Download PDF">Download PDF</a>`;
-                    figures.push({
-                        name,
-                        file,
-                        kind: "pdf",
-                        markup: `<object type="application/pdf" data="${uri}" aria-label="PDF preview" style="display:block;width:100%;height:640px;max-height:80vh;min-height:320px">${download}</object>${download}`,
-                    });
-                }
-            } catch (error) {
-                errors.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+            if (/\.(png|webp|gif|jpe?g|mp4|webm|ogg|pdf)$/i.test(file)) {
+                figures.push(loadBinaryFigure(name, file, checkedPath, inlineLimit));
+                continue;
             }
-            continue;
-        }
-        if (/\.(mp4|webm|ogg)$/i.test(file)) {
-            const data = readFileSync(path);
-            figures.push({
-                name,
-                file,
-                kind: "video",
-                markup: `<video data-dooc-video controls playsinline preload="metadata" aria-label="Video preview" src="data:video/${fileExtension(file)};base64,${data.toString("base64")}"></video>`,
-            });
-            continue;
-        }
-        const mime = IMAGE_MIME[file.slice(file.lastIndexOf(".") + 1).toLowerCase()];
-        if (mime != null) {
-            // Rasters are inlined as data URIs; Markdown embeds supply their alternative text.
-            const data = readFileSync(path).toString("base64");
-            figures.push({
-                name,
-                file,
-                kind: "image",
-                markup: `<img src="data:${mime};base64,${data}" alt="${name}">`,
-            });
+            path = checkedPath();
+            if (/\.dxf$/i.test(file)) {
+                const raw = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(path));
+                figures.push({ name, file, ...parseSvg(file, dxfSvg(raw), errors) });
+                continue;
+            }
+        } catch (error) {
+            errors.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);
             continue;
         }
         const raw = readFileSync(path, "utf8");

@@ -38,11 +38,33 @@ const svgBox = (markup: string): { width: number; w: number; h: number } | undef
         vb && vb.length === 4
             ? [vb[2], vb[3]]
             : [Number.parseFloat(attr("width") ?? ""), Number.parseFloat(attr("height") ?? "")];
-    if (!w || !h || !(w > 0) || !(h > 0)) {
+    if (!w || !h || !(w > 0) || !(h > 0) || !Number.isFinite(w) || !Number.isFinite(h)) {
         return undefined;
     }
     const px = Number.parseFloat(attr("width") ?? "");
-    return { width: px > 0 && !/%/.test(attr("width") ?? "") ? px : w, w, h };
+    return {
+        width: Number.isFinite(px) && px > 0 && !/%/.test(attr("width") ?? "") ? px : w,
+        w,
+        h,
+    };
+};
+
+export const PDF_VIEWPORT = "width:100%;height:640px;max-height:80vh;min-height:320px";
+
+/** Match the displayed frame before the reader has fetched the full preview. */
+export const figureSizeStyle = (fig: FigureEntry): string | undefined => {
+    if (fig.kind === "pdf") return PDF_VIEWPORT;
+    if (fig.kind === "svg") {
+        const box = svgBox(fig.markup);
+        return box
+            ? `width:${box.width}px;aspect-ratio:${box.w} / ${box.h}`
+            : "width:100%;height:240px";
+    }
+    if (fig.kind === "image" && fig.dimensions) {
+        const { width, height } = fig.dimensions;
+        return `width:${width}px;aspect-ratio:${width} / ${height}`;
+    }
+    return undefined;
 };
 
 /** One figure → an isolated iframe (rasters stay as <img>). */
@@ -56,12 +78,7 @@ export const figureFrameHtml = (fig: FigureEntry, cls = "fig-frame", label?: str
             ? fig.markup
             : fig.markup.replace(/\balt="[^"]*"/, () => `alt="${esc(label)}"`);
     }
-    const box = fig.kind === "svg" ? svgBox(fig.markup) : undefined;
-    const style = box
-        ? `width:${box.width}px;aspect-ratio:${box.w} / ${box.h}`
-        : fig.kind === "svg"
-          ? "width:100%;height:240px"
-          : "width:100%;height:120px";
+    const style = figureSizeStyle(fig) ?? "width:100%;height:120px";
     return `<iframe class="${cls}" data-doc-figure-frame="${fig.kind}" sandbox="${fig.kind === "html" ? "allow-scripts" : ""}" scrolling="no" loading="lazy" title="${esc(label || fig.title || `Fig.${fig.name}`)}" style="${style}" srcdoc="${esc(figureSrcdoc(fig))}"></iframe>`;
 };
 

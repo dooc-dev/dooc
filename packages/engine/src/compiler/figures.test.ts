@@ -109,6 +109,34 @@ describe("loadFigures", () => {
         );
     });
 
+    it.each([
+        ["still.png", "89504e470d0a1a0a0000000d4948445200000140000000f0", 320, 240],
+        ["animated.gif", "4749463839614001f000", 320, 240],
+        ["extended.webp", "524946461600000057454250565038580a000000000000003f0100ef0000", 320, 240],
+        ["photo.jpg", "ffd8ffc000110800f00140", 320, 240],
+        [
+            "rotated.jpeg",
+            "ffd8ffe1002245786966000049492a0008000000010012010300010000000600000000000000ffc000110800f00140",
+            240,
+            320,
+        ],
+    ] as const)("uses the display dimensions from %s for inline and deferred images", (file, hex, width, height) => {
+        const dir = mkdtempSync(join(tmpdir(), "docs-image-size-"));
+        try {
+            const data = Buffer.from(hex, "hex");
+            writeFileSync(join(dir, file), data);
+            for (const limit of [undefined, 0]) {
+                const { figures, errors } = loadFigures(dir, [], undefined, limit);
+                expect(errors).toEqual([]);
+                expect(figures[0]?.dimensions).toEqual({ width, height });
+                expect(figures[0]?.markup).toContain(`width="${width}" height="${height}"`);
+                expect(figures[0]?.markup).toContain(data.toString("base64"));
+            }
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it("embeds png / webp / jpeg as data URI <img>, with the stem in the same name space as other formats", () => {
         const dir = mkdtempSync(join(tmpdir(), "docs-figs-img-"));
         writeFileSync(join(dir, "photo.jpg"), Buffer.from([0xff, 0xd8, 0xff]));

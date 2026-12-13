@@ -1,6 +1,7 @@
 /** Shared by editor, preview, and published pages; keep this function self-contained. */
 export const mountPanelResize = (): void => {
     const sidebar = document.getElementById("sidebar");
+    const slot = document.getElementById("sidebar-slot");
     const editor = document.getElementById("panel");
     const header = document.getElementById("phead");
     const compact = matchMedia("(max-width: 820px)");
@@ -49,13 +50,14 @@ export const mountPanelResize = (): void => {
             /* Panel size persistence is optional. */
         }
         const property = options.direction === 1 ? "--sidebar-width" : "--panel-width";
+        const sizing = element === sidebar && slot ? slot : element;
         const requested = (): number =>
             preferred ??
             (options.direction === 1
                 ? 260
                 : Math.min(split() ? 480 : 760, window.innerWidth * (split() ? 0.34 : 0.52)));
         if (options.direction === 1 && closed())
-            element.style.setProperty(property, `${requested()}px`);
+            sizing.style.setProperty(property, `${requested()}px`);
         const setRange = (min: number, max: number, value: number): void => {
             handle.setAttribute("aria-valuemin", String(min));
             handle.setAttribute("aria-valuemax", String(max));
@@ -73,21 +75,22 @@ export const mountPanelResize = (): void => {
                 value === min ? "collapsed" : value === max ? "full" : "split";
             setRange(min, max, value);
         };
-        const apply = (width: number): void => {
+        const apply = (width: number, otherWidth?: number): number => {
             const other = options.direction === 1 ? editor : sidebar;
             const max = Math.max(
                 0,
                 Math.min(
                     options.max,
                     window.innerWidth -
-                        (other?.getBoundingClientRect().width ?? 0) -
+                        (otherWidth ?? other?.getBoundingClientRect().width ?? 0) -
                         contentWidth(),
                 ),
             );
             const min = Math.min(options.min, max);
             const value = Math.round(Math.max(min, Math.min(width, max)));
-            element.style.setProperty(property, `${value}px`);
+            sizing.style.setProperty(property, `${value}px`);
             setRange(min, max, value);
+            return value;
         };
         const persist = (height = false): void => {
             try {
@@ -227,34 +230,28 @@ export const mountPanelResize = (): void => {
             if (vertical() && !singlePage())
                 applyHeight(heightRatio * document.body.clientHeight, false);
         };
-        return [{ ...options, element, apply, requested, persist, property, layoutHeight }];
+        return [{ ...options, element, apply, requested, persist, layoutHeight }];
     });
     const layout = (): void => {
         const right = panels.find((panel) => panel.direction === -1);
+        const left = panels.find((panel) => panel.direction === 1);
         right?.layoutHeight();
         if (editor && compact.matches) {
-            const left = panels.find((panel) => panel.direction === 1);
-            left?.element.style.setProperty(
-                left.property,
-                `${Math.min(left.requested(), window.innerWidth - 52)}px`,
-            );
+            if (left)
+                slot?.style.setProperty(
+                    "--sidebar-width",
+                    `${Math.min(left.requested(), window.innerWidth - 52)}px`,
+                );
             return;
         }
-        // On a smaller viewport, make room for the navigation before clamping both panels.
-        if (right) {
-            const available = Math.max(
-                0,
-                window.innerWidth - (closed() ? 52 : 200) - contentWidth(),
-            );
-            right.element.style.setProperty(
-                right.property,
-                `${Math.min(right.requested(), available)}px`,
-            );
-        }
-        for (const panel of panels) {
-            if (panel.direction === 1 && closed()) continue;
-            panel.apply(panel.requested());
-        }
+        // Size against the final layout, without forcing a read of the sliding sidebar.
+        const available = Math.max(0, window.innerWidth - (closed() ? 52 : 200) - contentWidth());
+        const editorWidth =
+            right && document.body.dataset.editorPage !== "read"
+                ? Math.min(right.requested(), available)
+                : 0;
+        const navWidth = left && !closed() ? left.apply(left.requested(), editorWidth) : 52;
+        right?.apply(right.requested(), navWidth);
     };
     window.addEventListener("resize", layout);
     document.addEventListener("docs:panes-changed", layout);

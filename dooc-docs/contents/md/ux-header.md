@@ -10,6 +10,7 @@ The upper-right **View settings** menu includes **space+矢印 page jump**, enab
 | --- | --- |
 | Open a conversation or ask about a source section | [LLM chat](dooc-docs/contents/md/llm.md) |
 | Edit, format and save a page | [Using the editor](dooc-docs/contents/md/editor.md#edit-and-save-a-page) |
+| Resolve conflicts in a single editor pane | [Resolve branch conflicts](dooc-docs/contents/md/workspaces.md#resolve-branch-conflicts) |
 | Compare workspaces or branches in split view | [Workspaces and branches](dooc-docs/contents/md/workspaces.md#workspaces-and-branches) |
 | Add a content translation | [Themes and languages](dooc-docs/contents/md/variants.md) |
 | Configure formatters and linters | [Code tools](dooc-docs/contents/md/code-tools.md) |

@@ -6,6 +6,7 @@
             "plugins/**",
             "scripts/**",
             "*.ts",
+            "!!build",
             "!**/dist",
             "!**/node_modules"
         ]

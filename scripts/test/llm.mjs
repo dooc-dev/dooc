@@ -265,6 +265,9 @@ export async function testLlmChat(page, url, browserFiles) {
         await gear.click();
         assert.equal(await llmFeatures.isChecked(), !enabled);
         await llmFeatures.setChecked(enabled);
+        const launcher = page.locator("#editor-llm");
+        assert.equal(await launcher.isVisible(), enabled);
+        assert.equal(await launcher.evaluate((button) => button.hidden), !enabled);
         await llmFeatures.press("Escape");
     };
     const panel = page.locator("#llm-chat");

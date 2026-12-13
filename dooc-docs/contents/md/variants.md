@@ -7,7 +7,7 @@ A file can have a copy per theme and a page can have a copy per language. The co
 
 ## Themes
 
-`light` and `dark` are the built-in themes. The sidebar theme picker changes the active preview pane. Select each pane in split view to compare the two themes side by side.
+`light` and `dark` are the built-in themes. Choose **Preview theme** in the sidebar to change the active preview. In split view, each pane keeps its own theme. The canvas, sidebar, site icon and page menus follow the pane you select. **View settings → Editor theme** controls the source editor and workspace tools. When you open a tool, the sidebar follows that tool until you return to the document. **Auto** follows your system setting.
 
 ```text
 dooc-docs/contents/svg/workflow.svg

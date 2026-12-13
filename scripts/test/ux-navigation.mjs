@@ -43,6 +43,124 @@ const release = async (page) => {
     await tick(page);
 };
 
+const testToolLoading = async (page) => {
+    await page.evaluate(() => {
+        const registry = globalThis.__doocConnections;
+        const connection = registry.items.get(registry.active);
+        const original = connection.fetch;
+        const request = connection.client.request;
+        const gate = { pages: [], reads: [] };
+        window.filesGate = gate;
+        connection.fetch = (...args) => {
+            const route = new URL(args[0], location.href).searchParams.get("route");
+            if (route) gate.pages.push(route);
+            return original(...args);
+        };
+        connection.client.request = (op, args, signal) => {
+            if (op !== "files" || args.action !== "read") return request(op, args, signal);
+            gate.reads.push(location.pathname);
+            return new Promise((resolve) => {
+                gate.release = () =>
+                    resolve({
+                        revision: "large",
+                        documents: {},
+                        files: Array.from({ length: 300 }, (_, i) => ({
+                            path: `item${i}.txt`,
+                            size: i,
+                            extension: "txt",
+                        })),
+                    });
+            });
+        };
+        gate.restore = () => {
+            connection.fetch = original;
+            connection.client.request = request;
+        };
+    });
+    await page.locator("#nav-files a").click();
+    await page.waitForFunction(() => !!window.filesGate.release);
+    const files = page.locator("#files-manager");
+    assert(await files.locator('.files-placeholder[data-i18n="Loading…"]').isVisible());
+    assert(await files.locator('input[type="search"]').isEnabled());
+    assert.deepEqual(await page.evaluate(() => window.filesGate.reads), [
+        new URL(page.url()).pathname,
+    ]);
+    assert(new URL(page.url()).pathname.endsWith("/_files"));
+    assert.equal(await page.evaluate(() => window.filesGate.pages.includes("/_files")), false);
+    const firstBatch = await files.evaluate(async (host) => {
+        const body = host.querySelector("tbody");
+        const search = host.querySelector('input[type="search"]');
+        const count = new Promise((resolve) => {
+            const observer = new MutationObserver(() => {
+                if (!body.querySelector("tr[data-path]")) return;
+                observer.disconnect();
+                resolve(body.rows.length);
+            });
+            observer.observe(body, { childList: true });
+        });
+        window.filesGate.release();
+        const first = await count;
+        search.value = "item299";
+        search.dispatchEvent(new Event("input"));
+        return first;
+    });
+    assert(firstBatch > 0 && firstBatch < 300, "The first rows render before the full list");
+    await tick(page);
+    assert.deepEqual(await files.locator(".files-basename").allTextContents(), ["item299.txt"]);
+    await files.locator('input[type="search"]').fill("");
+    await files.locator('tr[data-path="item299.txt"]').waitFor();
+    assert.equal(await files.locator("tr[data-path]").count(), 300);
+    const before = await files.evaluate((host) => {
+        const viewport = host.querySelector(".files-viewport");
+        viewport.scrollTop = viewport.scrollHeight;
+        host.querySelector('tr[data-path="item299.txt"] .files-copy').focus();
+        document.dispatchEvent(new Event("docs:files-changed"));
+        window.filesGate.release();
+        return viewport.scrollTop;
+    });
+    assert(before > 0);
+    await files.locator('tbody:not([aria-busy]) tr[data-path="item0.txt"]').waitFor();
+    assert.equal(await files.locator(".files-viewport").evaluate((node) => node.scrollTop), before);
+    assert(await files.locator('tr[data-path="item299.txt"] .files-copy:focus').count());
+    assert.deepEqual(
+        await files
+            .locator("tr[data-path]")
+            .evaluateAll((rows) => rows.map((row) => row.dataset.path)),
+        Array.from({ length: 300 }, (_, i) => `item${i}.txt`),
+    );
+    await page.evaluate(() => window.filesGate.restore());
+
+    await hold(page, "/_library");
+    await page.locator("#nav-library a").click();
+    await page.waitForFunction(() => !!window.uxGate.release);
+    assert(new URL(page.url()).pathname.endsWith("/_library"));
+    assert(await page.locator('#nav-library a[aria-current="page"]').isVisible());
+    assert(await page.locator('.pane-resource .tool-status [data-i18n="Loading…"]').isVisible());
+    assert.equal(await files.count(), 0);
+    await release(page);
+    await page.locator(".pane-resource .resource-tabs").waitFor();
+    assert.equal(await page.locator(".tool-status").count(), 0);
+
+    await page.evaluate(() => {
+        const registry = globalThis.__doocConnections;
+        const connection = registry.items.get(registry.active);
+        const original = connection.fetch;
+        connection.fetch = (...args) => {
+            if (new URL(args[0], location.href).searchParams.get("route") !== "/_format")
+                return original(...args);
+            connection.fetch = original;
+            return Promise.resolve(new Response(null, { status: 503 }));
+        };
+    });
+    await page.locator("#nav-format a").click();
+    await page.locator('.pane-resource .tool-status [data-i18n="Loading…"]').waitFor();
+    assert.equal(await page.locator('.tool-status button[data-i18n="Retry"]').count(), 0);
+    await page.locator(".pane-resource [data-format-path]").waitFor();
+    await page.evaluate(() => history.back());
+    await page.locator(".pane-resource .resource-tabs").waitFor();
+    assert(new URL(page.url()).pathname.endsWith("/_library"), "Retry keeps one history entry");
+};
+
 export const testUxNavigation = async (page, url) => {
     await page.goto(url);
     await page.locator("#cm .cm-content").waitFor();
@@ -180,6 +298,7 @@ export const testUxNavigation = async (page, url) => {
 
     await page.goto(url);
     await page.locator("#cm .cm-content").waitFor();
+    await testToolLoading(page);
     for (const name of ["format", "files", "library", "subformats"]) {
         await page.locator(`#nav-${name} a`).click();
         await page.waitForFunction((name) => location.pathname.endsWith(`/_${name}`), name);

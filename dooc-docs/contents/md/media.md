@@ -1,12 +1,14 @@
 Visual files render in place. The alt text becomes the caption.
 
-Uploaded SVGs and other visual files preview automatically when they enter the visible area. Large previews load separately to keep the page responsive; a **Retry** button appears only if loading fails.
+Uploaded SVGs and other visual files preview automatically when they enter the visible area. Large previews load separately to keep the page responsive. If a preview fails to load, it tries again automatically while visible. Scrolling away pauses retries.
 
 **Expand** opens a floating preview. Drag its title bar to move it or its lower-right corner to resize it. You can also focus either handle and use the arrow keys. Images open in a window fitted to their proportions. Scroll the wheel over the image to zoom around the pointer and drag with the middle mouse button to pan when zoomed. You can keep editing the document while the preview is open. Select the close button or press **Esc** inside the preview to close it.
 
 Select **Open in new tab** next to **Expand** to view an image, HTML figure, video or PDF on its own. An HTML figure starts a new instance in the tab and keeps the entries and selections in the original figure.
 
 ## Images
+
+When the editor or reader can determine an image's dimensions, it reserves space at the correct aspect ratio before the preview loads. This keeps the text below the image in place as you scroll.
 
 | Format | Embed                                                            |
 | ------ | ---------------------------------------------------------------- |

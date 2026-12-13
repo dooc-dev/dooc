@@ -1,5 +1,6 @@
 import type { workspaceFetch } from "../../workspace/src/connection.js";
 import type { focusNavTree, ReadingNavRoot } from "./nav-focus.js";
+import type { readWithVisibleRetry } from "./visible-read.js";
 
 type ReadingMode = "joined" | "compact" | "separate";
 
@@ -15,18 +16,14 @@ export function mountContinuousReading(
     request: typeof workspaceFetch,
     published: boolean,
     focusPage: typeof focusNavTree,
-    layouts: Record<ReadingMode, { label: string; icon: string }>,
+    readVisible: typeof readWithVisibleRetry,
 ): void {
     const toggle = document.querySelector<HTMLButtonElement>("#continuous-reading");
     const tree = document.getElementById("nav-docs");
-    if (!toggle || !tree) return;
+    const menu = document.getElementById("reading-layout-menu");
+    if (!toggle || !menu || !tree) return;
     const editor = document.body.classList.contains("edit");
     const preference = "docs:continuous-reading";
-    const nextMode: Record<ReadingMode, ReadingMode> = {
-        joined: "compact",
-        compact: "separate",
-        separate: "joined",
-    };
     let mode: ReadingMode = "joined";
     let editorResume: { path: string; offset: number } | undefined;
     try {
@@ -241,7 +238,7 @@ export function mountContinuousReading(
                         title.hidden = true;
                 });
             } catch {
-                // The complete page and its retry action work without a preliminary layout.
+                // The complete page loads independently of the preliminary layout.
             } finally {
                 if (layoutRequests.get(section) === requestController)
                     layoutRequests.delete(section);
@@ -317,12 +314,17 @@ export function mountContinuousReading(
                 });
         };
         const visibleSections = new Set<HTMLElement>();
-        let loading: { section: HTMLElement; controller: AbortController } | undefined;
+        const requests = new Map<HTMLElement, AbortController>();
+        let loading: HTMLElement | undefined;
         let loadTimer = 0;
         let settleTimer = 0;
-        const cancelLoad = () => {
-            loading?.controller.abort();
-            loading = undefined;
+        const cancelLoad = (section: HTMLElement) => {
+            requests.get(section)?.abort();
+            requests.delete(section);
+            if (loading === section) loading = undefined;
+        };
+        const cancelLoads = () => {
+            for (const section of requests.keys()) cancelLoad(section);
         };
         const scheduleLoad = (delay = 100) => {
             if (!loadTimer && !loading && !settleTimer && visibleSections.size && !signal.aborted)
@@ -337,37 +339,43 @@ export function mountContinuousReading(
             }
             const current = surfaces[atReadingLine()];
             const section =
-                current && visibleSections.has(current)
+                current && visibleSections.has(current) && !requests.has(current)
                     ? current
-                    : visibleSections.values().next().value;
+                    : [...visibleSections].find((item) => !requests.has(item));
             if (section) void load(section);
         };
         const load = async (section: HTMLElement): Promise<void> => {
             const entry = sections.get(section);
             if (!entry) return;
-            cancelLoad();
             const requestController = new AbortController();
             const signal = requestController.signal;
-            loading = { section, controller: requestController };
-            section.setAttribute("aria-busy", "true");
+            requests.set(section, requestController);
+            loading = section;
+            const template = templates.get(entry.path);
             try {
-                const template = templates.get(entry.path);
-                let html: string;
-                if (template && !template.dataset.src) html = template.innerHTML;
-                else {
+                const html = await readVisible(section, signal, async () => {
+                    if (template && !template.dataset.src) return template.innerHTML;
                     const query = new URLSearchParams({ route: entry.path, lang: language });
-                    const response = template?.dataset.src
-                        ? await fetch(template.dataset.src, { signal })
-                        : await request(`/api/reading-page?${query}`, { signal }, workspace);
-                    if (signal.aborted) return;
-                    if (!response.ok) throw new Error(String(response.status));
-                    html = await response.text();
-                    if (!signal.aborted && template) {
-                        template.innerHTML = html;
-                        delete template.dataset.src;
+                    try {
+                        const response = template?.dataset.src
+                            ? await fetch(template.dataset.src, { signal })
+                            : await request(`/api/reading-page?${query}`, { signal }, workspace);
+                        if (!response.ok) throw new Error(String(response.status));
+                        return await response.text();
+                    } catch (error) {
+                        // A chapter in backoff must not block other visible chapters.
+                        if (!signal.aborted && loading === section) {
+                            loading = undefined;
+                            scheduleLoad(16);
+                        }
+                        throw error;
                     }
+                });
+                if (html === undefined || signal.aborted) return;
+                if (template?.dataset.src) {
+                    template.innerHTML = html;
+                    delete template.dataset.src;
                 }
-                if (signal.aborted || !section.isConnected) return;
                 cancelLayout(section);
                 updateSection(section, () => {
                     const label = section.querySelector<HTMLElement>(
@@ -380,32 +388,10 @@ export function mountContinuousReading(
                     prepareContent(section, entry, label);
                     loaded.add(section);
                 });
-            } catch {
-                if (signal.aborted) return;
-                section.removeAttribute("aria-busy");
-                const retry = document.createElement("button");
-                retry.type = "button";
-                retry.dataset.i18n = "Retry";
-                retry.textContent =
-                    (
-                        window as Window & { __docsTranslate?: (key: string) => string }
-                    ).__docsTranslate?.("Retry") ?? "Retry";
-                retry.addEventListener(
-                    "click",
-                    () => {
-                        retry.remove();
-                        visibleSections.add(section);
-                        observer.observe(section);
-                        void loadLayout(section);
-                        void load(section);
-                    },
-                    { once: true },
-                );
-                section.append(retry);
             } finally {
-                // A superseded transport can finish after its replacement has already started.
-                if (loading?.controller === requestController) {
-                    loading = undefined;
+                if (requests.get(section) === requestController) {
+                    requests.delete(section);
+                    if (loading === section) loading = undefined;
                     visibleSections.delete(section);
                     if (loaded.has(section)) observer.unobserve(section);
                     scheduleLoad(16);
@@ -421,9 +407,11 @@ export function mountContinuousReading(
                     if (visible && section.hasAttribute("aria-busy")) visibleSections.add(section);
                     else visibleSections.delete(section);
                     if (visible) void loadLayout(section);
-                    else cancelLayout(section);
+                    else {
+                        cancelLayout(section);
+                        cancelLoad(section);
+                    }
                 }
-                if (loading && !visibleSections.has(loading.section)) cancelLoad();
                 scheduleLoad();
             },
             { root: scroller },
@@ -540,7 +528,7 @@ export function mountContinuousReading(
             const top = anchor.element.getBoundingClientRect().top;
             clearTarget();
             cancelLayout(section);
-            if (loading?.section === section) cancelLoad();
+            cancelLoad(section);
             if (changesSurface || primary.matches(".pane-resource")) {
                 editorResume = { path: entry.path, offset: top };
                 stop();
@@ -620,8 +608,8 @@ export function mountContinuousReading(
                     nav.readingTarget = entry.link;
                     focusPage(nav, entry.link, true);
                 }
-                if (loading && loading.section !== section && section.hasAttribute("aria-busy")) {
-                    cancelLoad();
+                if (loading && loading !== section && section.hasAttribute("aria-busy")) {
+                    cancelLoad(loading);
                     scheduleLoad(0);
                 }
             }
@@ -707,11 +695,7 @@ export function mountContinuousReading(
             (event) => {
                 const target = event.target;
                 if (!(target instanceof Element)) return;
-                if (
-                    (target.closest("#sidebar") && !target.closest("a[href]")) ||
-                    target.closest(".reading-section > button")
-                )
-                    return;
+                if (target.closest("#sidebar") && !target.closest("a[href]")) return;
                 scrollIntent =
                     scroller.contains(target) &&
                     !target.closest("a, button, input, select, textarea, [contenteditable=true]");
@@ -759,7 +743,7 @@ export function mountContinuousReading(
                 const height = scroller.clientHeight;
                 if (readingInput && (distance > height / 2 || distance / elapsed > height / 450)) {
                     if (!settleTimer) {
-                        cancelLoad();
+                        cancelLoads();
                         cancelFollow();
                         clearTimeout(loadTimer);
                         loadTimer = 0;
@@ -809,7 +793,7 @@ export function mountContinuousReading(
             anchor: () => contentAnchor(surfaces[atReadingLine()] ?? primary),
             close() {
                 controller.abort();
-                cancelLoad();
+                cancelLoads();
                 cancelFollow();
                 for (const controller of layoutRequests.values()) controller.abort();
                 layoutRequests.clear();
@@ -843,26 +827,84 @@ export function mountContinuousReading(
             refresh();
         });
     };
-    const syncButton = () => {
-        const { label, icon } = layouts[mode];
+    const options = [...menu.querySelectorAll<HTMLButtonElement>("[data-reading-value]")];
+    const syncMode = () => {
         toggle.dataset.readingMode = mode;
-        toggle.innerHTML = icon;
-        toggle.dataset.i18nTitle = toggle.dataset.i18nAriaLabel = label;
-        toggle.title =
-            (window as Window & { __docsTranslate?: (key: string) => string }).__docsTranslate?.(
-                label,
-            ) ?? label;
-        toggle.setAttribute("aria-label", toggle.title);
+        for (const option of options)
+            option.setAttribute("aria-checked", String(option.dataset.readingValue === mode));
     };
-    syncButton();
-    toggle.addEventListener("click", () => {
-        mode = nextMode[mode];
-        syncButton();
-        try {
-            localStorage.setItem(preference, mode);
-        } catch {}
-        refresh();
+    syncMode();
+    menu.addEventListener("beforetoggle", (event) => {
+        const opened = (event as ToggleEvent).newState === "open";
+        toggle.setAttribute("aria-expanded", String(opened));
+        if (!opened) return;
+        menu.dataset.theme = document.documentElement.dataset.theme ?? "auto";
+        const rect = toggle.getBoundingClientRect();
+        const below = innerHeight - rect.bottom;
+        const above = below < 200 && rect.top > below;
+        menu.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - 272))}px`;
+        menu.style.top = above ? "auto" : `${rect.bottom + 6}px`;
+        menu.style.bottom = above ? `${innerHeight - rect.top + 6}px` : "auto";
+        menu.style.maxHeight = `${Math.max(60, (above ? rect.top : below) - 14)}px`;
     });
+    const openMenu = () => {
+        menu.showPopover();
+        menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
+    };
+    toggle.addEventListener("click", (event) => {
+        event.preventDefault();
+        if (menu.matches(":popover-open")) menu.hidePopover();
+        else openMenu();
+    });
+    toggle.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        event.preventDefault();
+        openMenu();
+    });
+    menu.addEventListener("keydown", (event) => {
+        const index = options.indexOf(document.activeElement as HTMLButtonElement);
+        let next: number;
+        switch (event.key) {
+            case "Home":
+                next = 0;
+                break;
+            case "End":
+                next = options.length - 1;
+                break;
+            case "ArrowDown":
+                next = (index + 1) % options.length;
+                break;
+            case "ArrowUp":
+                next = (index + options.length - 1) % options.length;
+                break;
+            case "Escape":
+                event.preventDefault();
+                menu.hidePopover();
+                toggle.focus({ preventScroll: true });
+                return;
+            case "Tab":
+                menu.hidePopover();
+                toggle.focus({ preventScroll: true });
+                return;
+            default:
+                return;
+        }
+        event.preventDefault();
+        options[next]?.focus({ preventScroll: true });
+    });
+    for (const option of options)
+        option.addEventListener("click", () => {
+            menu.hidePopover();
+            toggle.focus({ preventScroll: true });
+            const selected = option.dataset.readingValue as ReadingMode;
+            if (selected === mode) return;
+            mode = selected;
+            syncMode();
+            try {
+                localStorage.setItem(preference, mode);
+            } catch {}
+            refresh();
+        });
     document.addEventListener("docs:before-page-shown", stop);
     document.addEventListener("docs:page-shown", schedule);
     document.addEventListener("dooc:document-changed", schedule);

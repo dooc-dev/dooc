@@ -67,7 +67,21 @@ export async function testEditorLayout(page, root, start, open) {
     const readPosition = await toolbar.boundingBox();
     assert.equal(await preview.locator("#editor-page-actions").count(), 1);
     assert.equal(await toolbar.locator("[data-theme-picker]").count(), 0);
-    assert.equal(await page.locator("#sidebar-theme").isVisible(), true);
+    const display = page.locator("#sidebar-display");
+    const collapsedWidth = (await display.boundingBox()).width;
+    assert(collapsedWidth <= 52);
+    assert(await display.locator(".pane-language").isVisible());
+    await display.tap();
+    assert.equal(await page.locator("#preview-language-menu").isVisible(), false);
+    await display.locator("#sidebar-theme").tap();
+    await page.locator("#theme-picker").waitFor();
+    await page.locator("#theme-picker [aria-checked=true]").tap();
+    await page.waitForFunction(
+        (width) =>
+            document.getElementById("sidebar-display").getBoundingClientRect().width === width,
+        collapsedWidth,
+    );
+    assert.equal(await page.locator("#sidebar-toggle").getAttribute("aria-expanded"), "false");
     await drag(175, 650, 175, 310);
     assert.equal(await panel.isVisible(), false);
     assert.ok(await page.locator(".preview-pane").evaluate((el) => el.scrollTop > 0));
@@ -103,6 +117,10 @@ export async function testEditorLayout(page, root, start, open) {
     }
     await gear.click();
     assert.ok(await page.locator("#compact-editor-tools #validate").isVisible());
+    const chat = page.locator("#editor-llm");
+    assert.ok(await chat.isVisible());
+    await page.locator("#opt-llm").uncheck();
+    assert.equal(await chat.boundingBox(), null);
     await gear.click();
     await editor.press("Control+End");
     await page.keyboard.insertText("Unsaved observation");
@@ -115,6 +133,11 @@ export async function testEditorLayout(page, root, start, open) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator('#resize[aria-orientation="vertical"]').waitFor();
     assert.equal(await read.count(), 0);
+    assert.equal(await chat.boundingBox(), null);
+    await gear.click();
+    await page.locator("#opt-llm").check();
+    await gear.click();
+    assert.ok(await chat.isVisible());
     assert.equal(await edit.count(), 0);
     assert.equal(await preview.isVisible(), true);
     assert.equal(await panel.isVisible(), true);

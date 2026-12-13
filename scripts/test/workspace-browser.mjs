@@ -533,10 +533,35 @@ export async function testBrowserWorkspace(page, url) {
     const createBranch = await rightSelector
         .locator('option[data-create="true"]')
         .getAttribute("value");
+    await second.evaluate((pane) => {
+        document.documentElement.dataset.editorTheme = "light";
+        pane.dataset.theme = "dark";
+    });
     await selectWorkspace(page, createBranch, secondPane);
     const branchDialog = page.locator(".app-dialog[open]");
     const createButton = branchDialog.getByRole("button", { name: "Create branch", exact: true });
     const branchName = branchDialog.getByRole("textbox", { name: "New branch", exact: true });
+    const field = await branchName.evaluate((input) => {
+        const label = input.closest("label");
+        const hint = document.getElementById(input.getAttribute("aria-describedby"));
+        const style = getComputedStyle(input);
+        return {
+            scheme: style.colorScheme,
+            focused: input === document.activeElement,
+            fullWidth: input.offsetWidth === label.offsetWidth && input.offsetHeight >= 34,
+            stacked:
+                input.getBoundingClientRect().top > label.getBoundingClientRect().top &&
+                hint.getBoundingClientRect().top > input.getBoundingClientRect().bottom,
+            background: style.backgroundColor,
+        };
+    });
+    assert.deepEqual(field, {
+        scheme: "dark",
+        focused: true,
+        fullWidth: true,
+        stacked: true,
+        background: await second.evaluate((pane) => getComputedStyle(pane).backgroundColor),
+    });
     assert.equal(await createButton.isDisabled(), true);
     await branchName.fill("   ");
     assert.equal(await createButton.isDisabled(), true);

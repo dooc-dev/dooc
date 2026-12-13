@@ -25,7 +25,7 @@ import { testEditorButtons } from "./editor-buttons.mjs";
 import { testEditorLayout } from "./editor-layout.mjs";
 import { testEditorPresence, testWebPresence } from "./editor-presence.mjs";
 import { testFileViewers } from "./file-viewers.mjs";
-import { testGitConsole } from "./git-console.mjs";
+import { testBranchConflicts, testGitConsole } from "./git-console.mjs";
 import { testInteractivePreview } from "./interactive-preview.mjs";
 import { testLinkGraph } from "./link-graph.mjs";
 import { testTouchLinkPreviews } from "./link-preview-touch.mjs";
@@ -164,6 +164,10 @@ browserTest(
     "Expanded interactive figures retain input, focus and running scripts across reader surfaces",
     (page) => testInteractivePreview(page, root, start, open, buildBundle),
     { hasTouch: true },
+);
+
+browserTest("Branch conflicts resolve inline in a single editor pane", (page) =>
+    testBranchConflicts(page, root, start),
 );
 
 browserTest(
@@ -1259,6 +1263,99 @@ browserTest("Document link titles, gestures and external confirmations", async (
     }
 });
 
+browserTest(
+    "Canvas and sidebar follow the active preview theme without recoloring the editor",
+    async (page) => {
+        await page.emulateMedia({ colorScheme: "light" });
+        await open(page, urls.editor);
+        const choose = async (theme) => {
+            await page.locator("#sidebar-theme").click();
+            await page.locator(`#theme-picker [data-value="${theme}"]`).click();
+        };
+        const check = async (theme, editor = "light") => {
+            const colors = await page.evaluate(() => {
+                const style = (selector) => getComputedStyle(document.querySelector(selector));
+                return {
+                    canvas: style("main").backgroundColor,
+                    pane: style(".preview-pane.active").backgroundColor,
+                    scheme: style("main").colorScheme,
+                    sidebar: style("#sidebar").colorScheme,
+                    editor: style("#panel").colorScheme,
+                };
+            });
+            assert.equal(colors.canvas, colors.pane);
+            assert.equal(colors.scheme, theme);
+            assert.equal(colors.sidebar, theme);
+            assert.equal(colors.editor, editor);
+        };
+        await choose("dark");
+        await check("dark");
+        await page.reload();
+        await page.locator("#cm .cm-content").waitFor();
+        await check("dark");
+        await page.locator("#continuous-reading").click();
+        assert.equal(
+            await page
+                .locator("#reading-layout-menu")
+                .evaluate((menu) => getComputedStyle(menu).colorScheme),
+            "dark",
+        );
+        await page.keyboard.press("Escape");
+        await page.locator("#split-preview").click();
+        await page.locator("#preview-panes.split").waitFor();
+        await choose("light");
+        await check("light");
+        await page.locator(".preview-pane:not(.active) article").first().click();
+        await check("dark");
+        await choose("auto");
+        await check("light");
+        await page.emulateMedia({ colorScheme: "dark" });
+        await check("dark", "dark");
+    },
+);
+
+browserTest("Mermaid diagrams keep each split pane's palette", async (page) => {
+    await open(page, urls.editor);
+    await page.locator("#split-preview").click();
+    const panes = page.locator("#preview-panes.split .preview-pane");
+    await panes.nth(1).waitFor();
+    await panes.evaluateAll((panes) => {
+        panes.forEach((pane, index) => {
+            pane.dataset.theme = index === 0 ? "light" : "dark";
+            const diagram = document.createElement("div");
+            diagram.className = "theme-test";
+            diagram.dataset.mermaid = "pending";
+            diagram.textContent = "graph TD\n A[First] --> B[Second]";
+            pane.prepend(diagram);
+        });
+    });
+    const diagrams = panes.locator('.theme-test[data-mermaid="ready"] svg');
+    await diagrams.nth(1).waitFor();
+    const inspect = () =>
+        diagrams.evaluateAll((svgs) =>
+            svgs.map((svg) => ({
+                id: svg.id,
+                fill: getComputedStyle(svg.querySelector(".node rect")).fill,
+            })),
+        );
+    const [light, dark] = await inspect();
+    assert.notEqual(light.fill, dark.fill);
+    await panes.first().evaluate((pane) => {
+        pane.dataset.theme = "dark";
+    });
+    await page.waitForFunction((id) => {
+        const svg = document.querySelector('.theme-test[data-mermaid="ready"] svg');
+        return (
+            svg &&
+            svg.id !== id &&
+            document.querySelectorAll('.theme-test[data-mermaid="ready"] svg').length === 2
+        );
+    }, light.id);
+    const [updated, unchanged] = await inspect();
+    assert.equal(updated.fill, dark.fill);
+    assert.deepEqual(unchanged, dark);
+});
+
 for (const width of [1440, 820, 390]) {
     browserTest(`UI consistency at ${width}px`, async (page) => {
         await page.setViewportSize({ width, height: 1000 });
@@ -1272,13 +1369,9 @@ for (const product of ["editor", "reader"]) {
     browserTest(`Site logo follows the sidebar theme in ${product}`, async (page) => {
         await page.emulateMedia({ colorScheme: "dark" });
         await open(page, urls[product], product === "editor");
-        const picker = page
-            .locator(`[data-theme-picker="${product === "editor" ? "editor" : "document"}"]`)
-            .first();
+        const picker = page.locator("#sidebar-theme");
         for (const theme of ["light", "dark"]) {
             await page.emulateMedia({ colorScheme: theme === "light" ? "dark" : "light" });
-            if (product === "editor" && !(await picker.isVisible()))
-                await page.locator("#gear > button").click();
             await picker.click();
             await page.locator(`#theme-picker [data-value="${theme}"]`).click();
             await page.waitForFunction(
@@ -2215,6 +2308,75 @@ for (const mode of ["editor", "reader"]) {
         }
     });
 }
+
+browserTest(
+    "Collapsed display controls open horizontally on hover and keyboard focus",
+    async (page) => {
+        for (const mode of ["editor", "reader"]) {
+            await open(page, urls[mode], mode === "editor");
+            const toggle = page.locator("#sidebar-toggle");
+            if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
+            await page.waitForFunction(() => document.getElementById("sidebar").clientWidth <= 52);
+            const display = page.locator("#sidebar-display");
+            const waitForStrip = (open) =>
+                page.waitForFunction((open) => {
+                    const row = document.getElementById("sidebar-display");
+                    const end = row.getBoundingClientRect().right;
+                    const controls = [...row.querySelectorAll(".pbtn")];
+                    const shown = controls.filter(
+                        (control) => control.getBoundingClientRect().right <= end,
+                    );
+                    return shown.length === (open ? controls.length : 1);
+                }, open);
+            await waitForStrip(false);
+            const first = display.locator(".pbtn").first();
+            const box = await first.boundingBox();
+            const card = await display.boundingBox();
+            const rail = await page.locator("#sidebar-content").boundingBox();
+            const icon = await first.locator("svg").boundingBox();
+            assert.equal(card.width, card.height);
+            assert.equal(card.x + card.width / 2, rail.x + rail.width / 2);
+            assert.equal(icon.x + icon.width / 2, card.x + card.width / 2);
+            assert.equal(icon.y + icon.height / 2, card.y + card.height / 2);
+            const tree = page.locator("#nav-docs");
+            const before = await tree.boundingBox();
+            await first.hover();
+            await waitForStrip(true);
+            assert.deepEqual(await first.boundingBox(), box);
+            assert.deepEqual(await tree.boundingBox(), before);
+            const layout = display.locator("#continuous-reading");
+            await layout.hover();
+            const last = await layout.boundingBox();
+            assert(last.x > box.x && last.y === box.y);
+            const tip = await page.locator("#sidebar-tooltip").boundingBox();
+            assert(tip.y + tip.height <= box.y || tip.y >= box.y + box.height);
+            await layout.click();
+            await page.locator("#reading-layout-menu").waitFor();
+            await page.mouse.move(480, 80);
+            await waitForStrip(true);
+            await page.keyboard.press("Escape");
+            await page.locator("#reading-layout-menu").waitFor({ state: "hidden" });
+            assert(await layout.evaluate((element) => element === document.activeElement));
+            await toggle.focus();
+            await waitForStrip(false);
+            await first.focus();
+            await page.keyboard.press("Tab");
+            await waitForStrip(true);
+            assert(
+                await display
+                    .locator(".pbtn:nth-child(2)")
+                    .evaluate((element) => element === document.activeElement),
+            );
+            assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+        }
+    },
+);
+
+browserTest("Sidebar collapse limits motion and canvas resizing in a long tree", async (page) => {
+    await open(page, urls.editor);
+    await inject(page, "sidebar-collapse");
+    await page.evaluate(() => window.testLongSidebar());
+});
 
 browserTest("Sidebar collapse", async (page) => {
     await open(page, urls.reader, false);

@@ -79,6 +79,7 @@ export interface GitState {
     branch: string;
     head: string;
     version: string;
+    mergeHead?: string;
     branches: string[];
     branchWorkspaces?: { manifest: string; unavailable: string[]; canCreate: boolean };
     changes: GitChange[];

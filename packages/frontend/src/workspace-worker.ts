@@ -19,6 +19,7 @@ import {
     createBrowserGit,
     gitOptions,
 } from "../../workspace/src/browser-git.js";
+import { branchObjects } from "../../workspace/src/browser-git-conflicts.js";
 import { basename, dirname, fs, join } from "../../workspace/src/browser-host.js";
 import { prepareBrowserSources } from "../../workspace/src/browser-manifests.js";
 import { messagePort } from "../../workspace/src/browser-port.js";
@@ -388,6 +389,10 @@ const operations = {
         return result;
     },
     workspaces: async (input: Record<string, unknown>) => {
+        if (input.action === "mergeSource" && driver) {
+            const { branch, head } = await driver.state();
+            return { branch, head, objects: branchObjects(repository) };
+        }
         if (input.action !== "branch" || !driver)
             throw new Error("Open a Git repository to switch branches");
         const state = await driver.state();
@@ -493,9 +498,14 @@ const server = createWorkspaceServer(
                         if (
                             changed.length > 0 ||
                             (name === "git" &&
-                                !["read", "branches", "diff", "diffReport", "prFiles"].includes(
-                                    String(input.action),
-                                )) ||
+                                ![
+                                    "read",
+                                    "branches",
+                                    "diff",
+                                    "diffReport",
+                                    "checkConflicts",
+                                    "prFiles",
+                                ].includes(String(input.action))) ||
                             (name === "files" &&
                                 !["read", "complete", "hashes", "icon-preview"].includes(
                                     String(input.action),

@@ -42,7 +42,7 @@ window.testSidebarCollapse = async () => {
             );
         return {
             controlsHeight: [
-                ...root.querySelectorAll("#sidebar-display, #document-versions"),
+                ...root.querySelectorAll(".sidebar-display-slot, #document-versions"),
             ].reduce((sum, element) => sum + element.clientHeight, 0),
             rows: rows.map((element) => ({
                 element,
@@ -175,10 +175,13 @@ window.testSidebarMotion = async () => {
     );
     const toggle = [...sidebar.querySelectorAll("#nav-groups .nav-tree-toggle")].find(
         (button) =>
-            button.checkVisibility() &&
+            button.checkVisibility({ visibilityProperty: true }) &&
+            !button.closest("[inert]") &&
             !button.closest(".nav-item").querySelector(":scope > .nav-list .nav-tree-toggle"),
     );
     assert(toggle, "Fixture contains an expandable branch with leaf children");
+    toggle.scrollIntoView({ block: "nearest" });
+    await settle(sidebar);
     const item = toggle.closest(".nav-item");
     const list = item.querySelector(":scope > .nav-list");
     if (!item.classList.contains("open")) toggle.click();
@@ -221,4 +224,66 @@ window.testSidebarMotion = async () => {
     );
     handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", cancelable: true }));
     handle.blur();
+};
+
+window.testLongSidebar = async () => {
+    const tree = document.getElementById("nav-docs");
+    const sidebar = document.getElementById("sidebar");
+    const toggle = document.getElementById("sidebar-toggle");
+    const canvas = document.querySelector("main");
+    const template = tree.querySelector(".nav-item[data-doc-id]:not(:has(.nav-tree-toggle))");
+    const batch = document.createDocumentFragment();
+    for (let i = 0; i < 300; i++) {
+        const row = template.cloneNode(true);
+        row.classList.remove("nav-in-view");
+        row.dataset.docId = `extra-${i}`;
+        batch.append(row);
+    }
+    tree.append(batch);
+    tree.scrollTop = tree.scrollHeight / 2;
+    const frame = () => new Promise(requestAnimationFrame);
+    // Wait for the newly inserted rows to receive their initial intersection records.
+    await new Promise((resolve) => {
+        new IntersectionObserver((_, observer) => {
+            observer.disconnect();
+            resolve();
+        }).observe(tree);
+    });
+    await frame();
+    const top = tree.scrollTop;
+    const writes = [];
+    const observer = new MutationObserver((records) => writes.push(...records));
+    observer.observe(tree, { subtree: true, attributeFilter: ["aria-expanded"] });
+    const widths = new Set();
+    const resize = new ResizeObserver(([entry]) => widths.add(entry.contentRect.width));
+    resize.observe(canvas);
+    for (const closed of [true, false]) {
+        widths.clear();
+        widths.add(canvas.getBoundingClientRect().width);
+        toggle.click();
+        const slides = sidebar
+            .getAnimations({ subtree: true })
+            .filter((animation) => animation.transitionProperty === "--nav-icon-x");
+        if (!slides.length || slides.length > Math.ceil(tree.clientHeight / 30) + 2)
+            throw new Error(`Expected only visible icons to animate, got ${slides.length}`);
+        await Promise.all(
+            sidebar.parentElement
+                .getAnimations({ subtree: true })
+                .map((animation) => animation.finished.catch(() => {})),
+        );
+        await frame();
+        await frame();
+        if (
+            widths.size !== 2 ||
+            canvas.getBoundingClientRect().left !== sidebar.getBoundingClientRect().right
+        )
+            throw new Error(
+                `Canvas should resize once on ${closed ? "close" : "open"} and meet the rail`,
+            );
+        if (tree.scrollTop !== top || tree.scrollWidth !== tree.clientWidth)
+            throw new Error("A long tree must preserve its position and fit the sidebar");
+    }
+    observer.disconnect();
+    resize.disconnect();
+    if (writes.length) throw new Error("Sliding the sidebar rewrote branch disclosure states");
 };

@@ -20,6 +20,17 @@ Split view shows two branch selectors in preview-pane order. Choosing a branch i
 
 Each branch reuses its existing workspace. Node workspaces use existing Git worktrees or create persistent worktrees under the repository's Git metadata in `dooc-worktrees`. Browser branches use separate persisted repository copies. Opening another branch does not stash or discard the original workspace's changes, and closing the page does not delete these workspaces.
 
+## Resolve branch conflicts
+
+1. In the single-pane editor, select the branch that will receive the changes. Reopen the branch selector and choose **Check branch conflicts**.
+2. Pick the incoming branch on the right of the header arrow. For example, `main ← feature` compares the committed versions of `main` and `feature` without changing your files or index. A red `+3` beside the branch means three conflicts remain. Select the branch again to repeat the check.
+3. Use the up and down arrows to move between conflicts across files. Colored line numbers mark unresolved blocks. Choose a branch above the block or select **Keep both**. Each branch button shows the time of its latest commit in the recorded time zone, down to the second. You can also edit the result by hand. Undo works separately in each file and updates the count.
+4. When the count becomes a check mark, press **Ctrl+S** or **⌘S** in the conflict editor. Review the branch names before confirming the repository-wide merge. This stages your resolutions together with all automatically merged changes. Open **Git** to review and commit the merge.
+
+Before applying a merge, save your drafts and commit or stash any working changes. If either branch changes, check again. The editor keeps resolution drafts in the current tab and excludes them from auto-save. Close the conflict panel to return to your original source.
+
+The editor supports UTF-8 text conflicts up to 1 MiB per file and 4 MiB per review. Use Git for binary, modify/delete and other conflicts that have no editable text blocks.
+
 ## Git console
 
 Open **Git** in the workspace sidebar. The header identifies the repository, branch and current commit. For a document that will go through review, open or create its source branch before editing. Use the sidebar to return to the document.

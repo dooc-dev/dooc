@@ -164,7 +164,7 @@ document:
     dark: themes/dark/contents/svg/logo.svg
 ```
 
-The sidebar icon follows the sidebar's background: the document theme in readers and published HTML, and the editor theme in editing workspaces. An independent saved editor theme must not override the reader's icon variant. The dooc logo uses the existing dark-stroke SVG in light mode and white-stroke SVG in dark mode; choose the declared theme path without recoloring other icons. Auto follows the system appearance. The browser tab follows the browser's light or dark appearance. Child page icons remain local SVG paths and do not replace the root icon. File moves, source exports, icon uploads, and HTML builds use the same root setting.
+The sidebar icon follows the visible pane in the editor and the document theme in readers and published HTML. Switching between light and dark panes also switches the icon. The dooc logo uses a dark stroke in light mode and a white stroke in dark mode. For other icons, dooc loads the declared theme path and preserves the original colors. Auto follows the system appearance. The browser tab follows the browser's light or dark appearance. Child page icons remain local SVG paths and do not replace the root icon. File moves, source exports, icon uploads, and HTML builds use the same root setting.
 
 Older `document.sidebar.icon` values remain readable for migration. Settings, YAML saves, icon uploads, and manifest serialization move that value to `document.icon`, preserving both theme paths. Defining both fields is an error; remove the old field instead of relying on an implicit priority. Legacy `left_sidebar` and flat manifests retain their existing formats.
 

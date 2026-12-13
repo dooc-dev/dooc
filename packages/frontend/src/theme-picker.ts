@@ -3,7 +3,7 @@ export const DARK_C = `
   --c-bg0:#101316; --c-bg1:#16191d; --c-surface:#1b1f24; --c-raised:#22272d;
   --c-line:#2a3037; --c-line-soft:#22272c;
   --c-fg:#f5f6f7; --c-fg-muted:#b4bac0; --c-fg-faint:#8a939b; --fw-body:400;
-  --c-accent:var(--project-accent,#e65100); --c-ok:#4f9e6a; --c-danger:#c65b52; --c-warn:#c99a3a; --c-info:#6b8fbf;
+  --c-accent:var(--project-accent,#e65100); --c-ok:#66b985; --c-danger:#ef8075; --c-warn:#d6a850; --c-info:#87abe0;
   --c-shadow:rgba(0,0,0,.4);
   --doc-fg-4:#525a66; --doc-accent-2:#4a8bff; --doc-accent-fg:#ffffff;
   --doc-ok-2:#56d364; --doc-warn-2:#ffc14d; --doc-danger-2:#ff7a7a; --doc-info-2:#79b0ff;`;
@@ -75,19 +75,22 @@ export const mountThemePickers = (
             }
         }
         for (const pane of document.querySelectorAll<HTMLElement>(
-            ".resources-pane, #sidebar, #panel",
-        )) {
-            const theme =
-                pane.id === "sidebar" && !document.body.classList.contains("edit")
-                    ? root.dataset.theme
-                    : root.dataset.editorTheme;
-            if (pane.dataset.theme !== theme) pane.dataset.theme = theme;
-        }
+            ".resources-pane, .pane-resource, #panel",
+        ))
+            if (pane.dataset.theme !== root.dataset.editorTheme)
+                pane.dataset.theme = root.dataset.editorTheme;
         for (const pane of document.querySelectorAll<HTMLElement>(
             ".preview-pane:not(.resources-pane)",
         ))
             if (!documentChoices.includes(pane.dataset.theme ?? ""))
                 pane.dataset.theme = documentDefault;
+        // The canvas and sidebar follow the active surface. Keep each pane's own choice.
+        const active = document.querySelector<HTMLElement>(".preview-pane.active");
+        if (active?.dataset.theme && root.dataset.theme !== active.dataset.theme)
+            root.dataset.theme = active.dataset.theme;
+        const sidebar = document.getElementById("sidebar");
+        if (sidebar && sidebar.dataset.theme !== root.dataset.theme)
+            sidebar.dataset.theme = root.dataset.theme;
         for (const button of document.querySelectorAll<HTMLButtonElement>("[data-theme-picker]")) {
             const value = current(button);
             const markup = icons[value === "auto" ? "" : value] ?? "";
@@ -104,8 +107,12 @@ export const mountThemePickers = (
             const label = t(
                 button.dataset.themePicker === "editor" ? "Editor theme" : "Preview theme",
             );
-            button.title = `${label}: ${name}`;
-            button.setAttribute("aria-label", button.title);
+            const description = `${label}: ${name}`;
+            // The sidebar temporarily removes the native title while its tooltip is open.
+            if (button.getAttribute("aria-label") !== description) {
+                button.title = description;
+                button.setAttribute("aria-label", description);
+            }
             button.setAttribute("aria-haspopup", "menu");
             button.setAttribute("aria-controls", popup.id);
         }
@@ -142,7 +149,9 @@ export const mountThemePickers = (
         }
         const rect = button.getBoundingClientRect();
         popup.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - 156))}px`;
-        popup.style.top = `${Math.min(rect.bottom + 6, innerHeight - 140)}px`;
+        const above = innerHeight - rect.bottom < 140 && rect.top > innerHeight - rect.bottom;
+        popup.style.top = above ? "auto" : `${rect.bottom + 6}px`;
+        popup.style.bottom = above ? `${innerHeight - rect.top + 6}px` : "auto";
         popup.showPopover();
         button.setAttribute("aria-expanded", "true");
         popup.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();

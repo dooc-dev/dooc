@@ -114,6 +114,15 @@ export const mountFileViewers = () => {
                 this.innerHTML = fallback();
                 return;
             }
+            // The deferred preview already owns the built-in viewer's request and retries.
+            if (
+                mapped.name === this.dataset.standard &&
+                !mapped.hash &&
+                this.querySelector(
+                    ":scope > .fig > [data-figure-preview], :scope > [data-figure-preview]",
+                )
+            )
+                return;
             try {
                 const getFile = async () => {
                     if (source !== undefined)

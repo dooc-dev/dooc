@@ -125,14 +125,34 @@ export async function testContinuousReading(page, mode) {
         await pane.hover();
         await page.mouse.wheel(0, 1);
     };
-    const verifyMode = async (value, label) => {
+    const menu = page.getByRole("menu", { name: /Page layout|ページの表示/ });
+    const icon = await toggle.locator("svg").innerHTML();
+    const verifyMode = async (value, title = "Page layout") => {
         await sidebar
-            .locator(`#continuous-reading[data-reading-mode="${value}"][aria-label="${label}"]`)
+            .locator(`#continuous-reading[data-reading-mode="${value}"][aria-label="${title}"]`)
             .waitFor();
-        assert.equal(await toggle.innerText(), "");
-        return toggle.locator("svg").innerHTML();
+        assert.equal(await toggle.locator("svg").innerHTML(), icon);
+        assert.equal(await toggle.getAttribute("aria-expanded"), "false");
     };
-    const joinedIcon = await verifyMode("joined", "Joined pages");
+    const openLayouts = async () => {
+        if (await page.locator("body.sidebar-closed").count()) {
+            await sidebar.locator("#sidebar-display").hover({ position: { x: 14, y: 14 } });
+        }
+        await toggle.click();
+    };
+    const choose = async (label) => {
+        await openLayouts();
+        await menu.getByRole("menuitemradio", { name: label, exact: true }).click();
+    };
+    await verifyMode("joined");
+    await toggle.click();
+    assert.equal(await menu.getByRole("menuitemradio").count(), 3);
+    const joined = menu.getByRole("menuitemradio", { name: "Joined pages", exact: true });
+    assert.equal(await joined.getAttribute("aria-checked"), "true");
+    assert.equal(await joined.locator("small").isVisible(), true);
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    assert.equal(await toggle.evaluate((button) => document.activeElement === button), true);
     const fontBox = await sidebar.locator("#sidebar-font").boundingBox();
     const modeBox = await toggle.boundingBox();
     assert.equal(modeBox.y, fontBox.y);
@@ -383,8 +403,10 @@ export async function testContinuousReading(page, mode) {
     const active = await article.elementHandle();
     const top = await active.evaluate((el) => el.getBoundingClientRect().top);
     await toggle.press("Space");
-    const compactIcon = await verifyMode("compact", "Joined pages (compact)");
-    assert.notEqual(compactIcon, joinedIcon);
+    await joined.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await verifyMode("compact");
     assert.ok(await active.evaluate((el) => el.isConnected), "Reuse the loaded chapter");
     assert.ok(Math.abs((await active.evaluate((el) => el.getBoundingClientRect().top)) - top) < 3);
     assert.ok((await pageGap()) < joinedGap, "Compact mode reduces the gap between articles");
@@ -422,9 +444,8 @@ export async function testContinuousReading(page, mode) {
         await next.evaluate((el) => el.scrollIntoView({ block: "start" }));
         await currentPage("/guide/details");
     }
-    await toggle.click();
-    const separateIcon = await verifyMode("separate", "Single page");
-    assert.equal(new Set([joinedIcon, compactIcon, separateIcon]).size, 3);
+    await choose("Single page");
+    await verifyMode("separate");
     await page.waitForFunction(() => !document.querySelector(".reading-neighbors"));
     await currentPage(editor ? "/guide" : "/guide/details");
     if (!editor) {
@@ -455,17 +476,27 @@ export async function testContinuousReading(page, mode) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator("body.sidebar-closed").waitFor();
     assert.equal(await toggle.isVisible(), true);
-    await toggle.click();
-    await verifyMode("joined", "Joined pages");
+    await choose("Joined pages");
+    await verifyMode("joined");
     await pane.locator(".reading-section").first().waitFor({ state: "attached" });
     if (!editor) {
-        await toggle.click();
+        await choose("Joined pages (compact)");
         await page.reload();
-        await verifyMode("compact", "Joined pages (compact)");
+        await verifyMode("compact");
         await pane.locator(".reading-section").first().waitFor({ state: "attached" });
-        await toggle.press("Enter");
+        await toggle.press("ArrowDown");
+        await menu.locator('[aria-checked="true"]').waitFor();
+        assert.equal(
+            await menu
+                .locator('[aria-checked="true"]')
+                .evaluate((item) => item === document.activeElement),
+            true,
+        );
+        await page.keyboard.press("End");
+        await page.keyboard.press("Enter");
+        await verifyMode("separate");
         await page.reload();
-        await verifyMode("separate", "Single page");
+        await verifyMode("separate");
         assert.equal(await pane.locator(".reading-divider").count(), 0);
     }
     if (mode === "reader") {
@@ -478,9 +509,17 @@ export async function testContinuousReading(page, mode) {
                 localStorage.setItem("docs:continuous-reading", saved);
             }, legacy);
             await page.reload();
-            await verifyMode(value, label);
+            await verifyMode(value, "ページの表示");
+            await openLayouts();
+            assert.equal(
+                await menu
+                    .getByRole("menuitemradio", { name: label, exact: true })
+                    .getAttribute("aria-checked"),
+                "true",
+            );
+            await page.keyboard.press("Escape");
         }
-        await toggle.click();
-        await verifyMode("compact", "連結表示（余白を圧縮）");
+        await choose("連結表示（余白を圧縮）");
+        await verifyMode("compact", "ページの表示");
     }
 }

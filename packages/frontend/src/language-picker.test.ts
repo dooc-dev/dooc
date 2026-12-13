@@ -22,6 +22,7 @@ const run = (code: string, globals: Record<string, unknown>) => {
 
 it("fits workspace labels with literal dots while retaining the full title and Unicode characters", () => {
     const input = { clientWidth: 108, value: "", title: "" };
+    let sizing = "fixed";
     const context = run(
         `${extract("const fitWorkspaceLabel =", "\n/**")}\nglobalThis.fit = fitWorkspaceLabel;`,
         {
@@ -34,6 +35,7 @@ it("fits workspace labels with literal dots while retaining the full title and U
                 }),
             },
             getComputedStyle: () => ({
+                getPropertyValue: (name: string) => (name === "field-sizing" ? sizing : ""),
                 font: "12px sans-serif",
                 paddingLeft: "4px",
                 paddingRight: "4px",
@@ -48,6 +50,11 @@ it("fits workspace labels with literal dots while retaining the full title and U
     context.fit(input, label);
     expect(input.value).toBe("feature🦄...");
     input.clientWidth = 400;
+    context.fit(input, label);
+    expect(input.value).toBe(label);
+    expect(input.title).toBe(label);
+    sizing = "content";
+    input.clientWidth = 108;
     context.fit(input, label);
     expect(input.value).toBe(label);
     expect(input.title).toBe(label);

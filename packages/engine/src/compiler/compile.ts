@@ -121,6 +121,8 @@ export interface Compiled {
 }
 
 export interface CompileOptions {
+    /** Live readers can request large binary figures separately from the page. */
+    inlineFigureLimit?: number;
     /** Network permissions supplied by the host application, never by document metadata. */
     previews?: PreviewSettings;
     /** Selected content language; translations mirror source paths under locales/<locale>/. */
@@ -717,6 +719,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                     figuresDir,
                     selectedVisuals,
                     documentIds ? referencedFigures : undefined,
+                    options.inlineFigureLimit,
                 ),
         );
         siteErrors.unshift(...figErrors.filter((error) => error.startsWith("figures/")));

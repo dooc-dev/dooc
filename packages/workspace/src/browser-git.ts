@@ -2,6 +2,7 @@ import { Buffer } from "buffer/";
 import { createTwoFilesPatch } from "diff";
 import git from "isomorphic-git";
 import http from "isomorphic-git/http/web";
+import { browserBranchConflicts } from "./browser-git-conflicts.js";
 import { createHash, fs } from "./browser-host.js";
 import { readGitOrigin, runGitReview } from "./git-review.js";
 import { type GitOriginAction, type GitState, gitDiffSide } from "./git-types.js";
@@ -58,7 +59,7 @@ export const createBrowserGit = (
     const state = async (): Promise<GitState> => {
         const branch = (await git.currentBranch({ fs, dir: root, fullname: false })) ?? "";
         const head = await git.resolveRef({ fs, dir: root, ref: "HEAD" }).catch(() => "");
-        const matrix = await git.statusMatrix({ fs, dir: root });
+        const matrix = await git.statusMatrix({ fs, dir: root, refresh: false });
         const changes = matrix
             .filter(([, h, w, s]) => h !== w || h !== s)
             .map(([path, h, w, s]) => ({
@@ -67,7 +68,10 @@ export const createBrowserGit = (
                     h === 0 && s === 0 ? "?" : h === s ? " " : s === 0 ? "D" : h === 0 ? "A" : "M",
                 worktree: h === 0 && s === 0 ? "?" : w === s ? " " : w === 0 ? "D" : "M",
             }));
-        const hash = createHash("sha256").update(JSON.stringify([branch, head, matrix]));
+        const mergeHead = fs.existsSync(`${root}/.git/MERGE_HEAD`)
+            ? String(fs.readFileSync(`${root}/.git/MERGE_HEAD`)).trim()
+            : "";
+        const hash = createHash("sha256").update(JSON.stringify([branch, head, matrix, mergeHead]));
         for (const file of [".git/index", ".git/config"])
             if (fs.existsSync(`${root}/${file}`))
                 hash.update(fs.readFileSync(`${root}/${file}`) as Uint8Array);
@@ -90,7 +94,8 @@ export const createBrowserGit = (
             behind = [...upstream].filter((oid) => !local.has(oid)).length;
         }
         return {
-            localCapabilities: renderDiff ? ["diffReport"] : [],
+            localCapabilities: renderDiff ? ["diffReport", "checkConflicts"] : ["checkConflicts"],
+            ...(mergeHead ? { mergeHead } : {}),
             scopedDiff: true,
             repo: label,
             branch,
@@ -122,7 +127,7 @@ export const createBrowserGit = (
                 "Browser Git requires an HTTPS remote; use the Node server for SSH remotes",
             );
         const sync = async (action: "fetch" | "pull" | "push") => {
-            if (action === "pull" && current.changes.length)
+            if (action === "pull" && (current.changes.length || current.mergeHead))
                 throw new Error("Commit changes before pulling");
             if (action === "fetch") await git.fetch({ ...args, prune: false });
             else if (action === "pull")
@@ -172,6 +177,8 @@ export const createBrowserGit = (
         }
         if (input.version !== current.version)
             throw new Error("Repository changed. Reload before continuing.");
+        if (input.action === "checkConflicts" || input.action === "resolveConflicts")
+            return browserBranchConflicts(root, current, input);
         if (input.action === "diffReport" && renderDiff) return renderDiff(current.head, input);
         if (input.action === "prFiles" || input.action === "reviewPr")
             return runGitReview(
@@ -244,14 +251,16 @@ export const createBrowserGit = (
                 input.message.length > 65536
             )
                 throw new Error("Enter a commit message");
-            if (!current.changes.some((c) => ![" ", "?"].includes(c.index)))
+            if (!current.mergeHead && !current.changes.some((c) => ![" ", "?"].includes(c.index)))
                 throw new Error("No staged changes");
             const head = await git.commit({
                 fs,
                 dir: root,
                 message: input.message,
+                parent: current.mergeHead ? [current.head, current.mergeHead] : undefined,
                 author: options.author,
             });
+            if (current.mergeHead) fs.unlinkSync(`${root}/.git/MERGE_HEAD`);
             return { ok: true, head };
         } else if (["fetch", "pull", "push"].includes(String(input.action)))
             await sync(input.action as "fetch" | "pull" | "push");

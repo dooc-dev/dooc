@@ -2,6 +2,7 @@ import type { DocumentVersionList } from "../../engine/src/core/document-version
 import { pageWorkspace } from "../../workspace/src/client.js";
 import { workspaceConnection, workspaceId } from "../../workspace/src/connection.js";
 import { connectServer } from "../../workspace/src/socket-connection.js";
+import { gitIcon } from "./git-controls.js";
 import { t } from "./i18n.js";
 import { mountSelectPickers } from "./language-picker.js";
 
@@ -29,10 +30,19 @@ export const mountDocumentVersions = () => {
     };
     const versions = control("document-version-select", "version");
     const status = document.createElement("p");
+    status.tabIndex = 0;
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
     status.hidden = true;
     footer.append(status);
+    const showError = (error: unknown) => {
+        const label = document.createElement("span");
+        label.dataset.i18n = "Version unavailable";
+        label.textContent = t("Version unavailable");
+        status.replaceChildren(gitIcon("Validation errors"), label);
+        status.dataset.sidebarTip = error instanceof Error ? error.message : String(error);
+        status.hidden = false;
+    };
     let sequence = 0;
     let basePath = "";
     let currentWorkspace: string | undefined;
@@ -89,8 +99,7 @@ export const mountDocumentVersions = () => {
             footer.dataset.readOnly = String(!!workspaceConnection(id)?.readOnly);
         } catch (error) {
             if (request !== sequence || id !== workspaceId() || manifest !== section()) return;
-            status.textContent = error instanceof Error ? error.message : String(error);
-            status.hidden = false;
+            showError(error);
         } finally {
             if (request === sequence) {
                 if (versions.select.disabled) versions.select.disabled = false;
@@ -127,8 +136,7 @@ export const mountDocumentVersions = () => {
             );
         })()
             .catch((error) => {
-                status.textContent = error instanceof Error ? error.message : String(error);
-                status.hidden = false;
+                showError(error);
                 visibility();
             })
             .finally(() => {

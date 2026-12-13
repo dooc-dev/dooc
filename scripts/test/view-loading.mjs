@@ -2,7 +2,9 @@ import {
     deferredFigureHtml,
     mountFigurePreviews,
 } from "../../packages/frontend/src/figure-preview.ts";
+import { mountFileViewers } from "../../packages/frontend/src/file-viewer-host.ts";
 import { mountPlugins } from "../../packages/frontend/src/plugins-ui.ts";
+import { readWithVisibleRetry } from "../../packages/frontend/src/visible-read.ts";
 
 // Bundle with esbuild and run testViewLoading() in a browser on a local HTTP origin.
 window.testViewLoading = async () => {
@@ -62,19 +64,26 @@ window.testViewLoading = async () => {
     connect(null);
     const figure = { name: "large", file: "large.svg", kind: "svg", markup: "x".repeat(100_001) };
     document.querySelector("main").innerHTML =
-        `<div style="height:2000px"></div><figure class="fig">${deferredFigureHtml(figure)}</figure>`;
+        `<div style="height:2000px"></div><dooc-file-view data-file="large.svg" data-standard="image"><figure class="fig">${deferredFigureHtml(figure)}</figure></dooc-file-view>`;
     document.querySelector("main").dataset.workspace = "preview-workspace";
     document.querySelector("main").scrollTop = 0;
     const originalFetch = window.fetch;
     let requests = 0;
+    let sourceRequests = 0;
     window.fetch = async (url, _init, workspace) => {
+        if (new URL(url, location.href).pathname === "/api/viewer-file") sourceRequests++;
         assert(workspace === "preview-workspace", "Preview used the wrong workspace");
         requests++;
         if (new URL(url, location.href).searchParams.get("file") === "wide.png") {
+            await new Promise((resolve) => {
+                release = resolve;
+            });
             const canvas = document.createElement("canvas");
             canvas.width = 1600;
             canvas.height = 880;
-            return new Response(`<img src="${canvas.toDataURL()}" alt="Wide screenshot">`);
+            return new Response(
+                `<img width="1600" height="880" src="${canvas.toDataURL()}" alt="Wide screenshot">`,
+            );
         }
         if (requests === 1) return new Response("unavailable", { status: 503 });
         await new Promise((resolve) => {
@@ -83,39 +92,37 @@ window.testViewLoading = async () => {
         return new Response('<iframe title="Large preview" sandbox="" srcdoc="Preview"></iframe>');
     };
     try {
-        mountFigurePreviews();
-        const button = document.querySelector("[data-figure-preview] > button");
-        assert(button.hidden, "A healthy preview must not require a load button");
+        release = undefined;
+        mountFileViewers();
+        mountFigurePreviews(readWithVisibleRetry);
+        const placeholder = document.querySelector("[data-figure-preview]");
         await pause();
         assert(requests === 0, "Offscreen preview fetched eagerly");
-        button.parentElement.scrollIntoView();
-        await wait(() => !button.hidden);
+        assert(sourceRequests === 0, "The built-in viewer requested the offscreen source file");
+        placeholder.scrollIntoView();
+        await wait(() => requests === 1);
+        assert(!placeholder.querySelector("button"), "A transient failure exposed a retry button");
+        assert(
+            placeholder.getAttribute("aria-busy") === "true",
+            "The placeholder lost its loading state",
+        );
+        document.querySelector("main").scrollTop = 0;
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        assert(requests === 1, "A hidden preview retried");
+        placeholder.scrollIntoView();
+        await wait(() => release);
+        assert(requests === 2, "A visible preview should retry automatically");
         await pause();
-        assert(requests === 1, "A failed preview must not retry in a loop");
-        assert(!button.disabled, "Failed preview cannot be retried");
-        assert(document.querySelector('[role="status"]').textContent, "Missing preview error");
-        button.focus();
-        button.click();
-        await pause();
-        assert(button.disabled, "Loading button is not disabled");
-        assert(document.querySelector('[aria-busy="true"]'), "Missing loading state");
+        assert(requests === 2, "A slow retry overlapped another request");
         release();
         await wait(() => document.querySelector("iframe"));
         assert(
             !document.querySelector("[data-figure-preview]"),
             "Placeholder survived successful loading",
         );
-        assert(
-            document.querySelector("figure").contains(document.activeElement),
-            "Keyboard focus left the loaded preview",
-        );
         release = undefined;
         document.querySelector("main").innerHTML = deferredFigureHtml(figure);
         await wait(() => release);
-        assert(
-            document.querySelector("button").hidden,
-            "Inserted previews must load automatically",
-        );
         assert(
             document.querySelector('[aria-busy="true"]'),
             "Inserted preview lacks loading state",
@@ -127,17 +134,40 @@ window.testViewLoading = async () => {
             document.querySelector("main").textContent === "Next page",
             "Late preview replaced the next page",
         );
-        const wide = { ...figure, file: "wide.png", kind: "image" };
+        release = undefined;
+        const wide = {
+            ...figure,
+            file: "wide.png",
+            kind: "image",
+            dimensions: { width: 1600, height: 880 },
+        };
         document.querySelector("main").innerHTML =
-            `<figure class="fig">${deferredFigureHtml(wide)}</figure>`;
+            `<figure class="fig">${deferredFigureHtml(wide)}</figure><p>Next paragraph</p>`;
         const frame = document.querySelector("figure");
+        await wait(() => release);
+        const pending = frame.querySelector("[data-figure-preview]");
+        const sizes = [640, 320, 120, 1800];
+        const measure = (element, width) => {
+            frame.style.width = `${width}px`;
+            const box = element.getBoundingClientRect();
+            const next = frame.nextElementSibling.getBoundingClientRect().top - box.top;
+            return [box.width, box.height, next];
+        };
+        const before = sizes.map((width) => measure(pending, width));
+        release();
         await wait(() => frame.querySelector("img")?.naturalWidth === 1600);
         const image = frame.querySelector("img");
-        for (const width of [640, 320]) {
-            frame.style.width = `${width}px`;
-            const box = image.getBoundingClientRect();
-            assert(box.width === width, "The deferred image exceeds the figure width");
-            assert(box.height === (width * 880) / 1600, "The deferred image lost its aspect ratio");
+        for (const [i, width] of sizes.entries()) {
+            const after = measure(image, width);
+            assert(after[0] === Math.min(width, 1600), "The deferred image has the wrong width");
+            assert(
+                after[1] === (after[0] * 880) / 1600,
+                "The deferred image lost its aspect ratio",
+            );
+            assert(
+                before[i].every((value, j) => value === after[j]),
+                `Layout shifted at ${width}px: ${before[i]} to ${after}`,
+            );
         }
     } finally {
         window.fetch = originalFetch;

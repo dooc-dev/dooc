@@ -104,7 +104,7 @@ export const updateNav = (root: HTMLElement, html: string): void => {
                     let value = next.getAttribute(name);
                     if (!fresh && name === "class" && current.matches(".nav-item")) {
                         const classes = new Set((value ?? "").split(/\s+/).filter(Boolean));
-                        for (const state of ["open", "nav-ancestor", "dragging"])
+                        for (const state of ["open", "nav-ancestor", "nav-in-view", "dragging"])
                             if (current.classList.contains(state)) classes.add(state);
                             else classes.delete(state);
                         value = [...classes].join(" ");

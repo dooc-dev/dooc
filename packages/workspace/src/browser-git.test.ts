@@ -1,7 +1,9 @@
 import git from "isomorphic-git";
 import { afterEach, expect, it } from "vitest";
 import { createBrowserGit, gitOptions } from "./browser-git.js";
+import { branchObjects } from "./browser-git-conflicts.js";
 import { fs } from "./browser-host.js";
+import { memoryFiles, replaceMemory } from "./browser-storage.js";
 import type { GitState } from "./git-types.js";
 
 const root = "/browser-git-test";
@@ -58,7 +60,9 @@ it("stages selected files, guards stale edits, commits and shows staged plus wor
     expect(await preview("unstaged")).toContain("-three\n+four");
     expect(await preview("unstaged")).not.toContain("-one");
     await expect(preview("other")).rejects.toThrow("Invalid Git diff side");
-    expect(((await driver.execute({ action: "read" })) as GitState).localCapabilities).toEqual([]);
+    expect(((await driver.execute({ action: "read" })) as GitState).localCapabilities).toEqual([
+        "checkConflicts",
+    ]);
     await run({ action: "unstage", path: "a.md" });
     expect((await driver.state()).changes[0]?.index).toBe(" ");
 });
@@ -74,4 +78,80 @@ it("sends tokens only to the selected Git origin and requires an explicit proxy"
         password: "secret",
     });
     expect(options.onAuth("https://other.example/repo.git")).toEqual({ cancel: true });
+});
+
+it.each([
+    false,
+    true,
+])("checks and stages a merge from a committed browser branch (separate storage %s)", async (separate) => {
+    const author = { name: "Test", email: "test@example.com" };
+    const dir = root;
+    fs.mkdirSync(dir, { recursive: true });
+    await git.init({ fs, dir, defaultBranch: "main" });
+    const write = async (filepath: string, text: string) => {
+        fs.writeFileSync(`${dir}/${filepath}`, text);
+        await git.add({ fs, dir, filepath });
+    };
+    const commit = (message: string, date = "2026-01-01T12:00:00Z", timezoneOffset = 0) =>
+        git.commit({
+            fs,
+            dir,
+            author,
+            message,
+            committer: { ...author, timestamp: Date.parse(date) / 1000, timezoneOffset },
+        });
+    await write("a.md", "base\n");
+    await write("removed", "remove me\n");
+    await commit("base");
+    const base = memoryFiles(root);
+    await git.branch({ fs, dir, ref: "other" });
+    await git.checkout({ fs, dir, ref: "other" });
+    await write("a.md", "incoming\n");
+    await write("new", "added\n");
+    fs.unlinkSync(`${dir}/removed`);
+    await git.remove({ fs, dir, filepath: "removed" });
+    const incoming = await commit("incoming", "2026-01-04T01:23:45Z", 480);
+    const source = separate
+        ? { branch: "other", head: incoming, objects: branchObjects(dir) }
+        : undefined;
+    if (separate) replaceMemory(dir, base);
+    else await git.checkout({ fs, dir, ref: "main" });
+    await write("a.md", "current\n");
+    const head = await commit("current", "2026-01-04T17:34:56Z", -540);
+    const driver = createBrowserGit(dir, { author });
+    const run = async (action: string, input = {}) =>
+        driver.execute({
+            action,
+            target: "main",
+            branch: "other",
+            source,
+            version: (await driver.state()).version,
+            ...input,
+        });
+    const before = memoryFiles(root);
+    expect(await run("checkConflicts")).toEqual({
+        incoming,
+        dates: { current: "2026-01-05T02:34:56", incoming: "2026-01-03T17:23:45" },
+        files: [
+            { path: "a.md", text: "<<<<<<< main\ncurrent\n=======\nincoming\n>>>>>>> other\n" },
+        ],
+    });
+    expect(memoryFiles(root)).toEqual(before);
+    const resolutions = [{ path: "a.md", text: "resolved\n" }];
+    await expect(run("resolveConflicts", { incoming: head, resolutions })).rejects.toThrow(
+        "Incoming branch changed",
+    );
+    await run("resolveConflicts", { incoming, resolutions });
+    expect((await driver.state()).mergeHead).toBe(incoming);
+    expect(fs.readFileSync(`${dir}/a.md`, "utf8")).toBe("resolved\n");
+    expect(fs.readFileSync(`${dir}/new`, "utf8")).toBe("added\n");
+    expect(fs.existsSync(`${dir}/removed`)).toBe(false);
+    await run("commit", { message: "merged" });
+    const state = await driver.state();
+    expect(state.mergeHead).toBeUndefined();
+    expect(state.changes).toEqual([]);
+    expect((await git.readCommit({ fs, dir, oid: state.head })).commit.parent).toEqual([
+        head,
+        incoming,
+    ]);
 });

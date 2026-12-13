@@ -98,9 +98,41 @@ window.testUiConsistency = async () => {
         );
         assert(document.activeElement === gear, "Dismissal restores focus");
 
-        root.dataset.theme = "dark";
-        root.dataset.editorTheme = "light";
-        pane.dataset.theme = "dark";
+        for (const editor of ["dark", "light"]) {
+            const documentTheme = editor === "light" ? "dark" : "light";
+            root.dataset.editorTheme = editor;
+            pane.dataset.theme = documentTheme;
+            await frame();
+            for (const selector of [
+                "body",
+                "#panel",
+                "#phead",
+                "#gearmenu",
+                "#cm .cm-gutters",
+                "#fm-lang-picker",
+            ]) {
+                const surface = document.querySelector(selector);
+                assert(surface, `Missing editor surface ${selector}`);
+                const style = getComputedStyle(surface);
+                assert(
+                    style.colorScheme === editor &&
+                        palette(surface) === palette(panel) &&
+                        style.getPropertyValue("--doc-bg-2").trim() === palette(panel),
+                    `${selector} uses the ${editor} editor palette`,
+                );
+            }
+            for (const selector of ["main", "#sidebar", "#nav-page-menu", "#nav-subformat-menu"]) {
+                const surface = document.querySelector(selector);
+                const style = getComputedStyle(surface);
+                assert(
+                    style.colorScheme === documentTheme &&
+                        palette(surface) === palette(pane) &&
+                        palette(surface) !== palette(panel) &&
+                        style.getPropertyValue("--doc-bg-2").trim() === palette(pane),
+                    `${selector} uses the ${documentTheme} preview palette`,
+                );
+            }
+        }
         document.querySelector("#sidebar-display .pane-language").click();
         await frame();
         const language = document.querySelector("#preview-language-menu");

@@ -1,6 +1,13 @@
+import { manifestDirectory } from "../../engine/src/core/files.js";
 import { pageWorkspace } from "../../workspace/src/client.js";
 import { workspaceConnections } from "../../workspace/src/connection.js";
 import type { GitState } from "../../workspace/src/git-types.js";
+import { groupChanges } from "./git-changes.js";
+
+export interface BranchPairOptions {
+    target: string;
+    branches: string[];
+}
 
 export interface WorkspaceOption {
     id: string;
@@ -10,6 +17,8 @@ export interface WorkspaceOption {
     change?: "added" | "modified" | "deleted";
     missingManifest?: string;
     create?: boolean;
+    compare?: BranchPairOptions;
+    conflicts?: string[];
 }
 
 export const readWorkspaceOptions = async (
@@ -33,6 +42,13 @@ export const readWorkspaceOptions = async (
         if (!option || result.status !== "fulfilled") continue;
         const state = result.value;
         states.set(option.id, state);
+        const conflicts = groupChanges(state.changes).conflicts;
+        if (conflicts.length) {
+            const prefix = manifestDirectory(state.branchWorkspaces?.manifest);
+            option.conflicts = conflicts.map(({ path }) =>
+                path.startsWith(prefix) ? path.slice(prefix.length) : path,
+            );
+        }
         if (state.branchWorkspaces?.unavailable.includes(state.branch))
             option.missingManifest = state.branchWorkspaces.manifest;
         if (state.changes.length)
@@ -82,7 +98,24 @@ export const readWorkspaceOptions = async (
             });
         }
     }
-    const current = states.get(workspace)?.branchWorkspaces;
+    const active = states.get(workspace);
+    if (active?.head && active.branch && active.localCapabilities?.includes("checkConflicts")) {
+        const incoming = new Set([
+            ...active.branches,
+            ...related.flatMap((item) => [
+                ...(item.branches ?? []),
+                ...(item.branch ? [item.branch] : []),
+            ]),
+        ]);
+        incoming.delete(active.branch);
+        if (incoming.size)
+            options.push({
+                id: JSON.stringify(["compare", workspace]),
+                label: "Check branch conflicts",
+                compare: { target: active.branch, branches: [...incoming] },
+            });
+    }
+    const current = active?.branchWorkspaces;
     if (current)
         options.push({
             id: JSON.stringify(["create", workspace]),

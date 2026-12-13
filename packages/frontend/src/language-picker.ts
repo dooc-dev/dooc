@@ -1,9 +1,10 @@
 const fitWorkspaceLabel = (input: HTMLInputElement, label: string): void => {
     input.title = label;
     input.value = label;
+    const style = getComputedStyle(input);
+    if (style.getPropertyValue("field-sizing") === "content") return;
     const context = document.createElement("canvas").getContext("2d");
     if (!context) return;
-    const style = getComputedStyle(input);
     context.font = style.font;
     const width =
         input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
@@ -78,21 +79,21 @@ export const mountSelectPickers = (
         let query = "";
         const isOpen = (): boolean => popup.matches(":popover-open");
         const selectedText = (): string =>
-            (versions ? select.selectedOptions[0]?.value : select.selectedOptions[0]?.text) ?? "";
+            (versions || translations
+                ? select.selectedOptions[0]?.value
+                : select.selectedOptions[0]?.text) ?? "";
         const position = (): void => {
             const rect = input.getBoundingClientRect();
-            const width =
-                workspace || versions || settings.minWidth
-                    ? Math.min(
-                          Math.max(rect.width, settings.minWidth ?? (workspace ? 280 : 180)),
-                          innerWidth - 16,
-                      )
-                    : rect.width;
+            const minWidth =
+                settings.minWidth ?? (translations ? 240 : workspace ? 280 : versions ? 180 : 0);
+            const width = minWidth
+                ? Math.min(Math.max(rect.width, minWidth), innerWidth - 16)
+                : rect.width;
             const below = innerHeight - rect.bottom;
             const above = below < 240 && rect.top > below;
             Object.assign(popup.style, {
                 width: `${width}px`,
-                left: `${workspace || versions || settings.minWidth ? Math.max(8, Math.min(workspace ? rect.left + (rect.width - width) / 2 : rect.left, innerWidth - width - 8)) : rect.left}px`,
+                left: `${minWidth ? Math.max(8, Math.min(workspace ? rect.left + (rect.width - width) / 2 : rect.left, innerWidth - width - 8)) : rect.left}px`,
                 maxHeight: `${Math.max(80, Math.min(360, (above ? rect.top : below) - 12))}px`,
                 top: above ? "auto" : `${rect.bottom + 4}px`,
                 bottom: above ? `${innerHeight - rect.top + 4}px` : "auto",

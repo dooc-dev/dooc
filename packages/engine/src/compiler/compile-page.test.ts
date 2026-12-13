@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { flattenTree } from "../core/content-metadata.js";
 import { createCompiler } from "./compile.js";
-import { readFileSync } from "./host.js";
+import { readFileSync, readSync } from "./host.js";
 import { readManifest } from "./manifest.js";
 
 vi.mock("./host.js", async (original) => {
     const host = await original<typeof import("./host.js")>();
-    return { ...host, readFileSync: vi.fn(host.readFileSync) };
+    return { ...host, readFileSync: vi.fn(host.readFileSync), readSync: vi.fn(host.readSync) };
 });
 const roots: string[] = [];
 afterEach(() => {
@@ -61,6 +61,26 @@ it("reads selected content and assets while retaining the complete navigation tr
     expect(full.sources.get("other.md")?.raw).toContain("Other heading");
     expect(full.figures).toHaveLength(2);
     expect(full.errors.some((error) => error.includes("unrelated.svg"))).toBe(true);
+});
+
+it("reads just the PNG header until a live preview needs the image bytes", () => {
+    const { root, home } = fixture();
+    const path = join(root, "screen.png");
+    const bytes = Buffer.alloc(100_000);
+    bytes.write("89504e470d0a1a0a0000000d494844520000064000000370", "hex");
+    writeFileSync(path, bytes);
+    writeFileSync(join(root, "home.md"), "![Screen](screen.png)\n");
+    const compiler = createCompiler(root, { inlineFigureLimit: 100_000 });
+    const result = compiler.compile(new Set([home.id]));
+    const image = result.figures[0];
+    expect(image?.dimensions).toEqual({ width: 1600, height: 880 });
+    expect(image?.deferred).toBe(true);
+    expect(readSync).toHaveBeenCalledWith(expect.any(Number), expect.any(Uint8Array), 0, 24, 0);
+    const reads = () => vi.mocked(readFileSync).mock.calls.filter(([file]) => file === path);
+    expect(reads()).toHaveLength(0);
+    expect(image?.markup).toContain('width="1600" height="880"');
+    expect(image?.markup).toContain(bytes.toString("base64"));
+    expect(reads()).toHaveLength(1);
 });
 
 it("loads linked headings for validation without loading their unrelated assets", () => {

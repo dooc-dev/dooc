@@ -6,13 +6,16 @@ import path from "path-browserify";
 
 export { fs };
 export const {
+    closeSync,
     existsSync,
     linkSync,
     lstatSync,
     mkdirSync,
+    openSync,
     readdirSync,
     readlinkSync,
     readFileSync,
+    readSync,
     realpathSync,
     renameSync,
     rmdirSync,

@@ -1,10 +1,20 @@
 The sidebar chooses what to open and which workspace tools to use. The document tree follows `document.children` in `dooc.yaml`; its selected page appears in the active preview pane.
 
-The controls above **Version** change the preview theme, reader font and available page language. In a split editor, select a pane first to change its preview settings.
+The controls above **Version** change the preview theme, reader font and available page language. In a split editor, select a pane first to change its preview settings. The sidebar and its menus follow the selected pane’s theme.
 
-The icon beside **Aa** cycles through **Joined pages**, **Joined pages (compact)** and **Single page**. Joined pages is the default. Scroll through pages in document-tree order, including pages inside collapsed branches. Compact mode reduces the gap and marks each page boundary with a short inward stroke at either edge of the text. A card first reserves space below the chapter title. As soon as the Markdown is available, headings, paragraphs, lists and tables appear. Embedded files and diagrams keep their own space, with a soft white shimmer moving from the upper right to the lower left until the preview is ready. The cards stay still when reduced motion is enabled. The browser remembers your layout choice.
+When the sidebar is collapsed, hover over the language icon to reveal the other controls in a row. On pages without a language selector, hover over the theme icon. You can also focus the first control with the keyboard or tap it on a touch screen. The row stays open while you use a menu. Tap outside the row to close it.
+
+Select **Page layout** beside **Aa** to see the three reading modes. The button keeps the same icon. **Joined pages** shows neighboring pages in tree order, with a line and space between chapters. **Joined pages (compact)** reduces the gap and marks each boundary with a short inward stroke at either edge of the text. **Single page** shows the selected page on its own. The menu marks the active mode and the browser remembers your choice. Joined pages is the default. If a neighboring page fails to load, its title stays available as a link. Loading resumes automatically while the page is in view.
+
+A card first reserves space below the chapter title. As soon as the Markdown is available, headings, paragraphs, lists and tables appear. Embedded files and diagrams keep their own space, with a soft white shimmer moving from the upper right to the lower left until the preview is ready. The cards stay still when reduced motion is enabled.
 
 Scrolling into another chapter turns the page. During a fast scroll, unloaded chapters keep their cards and the sidebar selection follows the chapter passing through the reading pane. When you slow down, the chapter in view loads first. Its address, page controls and editor follow. If the chapter is inside a closed branch, the sidebar selects its nearest visible parent until you open the branch. Closing the entire tree moves the selection to the site title. Reloading or switching to Single page keeps the current chapter. The editor brings the corresponding source line into view, and scrolling back restores an unsaved draft with its undo history.
+
+A symbol to the left of a page icon flags an issue on that page. A small Git tree marks a merge conflict, a broken chain marks a reference error, and an exclamation mark indicates a validation error. A solid dot (●) means several kinds of issues are present. On nested pages the symbol sits on the line from the parent.
+
+The symbol to the right of the branch arrow summarizes issues in all subpages, even when the branch is open. The summary beside the document title covers the whole tree below it. Hover over the symbol or focus the control with the keyboard to see counts by kind. Clicking the symbol or the arrow expands or collapses the branch. In the collapsed sidebar, the page's own symbol stays on the left and its subpage summary appears on the right.
+
+**Files** shows reference and validation errors. Use the [conflict editor](dooc-docs/contents/md/workspaces.md#resolve-branch-conflicts) to find conflicts in files outside the page tree. Manifest errors appear beside **dooc.yaml**. In the source editor, the affected line numbers change color as the checks update.
 
 Selecting a page highlights it immediately while its content loads. You can open or close branches and select another page during loading; the last selection wins. Reader navigation preserves the sidebar and its open branches. Branches and the sidebar expand and collapse smoothly, with movement disabled when reduced motion is requested.
 
@@ -72,6 +82,8 @@ Navigation must respond to the user's latest selection independently of document
 Regression checks exercise delayed pane loads, repeated Back/Forward, reversed responses, overlapping content notifications, multiple Files panes, focused drafts during background updates, large trees, and mouse, keyboard and touch input. External websites continue to fill the central pane in a borderless iframe; sites that refuse framing retain the external-opening fallback.
 
 ## Use the workspace tools
+
+Selecting a tool opens it in the active pane immediately. In **Files**, you can start typing in the search box while the file list loads. Large lists appear in batches. **Library**, **Format** and **Subformats** show which collection is loading. You can switch tools or go back while you wait. If a collection fails to load, the visible pane tries again automatically. Switching tools cancels the pending request.
 
 | Task | Guide |
 | --- | --- |

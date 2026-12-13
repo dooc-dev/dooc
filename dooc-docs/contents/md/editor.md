@@ -111,7 +111,7 @@ Keep search, file sizes, path copying, file opening, selection, drag moves, hist
 
 ## Adjust the view
 
-Use **Preview theme** in a preview pane to choose Auto, Light or Dark for that pane. **Reader font** changes the reading font; **Editor font** in the editor header's settings changes the source font. Font choices stay with the browser tab.
+Select a pane and use **Preview theme** in the sidebar to choose Auto, Light or Dark. The sidebar follows the selected pane. **Reader font** changes the reading font. The editor header settings include **Editor theme** and **Editor font** for the source editor. Font choices stay with the browser tab.
 
 Choose **Download page** to open a floating card. The current page and its children start checked. Save your edits, choose the pages, then click **HTML** or **dooc ZIP** beside **Cancel**. The clicked icon spins while it prepares those pages. You can change the selection, start the other format, or keep working in the editor. The card stays open after saving. Drag its title to move it or its lower-right corner to resize it.
 

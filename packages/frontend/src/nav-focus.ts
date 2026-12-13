@@ -5,6 +5,7 @@ export const focusNavTree = (
     root: ReadingNavRoot | null,
     target?: string | HTMLAnchorElement | null,
     scrolling = false,
+    changed?: HTMLElement[],
 ): HTMLAnchorElement | null => {
     if (!root) return null;
     const sidebar = root.closest("#sidebar");
@@ -96,6 +97,58 @@ export const focusNavTree = (
             });
     }
     if (scrolling && !focusChanged) return selected;
+    const rootToggle = documentList
+        ? sidebar?.querySelector<HTMLElement>("[data-nav-root-toggle]")
+        : null;
+    const update = (button: HTMLElement) => {
+        const item = button.closest<HTMLElement>(".nav-item");
+        const list = item?.querySelector<HTMLElement>(":scope > .nav-list") ?? documentList;
+        if (!list) return;
+        const open = item ? item.classList.contains("open") : !list.hidden;
+        const branches = open && list.querySelector(".nav-tree-toggle");
+        const all =
+            branches && !list.querySelector(".nav-item:not(.open) > .nav-row > .nav-tree-toggle");
+        const expansion = open ? (all ? "all" : "children") : "closed";
+        if (button.dataset.expansion !== expansion) button.dataset.expansion = expansion;
+        if (button.getAttribute("aria-expanded") !== String(open))
+            button.setAttribute("aria-expanded", String(open));
+        const action = !open
+            ? "Expand children"
+            : branches && !all
+              ? "Expand all descendants"
+              : "Collapse";
+        const translate = (window as typeof window & { __docsTranslate?: (key: string) => string })
+            .__docsTranslate;
+        const title = translate?.(action) ?? action;
+        if (button.title !== title) button.title = title;
+        const label =
+            item?.querySelector(":scope > .nav-row > a")?.textContent ??
+            document.getElementById("site-title")?.textContent ??
+            "";
+        const description = `${title}: ${label.trim()}`;
+        if (button.getAttribute("aria-label") !== description)
+            button.setAttribute("aria-label", description);
+    };
+    // A disclosure changes its own subtree and the summaries along the path to the root.
+    if (changed) {
+        for (const button of changed) {
+            const item = button.closest(".nav-item");
+            const list = item?.querySelector<HTMLElement>(":scope > .nav-list");
+            if (list) list.inert = !item?.classList.contains("open");
+            update(button);
+        }
+        for (
+            let item = changed[0]?.closest(".nav-item")?.parentElement?.closest(".nav-item");
+            item;
+            item = item.parentElement?.closest(".nav-item")
+        ) {
+            const button = item.querySelector<HTMLElement>(":scope > .nav-row > .nav-tree-toggle");
+            if (button) update(button);
+        }
+        if (rootToggle && rootToggle !== changed[0]) update(rootToggle);
+        if (!focusChanged) return selected;
+    }
+
     // Keep the same ancestry while the sidebar moves between its preferred width and the icon rail.
     const width =
         Number.parseFloat(getComputedStyle(root).getPropertyValue("--sidebar-width")) ||
@@ -113,45 +166,20 @@ export const focusNavTree = (
         const list = item.querySelector<HTMLElement>(":scope > .nav-list");
         if (!list) continue;
         const level = Number(item.parentElement?.style.getPropertyValue("--nav-depth") || 1);
-        list.style.setProperty("--nav-depth", String(ancestors.has(item) ? 2 : level + 1));
+        const depth = String(ancestors.has(item) ? 2 : level + 1);
+        if (list.style.getPropertyValue("--nav-depth") !== depth)
+            list.style.setProperty("--nav-depth", depth);
     }
-    if (scrolling) return selected;
+    if (scrolling || changed) return selected;
     const preview = root.querySelector(".nav-drop-preview");
     for (const item of items) {
         const list = item.querySelector<HTMLElement>(":scope > .nav-list");
-        if (list)
-            list.inert = !item.classList.contains("open") && !(preview && list.contains(preview));
-    }
-    const rootToggle = documentList
-        ? sidebar?.querySelector<HTMLElement>("[data-nav-root-toggle]")
-        : null;
-    if (rootToggle) rootToggle.hidden = !documentList?.querySelector(".nav-item[data-doc-id]");
-    for (const button of [
-        ...root.querySelectorAll<HTMLElement>(".nav-tree-toggle"),
-        ...(rootToggle ? [rootToggle] : []),
-    ]) {
-        const item = button.closest<HTMLElement>(".nav-item");
-        const list = item?.querySelector<HTMLElement>(":scope > .nav-list") ?? documentList;
         if (!list) continue;
-        const open = item ? item.classList.contains("open") : !list.hidden;
-        const branches = [...list.querySelectorAll<HTMLElement>(".nav-item")].filter((child) =>
-            child.querySelector(":scope > .nav-row > .nav-tree-toggle"),
-        );
-        const all =
-            branches.length > 0 && branches.every((child) => child.classList.contains("open"));
-        button.dataset.expansion = open ? (all ? "all" : "children") : "closed";
-        button.setAttribute("aria-expanded", String(open));
-        const action = !open
-            ? "Expand children"
-            : branches.length && !all
-              ? "Expand all descendants"
-              : "Collapse";
-        const translate = (window as typeof window & { __docsTranslate?: (key: string) => string })
-            .__docsTranslate;
-        button.title = translate?.(action) ?? action;
-        const label =
-            item?.querySelector(":scope > .nav-row > a")?.textContent ?? title?.textContent ?? "";
-        button.setAttribute("aria-label", `${button.title}: ${label.trim()}`);
+        const inert = !item.classList.contains("open") && !(preview && list.contains(preview));
+        if (list.inert !== inert) list.inert = inert;
     }
+    if (rootToggle) rootToggle.hidden = !items.length;
+    for (const button of root.querySelectorAll<HTMLElement>(".nav-tree-toggle")) update(button);
+    if (rootToggle) update(rootToggle);
     return selected;
 };

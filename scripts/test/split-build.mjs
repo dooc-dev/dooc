@@ -264,24 +264,27 @@ export async function testSplitBuild(page, root) {
             started = resolve;
         });
         failed = nextFile.slice(2);
-        await page.getByRole("button", { name: "Single page", exact: true }).click();
+        const failure = page.waitForResponse((response) => response.status() === 503);
+        await page.getByRole("button", { name: "Page layout", exact: true }).click();
+        await page.getByRole("menuitemradio", { name: "Joined pages", exact: true }).click();
         const adjacent = page.locator('.reading-section[data-reading-path="/next"]');
         const skeleton = adjacent.locator(".reading-placeholder");
         await adjacent.scrollIntoViewIfNeeded();
-        const retry = adjacent.getByRole("button", { name: "Retry" });
-        await Promise.all([layoutRequested, retry.waitFor()]);
-        release();
-        await adjacent.locator(".reading-layout").getByText("Second document content.").waitFor();
-        assert.equal(
-            await skeleton.evaluate((el) => getComputedStyle(el, "::after").animationName),
-            "none",
-        );
+        await layoutRequested;
+        await failure;
+        const releaseLayout = release;
         delayed = nextFile.slice(2);
         const retrying = new Promise((resolve) => {
             started = resolve;
         });
-        await retry.click();
+        releaseLayout();
+        await adjacent.locator(".reading-layout").getByText("Second document content.").waitFor();
+        const wave = () => skeleton.evaluate((el) => getComputedStyle(el, "::after").animationName);
+        assert.equal(await wave(), "reading-wave");
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        assert.equal(await wave(), "none");
         await retrying;
+        assert.equal(await adjacent.getByRole("button", { name: "Retry" }).count(), 0);
         assert.equal(await adjacent.getAttribute("aria-busy"), "true");
         assert.equal(await skeleton.isVisible(), true);
         assert.ok((await skeleton.boundingBox()).height >= 80);
