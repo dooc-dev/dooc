@@ -1,5 +1,5 @@
 import { parse } from "yaml";
-import { localFile } from "../core/files.js";
+import { isDependencyDirectory, localFile } from "../core/files.js";
 import { join, lstatSync, posix, readdirSync, readFileSync, statSync } from "./host.js";
 import { assertNotIgnored, ignoredFiles, withIgnoredFilesCache } from "./ignored-files.js";
 import { manifestFile, parseManifestText } from "./manifest.js";
@@ -51,6 +51,7 @@ export const readProjectSkills = (
                     const source = posix.join(directory, name);
                     if (
                         entry.name.startsWith(".") ||
+                        (entry.isDirectory() && isDependencyDirectory(entry.name)) ||
                         ignored.has(source + (entry.isDirectory() ? "/" : ""))
                     )
                         continue;

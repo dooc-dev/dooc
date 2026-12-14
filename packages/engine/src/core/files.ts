@@ -7,6 +7,10 @@ export interface FileLayout {
 
 export const MAX_FILE_UPLOAD_BYTES = 64 * 1024 * 1024;
 
+/** Installed packages and interpreter caches are outside automatic project discovery. */
+export const isDependencyDirectory = (name: string): boolean =>
+    name === "node_modules" || name === "__pycache__";
+
 export const manifestDirectory = (origin?: string): string =>
     origin?.slice(0, origin.lastIndexOf("/") + 1) ?? "";
 
@@ -16,6 +20,13 @@ export const localFile = (value: unknown): value is string =>
     !/[\\:?#]/.test(value) &&
     [...value].every((char) => char.charCodeAt(0) >= 32) &&
     value.split("/").every((part) => !!part && !part.startsWith("."));
+
+/** Accept ignore dotfiles without opening private folders or other hidden files to exports. */
+export const isIgnoreFile = (value: unknown): value is string =>
+    typeof value === "string" &&
+    !!value.trim() &&
+    localFile(value.replace(/(^|\/)\.(?=[^/]*ignore[^/]*$)/i, "$1")) &&
+    !value.split("/").some(isDependencyDirectory);
 
 export const isSkillFile = (value: unknown): value is string =>
     typeof value === "string" &&

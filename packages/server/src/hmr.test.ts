@@ -110,18 +110,42 @@ describe("watchProject", () => {
         false,
     ])("watches application sources only in development (prebuilt=%s)", (prebuilt) => {
         const root = mkdtempSync(join(tmpdir(), "dooc-watch-mode-"));
+        const docs = join(root, "docs");
+        mkdirSync(docs);
         mkdirSync(join(root, "packages"));
         assets.prebuilt = prebuilt;
         const watch = vi.mocked(fs.watch);
         watch.mockClear();
-        const watcher = watchProject(root, root, () => {});
+        const watcher = watchProject(docs, root, () => {});
         try {
             const paths = watch.mock.calls.map(([path]) => path);
-            expect(paths).toContain(root);
+            expect(paths).toContain(docs);
             expect(paths.includes(join(root, "packages"))).toBe(!prebuilt);
         } finally {
             watcher.close();
             assets.prebuilt = false;
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it("watches new code directories without subscribing to dependencies", async () => {
+        const root = mkdtempSync(join(tmpdir(), "docs-code-hmr-"));
+        const modules = join(root, "files/app/node_modules");
+        mkdirSync(join(modules, "pkg"), { recursive: true });
+        const seen: string[] = [];
+        const watched = () => vi.mocked(fs.watch).mock.calls.map(([path]) => path);
+        const watcher = watchProject(root, "", (_kind, files) => seen.push(...files), 10);
+        try {
+            expect(watched()).not.toContain(modules);
+            writeFileSync(join(modules, "pkg/index.js"), "dependency");
+            const src = join(root, "files/app/src");
+            mkdirSync(src);
+            await expect.poll(watched).toContain(src);
+            writeFileSync(join(src, "index.ts"), "export const n = 1;");
+            await expect.poll(() => seen).toContain("files/app/src/index.ts");
+            expect(seen.some((file) => file.includes("node_modules"))).toBe(false);
+        } finally {
+            watcher.close();
             rmSync(root, { recursive: true, force: true });
         }
     });
@@ -150,6 +174,29 @@ describe("watchProject", () => {
             });
             await changed(() => rmSync(path));
             await changed(() => writeFileSync(path, "created"));
+        } finally {
+            watcher.close();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it("refreshes Files when the configured ignore path or its contents change", async () => {
+        const root = mkdtempSync(join(tmpdir(), "docs-custom-ignore-hmr-"));
+        const configure = (file: string) =>
+            writeFileSync(
+                join(root, "dooc.yaml"),
+                `system: { gitignore: ${file} }\ndocument: {}\n`,
+            );
+        configure(".doocignore");
+        const seen: string[] = [];
+        const watcher = watchProject(root, "", (_kind, files) => seen.push(...files), 20);
+        try {
+            writeFileSync(join(root, ".doocignore"), "private/\n");
+            await expect.poll(() => seen).toContain(".doocignore");
+            configure(".teamignore");
+            await expect.poll(() => seen).toContain("dooc.yaml");
+            writeFileSync(join(root, ".teamignore"), "drafts/\n");
+            await expect.poll(() => seen).toContain(".teamignore");
         } finally {
             watcher.close();
             rmSync(root, { recursive: true, force: true });

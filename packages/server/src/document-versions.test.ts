@@ -2,15 +2,47 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { filesSnapshot } from "../../engine/src/compiler/files.js";
 import { projectRoot } from "../../engine/src/compiler/manifest.js";
 import type { DocumentVersionList } from "../../engine/src/core/document-version.js";
 import { createDocumentVersions } from "./document-versions.js";
 import { git } from "./git.js";
+import { gitDocumentSnapshot } from "./git-document-snapshot.js";
 import { nodeWorkspaceOperations } from "./workspace-server.js";
 
 const roots: string[] = [];
 afterEach(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+it("retains the explicit ignore file of a historical document and omits automatic rules", async () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-git-ignore-history-"));
+    const destination = mkdtempSync(join(tmpdir(), "dooc-git-ignore-copy-"));
+    roots.push(root, destination);
+    await git(root, ["init", "-b", "main"]);
+    mkdirSync(join(root, "config"));
+    writeFileSync(
+        join(root, "team.dooc.yaml"),
+        "system: {gitignore: config/.gitignore}\ndocument: {url: guide.md}\n",
+    );
+    writeFileSync(join(root, "guide.md"), "Guide");
+    writeFileSync(join(root, "draft.md"), "Draft");
+    writeFileSync(join(root, ".gitignore"), "guide.md\n");
+    writeFileSync(join(root, "config/.gitignore"), "draft.md\n");
+    await git(root, ["add", "-f", "."]);
+    await git(root, [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-m",
+        "Initial",
+    ]);
+    const head = (await git(root, ["rev-parse", "HEAD"])).trim();
+    writeFileSync(join(root, "team.dooc.yaml"), "document: {}\n");
+    const snapshot = await gitDocumentSnapshot(root, "team.dooc.yaml", head, destination);
+    expect(filesSnapshot(snapshot).files.map(({ path }) => path)).toEqual(["guide.md"]);
 });
 
 it("publishes only selected versions and keeps historical editor workspaces read-only", async () => {

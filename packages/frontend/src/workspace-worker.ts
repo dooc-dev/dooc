@@ -209,8 +209,13 @@ const openDocument = async (path: string, before: FileSnapshot) => {
     manifest = path;
     root = projectRoot(join(repository, manifest));
     driver = fs.existsSync(`${repository}/.git`)
-        ? createBrowserGit(repository, options, label, (head, input) =>
-              gitDiffHtml(root, head, createBrowserVersions(repository, root), input),
+        ? createBrowserGit(
+              repository,
+              options,
+              label,
+              (head, input) =>
+                  gitDiffHtml(root, head, createBrowserVersions(repository, root), input),
+              directory.kind,
           )
         : undefined;
     app = makeApp(root);

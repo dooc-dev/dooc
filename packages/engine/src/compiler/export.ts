@@ -26,7 +26,12 @@ import {
     relative as relativePath,
     statSync,
 } from "./host.js";
-import { assertNotIgnored, ignoredFiles, withIgnoredFilesCache } from "./ignored-files.js";
+import {
+    assertNotIgnored,
+    ignoredFiles,
+    ignoreRules,
+    withIgnoredFilesCache,
+} from "./ignored-files.js";
 import { siteContentLanguages, translationFile } from "./locales.js";
 import { hasContentsSource, manifestFile, readManifest, sourceOrigin } from "./manifest.js";
 import { readProjectSkills } from "./skills.js";
@@ -94,6 +99,11 @@ const collectEntries = (
         for (const source of sources.files) add(source, sourceOrigin(manifest, source));
     } else {
         add(file);
+        if (manifest.gitignore) {
+            const rules = ignoreRules(root, manifest.gitignore);
+            if ("error" in rules) throw new Error(rules.error);
+            entries.set(manifest.gitignore, { name: manifest.gitignore, data: rules.data });
+        }
         for (const file of manifest.includedManifests ?? []) add(file);
         for (const file of manifest.includedAssets ?? []) add(file);
         if (manifest.licence) add(manifest.licence);
@@ -172,7 +182,7 @@ const collectEntries = (
     }
     // Map iteration visits dependencies appended while walking the graph, once per path.
     for (const entry of entries.values()) {
-        if (skillFiles.has(entry.name)) continue;
+        if (skillFiles.has(entry.name) || entry.name === manifest.gitignore) continue;
         const ext = fileExtension(entry.name);
         if (["md", "markdown", "callouth"].includes(ext)) {
             const origin = origins.get(entry.name);

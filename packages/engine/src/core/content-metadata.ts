@@ -7,6 +7,7 @@ import {
     docFile,
     type FileLayout,
     fileDocumentId,
+    isIgnoreFile,
     isSkillFile,
     localFile,
     parseFileLayout,
@@ -54,6 +55,7 @@ export interface ParsedManifest {
     icon?: string;
     defaultLang?: string;
     licence?: string;
+    gitignore?: string;
     skills?: string[];
     libraries?: ReferenceLibrary[];
     formats?: FormatSettings;
@@ -498,6 +500,7 @@ const parseNestedManifest = (input: object): ParsedManifest => {
                 "default_lang",
                 "themes",
                 "licence",
+                "gitignore",
                 "accent_color",
                 "skills",
                 "files",
@@ -516,6 +519,9 @@ const parseNestedManifest = (input: object): ParsedManifest => {
         const licence = system.licence;
         if (licence !== undefined && (!localFile(licence) || !licence.trim()))
             throw new Error("system.licence must be a local file path");
+        const gitignore = system.gitignore;
+        if (gitignore !== undefined && !isIgnoreFile(gitignore))
+            throw new Error("system.gitignore must be a project-relative ignore file path");
         const skills = system.skills;
         if (
             skills !== undefined &&
@@ -755,6 +761,7 @@ const parseNestedManifest = (input: object): ParsedManifest => {
             format: documentFormat ? "document" : "nested",
             tree,
             ...(licence === undefined ? {} : { licence }),
+            ...(gitignore === undefined ? {} : { gitignore }),
             ...(skills === undefined ? {} : { skills: skills as string[] }),
             ...collections,
             ...(accentColor === undefined ? {} : { accentColor }),
@@ -815,6 +822,7 @@ const serializeManifestBody = (
         icon,
         defaultLang,
         licence,
+        gitignore,
         skills,
         libraries,
         formats,
@@ -872,6 +880,7 @@ const serializeManifestBody = (
                     ...(languages ? { languages } : {}),
                     default_lang: defaultLang ?? DEFAULT_LANG,
                     ...(licence === undefined ? {} : { licence }),
+                    ...(gitignore === undefined ? {} : { gitignore }),
                     ...(accentColor === undefined ? {} : { accent_color: accentColor }),
                     ...(skills === undefined ? {} : { skills }),
                     ...(libraries === undefined ? {} : { library: libraries }),

@@ -15,7 +15,9 @@ import {
     docIconFile,
     type FileLayout,
     fileExtension,
+    isDependencyDirectory,
     isDocumentFileName,
+    isIgnoreFile,
     localFile,
     MAX_FILE_UPLOAD_BYTES,
     manifestDirectory,
@@ -49,7 +51,7 @@ import {
     unlinkSync,
     writeFileSync,
 } from "./host.js";
-import { assertNotIgnored, ignoredFiles, withinRead } from "./ignored-files.js";
+import { assertNotIgnored, ignoredFiles, localIgnoreMatcher, withinRead } from "./ignored-files.js";
 import { translationFile, translationFiles, translationLanguages } from "./locales.js";
 import { manifestFile, parseManifestText, readManifest, sourceOrigin } from "./manifest.js";
 import { isRemoteSourceFile } from "./remote-manifests.js";
@@ -58,9 +60,10 @@ import { readTextfile, textfilePath, writeTextfile } from "./textfile.js";
 import { themeNames, themeVariants } from "./theme-variants.js";
 
 // Project settings and translations have their own layout, outside file restructuring.
-const reserved = new Set(["docs.config.mjs", "node_modules", "build", "dist", "locales"]);
+const reserved = new Set(["docs.config.mjs", "build", "dist", "locales"]);
 export const managedFile = (file: string): boolean =>
     localFile(file) &&
+    !file.split("/").some(isDependencyDirectory) &&
     !isManifestFile(file.split("/")[0] ?? "") &&
     !reserved.has(file.split("/")[0] ?? "");
 
@@ -104,11 +107,17 @@ const compareFilePaths = (a: string, b: string): number => {
     return left.length - right.length;
 };
 
-export const completeFilePaths = (root: string, prefix: unknown): string[] => {
+export const completeFilePaths = (
+    root: string,
+    prefix: unknown,
+    includeIgnoreFiles = false,
+): string[] => {
     if (typeof prefix !== "string" || prefix.length > 4096) throw new Error("Invalid file prefix");
     const slash = prefix.lastIndexOf("/");
     const directory = prefix.slice(0, slash + 1);
-    if (prefix && !managedFile(prefix.replace(/\/$/, "")))
+    const check =
+        includeIgnoreFiles && prefix.slice(slash + 1).startsWith(".") ? directory : prefix;
+    if (check && !managedFile(check.replace(/\/$/, "")))
         throw new Error("Expected a relative project path");
     const path = directory ? textfilePath(root, directory) : root;
     if (!existsSync(path)) return [];
@@ -117,7 +126,11 @@ export const completeFilePaths = (root: string, prefix: unknown): string[] => {
             (entry) =>
                 !entry.isSymbolicLink() &&
                 (entry.isFile() || entry.isDirectory()) &&
-                managedFile(directory + entry.name) &&
+                (managedFile(directory + entry.name) ||
+                    (includeIgnoreFiles &&
+                        entry.isFile() &&
+                        entry.name.startsWith(".") &&
+                        isIgnoreFile(directory + entry.name))) &&
                 (directory + entry.name).toLowerCase().startsWith(prefix.toLowerCase()),
         )
         .map((entry) => directory + entry.name + (entry.isDirectory() ? "/" : ""));
@@ -128,32 +141,31 @@ export const completeFilePaths = (root: string, prefix: unknown): string[] => {
         .slice(0, 200);
 };
 export const projectFiles = (root: string): ProjectFile[] => [
-    ...withinRead(`files\0${root}`, () => walkProjectFiles(root)),
+    ...withinRead(`files\0${root}\0${manifestFile(root)}`, () => walkProjectFiles(root)),
 ];
 
 const walkProjectFiles = (root: string): ProjectFile[] => {
-    const result: ProjectFile[] = [];
+    const paths: string[] = [];
+    const ignored = localIgnoreMatcher(root);
     const walk = (directory: string) => {
         for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
             const path = directory ? `${directory}/${entry.name}` : entry.name;
             if (!managedFile(path) || entry.isSymbolicLink()) continue;
-            if (entry.isDirectory()) walk(path);
-            else if (entry.isFile())
-                result.push({
-                    path,
-                    size: statSync(textfilePath(root, path)).size,
-                    extension: fileExtension(path),
-                });
+            if (entry.isDirectory()) {
+                if (!ignored?.(`${path}/`)) walk(path);
+            } else if (entry.isFile() && !ignored?.(path)) paths.push(path);
         }
     };
     walk("");
-    const ignored = ignoredFiles(
-        root,
-        result.map((file) => file.path),
-    );
-    return result
-        .filter((file) => !ignored.has(file.path))
-        .sort((a, b) => compareFilePaths(a.path, b.path));
+    const excluded = ignored ? undefined : ignoredFiles(root, paths);
+    return paths
+        .filter((path) => !excluded?.has(path))
+        .sort(compareFilePaths)
+        .map((path) => ({
+            path,
+            size: statSync(textfilePath(root, path)).size,
+            extension: fileExtension(path),
+        }));
 };
 
 export const filesSnapshot = (root: string) => {
@@ -360,6 +372,8 @@ const rewriteManifestPaths = (
         manifest.files.uploadDirectory = rewrite(manifest.files.uploadDirectory);
     if (manifest.icon) manifest.icon = rewrite(manifest.icon);
     if (manifest.licence) manifest.licence = rewrite(manifest.licence);
+    if (manifest.gitignore && moves.has(manifest.gitignore))
+        manifest.gitignore = rewrite(manifest.gitignore);
     const settings = manifest.formats ?? {};
     for (const [format, sources] of Object.entries(settings)) {
         if (sources.folders)

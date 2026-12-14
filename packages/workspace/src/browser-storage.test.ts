@@ -5,6 +5,7 @@ import {
     type FileSnapshot,
     memoryFiles,
     persistFiles,
+    readDirectory,
     replaceMemory,
 } from "./browser-storage.js";
 
@@ -13,6 +14,40 @@ const snapshot = (data: Record<string, string>): FileSnapshot =>
     new Map(Object.entries(data).map(([key, value]) => [key, bytes(value)]));
 const memoryRoot = "/browser-storage-test";
 afterEach(() => fs.rmSync(memoryRoot, { recursive: true, force: true }));
+
+it("reads code without opening nested dependencies or charging them to the size limit", async () => {
+    const app = {
+        kind: "directory",
+        async *entries() {
+            yield [
+                "node_modules",
+                {
+                    kind: "directory",
+                    entries: () => {
+                        throw new Error("Unexpected dependency read");
+                    },
+                },
+            ];
+            yield [
+                "app.ts",
+                {
+                    kind: "file",
+                    getFile: async () => ({
+                        size: 4,
+                        arrayBuffer: async () => bytes("code").buffer,
+                    }),
+                },
+            ];
+        },
+    };
+    const root = {
+        kind: "directory",
+        async *entries() {
+            yield ["files", app];
+        },
+    } as unknown as FileSystemDirectoryHandle;
+    expect(await readDirectory(root)).toEqual(snapshot({ "files/app.ts": "code" }));
+});
 
 it("synchronizes file/directory replacements without removing unrelated files", () => {
     replaceMemory(memoryRoot, snapshot({ "chapter/nested/intro.md": "old", "keep.md": "keep" }));

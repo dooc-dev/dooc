@@ -28,7 +28,7 @@ import {
     statSync,
     writeFileSync,
 } from "./host.js";
-import { assertNotIgnored } from "./ignored-files.js";
+import { assertNotIgnored, ignoreRules, withinRead } from "./ignored-files.js";
 import { manifestSourcePath, remoteManifestFile } from "./remote-manifests.js";
 import { textfilePath } from "./textfile.js";
 
@@ -108,6 +108,16 @@ export const parseManifestText = (
     return manifest;
 };
 
+// Ignore checks run before includes are resolved. Only consult the selected source here.
+export const configuredGitignore = (root: string): string | undefined => {
+    const file = manifestFile(root);
+    return withinRead(`gitignore\0${resolve(root, file)}`, () => {
+        if (!existsSync(join(root, file))) return;
+        return parsed.get(textfilePath(root, file), (raw) => parseManifestText(raw, file, false))
+            .gitignore;
+    });
+};
+
 /** Empty tree if missing (a new docs root with zero docs). */
 export const readManifest = (root: string, file = manifestFile(root)): ParsedManifest => {
     if (!existsSync(join(root, file))) return { tree: [], errors: [] };
@@ -122,6 +132,10 @@ export const readManifest = (root: string, file = manifestFile(root)): ParsedMan
             const manifest = structuredClone(
                 parsed.get(path, (raw) => parseManifestText(raw, file, false)),
             );
+            if (!imported && manifest.gitignore && file === manifestFile(root)) {
+                const error = ignoreRules(root, manifest.gitignore).error;
+                if (error) manifest.errors.push(`${file}: ${error}`);
+            }
             const folder = posix.dirname(file);
             const qualify = (value: string): string => posix.join(folder, value);
             const icons = manifest.files?.icons ?? {};

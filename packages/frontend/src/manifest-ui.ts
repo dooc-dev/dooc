@@ -200,6 +200,7 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
             const paths = await client.request<string[]>("files", {
                 action: "complete",
                 prefix: (input.dataset.svg ? within : "") + input.value,
+                ...(input.name === "system.gitignore" ? { includeIgnoreFiles: true } : {}),
             });
             if (disposed || request !== completionRevision || !input.isConnected) return false;
             const candidates = paths
@@ -680,6 +681,7 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
             ],
         });
         field(system, ["system", "licence"], { path: true });
+        field(system, ["system", "gitignore"], { path: true });
         const files = group(system, ["system", "files"]);
         field(files, ["system", "files", "default_layout"], {
             fallback: "true",

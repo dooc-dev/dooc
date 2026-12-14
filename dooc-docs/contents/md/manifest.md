@@ -130,6 +130,7 @@ Implementation is tracked as **Manifest step-up authorization** in **Specificati
 | `system.languages`            | Offered languages; must include the default                |
 | `system.themes`               | Offered themes: `light`, `dark`                            |
 | `system.licence`              | Local licence file, included in source exports             |
+| `system.gitignore`            | Optional [ignore file](#ignore-file) for this workspace    |
 | `system.skills`               | Project-authored `SKILL.md` paths published over [MCP](dooc-docs/contents/md/web-mcp.md#project-skills) |
 | `system.library`              | Reference views including `urls`, `url-previews`, `skills`, `toc`, and `link-graph` |
 | `system.format`               | Per-extension `codeblock`, `folders`, and `files` sources |
@@ -140,6 +141,31 @@ Implementation is tracked as **Manifest step-up authorization** in **Specificati
 | `document.icon`               | Local SVG path, or `light` and `dark` SVG paths for the root |
 | `json_subformats`             | Record types                                               |
 | `default_subformat_folder`    | Folder scanned for records and used by **Create**          |
+
+## Ignore file
+
+By default, dooc follows Git's ignore rules and keeps tracked files visible. Outside a repository it reads `.gitignore` files in the project tree.
+
+To choose a separate set of rules for dooc, enter a path under **Settings → system → gitignore** or edit the selected manifest.
+
+```yaml
+system:
+  gitignore: .doocignore
+```
+
+Create `.doocignore` beside the manifest. For example, these rules hide drafts and log files while keeping a sample log visible.
+
+```gitignore
+/drafts/
+*.log
+!example.log
+```
+
+The path and patterns are relative to the selected manifest's directory, even if the rules file lives in a subfolder. Use a regular UTF-8 file inside the project. Source ZIPs include this file. A missing or unreadable file produces an error.
+
+With this setting, dooc uses only the selected rules for the entire workspace, including documents it imports. They can hide tracked files and expose files that Git ignores. Check the rules before publishing. Git itself is unchanged. Clear the field to restore automatic ignore handling.
+
+You can keep code projects under `files/`. Automatic file discovery skips `node_modules` and `__pycache__` at every depth, including when you select an ignore file. Source files such as `files/app/src/index.ts` stay available for embeds and Format collections. Add `dist/` or `build/` to your rules to exclude generated output in nested projects.
 
 ## Page tree entries
 

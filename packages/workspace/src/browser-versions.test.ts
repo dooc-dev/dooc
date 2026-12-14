@@ -16,8 +16,9 @@ it("reads first-parent versions in memory without checking out or changing worki
     await git.init({ fs, dir: root, defaultBranch: "main" });
     fs.writeFileSync(
         `${root}/docs/dooc.yaml`,
-        "version: { major: 1, minor: git, patch: git }\ndocument:\n  children: [ { document: { url: guide.md } } ]\n",
+        "version: { major: 1, minor: git, patch: git }\nsystem: { gitignore: .gitignore }\ndocument:\n  children: [ { document: { url: guide.md } } ]\n",
     );
+    fs.writeFileSync(`${root}/docs/.gitignore`, "draft.md\n");
     fs.writeFileSync(`${root}/docs/guide.md`, "Original\n");
     const commit = async () => {
         await git.add({ fs, dir: root, filepath: "." });
@@ -39,6 +40,7 @@ it("reads first-parent versions in memory without checking out or changing worki
             { version: "1.0.0", revision: first, current: false },
         ]);
         const snapshot = await versions.open(first);
+        expect(String(fs.readFileSync(`${snapshot}/.gitignore`))).toBe("draft.md\n");
         expect(String(fs.readFileSync(`${snapshot}/guide.md`))).toBe("Original\n");
         expect(String(fs.readFileSync(`${root}/docs/guide.md`))).toBe("Unsaved\n");
         expect(await git.resolveRef({ fs, dir: root, ref: "HEAD" })).toBe(head);

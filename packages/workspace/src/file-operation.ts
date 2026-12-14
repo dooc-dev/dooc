@@ -13,7 +13,7 @@ export const fileOperation = async (root: string, input: Record<string, unknown>
         case "read":
             return filesSnapshot(root);
         case "complete":
-            return completeFilePaths(root, input.prefix);
+            return completeFilePaths(root, input.prefix, input.includeIgnoreFiles === true);
         case "hashes": {
             if (!Array.isArray(input.paths)) throw new Error("Expected file paths");
             const hashes: Record<string, string> = Object.create(null);

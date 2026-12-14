@@ -13,11 +13,22 @@
 //           The client notices the swap from the bootId difference in `hello` on reconnect and
 //           reloads.
 // All content events reach the editor, which compares disk contents with its saved base.
-import { existsSync, readFileSync, realpathSync, unwatchFile, watch, watchFile } from "node:fs";
+import {
+    existsSync,
+    lstatSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    unwatchFile,
+    watch,
+    watchFile,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { managedFile } from "../../engine/src/compiler/files.js";
+import { configuredGitignore, manifestFile } from "../../engine/src/compiler/manifest.js";
 import { textfilePath } from "../../engine/src/compiler/textfile.js";
 import { isManifestFile } from "../../engine/src/core/content-metadata.js";
+import { isDependencyDirectory } from "../../engine/src/core/files.js";
 import { isRemoteTextfile } from "../../engine/src/core/textfile.js";
 import { prebuilt } from "./assets.js";
 import { gitHeadFile } from "./workspace.js";
@@ -67,10 +78,47 @@ export interface HmrBridge {
     updatePreview?: (target: HTMLElement, source: HTMLElement) => void;
 }
 
-/**
- * Folders to watch. The docs-side ones are relative to docsRoot, src to pkgRoot (only files that
- * classifyChange marks "client" count).
- */
+const watchError = (error: NodeJS.ErrnoException) => {
+    // A directory can disappear during an atomic replacement.
+    if (error.code !== "ENOENT") throw error;
+};
+
+/** Native recursive watches would also subscribe to every installed dependency. */
+const watchContent = (root: string, changed: (path: string) => void) => {
+    const folders = new Map<string, ReturnType<typeof watch>>();
+    const remove = (path: string) => {
+        for (const [dir, watcher] of folders)
+            if (!path || dir === path || dir.startsWith(`${path}/`)) {
+                watcher.close();
+                folders.delete(dir);
+            }
+    };
+    const visit = (dir: string) => {
+        const absolute = join(root, dir);
+        const child = (name: string) => (dir ? `${dir}/${name}` : name);
+        const skip = (name: string) => name.startsWith(".") || isDependencyDirectory(name);
+        try {
+            const watcher = watch(absolute, (event, name) => {
+                if (!name) return;
+                const path = child(name);
+                if (event === "rename" && !skip(name)) {
+                    if (folders.has(path)) remove(path);
+                    if (lstatSync(join(root, path), { throwIfNoEntry: false })?.isDirectory())
+                        visit(path);
+                }
+                changed(path);
+            });
+            watcher.on("error", watchError);
+            folders.set(dir, watcher);
+            for (const entry of readdirSync(absolute, { withFileTypes: true }))
+                if (entry.isDirectory() && !skip(entry.name)) visit(child(entry.name));
+        } catch (error) {
+            watchError(error as NodeJS.ErrnoException);
+        }
+    };
+    visit("");
+    return () => remove("");
+};
 
 /**
  * Notifies data-side changes batched by kind. An editor save fires multiple events
@@ -118,20 +166,27 @@ export const watchProject = (
             }),
         );
     // Watch the directory so atomic replacements of the manifest are detected too.
-    watchers.push(
-        watch(docsRoot, { recursive: true }, (_event, name) => {
-            if (!name) return;
-            const path = String(name).replaceAll("\\", "/");
-            if (
-                isManifestFile(path) ||
-                path.startsWith("locales/") ||
-                /(^|\/)\.gitignore$/.test(path)
-            )
-                note(path, "content");
-            else if (managedFile(path) && !path.startsWith("src/") && !/\.(tmp|swp)$/.test(path))
-                note(path, "content");
-        }),
-    );
+    const readIgnorePath = () => {
+        try {
+            return configuredGitignore(docsRoot);
+        } catch {
+            // The manifest can be temporarily unavailable during a replacement.
+            return undefined;
+        }
+    };
+    let ignorePath = readIgnorePath();
+    const stopWatchingContent = watchContent(docsRoot, (path) => {
+        if (path === manifestFile(docsRoot)) ignorePath = readIgnorePath();
+        if (
+            isManifestFile(path) ||
+            path === ignorePath ||
+            path.startsWith("locales/") ||
+            /(^|\/)\.gitignore$/.test(path)
+        )
+            note(path, "content");
+        else if (managedFile(path) && !path.startsWith("src/") && !/\.(tmp|swp)$/.test(path))
+            note(path, "content");
+    });
     const textfiles = new Map<string, () => void>();
     const headFile = gitHeadFile(docsRoot);
     if (headFile) {
@@ -164,11 +219,7 @@ export const watchProject = (
                 }),
             );
     }
-    for (const watcher of watchers)
-        watcher.on("error", (error: NodeJS.ErrnoException) => {
-            // Recursive watches can race with a build renaming its staging directory.
-            if (error.code !== "ENOENT") throw error;
-        });
+    for (const watcher of watchers) watcher.on("error", watchError);
     // shortcut: keep encountered file watches until shutdown; prune if sessions collect many removed references.
     const watchTextfiles = (files: Iterable<string>): void => {
         for (const file of files) {
@@ -191,6 +242,7 @@ export const watchProject = (
             clearTimeout(timer);
             timer = undefined;
         }
+        stopWatchingContent();
         for (const w of watchers) {
             w.close();
         }

@@ -1,6 +1,11 @@
 import git from "isomorphic-git";
 import { exportEntries } from "../../engine/src/compiler/export.js";
-import { manifestFile, projectRoot, readManifest } from "../../engine/src/compiler/manifest.js";
+import {
+    manifestFile,
+    parseManifestText,
+    projectRoot,
+    readManifest,
+} from "../../engine/src/compiler/manifest.js";
 import {
     storedDocumentVersions,
     storedVersionRoot,
@@ -14,6 +19,7 @@ import {
     selectVersions,
     type VersionState,
 } from "../../engine/src/core/document-version.js";
+import { isDependencyDirectory } from "../../engine/src/core/files.js";
 import { fs } from "./browser-host.js";
 import { type FileSnapshot, replaceMemory } from "./browser-storage.js";
 
@@ -39,13 +45,10 @@ export const createBrowserVersions = (
             for (const entry of tree) {
                 const path = `${directory}${entry.path}`;
                 if (entry.type === "tree") {
+                    if (isDependencyDirectory(entry.path)) continue;
                     if (path.startsWith(prefix) || prefix.startsWith(`${path}/`))
                         await visit(entry.oid, `${path}/`);
-                } else if (
-                    entry.type === "blob" &&
-                    path.startsWith(prefix) &&
-                    entry.path !== ".gitignore"
-                ) {
+                } else if (entry.type === "blob" && path.startsWith(prefix)) {
                     if (entry.mode === "120000")
                         throw new Error("Historical symbolic links require the workspace server");
                     const { blob } = await git.readBlob({ fs, dir: repository, oid: entry.oid });
@@ -57,6 +60,14 @@ export const createBrowserVersions = (
             }
         };
         await visit(revision, "");
+        // A Git snapshot only needs the ignore file explicitly selected by this revision.
+        const ignoreFile = parseManifestText(
+            new TextDecoder().decode(files.get(name)),
+            name,
+            false,
+        ).gitignore;
+        for (const path of files.keys())
+            if (path.split("/").at(-1) === ".gitignore" && path !== ignoreFile) files.delete(path);
         replaceMemory(destination, files);
         return projectRoot(`${destination}/${name}`);
     };

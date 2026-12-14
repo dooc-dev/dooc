@@ -83,6 +83,7 @@ it("exports complete skill directories with skill-relative references and exact 
     write(".gitignore", `${directory}/private.txt\n`);
     write(`${directory}/private.txt`, "Private");
     write(`${directory}/.env`, "Private");
+    write(`${directory}/scripts/node_modules/example/index.js`, "Dependency");
     write(".agents/skills/unlisted/SKILL.md", "Not published");
     write(
         "child/dooc.yaml",
@@ -106,7 +107,9 @@ it("exports complete skill directories with skill-relative references and exact 
             "child/skills/review-docs/SKILL.md",
         ]),
     );
-    expect(entries.some((entry) => /private|\.env|unlisted/.test(entry.name))).toBe(false);
+    expect(entries.some((entry) => /private|\.env|unlisted|node_modules/.test(entry.name))).toBe(
+        false,
+    );
     for (const entry of entries) expect(entry.data).toEqual(readFileSync(join(root, entry.name)));
     expect(readProjectSkills(root)).toHaveLength(1);
 });

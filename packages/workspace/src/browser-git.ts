@@ -2,8 +2,10 @@ import { Buffer } from "buffer/";
 import { createTwoFilesPatch } from "diff";
 import git from "isomorphic-git";
 import http from "isomorphic-git/http/web";
+import { isDependencyDirectory } from "../../engine/src/core/files.js";
 import { browserBranchConflicts } from "./browser-git-conflicts.js";
 import { createHash, fs } from "./browser-host.js";
+import type { WorkspaceDirectory } from "./browser-storage.js";
 import { readGitOrigin, runGitReview } from "./git-review.js";
 import { defaultBranch, savedChange } from "./git-sync.js";
 import {
@@ -39,6 +41,7 @@ export const createBrowserGit = (
     options: BrowserGitOptions,
     label = root.split("/").at(-1) || "Repository",
     renderDiff?: (head: string, input: Record<string, unknown>) => Promise<string>,
+    storage?: WorkspaceDirectory["kind"],
 ) => {
     const args = gitOptions(root, options);
     const author = async () => {
@@ -72,14 +75,31 @@ export const createBrowserGit = (
         const branch = (await git.currentBranch({ fs, dir: root, fullname: false })) ?? "";
         const head = await git.resolveRef({ fs, dir: root, ref: "HEAD" }).catch(() => "");
         const matrix = await git.statusMatrix({ fs, dir: root, refresh: false });
-        const changes = matrix
-            .filter(([, h, w, s]) => h !== w || h !== s)
-            .map(([path, h, w, s]) => ({
-                path,
-                index:
-                    h === 0 && s === 0 ? "?" : h === s ? " " : s === 0 ? "D" : h === 0 ? "A" : "M",
-                worktree: h === 0 && s === 0 ? "?" : w === s ? " " : w === 0 ? "D" : "M",
-            }));
+        const changes = matrix.flatMap(([path, h, w, s]) => {
+            // Local directory imports omit dependencies. Only report their index changes.
+            const omitted =
+                storage === "directory" &&
+                w === 0 &&
+                path.split("/").slice(0, -1).some(isDependencyDirectory);
+            if (h === s && (w === s || omitted)) return [];
+            return [
+                {
+                    path,
+                    index:
+                        h === 0 && s === 0
+                            ? "?"
+                            : h === s
+                              ? " "
+                              : s === 0
+                                ? "D"
+                                : h === 0
+                                  ? "A"
+                                  : "M",
+                    worktree:
+                        h === 0 && s === 0 ? "?" : w === s || omitted ? " " : w === 0 ? "D" : "M",
+                },
+            ];
+        });
         const mergeHead = fs.existsSync(`${root}/.git/MERGE_HEAD`)
             ? String(fs.readFileSync(`${root}/.git/MERGE_HEAD`)).trim()
             : "";

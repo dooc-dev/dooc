@@ -2,8 +2,9 @@ import { execFile } from "node:child_process";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { projectRoot } from "../../engine/src/compiler/manifest.js";
+import { parseManifestText, projectRoot } from "../../engine/src/compiler/manifest.js";
 import { textfilePath } from "../../engine/src/compiler/textfile.js";
+import { isDependencyDirectory } from "../../engine/src/core/files.js";
 import { git } from "./git.js";
 
 /** Read exact blobs and modes. Git archives can omit or rewrite sources through .gitattributes. */
@@ -22,18 +23,17 @@ export const gitDocumentSnapshot = async (
         const tab = record.indexOf("\t");
         const [mode, type, id, length] = record.slice(0, tab).split(/\s+/);
         const name = record.slice(tab + 1);
-        // The tree contains tracked files only. Reapplying its ignore rules would hide tracked inputs.
         if (
             type !== "blob" ||
             !id ||
-            basename(name) === ".gitignore" ||
-            name.split("/").includes(".git")
+            name.split("/").some((part) => part === ".git" || isDependencyDirectory(part))
         )
             continue;
         const size = Number(length);
         bytes += size;
         if (bytes > 256 * 1024 * 1024) throw new Error("Historical document exceeds 256 MiB");
-        entries.push({ name, id, mode, size });
+        if (name === manifest) entries.unshift({ name, id, mode, size });
+        else entries.push({ name, id, mode, size });
     }
     const batch = promisify(execFile)("git", ["-C", root, "cat-file", "--batch"], {
         encoding: "buffer",
@@ -49,6 +49,7 @@ export const gitDocumentSnapshot = async (
     const { stdout } = await batch;
     mkdirSync(destination, { recursive: true });
     let offset = 0;
+    let ignoreFile: string | undefined;
     for (const { name, id, mode, size } of entries) {
         const end = stdout.indexOf(10, offset);
         if (
@@ -58,6 +59,10 @@ export const gitDocumentSnapshot = async (
             throw new Error(`Incomplete historical blob: ${name}`);
         const data = stdout.subarray(end + 1, end + 1 + size);
         offset = end + size + 2;
+        // All inputs are tracked. Only an explicit ignore file applies to this revision.
+        if (name === manifest)
+            ignoreFile = parseManifestText(data.toString("utf8"), name, false).gitignore;
+        if (basename(name) === ".gitignore" && name !== ignoreFile) continue;
         const path = textfilePath(destination, name);
         mkdirSync(dirname(path), { recursive: true });
         if (mode === "120000") {

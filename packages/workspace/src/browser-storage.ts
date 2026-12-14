@@ -1,4 +1,5 @@
 import { Buffer } from "buffer/";
+import { isDependencyDirectory } from "../../engine/src/core/files.js";
 import { fs } from "./browser-host.js";
 
 export type FileSnapshot = Map<string, Uint8Array>;
@@ -56,8 +57,10 @@ export const readDirectory = async (directory: WorkspaceDirectory): Promise<File
             if (!name || name === "." || name === ".." || /[\\/\0]/.test(name))
                 throw new Error("Invalid storage file name");
             const path = prefix + name;
-            if (item.kind === "directory") await visit(item as Directory, `${path}/`);
-            else {
+            if (item.kind === "directory") {
+                if (!prefix.startsWith(".git/") && isDependencyDirectory(name)) continue;
+                await visit(item as Directory, `${path}/`);
+            } else {
                 const file = await (item as FileSystemFileHandle).getFile();
                 size += file.size;
                 if (size > 128 * 1024 * 1024)

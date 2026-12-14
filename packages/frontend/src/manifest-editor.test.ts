@@ -86,6 +86,7 @@ it("retains the other theme when editing or clearing one path of a shared icon",
 
 it.each([
     "system:\n  library:\n    files:\n      - contents/",
+    "system:\n  gitignore: contents/",
     "document:\n  url: contents/",
     "document:\n  icon:\n    light: contents/",
     "json_subformats:\n  - ext: issue\n    schema: contents/",
@@ -94,7 +95,11 @@ it.each([
     const context = new CompletionContext(EditorState.create({ doc: raw }), raw.length, true);
     const result = await manifestPathCompletion(context, "pane-two");
     expect(pageWorkspace).toHaveBeenCalledWith("pane-two");
-    expect(request).toHaveBeenCalledWith("files", { action: "complete", prefix: "contents/" });
+    expect(request).toHaveBeenCalledWith("files", {
+        action: "complete",
+        prefix: "contents/",
+        ...(raw.includes("gitignore") ? { includeIgnoreFiles: true } : {}),
+    });
     const option = result?.options[0];
     expect(raw.slice(0, result?.from) + option?.apply).toContain('"contents/a file.csv"');
     expect(result?.options[1]?.type).toBe("namespace");

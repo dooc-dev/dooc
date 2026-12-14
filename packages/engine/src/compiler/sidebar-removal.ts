@@ -92,6 +92,7 @@ function inspect(root: string, id: string) {
     const assets = [
         manifest.icon,
         manifest.licence,
+        manifest.gitignore,
         ...Object.values(manifest.themeIcons ?? {}),
         ...Object.values(manifest.files?.icons ?? {}),
         ...(manifest.includedAssets ?? []),

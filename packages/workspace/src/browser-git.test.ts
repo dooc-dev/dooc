@@ -8,6 +8,29 @@ import type { GitState } from "./git-types.js";
 
 const root = "/browser-git-test";
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+it("keeps omitted dependency folders out of the local directory deletion list", async () => {
+    const repo = { fs, dir: root };
+    const dependency = "files/app/node_modules/pkg/index.js";
+    fs.mkdirSync(`${root}/files/app/node_modules/pkg`, { recursive: true });
+    await git.init(repo);
+    for (const filepath of [dependency, "files/app/main.ts"]) {
+        fs.writeFileSync(`${root}/${filepath}`, "source");
+        await git.add({ ...repo, filepath });
+    }
+    await git.commit({
+        ...repo,
+        message: "Initial",
+        author: { name: "Test", email: "test@example.com" },
+    });
+    fs.rmSync(`${root}/files/app`, { recursive: true });
+    const directory = createBrowserGit(root, {}, "App", undefined, "directory");
+    expect((await directory.state()).changes.map(({ path }) => path)).toEqual([
+        "files/app/main.ts",
+    ]);
+    const full = createBrowserGit(root, {});
+    expect((await full.state()).changes.map(({ path }) => path)).toContain(dependency);
+});
 it("reports working changes to HEAD-tracked files under the browser manifest folder", async () => {
     fs.mkdirSync(`${root}/docs`, { recursive: true });
     await git.init({ fs, dir: root });

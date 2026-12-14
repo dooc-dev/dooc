@@ -104,7 +104,7 @@ export const manifestPathCompletion = async (
     const line = context.state.doc.lineAt(context.pos);
     const before = line.text.slice(0, context.pos - line.from);
     let match =
-        /^\s*(?:url|schema|licence|icon|light|dark|upload_directory):\s*(["']?)([^"'\n]*)$/.exec(
+        /^\s*(?:url|schema|licence|gitignore|icon|light|dark|upload_directory):\s*(["']?)([^"'\n]*)$/.exec(
             before,
         );
     if (!match && /^\s*-\s/.test(before)) {
@@ -126,6 +126,7 @@ export const manifestPathCompletion = async (
         const paths = await pageWorkspace(workspace).request<string[]>("files", {
             action: "complete",
             prefix,
+            ...(/^\s*gitignore:/.test(before) ? { includeIgnoreFiles: true } : {}),
         });
         if (context.aborted) return null;
         return {
