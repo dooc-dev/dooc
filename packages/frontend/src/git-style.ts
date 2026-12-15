@@ -50,7 +50,7 @@ export const GIT_CSS = `
 .merge-filter-menu { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(160px, 95vw); padding: 4px; color: var(--c-fg); background: var(--c-bg1); border: 1px solid var(--c-line); border-radius: 6px; box-shadow: 0 4px 14px var(--c-shadow); font: 12px var(--font-sans); }
 .merge-filter-menu label { display: flex; align-items: center; gap: 8px; padding: 0 8px; height: 30px; cursor: pointer; border-radius: 4px; }
 .merge-filter-menu label:hover { background: var(--c-bg2); }
-.merge-filter-menu label span { margin-inline-start: auto; color: var(--c-fg-muted); font-variant-numeric: tabular-nums; }
+.merge-filter-menu label span[aria-hidden] { margin-inline-start: auto; color: var(--c-fg-muted); font-variant-numeric: tabular-nums; }
 .merge-file-diff { flex: 1; overflow: auto; }
 .merge-file-heading { padding: 6px 10px; color: var(--c-fg-muted); overflow-wrap: anywhere; border-bottom: 1px solid var(--c-line); }
 .merge-file-patch .git-diff { margin: 0; padding-block: 6px; background: var(--c-bg0); color: var(--c-fg); font: 12px/1.6 var(--doc-mono); white-space: pre; tab-size: 4; }

@@ -291,7 +291,7 @@ export const watchDevWorkspace = (
     );
     watchers.push(
         watch(repository, (_event, file) => {
-            if (file === "dooc.yaml") queueRefresh();
+            if (file && isHandbookSource(file)) queueRefresh();
         }),
     );
     return {
@@ -377,7 +377,10 @@ export const createDevWorkspace = (root: string, testPageUrl?: string): void => 
     const [overview, ...projectPages] = atlas.document.children;
     const manifest = {
         ...reference,
-        system: { ...reference.system, skills: ["skills/review-playground/SKILL.md"] },
+        system: {
+            ...reference.system,
+            skills: [...(reference.system.skills ?? []), "skills/review-playground/SKILL.md"],
+        },
         version: { major: 1, minor: "git", patch: "git" },
         document: {
             title: "dooc playground",

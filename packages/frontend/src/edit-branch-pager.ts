@@ -18,6 +18,7 @@ const labels = {
 const iconButton = (name: string) => {
     const button = element("button", "pbtn");
     button.type = "button";
+    button.dataset.i18nTitle = button.dataset.i18nAriaLabel = name;
     button.title = t(name);
     button.setAttribute("aria-label", button.title);
     button.append(gitIcon(name));
@@ -35,6 +36,7 @@ export const createBranchPager = (
     const page = element("select");
     page.id = `merge-page-${encodeURIComponent(workspace)}`;
     page.setAttribute("aria-label", t("Change position"));
+    page.dataset.i18nAriaLabel = "Change position";
     page.dataset.placeholder = "";
     const denominator = element("span");
     denominator.setAttribute("aria-hidden", "true");
@@ -47,6 +49,7 @@ export const createBranchPager = (
     menu.popover = "auto";
     menu.setAttribute("role", "group");
     menu.setAttribute("aria-label", filter.title);
+    menu.dataset.i18nAriaLabel = "Filter changes";
     filter.popoverTargetElement = menu;
     menu.addEventListener("beforetoggle", (event) => {
         if ((event as ToggleEvent).newState !== "open") return;
@@ -61,7 +64,9 @@ export const createBranchPager = (
         checkbox.checked = true;
         const count = element("span");
         count.setAttribute("aria-hidden", "true");
-        label.append(checkbox, t(labels[kind]), count);
+        const caption = element("span", "", t(labels[kind]));
+        caption.dataset.i18n = labels[kind];
+        label.append(checkbox, caption, count);
         menu.append(label);
         return { kind, checkbox, count };
     });

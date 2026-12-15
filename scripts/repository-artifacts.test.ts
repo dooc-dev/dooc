@@ -40,8 +40,10 @@ it("ignores generated output at every workspace depth while keeping source input
     ];
     const sources = [
         "dooc.yaml",
+        "README.md",
         "dooc-docs/contents/md/development.md",
         "dooc-docs/contents/png/editor.png",
+        "dooc-docs/contents/skills/sync/SKILL.md",
         "dooc-docs/contents/svg/_site.svg",
         "dooc-docs/contents/html/architecture.html",
         "themes/dark/dooc-docs/contents/svg/_site.svg",
@@ -75,8 +77,6 @@ it("ignores generated output at every workspace depth while keeping source input
 it("keeps the handbook repository pages in sync with their originals", () => {
     const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     const contents = "dooc-docs/contents";
-    const readme = read("README.md").replace("](LICENSE)", "](dooc-docs/contents/txt/LICENSE.txt)");
-    expect(read(`${contents}/md/README.md`)).toBe(readme);
     expect(read(`${contents}/md/AGENTS.md`).replace(/^- /gm, "")).toBe(read("AGENTS.md"));
     expect(read(`${contents}/txt/LICENSE.txt`)).toBe(read("LICENSE"));
 });

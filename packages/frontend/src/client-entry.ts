@@ -305,7 +305,7 @@ const chooserStyle = `.workspace-dialog{color:var(--c-fg,#272727);background:var
 
 function chooseWorkspace(pane?: string): void {
     if (document.querySelector(".workspace-dialog")) return;
-    if (!emptyEditor) document.getElementById("client-loading")?.remove();
+    if (!emptyEditor) document.getElementById("client-loading")?.setAttribute("hidden", "");
     document.getElementById("client-start")?.removeAttribute("hidden");
     const projects = saved();
     showWorkspaceChooser(
@@ -355,7 +355,7 @@ function chooseWorkspace(pane?: string): void {
                             detail: { id: connection.id, pane },
                         }),
                     );
-                } else await render(connection);
+                } else void render(connection).catch(showStartupError);
             },
         },
         chooserStyle,
@@ -500,6 +500,55 @@ function attach(): void {
         };
     }
 }
+
+async function loadStartupIcons(
+    connection: WorkspaceConnection,
+    params: URLSearchParams,
+    nav: HTMLElement,
+    signal: AbortSignal,
+): Promise<void> {
+    const response = await connection.fetch(`/api/nav?${params}&startup=icons`, { signal });
+    if (!response.ok) return;
+    const { iconImages, icons } = await response.json();
+    if (signal.aborted || !nav.isConnected || !icons) return;
+    const logo = document.querySelector("#site-icon-slot :is(.site-icon-variants, #site-icon)");
+    if (logo && iconImages) logo.outerHTML = iconImages;
+    for (const item of nav.querySelectorAll<HTMLElement>("[data-doc-id]")) {
+        const icon = icons[item.dataset.docId ?? ""];
+        if (typeof icon !== "string") continue;
+        const fallback = item.querySelector(":scope > .nav-row > a > .nav-icon");
+        if (fallback) fallback.outerHTML = icon;
+    }
+}
+
+async function loadStartupLayout(
+    connection: WorkspaceConnection,
+    params: URLSearchParams,
+    preview: HTMLElement,
+    signal: AbortSignal,
+): Promise<void> {
+    const response = await connection.fetch(`/api/reading-layout?${params}&startup=layout`, {
+        signal,
+    });
+    if (!response.ok) return;
+    const html = await response.text();
+    if (signal.aborted || !preview.isConnected || !html) return;
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    const article = template.content.querySelector("article.reading-layout");
+    if (!article?.childElementCount) return;
+    // Keep the provisional text separate from the interactive article.
+    const first = article.firstElementChild;
+    if (
+        first?.matches("h1") ||
+        (first?.matches("h2") && first.textContent?.trim() === preview.textContent)
+    )
+        preview.replaceChildren();
+    preview.classList.add("reading-layout");
+    preview.append(...article.childNodes);
+    if (!emptyEditor) document.getElementById("client-loading")?.setAttribute("hidden", "");
+}
+
 let navigation = 0;
 let pageRequest: AbortController | undefined;
 async function render(
@@ -513,8 +562,9 @@ async function render(
     pageRequest = controller;
     const previous = workspaceConnection();
     const target = new URL(url, workspacePage());
+    const startup = !rendered;
     const emptyPreview =
-        !rendered && emptyEditor ? document.querySelector("main.editor-workspace") : null;
+        startup && emptyEditor ? document.querySelector("main.editor-workspace") : null;
     emptyPreview?.setAttribute("aria-busy", "true");
     const main =
         rendered &&
@@ -540,35 +590,66 @@ async function render(
             connection = await connection.openVersion("latest");
         if (request !== navigation) return;
         selectWorkspace(connection.id);
-        if (!rendered) {
+        if (startup) {
             document.getElementById("client-start")?.setAttribute("hidden", "");
+            document.getElementById("retry-document")?.setAttribute("hidden", "");
+            document.getElementById("client-preview")?.remove();
             const status = document.getElementById("client-loading");
             const nav = document.getElementById("nav-groups");
-            if (status) status.textContent = "Loading navigation…";
+            if (status) {
+                status.hidden = false;
+                status.textContent = "";
+                status.setAttribute("aria-label", "Loading navigation…");
+            }
             nav?.setAttribute("aria-busy", "true");
             const params = new URLSearchParams({ route: workspacePath(target.pathname) });
             const language = target.searchParams.get("lang");
             if (language) params.set("lang", language);
-            const metadata = await connection.fetch(`/api/nav?${params}`, {
+            const metadata = await connection.fetch(`/api/nav?${params}&startup=outline`, {
                 signal: controller.signal,
             });
             if (!metadata.ok) throw new Error("Could not load navigation");
             const data = await metadata.json();
             if (request !== navigation) return;
-            initializeThemes(data.themes);
+            initializeThemes(data.themes, data.resource);
+            if (!settings.readOnly)
+                document.dispatchEvent(
+                    new CustomEvent("dooc:startup-themes", { detail: data.themes }),
+                );
             const title = document.getElementById("site-title");
-            if (title) title.textContent = title.title = data.siteTitle ?? "dooc";
-            const icon = document.getElementById("site-icon") as HTMLImageElement | null;
-            if (icon && data.siteIcon) {
-                icon.src = data.siteIcon;
-                icon.hidden = false;
+            if (title) {
+                title.textContent = title.title = data.siteTitle ?? "dooc";
+                if (emptyEditor) title.setAttribute("href", "/");
             }
             if (nav) {
+                document.documentElement.style.setProperty(
+                    "--project-accent",
+                    data.accentColor ?? "",
+                );
                 updateNav(nav, data.html);
                 focusNavTree(nav, target.href);
                 nav.removeAttribute("aria-busy");
             }
-            if (status) status.textContent = "Loading page…";
+            status?.setAttribute("aria-label", "Loading page…");
+            // Neither enhancement should delay or fail the complete page.
+            if (status && data.pageTitle) {
+                const preview = document.createElement("div");
+                preview.id = "client-preview";
+                preview.className = "reading-section";
+                preview.dataset.readingVisible = "";
+                preview.setAttribute("aria-busy", "true");
+                const heading = document.createElement("h1");
+                heading.textContent = data.pageTitle;
+                preview.append(heading);
+                if (emptyPreview) emptyPreview.querySelector(".preview-content")?.append(preview);
+                else status.before(preview);
+                if (data.markdown)
+                    void loadStartupLayout(connection, params, preview, controller.signal).catch(
+                        () => {},
+                    );
+            }
+            if (nav)
+                void loadStartupIcons(connection, params, nav, controller.signal).catch(() => {});
         }
         let response = await connection.fetch(url, { signal: controller.signal });
         if (request !== navigation) return;
@@ -622,6 +703,7 @@ async function render(
         if (main) focusNavTree(document.getElementById("nav-groups"), workspacePage().href);
         throw error;
     } finally {
+        if (startup) controller.abort();
         if (request === navigation) {
             main?.removeAttribute("aria-busy");
             emptyPreview?.removeAttribute("aria-busy");
@@ -632,8 +714,13 @@ async function render(
 
 attach();
 function showStartupError(): void {
+    document.getElementById("client-preview")?.remove();
     const status = document.getElementById("client-loading");
-    if (status) status.textContent = "Could not load the document. Retry.";
+    if (status) {
+        status.hidden = false;
+        status.removeAttribute("aria-label");
+        status.textContent = "Could not load the document. Retry.";
+    }
     document.getElementById("nav-groups")?.removeAttribute("aria-busy");
     document.getElementById("client-start")?.removeAttribute("hidden");
     document.getElementById("retry-document")?.removeAttribute("hidden");

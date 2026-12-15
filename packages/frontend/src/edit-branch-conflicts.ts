@@ -57,6 +57,7 @@ class Choices extends WidgetType {
             const timestamp = date?.replace("T", " ");
             const branch = timestamp ? `${name} ${timestamp}` : name;
             const button = control(t("Use {branch}", { branch }), choose(this.block[side]), "");
+            button.dataset.branch = branch;
             button.append(element("bdi", "merge-branch", name));
             if (date) {
                 const time = element("time", "", timestamp);
@@ -65,7 +66,9 @@ class Choices extends WidgetType {
             }
             actions.append(button);
         }
-        actions.append(control(t("Keep both"), choose(current + incoming)));
+        const both = control(t("Keep both"), choose(current + incoming));
+        both.dataset.i18n = both.dataset.i18nTitle = both.dataset.i18nAriaLabel = "Keep both";
+        actions.append(both);
         return actions;
     }
 }
@@ -194,14 +197,18 @@ export const openBranchConflicts = (
     const client = pageWorkspace(workspace);
     const panel = element("section", "branch-conflicts");
     panel.setAttribute("aria-label", t("Check branch conflicts"));
+    panel.dataset.i18nAriaLabel = "Check branch conflicts";
     const header = element("div", "merge-comparison");
     const direction = gitIcon("Incoming");
     direction.title = `${t("Target branch")} · ${target}`;
     const incoming = element("select");
     incoming.id = `merge-branch-${encodeURIComponent(workspace)}`;
     incoming.setAttribute("aria-label", t("Incoming branch"));
+    incoming.dataset.i18nAriaLabel = "Incoming branch";
     incoming.dataset.placeholder = t("Incoming branch");
-    incoming.add(new Option(t("Remove comparison"), ""));
+    const removeComparison = new Option(t("Remove comparison"), "");
+    removeComparison.dataset.i18n = "Remove comparison";
+    incoming.add(removeComparison);
     const review: Review = { panel, header, incoming, counts: new Map(), dirty: false };
     reviews.set(workspace, review);
     syncIncomingBranches(workspace, branches, defaultBranch);
@@ -226,6 +233,7 @@ export const openBranchConflicts = (
         "",
     );
     summary.className = "merge-diff";
+    summary.dataset.i18nAriaLabel = "Branch diff";
     summary.hidden = true;
     const toolbar = element("div", "merge-tools");
     toolbar.hidden = true;
@@ -236,11 +244,10 @@ export const openBranchConflicts = (
     const filePatch = element("div", "merge-file-patch");
     fileDiff.append(fileHeading, filePatch);
     const editor = element("div", "merge-editor");
-    const unsupported = element(
-        "p",
-        "merge-unsupported",
-        t("Resolve this file with Git. Only text conflicts can be edited here."),
-    );
+    const unsupported = element("p", "merge-unsupported");
+    unsupported.dataset.i18n =
+        "Resolve this file with Git. Only text conflicts can be edited here.";
+    unsupported.textContent = t(unsupported.dataset.i18n);
     let conflicts: ReturnType<typeof conflictField>;
     let view: EditorView | undefined;
     let version = "";
@@ -305,6 +312,7 @@ export const openBranchConflicts = (
         (await confirmDialog(t("Discard your conflict resolutions?"), t("Discard changes"), true));
     const close = () => {
         reviews.delete(workspace);
+        document.removeEventListener("docs:ui-language", localize);
         disposePickers();
         pager.dispose();
         header.remove();
@@ -316,6 +324,13 @@ export const openBranchConflicts = (
     submit.className = "pbtn";
     const syncPosition = () => pager.sync(selected, states.get(selected)?.selection.main.head ?? 0);
     const update = () => {
+        const diff = preview?.diff;
+        if (diff?.files)
+            summary.title = t("{files} files · {added} additions · {removed} deletions", {
+                files: diff.files,
+                added: diff.additions,
+                removed: diff.deletions,
+            });
         let total = 0;
         let incomplete = false;
         let blocked = false;
@@ -438,11 +453,6 @@ export const openBranchConflicts = (
             const diff = preview.diff;
             if (diff?.files) {
                 summary.hidden = false;
-                summary.title = t("{files} files · {added} additions · {removed} deletions", {
-                    files: diff.files,
-                    added: diff.additions,
-                    removed: diff.deletions,
-                });
                 summary.replaceChildren(
                     element("span", "added", `+${diff.additions}`),
                     element("span", "removed", `−${diff.deletions}`),
@@ -504,6 +514,20 @@ export const openBranchConflicts = (
     document.getElementById("editor-header-workspace")?.append(header);
     toolbar.append(remaining, pager.pager, pager.filter, pager.menu);
     panel.append(unsupported, editor, fileDiff);
+    const localize = () => {
+        direction.title = `${t("Target branch")} · ${target}`;
+        incoming.dataset.placeholder = t("Incoming branch");
+        submit.title = submit.ariaLabel = t("Merge and stage");
+        if (!selected) fileHeading.textContent = t("No results");
+        for (const button of panel.querySelectorAll<HTMLButtonElement>(
+            ".merge-choices [data-branch]",
+        ))
+            button.title = button.ariaLabel = t("Use {branch}", {
+                branch: button.dataset.branch ?? "",
+            });
+        if (preview) update();
+    };
+    document.addEventListener("docs:ui-language", localize);
     const disposePickers = mountSelectPickers(t, [incoming], { minWidth: 220 });
     if (incoming.value) check();
     else header.querySelector("input")?.focus();

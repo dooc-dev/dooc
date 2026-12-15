@@ -55,6 +55,29 @@ describe("classifyChange", () => {
 });
 
 describe("watchProject", () => {
+    it("can ignore application TypeScript while still refreshing the handbook", async () => {
+        const root = mkdtempSync(join(tmpdir(), "dooc-watch-handbook-"));
+        const seen: string[] = [];
+        mkdirSync(join(root, "packages/frontend/src"), { recursive: true });
+        mkdirSync(join(root, "dooc-docs/contents/ts"), { recursive: true });
+        vi.stubEnv("DOOC_WATCH_SOURCE", "0");
+        const project = watchProject(root, "", (_kind, files) => seen.push(...files), 10);
+        try {
+            writeFileSync(join(root, "packages/frontend/src/editor.ts"), "export {};");
+            writeFileSync(join(root, "packages/frontend/src/view.tsx"), "export {};");
+            writeFileSync(join(root, "dooc-docs/contents/ts/preview.ts"), "export {};");
+            writeFileSync(join(root, "guide.md"), "# Guide");
+            writeFileSync(join(root, "dooc.yaml"), "document: { url: guide.md }");
+            await expect
+                .poll(() => seen.sort())
+                .toEqual(["dooc-docs/contents/ts/preview.ts", "dooc.yaml", "guide.md"]);
+        } finally {
+            project.close();
+            vi.unstubAllEnvs();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it("keeps watching after a staging directory disappears without hiding other errors", async () => {
         const root = mkdtempSync(join(tmpdir(), "dooc-watch-staging-"));
         mkdirSync(join(root, "content"));

@@ -61,7 +61,8 @@ export async function testDocumentVersionLayout(page) {
     try {
         await page.reload({ waitUntil: "domcontentloaded" });
         await page.locator('#document-versions[aria-busy="true"]').waitFor();
-        assert.equal(await footer.locator("input").getAttribute("placeholder"), "Loading…");
+        assert.equal(await footer.locator("input").evaluate((node) => node.placeholder), "");
+        assert.equal(await page.locator("#client-loading").textContent(), "");
         assert.equal((await footer.boundingBox()).height, height);
     } finally {
         resume();

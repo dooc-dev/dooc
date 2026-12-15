@@ -151,7 +151,7 @@ Versions outside the selected range are excluded from delivery as well as from t
 
 ## Reader selection
 
-In a live reader, the version field sits at the bottom of the left sidebar. It shows **Loading…** while the workspace looks up the current section. The reader opens the latest published version unless the URL selects another available version.
+In a live reader, the version field sits at the bottom of the left sidebar. It stays blank while the workspace looks up the current section. The reader opens the latest published version unless the URL selects another available version.
 
 With `--versions latest`, the version number stays visible as a read-only value. The same applies whenever only one version matches. When several versions match, open the field to see them in descending order. The first entry is marked **latest**. An unversioned document shows a dash. An HTML snapshot exported with `dooc reader embed` has no live version selector.
 

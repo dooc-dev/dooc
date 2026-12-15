@@ -63,7 +63,16 @@ export const subformatForm = (
                 private host?: HTMLElement;
                 private disposed = false;
                 private disposePickers?: () => void;
+                private localize = () => {
+                    const form = !this.panel.hidden;
+                    const text = t("{format} text", { format: format.toUpperCase() });
+                    const name = t("Form");
+                    this.panel.setAttribute("aria-label", name);
+                    this.toggle.title = `${t("Value editing mode")}: ${form ? name : text} → ${form ? text : name}`;
+                    this.toggle.setAttribute("aria-label", this.toggle.title);
+                };
                 constructor(private view: EditorView) {
+                    document.addEventListener("docs:ui-language", this.localize);
                     this.toggle.type = "button";
                     this.toggle.className = "pbtn schema-mode-switch";
                     this.toggle.addEventListener("click", () => {
@@ -107,6 +116,7 @@ export const subformatForm = (
                         this.render();
                 }
                 destroy(): void {
+                    document.removeEventListener("docs:ui-language", this.localize);
                     this.disposed = true;
                     this.disposePickers?.();
                     this.toggle.remove();
@@ -127,11 +137,7 @@ export const subformatForm = (
                     this.panel.hidden = !form;
                     this.toggle.dataset.recordMode = form ? "form" : format;
                     this.toggle.setAttribute("aria-pressed", String(form));
-                    const text = t("{format} text", { format: format.toUpperCase() });
-                    const name = t("Form");
-                    this.panel.setAttribute("aria-label", name);
-                    this.toggle.title = `${t("Value editing mode")}: ${form ? name : text} → ${form ? text : name}`;
-                    this.toggle.setAttribute("aria-label", this.toggle.title);
+                    this.localize();
                     this.toggle.innerHTML = `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${
                         form
                             ? '<rect x="3" y="3" width="4" height="4" rx="1"/><rect x="3" y="12" width="4" height="4" rx="1"/><path d="M11 5h6M11 14h6"/>'

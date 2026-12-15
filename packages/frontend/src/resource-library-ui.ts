@@ -78,6 +78,22 @@ export const mountResourceLibrary = (openSource?: (file: string, line: number) =
         link.click();
         link.remove();
     });
+    const searchWords = (root: HTMLElement) =>
+        root
+            .querySelector<HTMLInputElement>("[data-resource-search]")
+            ?.value.normalize("NFKC")
+            .toLowerCase()
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean) ?? [];
+    document.addEventListener("docs:ui-language", () => {
+        for (const template of document.querySelectorAll("template[data-subformats]")) {
+            const root = template.closest<HTMLElement>(
+                "[data-resource-results], [data-subformat-embed]",
+            );
+            if (root) filterSubformats(root, searchWords(root), openSource);
+        }
+    });
     const filter = (event: Event): void => {
         const target = event.target;
         if (
@@ -87,14 +103,7 @@ export const mountResourceLibrary = (openSource?: (file: string, line: number) =
             return;
         const root = target.closest<HTMLElement>("[data-resource-results], [data-subformat-embed]");
         if (!root) return;
-        const query =
-            root
-                .querySelector<HTMLInputElement>("[data-resource-search]")
-                ?.value.normalize("NFKC")
-                .toLowerCase()
-                .trim()
-                .split(/\s+/)
-                .filter(Boolean) ?? [];
+        const query = searchWords(root);
         const group = root.querySelector<HTMLSelectElement>("[data-resource-filter]")?.value ?? "";
         if (filterSubformats(root, query, openSource)) return;
         let count = 0;

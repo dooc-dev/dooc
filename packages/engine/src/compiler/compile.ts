@@ -131,12 +131,18 @@ export interface CompileOptions {
     defaultLang?: string;
 }
 
+export interface DocumentDraft {
+    id: string;
+    raw: string;
+    textfiles?: ReadonlyMap<string, string>;
+}
+
 export interface Compiler {
     /**
      * Compiles the whole project, or selected pages with metadata for the remaining tree.
      * Unchanged files hit the cache.
      */
-    compile(documentIds?: ReadonlySet<string>): Compiled;
+    compile(documentIds?: ReadonlySet<string>, draft?: DocumentDraft): Compiled;
 }
 
 /** Site context needed to check a draft's references (document file targets / figures). */
@@ -531,7 +537,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
     let docCacheKey = "";
     const figuresCache = createSigCache<ReturnType<typeof loadFigures>>();
 
-    const compile = (documentIds?: ReadonlySet<string>): Compiled => {
+    const compile = (documentIds?: ReadonlySet<string>, draft?: DocumentDraft): Compiled => {
         const manifestPath = join(root, manifestFile(root));
         const manifest = existsSync(manifestPath)
             ? readManifest(root)
@@ -679,8 +685,20 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                 let { parsed, language } = selected
                     ? readSource(rel, origin)
                     : { parsed: parseFile("", previews, rel, origin), language: defaultLang };
-                if (selected)
-                    parsed = resolveFiles(parsed, root, undefined, previews, themes, manifest);
+                if (selected) {
+                    // Resolve references from the draft itself without changing the disk cache.
+                    const input = draft?.id === id ? draft : undefined;
+                    if (input && input.raw !== parsed.raw)
+                        parsed = parseFile(input.raw, previews, rel, origin);
+                    parsed = resolveFiles(
+                        parsed,
+                        root,
+                        input?.textfiles,
+                        previews,
+                        themes,
+                        manifest,
+                    );
+                }
                 const doc = toDoc(id, parent, rel, parsed, language, title);
                 if (!selected) {
                     // Graphs in a page or nested Markdown preview can ask for incoming links.
@@ -774,7 +792,10 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
         const sources = new Map<string, DocSource>();
         const errors = [...siteErrors];
         for (const { doc, parsed } of files) {
-            const errs = docErrors(parsed, ctx);
+            const errs = docErrors(
+                parsed,
+                draft?.id === doc.id ? { ...ctx, textfiles: draft.textfiles } : ctx,
+            );
             errors.push(...errs.map((e) => `${doc.file}: ${e}`));
             sources.set(doc.file, {
                 terms: parsed.parsed.terms,
@@ -973,7 +994,9 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
         };
     };
 
-    return { compile: (documentIds) => withIgnoredFilesCache(() => compile(documentIds)) };
+    return {
+        compile: (documentIds, draft) => withIgnoredFilesCache(() => compile(documentIds, draft)),
+    };
 };
 
 /**

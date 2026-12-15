@@ -29,7 +29,7 @@ Run `dooc init` in the project folder to create `dooc.yaml`. Run the following c
 | Publish HTML to `build/index.html` | `dooc reader embed` |
 | Archive sources to `dist/bundle.zip` | `dooc reader embed --format zip` |
 
-Open the URL printed in the terminal. [Getting Started](dooc-docs/contents/md/index.md#getting-started)
+Open the URL printed in the terminal and [create your first page](dooc-docs/contents/md/quickstart.md).
 
 ## Update
 

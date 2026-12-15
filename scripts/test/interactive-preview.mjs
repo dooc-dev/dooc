@@ -52,6 +52,21 @@ title: Counter
                 ? pathToFileURL(exported).href
                 : await start(product, "node", project);
         await open(page, url, product === "editor");
+        for (const [selector, ratio] of [
+            ['iframe[data-doc-figure-frame="svg"]', 160 / 90],
+            ['img[alt="Portrait"]', 180 / 320],
+        ]) {
+            const picture = page.locator(`main article .fig > ${selector}`).last();
+            const { width, height, column } = await picture.evaluate((element) => {
+                const { width, height } = element.getBoundingClientRect();
+                return { width, height, column: element.closest("article").clientWidth };
+            });
+            assert.ok(Math.abs(width - column) < 1, `${product} image should fill its article`);
+            assert.ok(
+                Math.abs(height - width / ratio) < 1,
+                `${product} image should keep its ratio`,
+            );
+        }
         const widget = page.locator("main article .downloadable-resource").first();
         const frame = widget.frameLocator('iframe[data-doc-figure-frame="html"]');
         const trigger = widget.locator("[data-resource-expand]");

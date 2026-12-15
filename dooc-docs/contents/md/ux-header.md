@@ -2,6 +2,8 @@ The editor header sits above the source editor and acts on the active pane. Use 
 
 ![Editor header](dooc-docs/contents/html/ux-header.html)
 
+Use **View settings → Editor language** to change the interface language. The editor remembers your choice in this browser. Page text, file names and record values keep their original language. To read a translated page, use the globe in the [sidebar](dooc-docs/contents/md/ux-sidebar.md).
+
 The upper-right **View settings** menu includes **space+arrow page jump**, enabled by default. Click the body of a single preview or focus one of two split pages to use Space plus an arrow to navigate. The source editor keeps its normal typing and cursor controls. The setting is saved in this browser. See [Space + arrow page jump](dooc-docs/contents/md/ux-sidebar.md#space-arrow-page-jump) for the navigation rules.
 
 ## Follow an action

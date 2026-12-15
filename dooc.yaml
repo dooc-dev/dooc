@@ -1,18 +1,18 @@
 system:
   default_lang: eng
+  skills:
+    - dooc-docs/contents/skills/sync/SKILL.md
+    - dooc-docs/contents/skills/d2c/SKILL.md
+    - dooc-docs/contents/skills/c2d/SKILL.md
   files:
     default_layout: false
 document:
-  url: dooc-docs/contents/md/README.md
+  url: README.md
   title: dooc
   icon:
     light: dooc-docs/contents/svg/_site.svg
     dark: themes/dark/dooc-docs/contents/svg/_site.svg
   children:
-    - document:
-        url: dooc-docs/contents/md/index.md
-        title: Getting Started
-        icon: dooc-docs/contents/svg/icons/overview.svg
     - document:
         url: dooc-docs/contents/md/concept.md
         title: Concept

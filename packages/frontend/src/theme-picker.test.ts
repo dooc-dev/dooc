@@ -16,7 +16,7 @@ it.each([
     expected,
     editing = true,
 }) => {
-    const pane = { dataset: { theme: "unsupported" } };
+    const pane = { dataset: { theme: "unsupported" }, classList: { toggle: vi.fn() } };
     const resource = { dataset: { theme: "unsupported" } };
     const sidebar = { id: "sidebar", dataset: { theme: "unsupported" } };
     const root = { dataset: { theme: "light", editorTheme: "" } };

@@ -570,6 +570,13 @@ export async function testBranchConflicts(page, root, start) {
     await gear.click();
     assert.equal(await page.locator("#editor-llm").boundingBox(), null);
     const choices = panel.locator(".merge-choices").first();
+    const uiLanguage = page.locator("#ui-language");
+    await uiLanguage.selectOption("jpn", { force: true });
+    assert.notEqual(await choices.locator("button").last().textContent(), "Keep both");
+    await uiLanguage.selectOption("eng", { force: true });
+    assert.equal(await choices.locator("button").last().textContent(), "Keep both");
+    assert.equal(await tools.getAttribute("aria-label"), "3 unresolved");
+    assert.equal(await incoming.getAttribute("placeholder"), "Incoming branch");
     assert.deepEqual(await choices.locator(".merge-branch").allTextContents(), ["main", "feature"]);
     assert.deepEqual(await choices.locator("time").allTextContents(), [
         "2026-01-05 02:34:56",

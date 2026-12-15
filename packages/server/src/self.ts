@@ -49,7 +49,7 @@ export const prepareSelfDocs = async (): Promise<{ root: string; dispose: () => 
             "https://codeload.github.com/dooc-dev/dooc/zip/refs/heads/main",
             "",
             "documentation",
-            (path) => isHandbookSource(path.toLowerCase()),
+            isHandbookSource,
         );
         if (!files["dooc.yaml"]?.length)
             throw new Error("GitHub main does not contain a root dooc.yaml");

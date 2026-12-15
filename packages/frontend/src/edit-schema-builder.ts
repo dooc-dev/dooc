@@ -91,12 +91,13 @@ class SchemaBuilder {
     private disposePickers?: () => void;
     private disposed = false;
     private host?: HTMLElement;
+    private localize = () => this.render();
     constructor(readonly view: EditorView) {
         this.drafts = view.state.field(fieldDrafts);
         builders.add(this);
         this.toolbar.className = "pbtn schema-mode-switch";
         this.toolbar.type = "button";
-        this.toolbar.setAttribute("aria-label", t("Build kit"));
+        document.addEventListener("docs:ui-language", this.localize);
         this.toolbar.addEventListener("click", () => {
             const invalid = this.panel.querySelector<HTMLInputElement>(":invalid");
             if (!this.panel.hidden && invalid) {
@@ -117,7 +118,6 @@ class SchemaBuilder {
             if (mode === "json") this.view.focus();
         });
         this.panel.className = "schema-builder";
-        this.panel.setAttribute("aria-label", "Build kit");
         this.panel.addEventListener("keydown", (event) => {
             if (
                 event.key === "Enter" &&
@@ -148,6 +148,7 @@ class SchemaBuilder {
             this.render();
     }
     destroy(): void {
+        document.removeEventListener("docs:ui-language", this.localize);
         builders.delete(this);
         this.disposed = true;
         this.disposePickers?.();
@@ -300,6 +301,7 @@ class SchemaBuilder {
         this.view.dom.hidden = mode === "build";
         this.panel.hidden = mode === "json";
         this.toolbar.dataset.schemaMode = mode;
+        this.toolbar.ariaLabel = this.panel.ariaLabel = t("Build kit");
         this.toolbar.setAttribute("aria-pressed", String(mode === "build"));
         this.toolbar.title = `${t("Schema editing mode")}: ${t(mode === "build" ? "Build kit" : "JSON text")} → ${t(mode === "build" ? "JSON text" : "Build kit")}`;
         this.toolbar.innerHTML = `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${

@@ -251,10 +251,9 @@ it("generates a complete feature playground and resets only the selected workspa
         expect(home?.file).toBe("contents/md/start.md");
         expect(home && docHref(site.docs, home.id)).toBe("/");
         const sections = site.docs.filter((doc) => doc.parent === home?.id);
-        expect(sections[0]?.file).toBe("contents/md/README.md");
+        expect(sections[0]?.file).toBe("README.md");
         expect(sections.map((doc) => doc.title)).toEqual([
             "README.md",
-            "Getting Started",
             "Concept",
             "Usage",
             "Specification",
@@ -279,7 +278,6 @@ it("generates a complete feature playground and resets only the selected workspa
                 "utf8",
             );
             const links = collectDocLinks(translated);
-            expect(links).toContain("contents/md/index.md#getting-started");
             const files = links.map((url) => url.split("#")[0]);
             for (const section of sections)
                 expect(files, `${lang}: ${section.title}`).toContain(section.file);
@@ -326,6 +324,9 @@ it("generates a complete feature playground and resets only the selected workspa
                 "contents/md/features.md",
                 "contents/md/collections.md",
                 "contents/md/library.md",
+                "contents/skills/sync/SKILL.md",
+                "contents/skills/d2c/SKILL.md",
+                "contents/skills/c2d/SKILL.md",
                 "skills/review-playground/SKILL.md",
                 "contents/dxf/mounting-plate.dxf",
                 "contents/svg/hosting.drawio.svg",

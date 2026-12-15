@@ -25,23 +25,24 @@ export const mountDatePickers = (inputs: Iterable<HTMLInputElement>): (() => voi
         popup.id = `${input.id}-calendar`;
         popup.popover = "auto";
         popup.setAttribute("role", "dialog");
-        popup.setAttribute(
-            "aria-label",
-            `${t("Choose date")}: ${input.getAttribute("aria-label")}`,
-        );
-        const button = (name: string, action: () => void, path?: string): HTMLButtonElement => {
+        const button = (key: string, action: () => void, path?: string): HTMLButtonElement => {
             const control = document.createElement("button");
             control.type = "button";
-            control.title = name;
-            control.setAttribute("aria-label", name);
+            if (key) {
+                control.dataset.i18nTitle = control.dataset.i18nAriaLabel = key;
+                control.title = control.ariaLabel = t(key);
+                if (!path) {
+                    control.dataset.i18n = key;
+                    control.textContent = control.title;
+                }
+            }
             if (path)
                 control.innerHTML = `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
-            else control.textContent = name;
             control.addEventListener("click", action);
             return control;
         };
         const trigger = button(
-            popup.getAttribute("aria-label") ?? t("Choose date"),
+            "",
             () => {
                 if (!input.disabled && !input.closest("[inert]")) popup.togglePopover();
             },
@@ -97,7 +98,7 @@ export const mountDatePickers = (inputs: Iterable<HTMLInputElement>): (() => voi
         };
         header.append(
             button(
-                t("Previous month"),
+                "Previous month",
                 () => {
                     moveMonth(-1);
                     render();
@@ -106,7 +107,7 @@ export const mountDatePickers = (inputs: Iterable<HTMLInputElement>): (() => voi
             ),
             heading,
             button(
-                t("Next month"),
+                "Next month",
                 () => {
                     moveMonth(1);
                     render();
@@ -122,8 +123,8 @@ export const mountDatePickers = (inputs: Iterable<HTMLInputElement>): (() => voi
         const footer = document.createElement("div");
         footer.className = "date-picker-footer";
         footer.append(
-            button(t("Today"), () => choose(dateValue(new Date()))),
-            button(t("Clear"), () => choose("")),
+            button("Today", () => choose(dateValue(new Date()))),
+            button("Clear", () => choose("")),
         );
         popup.append(header, table, footer);
         const focusDay = (): void =>
@@ -152,7 +153,8 @@ export const mountDatePickers = (inputs: Iterable<HTMLInputElement>): (() => voi
                 const row = days.insertRow();
                 for (let day = 0; day < 7; day++) {
                     const value = dateValue(date);
-                    const control = button(fullDate.format(date), () => choose(value));
+                    const control = button("", () => choose(value));
+                    control.title = control.ariaLabel = fullDate.format(date);
                     control.textContent = String(date.getDate());
                     control.dataset.date = value;
                     control.dataset.outside = String(date.getMonth() !== active.getMonth());
@@ -230,9 +232,19 @@ export const mountDatePickers = (inputs: Iterable<HTMLInputElement>): (() => voi
             )
                 popup.hidePopover();
         });
+        const localize = () => {
+            popup.ariaLabel =
+                trigger.title =
+                trigger.ariaLabel =
+                    `${t("Choose date")}: ${input.getAttribute("aria-label")}`;
+            if (heading.textContent) render();
+        };
+        localize();
+        document.addEventListener("docs:ui-language", localize);
         document.addEventListener("scroll", position, true);
         window.addEventListener("resize", position);
         disposers.push(() => {
+            document.removeEventListener("docs:ui-language", localize);
             document.removeEventListener("scroll", position, true);
             window.removeEventListener("resize", position);
             wrapper.before(input);

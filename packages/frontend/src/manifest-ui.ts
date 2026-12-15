@@ -55,8 +55,8 @@ export const mountManifest = (
     const text = (key: string) => escapeHtml(t(key));
     host.innerHTML = `<header class="manifest-toolbar"><h1>${escapeHtml(file)}</h1></header>
 <p class="manifest-error err" role="alert" hidden></p>
-${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" aria-label="${text("Manifest editor")}"><button type="button" role="tab" id="${id}-settings-tab" aria-controls="${id}-settings" aria-selected="true">${text("Settings")}</button><button type="button" role="tab" id="${id}-yaml-tab" aria-controls="${id}-yaml" aria-selected="false" tabindex="-1">YAML</button></div>`}
-<form id="${id}-settings"${sharedFiles ? ` aria-label="${text("Settings")}"` : ` role="tabpanel" aria-labelledby="${id}-settings-tab"`}><fieldset class="manifest-fields manifest-grid"></fieldset></form>
+${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" aria-label="${text("Manifest editor")}" data-i18n-aria-label="Manifest editor"><button type="button" role="tab" id="${id}-settings-tab" aria-controls="${id}-settings" aria-selected="true" data-i18n="Settings">${text("Settings")}</button><button type="button" role="tab" id="${id}-yaml-tab" aria-controls="${id}-yaml" aria-selected="false" tabindex="-1">YAML</button></div>`}
+<form id="${id}-settings"${sharedFiles ? ` aria-label="${text("Settings")}" data-i18n-aria-label="Settings"` : ` role="tabpanel" aria-labelledby="${id}-settings-tab"`}><fieldset class="manifest-fields manifest-grid"></fieldset></form>
 <div id="${id}-yaml" class="manifest-source" role="tabpanel" aria-labelledby="${id}-yaml-tab" hidden></div>`;
     const error = host.querySelector('[role="alert"]') as HTMLElement;
     const form = host.querySelector("form") as HTMLFormElement;
@@ -368,8 +368,11 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
             const input = document.createElement(options.choices ? "select" : "input");
             input.name = path.join(".");
             if (input instanceof HTMLSelectElement)
-                for (const [value, title] of options.choices ?? [])
-                    input.add(new Option(t(title), value));
+                for (const [value, title] of options.choices ?? []) {
+                    const option = new Option(t(title), value);
+                    option.dataset.i18n = title;
+                    input.add(option);
+                }
             const value = valueAt(path);
             input.value =
                 value === undefined || value === null
@@ -409,6 +412,7 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
             const button = document.createElement("button");
             button.type = "button";
             button.title = t("Choose an icon");
+            button.dataset.i18nTitle = button.dataset.i18nAriaLabel = "Choose an icon";
             button.setAttribute("aria-label", button.title);
             button.setAttribute("aria-haspopup", "dialog");
             button.innerHTML =
@@ -461,6 +465,8 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
                 const button = document.createElement("button");
                 button.type = "button";
                 button.title = t(title);
+                button.dataset.i18nTitle = title;
+                if (title !== "Remove path") button.dataset.i18nAriaLabel = title;
                 button.setAttribute("aria-label", t(title));
                 button.innerHTML = `<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="${icon}"/></svg>`;
                 return button;
@@ -601,6 +607,7 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
             remove.type = "button";
             remove.title = remove.ariaLabel = `${t("Remove format")}: ${format}`;
             remove.className = "manifest-remove-format";
+            remove.dataset.format = format;
             remove.innerHTML =
                 '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 5h12M8 5V3h4v2M6 5l1 12h6l1-12M9 8v6M11 8v6"/></svg>';
             section.parentElement?.querySelector("summary")?.append(remove);
@@ -613,7 +620,7 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
         }
         const add = document.createElement("div");
         add.className = "manifest-path-row";
-        add.innerHTML = `<label class="manifest-field"><span class="subformat-control-label">format</span><input name="format" aria-label="format" autocomplete="off" spellcheck="false" list="${id}-formats"></label><button type="button" title="${text("Add format")}" aria-label="${text("Add format")}"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button><datalist id="${id}-formats"></datalist>`;
+        add.innerHTML = `<label class="manifest-field"><span class="subformat-control-label">format</span><input name="format" aria-label="format" autocomplete="off" spellcheck="false" list="${id}-formats"></label><button type="button" title="${text("Add format")}" aria-label="${text("Add format")}" data-i18n-title="Add format" data-i18n-aria-label="Add format"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button><datalist id="${id}-formats"></datalist>`;
         formats.append(add);
         const extension = add.querySelector("input") as HTMLInputElement;
         const addFormat = () => {
@@ -658,6 +665,7 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
         const palette = document.createElement("input");
         palette.type = "color";
         palette.setAttribute("aria-label", t("Choose accent color"));
+        palette.dataset.i18nAriaLabel = "Choose accent color";
         const syncPalette = () => {
             const value =
                 accent.value ||
@@ -739,6 +747,15 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
     const external = (event: Event) => {
         void files.reloadChanged((event as CustomEvent<string[]>).detail);
     };
+    const localizePaths = () => {
+        for (const remove of fields.querySelectorAll<HTMLElement>(".manifest-remove-format"))
+            remove.title = remove.ariaLabel = `${t("Remove format")}: ${remove.dataset.format}`;
+        for (const input of fields.querySelectorAll<HTMLInputElement>(".manifest-paths input")) {
+            const remove = input.nextElementSibling;
+            if (remove) remove.ariaLabel = `${t("Remove path")}: ${input.value || input.name}`;
+        }
+    };
+    document.addEventListener("docs:ui-language", localizePaths);
     if (!sharedFiles) document.addEventListener("docs:external-files", external);
     const disposeSource = sharedFiles ? undefined : files.mount(file, source);
     const unsubscribe = files.subscribe(file, () => {
@@ -760,6 +777,7 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
         document.removeEventListener("scroll", dismissCompletion, true);
         window.removeEventListener("resize", repositionCompletion);
         document.removeEventListener("docs:external-files", external);
+        document.removeEventListener("docs:ui-language", localizePaths);
         hosts.delete(host);
         unsubscribe();
         disposeSource?.();

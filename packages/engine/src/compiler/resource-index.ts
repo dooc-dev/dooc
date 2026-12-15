@@ -3,7 +3,7 @@ import { visit } from "unist-util-visit";
 import { flattenTree, isContentPage } from "../core/content-metadata.js";
 import { parseFileEmbed } from "../core/file-embed.js";
 import { docFile, fileExtension, localFile } from "../core/files.js";
-import { formatReference } from "../core/format-collections.js";
+import { formatReference, inFormatFolder } from "../core/format-collections.js";
 import { fenceFormat, fileFormat, REFERENCE_LIBRARIES } from "../core/formats.js";
 import { parseMdast } from "../core/markdown.js";
 import type { SchemaModel } from "../core/schema-graph.js";
@@ -56,11 +56,12 @@ export interface ResourceIndex {
     errors: string[];
 }
 
-/** Index authored content, including files not referenced by any document. */
+/** Index authored content, or just the inline code blocks in a collection's folder. */
 export const resourceIndex = (
     root: string,
     files: readonly string[],
     domains: readonly string[] = [],
+    inlineFolder?: string,
 ): ResourceIndex => {
     const result: ResourceIndex = {
         codeblocks: [],
@@ -74,7 +75,7 @@ export const resourceIndex = (
     const manifest = readManifest(root);
     result.errors.push(...manifest.errors);
     result.libraries = manifest.libraries ?? REFERENCE_LIBRARIES;
-    if (result.libraries.includes("skills") && manifest.skills?.length) {
+    if (!inlineFolder && result.libraries.includes("skills") && manifest.skills?.length) {
         try {
             result.skills = readProjectSkills(root).map(({ file, frontmatter, files }) => ({
                 file,
@@ -188,6 +189,7 @@ export const resourceIndex = (
                 if (language === "callouth") scan(parseMdast(node.value), file, source.line);
                 return;
             }
+            if (inlineFolder) return;
             const target =
                 node.type === "link" || node.type === "image"
                     ? node.url
@@ -256,8 +258,10 @@ export const resourceIndex = (
         });
     };
     for (const file of paths) {
+        if (inlineFolder && (!/\.md$/i.test(file) || !inFormatFolder(file, inlineFolder))) continue;
         const format = formats.get(fileExtension(file));
         if (format && recordSubformat(root, manifest, file, domains)) {
+            if (inlineFolder) continue;
             try {
                 const content = readTextfile(root, file);
                 collect(file);
@@ -299,6 +303,7 @@ export const resourceIndex = (
             } else {
                 const tree = parseMdast(rebaseFileLinks(raw, sourceOrigin(manifest, file)));
                 scan(tree, file);
+                if (inlineFolder) continue;
                 for (const ref of subformatReferences(tree)) {
                     if (!formats.has(fileExtension(ref.file))) continue;
                     const sources = references.get(ref.file) ?? [];
@@ -312,6 +317,7 @@ export const resourceIndex = (
             );
         }
     }
+    if (inlineFolder) return result;
     const indexed = new Set(
         result.codeblocks
             .filter((item) => item.inline === false)

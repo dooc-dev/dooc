@@ -862,25 +862,26 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
         expect(html).not.toContain('class="font-select"');
     });
 
-    it("publishes the handbook README and the linked Getting Started guide", () => {
+    it("publishes the MCP setup, skill prompt and editor preview on the handbook home", () => {
         expect(site.title).toBe("dooc");
         expect(html).toContain("<title>dooc</title>");
         expect(html).toContain('class="site-title" href="#/" title="dooc">dooc</a>');
         const home = /<template data-route=""[^>]*>(.*?)<\/template>/s.exec(html)?.[1] ?? "";
-        expect(home).toContain('data-doc-figure-frame="svg"');
-        expect(home).toContain('id="start-a-project"');
-        expect(home).toContain('href="#/reference/install#install"');
-        const guide = /<template data-route="index"[^>]*>(.*?)<\/template>/s.exec(html)?.[1] ?? "";
-        expect(guide).toContain('id="getting-started"');
-        expect(guide).toContain(
-            "<code>curl -fsSL https://github.com/dooc-dev/dooc/releases/latest/download/install.sh | sh</code>",
+        expect(home).toContain('id="add-mcp"');
+        const setup = home.slice(home.indexOf('id="add-mcp"'), home.indexOf('id="run-skills"'));
+        const blocks = [...setup.matchAll(/<pre\b[^>]*>(.*?)<\/pre>/gs)];
+        expect(blocks).toHaveLength(1);
+        const commands = blocks[0]?.[1]?.replace(/<[^>]+>/g, "").split("\n");
+        expect(commands).toEqual(
+            expect.arrayContaining([
+                "claude mcp add --transport http dooc https://mcp.dooc.dev",
+                "codex mcp add dooc --url https://mcp.dooc.dev",
+                "opencode mcp add dooc --url https://mcp.dooc.dev",
+            ]),
         );
-        const examples = [...guide.matchAll(/<code>([^<]*)<\/code>/g)].flatMap((match) =>
-            match[1]?.split("\n"),
-        );
-        expect(examples).toEqual(
-            expect.arrayContaining(["dooc init", "dooc editor run .", "http://localhost:3000/"]),
-        );
+        expect(home).toContain('id="run-skills"');
+        expect(home.match(/<blockquote>/g)).toHaveLength(2);
+        expect(home).toContain('src="data:image/png;base64,');
     });
 
     it("lists terms under Files, with sorting only on the list page", () => {

@@ -56,14 +56,27 @@ const call = async (tools: ReturnType<typeof createTools>, name: string, args: u
 };
 
 describe("mcp", () => {
+    it("serves the handbook skills to read-only clients", async () => {
+        const root = fixture();
+        const tools = createTools(root, { readOnly: true });
+        const { skills } = await call(tools, "skills", { action: "list" });
+        for (const name of ["sync", "d2c", "c2d"]) {
+            const uri = `skill://${name}/SKILL.md`;
+            expect(skills).toContainEqual(expect.objectContaining({ uri }));
+            const { contents } = await call(tools, "skills", { action: "read", uri });
+            const file = join(root, "dooc-docs/contents/skills", name, "SKILL.md");
+            expect(contents[0].text).toBe(readFileSync(file, "utf8"));
+        }
+    });
+
     it("reads and writes the manifest's document paths", async () => {
         const root = fixture();
         const tools = createTools(root);
         const id = (await call(tools, "list_docs")).docs.find(
-            (doc: { file: string }) => doc.file === "dooc-docs/contents/md/index.md",
+            (doc: { file: string }) => doc.file === "README.md",
         ).id;
         const file = docFile(id, readManifest(root).files);
-        expect(file).toBe("dooc-docs/contents/md/index.md");
+        expect(file).toBe("README.md");
         const original = await call(tools, "read_doc", { id });
         expect(original).toMatchObject({
             isError: false,

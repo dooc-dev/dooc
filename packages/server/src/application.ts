@@ -4,7 +4,7 @@ import { createServer as createSecureServer } from "node:https";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { manifestFile, projectRoot } from "../../engine/src/compiler/manifest.js";
+import { manifestFile, manifestSettings, projectRoot } from "../../engine/src/compiler/manifest.js";
 import { MANIFEST_FILE } from "../../engine/src/core/content-metadata.js";
 import { parseVersionSelection, selectVersions } from "../../engine/src/core/document-version.js";
 import { presenceServerUrl } from "../../workspace/src/editor-presence.js";
@@ -16,8 +16,10 @@ import { createDocumentVersions } from "./document-versions.js";
 import { startMcp } from "./mcp.js";
 import { createMcpHandler } from "./mcp-http.js";
 import { loadReaderPlugins } from "./plugin-config.js";
+import { clientShell } from "./serve.js";
 import { clientAssets, staticClientHandler, validateServerUrl } from "./static-client.js";
 import { terminal } from "./terminal.js";
+import { gitHeadFile } from "./workspace.js";
 import { attachWorkspaceServer, clientOrigin } from "./workspace-server.js";
 
 const parseApplicationArgs = (args: string[]) =>
@@ -238,8 +240,24 @@ export const runApplication = async (options: ApplicationOptions, development = 
     const localServer = options.server && options.project !== undefined;
     const address =
         options.workspaceUrl ?? (localServer ? validateServerUrl(options.origin) : undefined);
+    let clientRoot: string | undefined;
+    const localShell = () => {
+        if (!clientRoot) return;
+        // Published revisions resolve over the workspace connection. Never expose draft colors.
+        const published = options.product === "reader" && !development;
+        try {
+            if (published && (options.versions !== "latest" || gitHeadFile(clientRoot))) return;
+            const manifest = manifestSettings(clientRoot);
+            if (!manifest || (published && manifest.version)) return;
+            if (!manifest.accentColor && manifest.themes?.length !== 1) return;
+            return clientShell(options.product === "reader", address, options.browserMcp, manifest);
+        } catch {
+            // The regular shell can still show an error and offer a retry during a file change.
+            return;
+        }
+    };
     const client = options.client
-        ? staticClientHandler(await clientAssets(address, clientOptions(options)))
+        ? staticClientHandler(await clientAssets(address, clientOptions(options)), localShell)
         : undefined;
     let startStdio: (() => Promise<void>) | undefined;
     let done: Promise<void> | undefined;
@@ -345,6 +363,7 @@ export const runApplication = async (options: ApplicationOptions, development = 
                 : project;
             const root = projectRoot(input);
             if (options.server) {
+                clientRoot = root;
                 const workspaceServer = await attachWorkspaceServer(
                     server,
                     join(root, manifestFile(root)),

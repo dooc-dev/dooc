@@ -65,7 +65,7 @@ describe("figureFrameHtml (figure isolation)", () => {
             expect(frame.contentWindow.postMessage).not.toHaveBeenCalled();
             expect(ready).toBe(false);
             onLoad();
-            expect(ready).toBe(true);
+            expect(ready).toBe(false);
             expect(frame.contentWindow.postMessage).toHaveBeenLastCalledWith(
                 { docFigureTheme: "light" },
                 "*",
@@ -77,6 +77,12 @@ describe("figureFrameHtml (figure isolation)", () => {
                 "*",
             );
             expect(srcdoc).toBe(figureSrcdoc(html));
+            const source = frame.contentWindow as unknown as Window;
+            message({ data: { docFigureThemeApplied: "light" }, source });
+            message({ data: { docFigureThemeApplied: "dark" }, source: {} as Window });
+            expect(ready).toBe(false);
+            message({ data: { docFigureThemeApplied: "dark" }, source });
+            expect(ready).toBe(true);
             for (const height of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, "20"])
                 message({
                     data: { docFigureHeight: height },

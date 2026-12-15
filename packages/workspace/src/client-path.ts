@@ -17,6 +17,12 @@ export const workspacePath = (path: string): string => {
         : path;
 };
 
+/** Also embedded in the editor head before the workspace connection is ready. */
+export const isToolPath = (path: string): boolean =>
+    /^\/(?:_manifest|_extensions|_llm|_subformats|_git)$/.test(path) ||
+    /^\/(?:_library|_files)(?:\/|$)/.test(path) ||
+    /^\/_format(?:[/?]|$)/.test(path);
+
 export const workspacePage = (): URL =>
     globalThis.__doocAppNavigation?.page ?? new URL(location.href);
 

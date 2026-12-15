@@ -48,6 +48,7 @@ import { pageWorkspace } from "../../workspace/src/client.js";
 import {
     applicationHref,
     clientPath,
+    isToolPath,
     workspaceLink,
     workspacePage,
     workspacePath,
@@ -1502,6 +1503,7 @@ const handleContentChange = async (files: string[]): Promise<void> => {
         if (revision === contentRevision) pendingContentFiles = [];
         return;
     }
+    let previewUpdated = false;
     if (files.some(isManifestFile) || files.some((file) => file.endsWith(".md"))) {
         try {
             const res = await localeFetch(`/api/doc?file=${encodeURIComponent(boot.file)}`);
@@ -1521,10 +1523,14 @@ const handleContentChange = async (files: string[]): Promise<void> => {
                 document.querySelector(".nav-rename-form")
             )
                 return;
-            if (result.raw !== baseRaw) {
-                if (dirty) {
-                    deferExternalConflict();
-                } else reflectExternal(result, "Applied external changes");
+            const changed = result.raw !== baseRaw;
+            if (dirty) {
+                if (changed) deferExternalConflict();
+            } else {
+                // The disk check already includes a complete preview of the saved source.
+                previewUpdated = !Object.keys(currentFiles.previewFiles()).length;
+                if (changed) reflectExternal(result, "Applied external changes");
+                else if (previewUpdated) apply(result);
             }
         } catch (e) {
             if (revision !== contentRevision || boot !== currentBoot) return;
@@ -1536,8 +1542,12 @@ const handleContentChange = async (files: string[]): Promise<void> => {
     // Other docs / figures / dooc.yaml: reflect changes to figures, file links and the
     // terms in the main content using the current edits, and swap the nav (list, order).
     if (revision !== contentRevision || boot !== currentBoot) return;
-    await render();
+    if (!previewUpdated) await render();
     if (revision !== contentRevision || boot !== currentBoot) return;
+    if (!resourceView && files.length === 1 && files[0] === ownWatchPath()) {
+        pendingContentFiles = [];
+        return;
+    }
     await refreshNav();
     if (revision !== contentRevision || boot !== currentBoot) return;
     // Tool pages refresh their own state; remounting interrupts forms, drafts and running actions.
@@ -2823,6 +2833,7 @@ const openSubformatEditor = async (form: HTMLFormElement): Promise<void> => {
             ]),
             EditorView.contentAttributes.of({
                 "aria-label": recordFormat ? t("Contents") : "JSON Schema",
+                "data-i18n-aria-label": recordFormat ? "Contents" : "JSON Schema",
                 spellcheck: "false",
             }),
             EditorView.updateListener.of((update) => {
@@ -3815,17 +3826,7 @@ const isResourcePath = (path: string): boolean =>
               ...document.querySelectorAll<HTMLAnchorElement>(
                   "[data-subformat-nav] > .nav-row > a",
               ),
-          ].some((link) => workspacePath(link.pathname) === path) ||
-          path === "/_manifest" ||
-          path === "/_extensions" ||
-          path === "/_llm" ||
-          path === "/_subformats" ||
-          path === "/_git" ||
-          /^\/_format(?:[/?]|$)/.test(path) ||
-          path === "/_library" ||
-          path.startsWith("/_library/") ||
-          path === "/_files" ||
-          path.startsWith("/_files/");
+          ].some((link) => workspacePath(link.pathname) === path) || isToolPath(path);
 let navigationTask: Promise<boolean> | undefined;
 let documentLeaveTask: Promise<boolean> | undefined;
 let navigationController: AbortController | undefined;

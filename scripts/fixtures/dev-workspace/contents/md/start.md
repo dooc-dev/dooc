@@ -4,8 +4,7 @@ Write each part of a document with the tools that suit it, then refer to the sou
 
 ## How these docs are arranged
 
-- [README.md](contents/md/README.md) — install, run, and host dooc.
-- [Getting Started](contents/md/index.md#getting-started) — install dooc and start the editor.
+- [README.md](README.md) — connect your coding agent to dooc and choose a skill.
 - [Concept](contents/md/concept.md) — see how authors and readers work from the same sources.
 - [Usage](contents/md/usage.md) — find the steps to write, edit, and publish.
 - [Specification](contents/md/reference.md) — look up syntax, configuration, and behavior.

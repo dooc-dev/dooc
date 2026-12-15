@@ -34,7 +34,7 @@ export function mountFigurePreviews(
         const workspace = host.closest<HTMLElement>("[data-workspace]")?.dataset.workspace;
         const { signal } = controller;
         host.setAttribute("aria-busy", "true");
-        status.textContent = translate("Loading");
+        status.textContent = "";
         const content = await readVisible(
             host,
             signal,

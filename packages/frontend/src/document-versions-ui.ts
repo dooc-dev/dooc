@@ -14,7 +14,7 @@ export const mountDocumentVersions = () => {
     select.id = "document-version-select";
     select.setAttribute("aria-label", t("version"));
     select.dataset.i18nAriaLabel = "version";
-    select.dataset.placeholder = t("Loading…");
+    select.dataset.placeholder = "";
     select.disabled = true;
     loading.replaceWith(select);
     mountSelectPickers(t, [select]);
@@ -48,7 +48,7 @@ export const mountDocumentVersions = () => {
         if (id !== currentWorkspace || manifest !== currentManifest) {
             select.disabled = true;
             select.replaceChildren();
-            select.dataset.placeholder = t("Loading…");
+            select.dataset.placeholder = "";
             footer.setAttribute("aria-busy", "true");
             status.hidden = true;
         }

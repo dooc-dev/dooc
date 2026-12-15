@@ -173,6 +173,7 @@ it("opens the tracked handbook sources without local study or report artifacts",
         const { checkSite } = await import("../../engine/src/compiler/check.js");
         const report = checkSite(docs.root, { only: ["render"] });
         expect(report.diagnostics.filter((item) => item.severity === "error")).toEqual([]);
+        expect(fs.existsSync(join(docs.root, "README.md"))).toBe(true);
         expect(fs.existsSync(join(docs.root, "dooc-docs/contents/md/install.md"))).toBe(true);
         expect(fs.existsSync(join(docs.root, "dooc-docs/contents/html/theme-variants.html"))).toBe(
             false,

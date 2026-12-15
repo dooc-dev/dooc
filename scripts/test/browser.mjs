@@ -227,7 +227,6 @@ for (const mode of ["editor", "reader"])
         const article = page.locator(primaryArticle);
         const sections = [
             "README.md",
-            "Getting Started",
             "Concept",
             "Usage",
             "Specification",
@@ -468,6 +467,62 @@ browserTest(
     },
 );
 
+browserTest(
+    "Switching to English refreshes open controls without changing document text or filters",
+    async (page) => {
+        const project = join(root, "ui-language");
+        mkdirSync(project);
+        writeFileSync(
+            join(project, "dooc.yaml"),
+            "system: {default_lang: eng}\ndocument:\n  title: Example\n  url: home.md\n  children:\n    - document: {title: Next, url: next.md}\n",
+        );
+        const text = "\u65e5\u672c\u8a9e";
+        writeFileSync(join(project, "home.md"), `# ${text}\n\n\`\`\`js\nconst n = 1;\n\`\`\`\n`);
+        writeFileSync(join(project, "next.md"), "Next page.\n");
+        const url = await start("editor", "node", project);
+        await open(page, url);
+        const language = (code) => page.locator("#ui-language").selectOption(code, { force: true });
+        const trigger = page.locator(".codeblk [data-resource-expand]").first();
+        await trigger.click();
+        const zoom = page.locator(".code-zoom [data-zoom=in]");
+        await zoom.click();
+        assert.equal(await page.locator("html").getAttribute("lang"), "ja");
+        await language("eng");
+        assert.equal(await zoom.getAttribute("title"), "Zoom in");
+        assert.equal(await trigger.getAttribute("aria-label"), "Close");
+        await trigger.click();
+        assert.equal(await trigger.getAttribute("title"), "Expand code block");
+        assert.equal(
+            await page.locator("[data-nav-root-toggle]").getAttribute("title"),
+            "Collapse",
+        );
+        assert.equal(await page.locator(".code-file-button").getAttribute("title"), "Create file");
+        assert.equal(
+            await page.locator(".llm-messages").getAttribute("aria-label"),
+            "Conversation",
+        );
+        assert.ok((await page.locator("#cm .cm-content").innerText()).includes(text));
+
+        await language("zho");
+        await page.goto(new URL("/_format", url).href);
+        const display = page.locator("[data-format-display]");
+        await display.waitFor();
+        assert.equal(await page.locator("html").getAttribute("lang"), "zh");
+        await page.locator("[data-subformat-filters]").click();
+        await page.locator("[data-filter-add]").click();
+        const filter = page.locator("[data-filter-value]");
+        await filter.fill("home.md");
+        await language("eng");
+        assert.equal(await filter.inputValue(), "home.md");
+        assert.equal(await display.getAttribute("title"), "Display");
+        assert.equal(await page.locator(".format-view-switch").getAttribute("aria-label"), "View");
+        await page.reload();
+        await display.waitFor();
+        assert.equal(await page.locator("html").getAttribute("lang"), "en");
+    },
+    { locale: "ja-JP" },
+);
+
 browserTest("Editor keeps MCP in place on reload", async (page) => {
     await open(page, urls.editor);
     const mcp = page.locator("#sidebar-display #continuous-reading + #open-mcp");
@@ -498,23 +553,23 @@ browserTest("Editor keeps MCP in place on reload", async (page) => {
 });
 
 for (const product of ["editor", "reader"])
-    for (const theme of ["light", "dark"])
-        browserTest(`Progressive viewer startup (${product}, ${theme})`, async (page) => {
-            const project = join(root, `startup-${product}-${theme}`);
+    for (const choice of ["light", "dark", "dark-only"])
+        browserTest(`Progressive viewer startup (${product}, ${choice})`, async (page) => {
+            const project = join(root, `startup-${product}-${choice}`);
             mkdirSync(project);
             writeFileSync(
                 join(project, "dooc.yaml"),
-                "document:\n  title: Guide\n  url: home.md\n  children:\n    - document: { title: Other, url: other.md }\n",
+                (choice === "dark-only" ? "system:\n  themes: [dark]\n" : "") +
+                    "document:\n  title: Guide\n  url: home.md\n  icon: site.svg\n  children:\n    - document: { title: Other, url: other.md, icon: other.svg }\n",
             );
-            writeFileSync(join(project, "home.md"), "# Home\n\nHome body.\n");
+            for (const name of ["site", "other"])
+                writeFileSync(
+                    join(project, `${name}.svg`),
+                    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>',
+                );
+            writeFileSync(join(project, "home.md"), "# Guide\n\nHome body.\n\n![Map](site.svg)\n");
             writeFileSync(join(project, "other.md"), "# Other\n\nOther body.\n");
-            await testViewerStartup(
-                page,
-                await start(product, "node", project),
-                product,
-                theme,
-                theme === "light",
-            );
+            await testViewerStartup(page, await start(product, "node", project), product, choice);
         });
 
 browserTest(

@@ -8,6 +8,7 @@ import {
     compileDraft,
     createCompiler,
     type DocSource,
+    type DocumentDraft,
     type DraftContext,
 } from "../../engine/src/compiler/compile.js";
 import { figureName, loadFigures } from "../../engine/src/compiler/figures.js";
@@ -167,7 +168,7 @@ import { type WorkspaceSource, workspaceLabel } from "../../engine/src/core/work
 import type * as Tools from "../../server/src/editor-tools.js";
 import type * as GitDiff from "../../server/src/git-diff.js";
 import type { SiteLanguages } from "../../server/src/languages.js";
-import { clientPath } from "../../workspace/src/client-path.js";
+import { clientPath, isToolPath } from "../../workspace/src/client-path.js";
 import { codeFileResponse } from "../../workspace/src/code-file.js";
 import { workspaceFetch } from "../../workspace/src/connection.js";
 import { readDownloadFile } from "../../workspace/src/resource-download.js";
@@ -238,7 +239,13 @@ import { mountCollapsedSidebarNavigation } from "./sidebar-navigation.js";
 import { mountSidebarTooltips } from "./sidebar-tooltips.js";
 import { mountTables } from "./table-ui.js";
 import { mountTerms } from "./terms-ui.js";
-import { DARK_C, initializeThemes, LIGHT_C, mountThemePickers } from "./theme-picker.js";
+import {
+    DARK_C,
+    INITIAL_THEME_CSS,
+    initializeThemes,
+    LIGHT_C,
+    mountThemePickers,
+} from "./theme-picker.js";
 import { mountToc } from "./toc-ui.js";
 import { mountVideos } from "./video-ui.js";
 import { readWithVisibleRetry } from "./visible-read.js";
@@ -512,10 +519,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
         referencedFiles: source.referencedFiles,
     });
 
-    // Recompile source files on every request. The compiler's cache
-    // skips re-parsing files unchanged on disk, so it stays cheap even when called on every keystroke
-    // (POST /api/render). Replaced in startServer once docs.config.mjs (language adapters)
-    // has been loaded.
+    // Reuse parsed sources per language. A page preview resolves only the active draft.
     let siteLanguages = DEFAULT_SITE_LANGUAGES;
     const liveCompiler = (previews?: PreviewSettings, locale?: string) =>
         createCompiler(root, { previews, locale, inlineFigureLimit: INLINE_FIGURE_LIMIT });
@@ -637,7 +641,11 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             ]),
         );
     };
-    const loadSite = (locale?: string, route?: string, mode: ServeMode = "preview"): Site =>
+    const loadSite = (
+        locale?: string,
+        page?: string | { id: string } | DocumentDraft,
+        mode: ServeMode = "preview",
+    ): Site =>
         withIgnoredFilesCache(() => {
             const previews = applicationPreviews;
             const manifest = readManifest(root);
@@ -649,11 +657,12 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                 localeCompilers.set(locale, selected);
             }
             const nodes = flattenTree(manifest.tree);
-            const currentId = resolveDocPath(nodes, route ?? "/");
+            const currentId =
+                typeof page === "object" ? page.id : resolveDocPath(nodes, page ?? "/");
             const current = nodes.find((node) => node.id === currentId);
             const documentIds =
-                route !== undefined &&
-                !route.startsWith("/_") &&
+                page !== undefined &&
+                !(typeof page === "string" && page.startsWith("/_")) &&
                 !current?.subformat &&
                 !current?.library &&
                 !current?.format
@@ -664,7 +673,10 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                 if (editor) documentIds.add(editor.id);
             }
             const site = siteFrom(
-                selected.compile(documentIds),
+                selected.compile(
+                    documentIds,
+                    typeof page === "object" && "raw" in page ? page : undefined,
+                ),
                 siteLanguages.languages,
                 siteLanguages,
             );
@@ -735,21 +747,23 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             return loaded;
         });
 
-    const loadNavigation = (locale: string, currentId: string | null): NavigationSite =>
+    const loadNavigation = (
+        locale: string,
+        currentId: string | null,
+        manifest = readManifest(root),
+        outline = false,
+    ): NavigationSite =>
         withIgnoredFilesCache(() => {
-            const manifest = readManifest(root);
             const title = manifest.titles?.[locale] ?? manifest.title;
             const nodes = flattenTree(manifest.tree);
-            const { icons } = loadIcons(
-                root,
-                new Set(nodes.map(({ id }) => id)),
-                manifest.icon,
-                manifest.files,
-            );
+            const icons = outline
+                ? undefined
+                : loadIcons(root, new Set(nodes.map(({ id }) => id)), manifest.icon, manifest.files)
+                      .icons;
             const entries: NavigationEntry[] = nodes.map((node) => {
                 const format = manifest.subformats?.find(({ ext }) => ext === node.subformat);
                 let iconSvg: string | undefined;
-                if (format) {
+                if (format && !outline) {
                     try {
                         iconSvg = subformatIconSvg(root, format);
                     } catch {}
@@ -774,7 +788,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                                   ).replace(/\.md$/i, "")
                                 : ((node.root ? title : node.name) ?? "Contents")),
                     },
-                    icon: icons.get(node.id),
+                    icon: icons?.get(node.id),
                     subformat: format ? { ...format, fields: [], records: [], iconSvg } : undefined,
                 };
             });
@@ -790,6 +804,14 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                     frontmatter: { title: title ?? "Contents" },
                 });
             }
+            const site = {
+                entries,
+                title,
+                contentLanguage: locale,
+                themes: manifest.themes,
+                accentColor: manifest.accentColor,
+            };
+            if (outline) return site;
             const current = entries.find(({ id }) => id === currentId);
             if (current) {
                 const source = contentLanguageCode(manifest.defaultLang ?? DEFAULT_LANG);
@@ -815,14 +837,10 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                 siteIcons = siteIconAssets(root, manifest);
             } catch {}
             return {
-                entries,
-                title,
+                ...site,
                 ...siteIcons,
                 subformats: manifest.subformats,
                 uploadDirectory: manifest.files?.uploadDirectory,
-                contentLanguage: locale,
-                themes: manifest.themes,
-                accentColor: manifest.accentColor,
                 workspace: workspaceSource ?? readWorkspaceSource(root),
             };
         });
@@ -928,11 +946,16 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             ? ` style="--project-accent:${escapeHtml(site.accentColor)}"`
             : "";
         const lang = escapeHtml(language);
+        const beforePaint = [
+            !content || content.includes("data-doc-figure-frame=") ? mountFigureFrames : undefined,
+            !content || content.includes("data-theme-variants") ? mountThemeVariants : undefined,
+        ]
+            .filter((mount) => mount !== undefined)
+            .map((mount) => `(${mount.toString()})(document);`)
+            .join("\n");
         const mounts = [
             !content || content.includes("data-resource-expand") ? mountResourceExpand : undefined,
             !content || content.includes("data-resource-open-tab") ? mountResourceTabs : undefined,
-            !content || content.includes("data-doc-figure-frame=") ? mountFigureFrames : undefined,
-            !content || content.includes("data-theme-variants") ? mountThemeVariants : undefined,
         ]
             .filter((mount) => mount !== undefined)
             .map((mount) => `(${mount.toString()})(document);`)
@@ -942,6 +965,8 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                 ? `${mounts}\n${linkGraphScript()}`
                 : mounts;
         return `<!doctype html><html lang="${lang}" data-theme="${theme}"${accent}><head><meta charset="utf-8">${offlinePolicy()}<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title>
+<style data-initial-theme>${INITIAL_THEME_CSS}</style>
+${beforePaint ? `<script>var __name = (f) => f; ${inlineScript(beforePaint)}</script>` : ""}
 <style id="reader-style">${fontStyle === undefined ? "" : fontStyle + CSS}</style>
 <style>.codeblk :is(.codecopy, .codefold), .figpop, .dictpop, .dict-toolbar, .data-table-resize, .subformat-embed-toolbar { display: none; }
 @media print { main:not(.editor-workspace) { height: auto; overflow: visible; padding-bottom: 0; } }</style>
@@ -1195,38 +1220,18 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             ? gitBaseBody(root, entry.sourceFile ?? CONTENT_PREFIX + entry.file)
             : null;
 
-    const renderDraft = (
-        site: Site,
-        file: string,
-        raw: string,
-        textfiles?: ReadonlyMap<string, string>,
-    ): {
-        gitBase: string | null;
-        frontmatter: Frontmatter | undefined;
-        html: string;
-        errors: string[];
-        toc: TocEntry[];
-        blockLines: number[];
-        filePreviews: FilePreviewResults;
-        issues: PageIssue[];
-        previews?: PreviewSettings;
-        sourceFile?: string;
-        origin?: string;
-    } => {
-        const entry = draftEntry(site, file, raw, textfiles);
-        return {
-            gitBase: entryGitBase(entry, site),
-            frontmatter: entry.frontmatter,
-            sourceFile: entry.sourceFile,
-            origin: entry.origin,
-            html: renderEntry(site, entry, ""),
-            errors: [...site.errors, ...entry.errors],
-            toc: entry.toc,
-            blockLines: entry.blockLines,
-            ...editorChecks(entry, site),
-            previews: site.previews,
-        };
-    };
+    const renderDraft = (site: Site, entry: Entry) => ({
+        gitBase: entryGitBase(entry, site),
+        frontmatter: entry.frontmatter,
+        sourceFile: entry.sourceFile,
+        origin: entry.origin,
+        html: renderEntry(site, entry, ""),
+        errors: [...site.errors, ...entry.errors],
+        toc: entry.toc,
+        blockLines: entry.blockLines,
+        ...editorChecks(entry, site),
+        previews: site.previews,
+    });
 
     // Render result cache — opening the same doc repeatedly (page GET / nav switch) doesn't re-render.
     // The compiler's cache returns the same blocks reference while disk is unchanged, so check that,
@@ -1369,21 +1374,10 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
         sourceFile?: string;
         origin?: string;
     } => {
-        const entry = draftEntry(site, file, raw);
-        return {
-            gitBase: entryGitBase(entry, site),
-            sourceFile: entry.sourceFile,
-            origin: entry.origin,
-            raw,
-            frontmatter: entry.frontmatter,
-            body: entry.body,
-            html: renderEntry(site, entry, ""),
-            errors: [...site.errors, ...entry.errors],
-            toc: entry.toc,
-            blockLines: entry.blockLines,
-            ...editorChecks(entry, site),
-            previews: site.previews,
-        };
+        const entry =
+            site.entries.find((item) => item.file === file && item.raw === raw) ??
+            draftEntry(site, file, raw);
+        return { ...renderDraft(site, entry), raw, body: entry.body };
     };
 
     /** Response for `GET /api/doc?file=<id>.md` (status + body). mode === "edit" only. */
@@ -1977,7 +1971,7 @@ main:has(> .page-actions:not(:empty)):not(:has(> .subformat-page [data-subformat
 /* Empty pages reserve a visible card while their text is loading. */
 .reading-placeholder, main[aria-busy="true"]:not(:has(> :not(.page-actions, noscript)))::after,
 body[data-client-loading] main #client-loading:not(:has(~ #client-start:not([hidden])))::after,
-body[data-empty-editor] main[aria-busy="true"] .preview-content:empty::after {
+body[data-empty-editor] main[aria-busy="true"] .preview-content:not(:has(.reading-layout))::after {
   content: ""; display: block; box-sizing: border-box; max-width: 860px; height: clamp(90px, 16vh, 144px);
   margin: 0 auto; border: 1px solid var(--doc-border); border-radius: 8px; color: var(--doc-border-2);
   --reading-card-lines: linear-gradient(currentColor 0 0) 20px 28% / 35% 8px no-repeat,
@@ -1987,33 +1981,37 @@ body[data-empty-editor] main[aria-busy="true"] .preview-content:empty::after {
 }
 .reading-section:not([aria-busy="true"]) > .reading-placeholder { display: none; }
 .reading-layout .reading-placeholder { margin-block: 14px; height: clamp(96px, calc(var(--reading-rows, 12) * 1lh), 52vh); content-visibility: auto; }
-.reading-layout h1 { border-left: 3px solid var(--doc-accent); padding-left: 12px; margin: 40px 0 12px; }
-.reading-layout > :is(h1,h2,h3,h4,h5,h6):first-child { margin-top: 0; }
+.reading-layout h1, #client-preview > h1 { border-left: 3px solid var(--doc-accent); padding-left: 12px; margin: 40px 0 12px; }
+.reading-layout > :is(h1,h2,h3,h4,h5,h6):first-child, #client-preview > h1:first-child { margin-top: 0; }
 .reading-layout li > p:only-child { margin: 0; }
 .reading-placeholder, .figure-placeholder, .fig:has(> iframe[data-doc-figure-frame]:not([data-theme-ready])) { overflow: hidden; position: relative; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  :root { --reading-wave-band: linear-gradient(225deg, transparent 35%, rgb(255 255 255 / .12) 43%, rgb(255 255 255 / var(--reading-glint, .58)) 50%, rgb(255 255 255 / .12) 57%, transparent 65%); }
+  /* Each double-size layer moves by one card diagonal, exactly one gradient period. */
+  :root {
+    --reading-wave-edge: light-dark(rgb(255 255 255 / .06), rgb(255 255 255 / .018));
+    --reading-wave-band: repeating-linear-gradient(225deg, transparent 0% 14%, var(--reading-wave-edge) 20%,
+      light-dark(rgb(255 255 255 / .28), rgb(255 255 255 / .075)) 25%, var(--reading-wave-edge) 30%, transparent 36% 50%);
+  }
   .reading-section[aria-busy="true"][data-reading-visible] .reading-placeholder::after, .figure-placeholder[aria-busy="true"]::after,
   html[data-theme] .fig:has(> iframe[data-doc-figure-frame]:not([data-theme-ready]))::after,
   [data-mermaid="rendering"]:not(:has(svg))::after {
-    content: ""; pointer-events: none; position: absolute; inset: -36% -22%;
+    content: ""; pointer-events: none; position: absolute; inset: -50%;
     background: var(--reading-wave-band);
-    animation: reading-wave 1.65s ease-in-out infinite;
+    animation: reading-wave 1.65s linear infinite;
   }
   main[aria-busy="true"]:not(:has(> :not(.page-actions, noscript)))::after,
   body[data-client-loading] main #client-loading:not(:has(~ #client-start:not([hidden])))::after,
-  body[data-empty-editor] main[aria-busy="true"] .preview-content:empty::after {
-    background: var(--reading-wave-band) 0% 100% / 240% 240% no-repeat, var(--reading-card-lines);
-    animation: reading-shell-wave 1.65s ease-in-out infinite;
+  body[data-empty-editor] main[aria-busy="true"] .preview-content:not(:has(.reading-layout))::after {
+    background: var(--reading-wave-band) 0% 100% / 200% 200% no-repeat, var(--reading-card-lines);
+    animation: reading-shell-wave 1.65s linear infinite;
   }
   @keyframes reading-shell-wave {
     to { background-position: 100% 0%, 20px 28%, 20px 52%, 20px 70%; }
   }
-  [data-theme="dark"] { --reading-glint: .20; }
   [data-mermaid="rendering"] { position: relative; overflow: hidden; }
   @keyframes reading-wave {
-    from { transform: translate(76%, -48%); }
-    to { transform: translate(-76%, 48%); }
+    from { transform: translate(25%, -25%); }
+    to { transform: translate(-25%, 25%); }
   }
 }
 .reading-page-title { margin: 0 0 12px; color: var(--doc-fg); font: 600 18px/1.35 var(--reader-font, system-ui, sans-serif); }
@@ -2038,6 +2036,8 @@ body[data-client-loading] .pbtn { visibility: hidden; }
 body[data-client-loading].edit #sidebar-display .pbtn { visibility: visible; }
 body[data-empty-editor] .pbtn:disabled { opacity: .45; cursor: default; }
 #client-loading { color: var(--c-fg-muted); font: 13px/1.5 var(--font-sans); }
+main #client-loading { max-width: 860px; margin: 0 auto; }
+#client-preview { padding-block: 0; font-family: var(--reader-font, system-ui, sans-serif); }
 #client-start { max-width: 600px; margin: 24px auto; }
 #client-start[hidden] { display: none; }
 #client-start button { font: inherit; padding: 8px 12px; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-bg1); color: var(--c-fg); cursor: pointer; }
@@ -2175,7 +2175,11 @@ pre code.code-foldable { display: block; padding-left: 18px; }
 .fig { margin: 10px 0; }
 /* Only direct svg / img children (= figures) follow the width; icon svgs inside html fragments
    are left alone */
-.fig > svg, .fig > img, .fig > video { max-width: 100%; height: auto; display: block; }
+.fig > svg, .fig > img, .fig > video, dooc-viewer-image > img { max-width: 100%; height: auto; display: block; }
+/* Match the text column before and after loading, including a viewer remounted after a file change.
+   SVG frames and placeholders carry an inline natural width for use in other views. */
+article:not(.res-page) :is(.fig, dooc-viewer-image):not(.format-collection *, .resource-modal *, .figpop *)
+  > :is(img, [data-doc-figure-frame="svg"], [data-figure-size="svg"], [data-figure-size="image"]) { width: 100% !important; }
 ${LINK_GRAPH_CSS}
 .video-player { container-type: inline-size; width: 100%; min-width: 0; color: var(--doc-fg-2); }
 .video-player > video { display: block; width: 100%; height: auto; border-radius: 8px; background: #000; }
@@ -2211,7 +2215,7 @@ ${LINK_GRAPH_CSS}
 .figure-placeholder { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 120px; padding: 20px; border: 1px solid var(--doc-border); background: var(--doc-bg-2); color: var(--doc-fg-2); overflow-wrap: anywhere; }
 .figure-placeholder[data-figure-size] { max-width: 100%; min-height: 0; overflow: hidden; padding: 0; border: 0; box-shadow: inset 0 0 0 1px var(--doc-border); flex-wrap: nowrap; justify-content: center; }
 .figure-placeholder[data-figure-size] > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.figure-placeholder[data-figure-size] > [role="status"]:empty { display: none; }
+.figure-placeholder > [role="status"]:empty { display: none; }
 /* Code and file blocks share a border label; clicking it collapses the content. */
 ${OPENAPI_CSS}
 ${READER_CODE_FRAME_CSS}
@@ -3682,7 +3686,7 @@ body.edit .nav-row { cursor: grab; }
             display +
             (published
                 ? ""
-                : '<div id="document-versions" aria-busy="true"><div class="subformat-control"><span class="subformat-control-label" data-i18n="version">version</span><div class="language-select version-select"><input class="language-select-input" readonly aria-disabled="true" aria-label="version" placeholder="Loading…" tabindex="-1"></div></div></div>') +
+                : '<div id="document-versions" aria-busy="true"><div class="subformat-control"><span class="subformat-control-label" data-i18n="version">version</span><div class="language-select version-select"><input class="language-select-input" readonly aria-disabled="true" aria-label="version" tabindex="-1"></div></div></div>') +
             (mode === "edit"
                 ? `<template data-page-libraries>${escapeHtml(JSON.stringify([...REFERENCE_LIBRARIES].filter((view) => !site.entries.some((entry) => entry.library === view))))}</template><template data-page-subformats>${escapeHtml(JSON.stringify((site.subformats ?? []).map((format) => ({ ext: format.ext, added: site.entries.some((entry) => entry.subformat?.ext === format.ext) }))))}</template>${managerTemplates(site)}${navFilesHtml(site, currentRes)}`
                 : "");
@@ -4441,14 +4445,21 @@ ${fontCss(Boolean(opts.publish))}${CSS}${mode === "edit" ? EDIT_CSS : ""}`;
             : opts.publish
               ? script(opts.publish.graphJs)
               : `<script>(${loadPreviewScript.toString()})("/assets/graph.js", "svg[data-sg-layout], [data-mermaid]", "module");</script>`;
+        const resource =
+            mode === "edit" && opts.client === "loading"
+                ? `(${isToolPath.toString()})(location.pathname)`
+                : String(mode === "edit" && opts.currentRes !== undefined);
+        const initialTheme = `var __name = (f) => f;
+${selectionSearch ? "if (!document.documentElement.dataset.theme) " : ""}(${initializeThemes.toString()})(${JSON.stringify(site.themes)}, ${resource});`;
         const frame = `<!doctype html><html lang="en"${site.accentColor ? ` style="--project-accent:${escapeHtml(site.accentColor)}"` : ""}><head><meta charset="utf-8">
 ${opts.publish ? `<meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off">${opts.publish.network ? "" : offlinePolicy(Boolean(output))}` : ""}
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>${inlineScript(initialTheme)}</script>
+<style data-initial-theme>${INITIAL_THEME_CSS}</style>
 <title>${escapeHtml(pageTitle(mode, opts.title, site))}</title>
 ${favicons}
-${script(`var __name = (f) => f;
-${selectionSearch ? "if (!document.documentElement.dataset.theme) " : ""}(${initializeThemes.toString()})(${JSON.stringify(site.themes)});
-(${mountFigureFrames.toString()})(document);`)}
+${script(`(${mountFigureFrames.toString()})(document);
+(${mountThemeVariants.toString()})(document);`)}
 ${stylesheet}</head>
 <body${opts.webMcp ? " data-web-mcp" : ""}${opts.client === "loading" ? " data-client-loading" : emptyEditor ? " data-empty-editor" : ""}${!opts.publish && mode === "preview" ? " data-viewer-read-only" : ""}${opts.publish ? "" : ` data-viewer-scope="${viewerProject}" data-viewer-records="${escapeHtml((site.subformats ?? []).map(({ ext }) => ext).join(","))}"`}${site.previews?.viewers === "minimum" ? " data-minimum" : ""}${mode === "edit" ? ` data-draft-project="${escapeHtml(root)}"` : ""} data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : mode === "edit" ? "/" : "")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><div id="sidebar-slot"><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}"${emptyEditor ? "" : ' href="/"'}${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" && !emptyEditor ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a>${rootEdit}<button class="nav-tree-toggle" type="button"${emptyEditor ? " disabled" : ""} data-nav-root-toggle aria-controls="nav-docs" aria-expanded="true" aria-label="Toggle ${siteTitle}">${DISCLOSURE_ICON}</button><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div>${editorButtons}<div id="nav-status" role="status" aria-live="polite"></div></div></nav></div>${languageMenu}${readingLayoutMenu}${main}${opts.aside ?? ""}
 `;
@@ -4489,7 +4500,6 @@ ${sidebarScripts}
 (${mountLinkPreviews.toString()})(${workspaceFetch.toString()}, ${!opts.publish || !!opts.publish.network}, ${JSON.stringify(SCROLLBAR_CSS)});
 (${mountDocumentLinks.toString()})(${showDialog.toString()}, ${!opts.publish || !!opts.publish.network}${opts.publish ? "" : `, ${workspaceFetch.toString()}`});
 ${themePickers}
-(${mountThemeVariants.toString()})(document);
 ${site.download === "block" ? `(${inlineScript(mountDownloadBlock.toString())})();` : ""}
 (${mountResourceExpand.toString()})();
 (${mountResourceTabs.toString()})(document${site.download === "block" ? `, ${mountDownloadBlock.toString()}` : ""});
@@ -4598,6 +4608,7 @@ void (${mountFontPickers.toString()})(${createFontSettings.toString()}, projectF
   }, true);
   applyOpen();
   window.__docsNavRestore = applyOpen;
+  document.addEventListener("docs:ui-language", () => focusPage(nav));
   // The focused path depends on the preferred width, never the animated rail width.
   const slot = document.getElementById("sidebar-slot");
   let width = slot.style.getPropertyValue("--sidebar-width");
@@ -5622,18 +5633,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
         if (typeof path !== "string" || !path.startsWith("/")) {
             return { status: 400, body: { error: "route must be /<docId>" } };
         }
-        if (
-            path === "/_manifest" ||
-            path === "/_extensions" ||
-            path === "/_llm" ||
-            path === "/_subformats" ||
-            /^\/_format(?:[/?]|$)/.test(path) ||
-            path === "/_git" ||
-            path === "/_library" ||
-            path.startsWith("/_library/") ||
-            path === "/_files" ||
-            path.startsWith("/_files/")
-        ) {
+        if (isToolPath(path)) {
             try {
                 const resource = resourcesMain(
                     site,
@@ -5824,29 +5824,25 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             sendJson(res, 404, { error: `${target.name} not found (use + in the nav to create)` });
             return;
         }
-        // So that autosave never silently overwrites external changes (direct edits / git pull etc.),
-        // compare the current disk content with the base (the raw the client last read) right before
-        // saving. If they differ, skip the write and return the disk content for the client to load
-        // into the editor (= the md file wins).
-        const site = loadSite(locale);
-        const current = site.entries.find((entry) => entry.id === target.id);
-        const currentTitle = current?.frontmatter?.title ?? "";
-        const fm = sanitizeFrontmatter(frontmatter);
-        const rename = baseTitle !== undefined && fm.title && fm.title !== currentTitle;
-        const currentRaw = save ? (current?.raw ?? readFileSync(target.abs, "utf8")) : undefined;
-        if (
-            save &&
-            currentRaw !== undefined &&
-            (isExternallyModified(baseRaw, currentRaw) || (rename && baseTitle !== currentTitle))
-        ) {
-            const { raw: _raw, ...doc } = renderDocFile(site, target.name, currentRaw);
-            sendJson(res, 200, { ...doc, saved: false, conflict: true, raw: currentRaw });
-            return;
-        }
         const text = typeof body === "string" ? body : "";
         const raw = assembleDoc(text);
         let savedFile = target.file;
         if (save) {
+            // Check the current language and title against disk before applying the draft.
+            const disk = loadSite(locale, { id: target.id });
+            const current = disk.entries.find((entry) => entry.id === target.id);
+            const currentRaw = current?.raw ?? readFileSync(target.abs, "utf8");
+            const currentTitle = current?.frontmatter?.title ?? "";
+            const fm = sanitizeFrontmatter(frontmatter);
+            const rename = baseTitle !== undefined && fm.title && fm.title !== currentTitle;
+            if (
+                isExternallyModified(baseRaw, currentRaw) ||
+                (rename && baseTitle !== currentTitle)
+            ) {
+                const doc = renderDocFile(disk, target.name, currentRaw);
+                sendJson(res, 200, { ...doc, saved: false, conflict: true });
+                return;
+            }
             // Only an explicit rename may update the manifest, even before HMR arrives.
             if (rename) {
                 const result = ops.setTitle(target.id, fm.title);
@@ -5855,24 +5851,23 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                     return;
                 }
             }
-            if (locale === contentLanguageCode(site.defaultLang)) writeFileSync(target.abs, raw);
+            if (locale === contentLanguageCode(disk.defaultLang)) writeFileSync(target.abs, raw);
             else {
-                const file = translationFile(
-                    sourceDocFile(target.id, readManifest(root).files),
-                    locale,
-                    site.entries.find((entry) => entry.id === target.id)?.origin,
-                );
+                const file = translationFile(target.file, locale, current?.origin);
                 savedFile = file;
-                const base = existsSync(textfilePath(root, file)) ? (currentRaw ?? null) : null;
+                const base = existsSync(textfilePath(root, file)) ? currentRaw : null;
                 if (!writeTextfile(root, file, raw, base)) {
                     sendJson(res, 409, { error: "Translation changed. Reload before saving." });
                     return;
                 }
             }
         }
-        const draft = renderDraft(save ? loadSite(locale) : site, target.name, raw, fileDrafts);
+        const site = loadSite(locale, { id: target.id, raw, textfiles: fileDrafts });
+        const entry =
+            site.entries.find((item) => item.id === target.id) ??
+            draftEntry(site, target.name, raw, fileDrafts);
         sendJson(res, 200, {
-            ...draft,
+            ...renderDraft(site, entry),
             saved: save,
             savedFile: save ? savedFile : undefined,
             conflict: false,
@@ -6179,11 +6174,17 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
         res: ServerResponse,
     ): Promise<void> => {
         const requestUrl = new URL(req.url ?? "/", "http://localhost");
-        if (requestUrl.pathname !== "/api/nav") await host.prepareSources?.(root);
+        const startup = requestUrl.searchParams.get("startup");
+        const layout = requestUrl.pathname === "/api/reading-layout";
+        const navigation = requestUrl.pathname === "/api/nav";
+        if (!navigation && !(layout && startup === "layout")) await host.prepareSources?.(root);
+        const previewManifest = navigation || layout ? readManifest(root) : undefined;
         const requestedLanguage =
             req.headers["x-docs-language"] ??
             requestUrl.searchParams.get("lang") ??
-            contentLanguageCode(readManifest(root).defaultLang ?? DEFAULT_LANG);
+            contentLanguageCode(
+                (previewManifest ?? readManifest(root)).defaultLang ?? DEFAULT_LANG,
+            );
         if (typeof requestedLanguage !== "string" || !isContentLanguage(requestedLanguage)) {
             sendJson(res, 400, { error: "Expected an ISO 639-3 language code" });
             return;
@@ -6609,7 +6610,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
         }
 
         if (req.method === "GET" && path === "/api/reading-layout") {
-            const manifest = readManifest(root);
+            const manifest = previewManifest ?? readManifest(root);
             const nodes = flattenTree(manifest.tree);
             const id = resolveDocPath(nodes, requestUrl.searchParams.get("route") ?? "/");
             const entry = nodes.find((node) => node.id === id);
@@ -6664,20 +6665,48 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             return;
         }
         if (req.method === "GET" && path === "/api/nav") {
-            const site = loadNavigation(locale, requestUrl.searchParams.get("current"));
-            const params = new URL(req.url ?? "/", "http://localhost").searchParams;
+            const params = requestUrl.searchParams;
+            const site = loadNavigation(
+                locale,
+                params.get("current"),
+                previewManifest,
+                startup === "outline",
+            );
+            if (startup === "icons") {
+                sendJson(res, 200, {
+                    iconImages: siteIconImages(site),
+                    icons: Object.fromEntries(
+                        site.entries
+                            .filter(
+                                (entry) => !entry.root && (entry.icon || entry.subformat?.iconSvg),
+                            )
+                            .map((entry) => [entry.id, entryIcon(entry, "doc-icon")]),
+                    ),
+                });
+                return;
+            }
             const currentId =
                 params.get("current") || resolveDocPath(site.entries, params.get("route") ?? "/");
+            const current = site.entries.find((entry) => entry.id === currentId);
             sendJson(res, 200, {
                 siteTitle: site.title,
                 accentColor: site.accentColor,
-                iconImages: siteIconImages(site),
-                siteIcon: site.icon ? svgDataUri(site.icon) : undefined,
+                ...(startup === "outline"
+                    ? {
+                          pageTitle: current && docDisplayName(current.frontmatter, current.id),
+                          markdown: !!current && isContentPage(current),
+                          resource:
+                              mode === "edit" &&
+                              (isToolPath(params.get("route") ?? "") ||
+                                  (!!current && !isContentPage(current))),
+                      }
+                    : {
+                          iconImages: siteIconImages(site),
+                          siteIcon: site.icon ? svgDataUri(site.icon) : undefined,
+                      }),
                 themes: site.themes,
                 rootJump: docHref(site.entries, site.entries.find((entry) => entry.root)?.id ?? ""),
-                translatedLanguages: site.entries.find(
-                    (entry) => entry.id === requestUrl.searchParams.get("current"),
-                )?.translatedLanguages,
+                translatedLanguages: current?.translatedLanguages,
                 html: navGroupsHtml(
                     params.has("route") ? "preview" : mode,
                     site,
@@ -6705,6 +6734,13 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                         requestUrl.searchParams.get("all") === "true" || !existing.has(format),
                 ),
             );
+            return;
+        }
+        if (mode === "edit" && req.method === "GET" && path === "/api/doc") {
+            const file = requestUrl.searchParams.get("file");
+            const site = loadSite(locale, { id: docIdOfFile(file ?? "") ?? "" });
+            const { status, body } = docQueryResponse(site, file);
+            sendJson(res, status, body);
             return;
         }
         const route =
@@ -6781,12 +6817,6 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             sendJson(res, status, body);
             return;
         }
-        if (mode === "edit" && req.method === "GET" && path === "/api/doc") {
-            const params = new URL(req.url ?? "/", "http://localhost").searchParams;
-            const { status, body } = docQueryResponse(site, params.get("file"));
-            sendJson(res, status, body);
-            return;
-        }
         const linkedFile =
             mode === "preview" && path.startsWith("/_files/file/")
                 ? linkedFilePage(site, path.slice("/_files/file/".length))
@@ -6796,17 +6826,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             return;
         }
         if (
-            (mode === "edit" &&
-                (path === "/_manifest" ||
-                    path === "/_extensions" ||
-                    path === "/_llm" ||
-                    path === "/_subformats" ||
-                    /^\/_format(?:[/?]|$)/.test(path) ||
-                    path === "/_git" ||
-                    path === "/_library" ||
-                    path.startsWith("/_library/") ||
-                    path === "/_files" ||
-                    path.startsWith("/_files/"))) ||
+            (mode === "edit" && isToolPath(path)) ||
             path === "/_extensions" ||
             path === "/_files/terms" ||
             path.startsWith("/_files/schema/")
@@ -6918,9 +6938,16 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
         sendPage(res, mode, site, opts);
     };
     return {
-        clientShell(readOnly = false, server?: string, webMcp = false): string {
+        clientShell(
+            readOnly = false,
+            server?: string,
+            webMcp = false,
+            appearance?: Pick<Site, "themes" | "accentColor">,
+        ): string {
             const site: Site = {
                 title: "dooc",
+                themes: appearance?.themes,
+                accentColor: appearance?.accentColor,
                 entries: [],
                 ctx: { figures: new Map(), terms: [] },
                 errors: [],
@@ -6939,7 +6966,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                 title: "dooc",
                 client: "loading",
                 webMcp: !readOnly && webMcp,
-                main: '<div id="client-loading" role="status" aria-live="polite">Loading…</div><div id="client-start" hidden><h1>dooc</h1><p>Choose a project from a local folder or browser storage.</p><button id="retry-document" type="button" hidden>Retry</button> <button id="open-workspace" type="button">Open project</button></div>',
+                main: '<div id="client-loading" role="status" aria-live="polite"></div><div id="client-start" hidden><h1>dooc</h1><p>Choose a project from a local folder or browser storage.</p><button id="retry-document" type="button" hidden>Retry</button> <button id="open-workspace" type="button">Open project</button></div>',
                 aside: readOnly ? "" : '<aside id="panel" aria-busy="true"></aside>',
             });
         },

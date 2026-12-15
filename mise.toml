@@ -5,7 +5,7 @@ bun = "1.4.4"
 
 [tasks.docs]
 quiet = true
-description = "Edit the root handbook in place and preview it in the reader with hot reload"
+description = "Edit the root handbook without TypeScript hot reload in the editor and preview saves in the reader"
 dir = "{{config_root}}"
 usage = '''
 flag "--editor-port <port>" default="2000" help="Editor port (also --port)" {

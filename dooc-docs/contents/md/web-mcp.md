@@ -109,6 +109,22 @@ An open tab is not an always-running server. Browser suspension, tab discard, cl
 
 ## Project skills
 
+The [dooc handbook](README.md#run-skills) publishes `sync`, `d2c`, and `c2d` at `https://mcp.dooc.dev`. Your coding agent reads the instructions from the server and applies them in your local project. To check the connection, ask the agent to call the dooc `skills` tool with `{"action":"list"}`.
+
+| Skill | When to use it |
+| --- | --- |
+| `sync` | Align the docs, `dooc.yaml`, and code. If needed, set up dooc with the project's existing tools first. |
+| `d2c` | **Docs to code.** Change the implementation and tests to match the documented behavior. |
+| `c2d` | **Code to docs.** Update the docs and `dooc.yaml` to explain the verified behavior to readers. |
+
+Slash commands vary by client. With [MCP skills enabled in Claude Code](https://code.claude.com/docs/en/mcp#find-and-call-mcp-skills-by-name), the [Add MCP command](README.md#add-mcp) registers the server as `dooc`, so you can run `/dooc:sync`. Type `/` to see the available commands.
+
+If the agent cannot find the skill, give it this prompt.
+
+> Use the dooc MCP `skills` tool to read `skill://sync/SKILL.md` and follow it in this repository.
+
+### Publish your own skills
+
 `system.skills` publishes Agent Skills authored and stored by the user for the selected dooc project. The selected `dooc.yaml` or `<name>.dooc.yaml` owns the list. Paths are relative to that manifest's folder. An omitted or empty list publishes no skills. There is no implicit discovery of user-home skills, installed dooc skills, or skills declared by included manifests.
 
 ```yaml
@@ -148,6 +164,8 @@ Manifest edits retain the configured paths. Automatic file restructuring preserv
 ## References
 
 - [Claude Code remote MCP and bearer authentication](https://code.claude.com/docs/en/mcp)
+- [Codex MCP setup](https://developers.openai.com/codex/mcp/)
+- [OpenCode MCP setup](https://opencode.ai/docs/mcp-servers/)
 - [MCP Streamable HTTP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 - [Browser fetch requests](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch)
 - [Browser page lifecycle](https://developer.chrome.com/docs/web-platform/page-lifecycle-api)

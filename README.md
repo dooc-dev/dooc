@@ -1,36 +1,24 @@
-# dooc
+# Orchestrate any file for any intelligence
 
-Use `dooc.yaml` to organize text, diagrams, data, and code into one document.
-
-![dooc.yaml links files from any editor so people, AI, and systems can use them in a browser or on a server.](dooc-docs/contents/svg/concept.drawio.svg)
-
-## Install
+## Add MCP
 
 ```sh
-npm install -g @dooc-dev/dooc
+# Claude Code
+claude mcp add --transport http dooc https://mcp.dooc.dev
+
+# Codex
+codex mcp add dooc --url https://mcp.dooc.dev
+
+# OpenCode
+opencode mcp add dooc --url https://mcp.dooc.dev
 ```
 
-npm requires Node.js 22 or later. [Install with curl, mise, or Homebrew](dooc-docs/contents/md/install.md#install)
+## Run Skills:
 
-## Start a project
+> /sync 
 
-```sh
-mkdir my-docs && cd my-docs
-dooc init
-dooc editor run .
-```
+## Editor
 
-Open the URL printed in the terminal.
+> Start dooc
 
-![The dooc editor in dark mode showing the document tree, the Getting Started guide, and its Markdown source](dooc-docs/contents/png/editor.png)
-
-## Hosting
-
-| App | Run from the project folder | Build for static hosting |
-| --- | --- | --- |
-| Editor | `dooc editor run .` | `dooc editor build --split --out ./build` |
-| Read-only reader | `dooc reader run .` | `dooc reader build --split --out ./build` |
-
-Serve the contents of `build/` from your web server. [Hosting and reverse proxy setup](dooc-docs/contents/md/runtimes.md)
-
-[Documentation](https://docs.dooc.dev) · [Handbook source](dooc-docs/contents/md/index.md) · [MIT license](LICENSE)
+![The dooc editor with the document tree on the left, a live architecture diagram in the center, and its Markdown source on the right](dooc-docs/contents/png/editor.png)

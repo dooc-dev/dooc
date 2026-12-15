@@ -8,7 +8,7 @@ Select **Open in new tab** next to **Expand** to view an image, HTML figure, vid
 
 ## Images
 
-When the editor or reader can determine an image's dimensions, it reserves space at the correct aspect ratio before the preview loads. This keeps the text below the image in place as you scroll.
+Images and SVG figures in document text scale to the width of the text column, even when the original is smaller. When the editor or reader can determine an image's dimensions, it reserves space at the correct aspect ratio before the preview loads. This keeps the text below the image in place as you scroll.
 
 | Format | Embed                                                            |
 | ------ | ---------------------------------------------------------------- |

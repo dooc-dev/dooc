@@ -12,8 +12,8 @@ const BASE_STYLE =
     "body>svg{display:block;width:100%;height:100%}</style>";
 // The auto-sized root includes body margins. Body scroll height also covers overflowing content.
 const FRAME_SCRIPT =
-    '<script>(()=>{const s=()=>parent.postMessage({docFigureHeight:Math.ceil(Math.max(document.body.scrollHeight,document.documentElement.getBoundingClientRect().height))},"*");' +
-    'addEventListener("message",e=>{const t=e.data?.docFigureTheme;if(e.source===parent&&(t==="light"||t==="dark"))document.documentElement.dataset.docTheme=t});' +
+    '<script>(()=>{const root=document.documentElement;const s=()=>parent.postMessage({docFigureThemeApplied:root.dataset.docTheme,docFigureHeight:Math.ceil(Math.max(document.body.scrollHeight,root.getBoundingClientRect().height))},"*");' +
+    'addEventListener("message",e=>{const t=e.data?.docFigureTheme;if(e.source===parent&&(t==="light"||t==="dark")){root.dataset.docTheme=t;s()}});' +
     'addEventListener("keydown",e=>{if(e.key==="Escape"&&!e.defaultPrevented&&!e.isComposing)parent.postMessage("dooc:close-figure","*")});' +
     'document.documentElement.style.height="auto";document.body.style.height="auto";' +
     "const observer=new ResizeObserver(s);observer.observe(document.body);observer.observe(document.documentElement);s();})()</script>";
@@ -111,7 +111,6 @@ export function mountFigureFrames(doc: Document): void {
         if (!loaded.has(f)) return;
         if (f.dataset.docFigureFrame === "html") {
             f.contentWindow?.postMessage({ docFigureTheme: theme(f) }, "*");
-            f.setAttribute("data-theme-ready", "true");
             return;
         }
         const src = f.getAttribute("srcdoc") ?? "";
@@ -148,13 +147,16 @@ export function mountFigureFrames(doc: Document): void {
     });
     media.addEventListener("change", all);
     window.addEventListener("message", (ev: MessageEvent) => {
-        const h = (ev.data as { docFigureHeight?: unknown } | null)?.docFigureHeight;
-        // A frame can report zero before layout; keep its initial viewport until measured.
-        if (typeof h !== "number" || !Number.isFinite(h) || h <= 0) return;
+        const { docFigureHeight: h, docFigureThemeApplied: applied } = ev.data ?? {};
+        if (typeof h !== "number" && !applied) return;
         for (const f of doc.querySelectorAll<HTMLIFrameElement>(
             `${SEL}[data-doc-figure-frame="html"]`,
         )) {
-            if (f.contentWindow === ev.source) f.style.height = `${h}px`;
+            if (!ev.source || f.contentWindow !== ev.source) continue;
+            // The first load can still have the system palette until the frame handles our message.
+            if (applied === theme(f)) f.setAttribute("data-theme-ready", "true");
+            if (typeof h === "number" && Number.isFinite(h) && h > 0) f.style.height = `${h}px`;
+            return;
         }
     });
     all();

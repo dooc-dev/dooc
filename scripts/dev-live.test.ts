@@ -80,6 +80,22 @@ it.each([
     vi.spyOn(process, "on").mockReturnValue(process);
     await import("./dev-live.js");
     expect(vi.mocked(spawn).mock.calls.map(([, args]) => args?.at(-1))).toEqual(expected);
+    for (const [, args, options] of vi.mocked(spawn).mock.calls) {
+        if (expected.length === 2 && args?.includes("editor")) {
+            expect(args).toEqual([
+                "--import",
+                "tsx",
+                "scripts/dev-server.ts",
+                "editor",
+                docs,
+                expected[0],
+            ]);
+            expect(options?.env?.DOOC_WATCH_SOURCE).toBe("0");
+        } else {
+            expect(args).toContain("watch");
+            expect(options?.env?.DOOC_WATCH_SOURCE).toBe(process.env.DOOC_WATCH_SOURCE);
+        }
+    }
     if (expected.length === 2) {
         expect(vi.mocked(spawn).mock.calls.map(([, args]) => args?.slice(-3, -1))).toEqual([
             ["editor", docs],
@@ -107,6 +123,7 @@ it("starts all components for both products on one temporary copy and removes it
             ["editor", temporary, "4900", "--only", "web-mcp,mcp"],
             ["reader", temporary, "5000", "--only", "web-mcp,mcp"],
         ]);
+        for (const [, args] of vi.mocked(spawn).mock.calls) expect(args).toContain("watch");
         expect(createDevWorkspace).not.toHaveBeenCalled();
     } finally {
         once.mock.calls.find(([event]) => event === "exit")?.[1]();

@@ -26,6 +26,7 @@ it.each([
         getElementById: () => null,
         body: { dataset: {} },
         addEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
         open,
         write,
         close: vi.fn(),
@@ -62,7 +63,7 @@ it.each([
     await vi.waitFor(() => expect(connection.fetch).toHaveBeenCalled());
     expect(open).not.toHaveBeenCalled();
     expect(connection.fetch).toHaveBeenCalledTimes(1);
-    expect(connection.fetch).toHaveBeenCalledWith("/api/nav?route=%2F", {
+    expect(connection.fetch).toHaveBeenCalledWith("/api/nav?route=%2F&startup=outline", {
         signal: expect.any(AbortSignal),
     });
     readyNav(Response.json({ siteTitle: "Guide", html: "" }));

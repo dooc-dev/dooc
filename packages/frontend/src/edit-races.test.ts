@@ -754,9 +754,13 @@ it.each([
         expect(replaceState).toHaveBeenCalledWith(null, "", "/_subformats?lang=eng&editor=a");
 });
 
-it("retains earlier changed files when a newer notification overtakes an update", async () => {
+it.each([
+    false,
+    true,
+])("retains earlier changed files when a newer notification overtakes an update (text draft: %s)", async (draft) => {
     const older = deferred<unknown>();
     const reflected = vi.fn();
+    const render = vi.fn();
     const fetch = vi
         .fn()
         .mockReturnValueOnce(older.promise)
@@ -772,14 +776,17 @@ it("retains earlier changed files when a newer notification overtakes an update"
                 body: { classList: { contains: () => false } },
             },
             boot: { file: "home.md" },
-            textfiles: { reloadChanged: async () => {} },
+            textfiles: {
+                reloadChanged: async () => {},
+                previewFiles: () => (draft ? { "note.txt": "Draft" } : {}),
+            },
             saveTask: undefined,
             dirty: false,
             baseRaw: "Original body",
             localeFetch: fetch,
             isManifestFile: (file: string) => file === "dooc.yaml",
             reflectExternal: reflected,
-            render: async () => {},
+            render,
             refreshNav: async () => {},
             resourceView: undefined,
             debounce: (_ms: number, callback: () => void) => callback,
@@ -795,4 +802,5 @@ it("retains earlier changed files when a newer notification overtakes an update"
     older.resolve({ ok: true, json: async () => ({ raw: "Older body" }) });
     await vi.waitFor(() => expect(context.pendingFiles()).toHaveLength(0));
     expect(reflected).toHaveBeenCalledOnce();
+    expect(render).toHaveBeenCalledTimes(draft ? 1 : 0);
 });

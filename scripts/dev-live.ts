@@ -68,17 +68,21 @@ const env = {
     ...(task === "tmp" ? isolatedGitEnv() : process.env),
     DOOC_USER_DIR: join(root, ".dooc/user"),
 };
-const servers = applications.map(({ product, port }) =>
-    spawn(
+const watchArgs = [
+    createRequire(import.meta.url).resolve("tsx/cli"),
+    "watch",
+    "--clear-screen=false",
+    "--include",
+    "./packages/frontend/src/**",
+    "--include",
+    "./packages/workspace/src/**",
+];
+const servers = applications.map(({ product, port }) => {
+    const watchSource = task !== "docs" || product !== "editor";
+    return spawn(
         process.execPath,
         [
-            createRequire(import.meta.url).resolve("tsx/cli"),
-            "watch",
-            "--clear-screen=false",
-            "--include",
-            "./packages/frontend/src/**",
-            "--include",
-            "./packages/workspace/src/**",
+            ...(watchSource ? watchArgs : ["--import", "tsx"]),
             "scripts/dev-server.ts",
             product,
             root,
@@ -88,10 +92,10 @@ const servers = applications.map(({ product, port }) =>
         {
             cwd: repository,
             stdio: "inherit",
-            env,
+            env: watchSource ? env : { ...env, DOOC_WATCH_SOURCE: "0" },
         },
-    ),
-);
+    );
+});
 let stopping = false;
 const stop = (signal: NodeJS.Signals = "SIGTERM") => {
     if (stopping) return;

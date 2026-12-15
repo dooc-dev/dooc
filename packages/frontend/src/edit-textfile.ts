@@ -376,7 +376,6 @@ export const createTextfileEditors = (
                         : [],
                     EditorState.lineSeparator.of(content?.includes("\r\n") ? "\r\n" : "\n"),
                     EditorView.contentAttributes.of({
-                        "aria-label": `${t(isRemoteTextfile(file) ? "View remote text file" : "Edit text file")}: ${file}`,
                         spellcheck: "false",
                     }),
                     EditorView.updateListener.of((update) => {
@@ -479,6 +478,7 @@ export const createTextfileEditors = (
                     reload.type = "button";
                     reload.className = "pbtn";
                     reload.title = reload.ariaLabel = t("Reload file");
+                    reload.dataset.i18nTitle = reload.dataset.i18nAriaLabel = "Reload file";
                     reload.innerHTML =
                         '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 8a6 6 0 1 0 0 4M16 3v5h-5"/></svg>';
                     reload.onclick = () => void load(this.file, current);
@@ -547,6 +547,7 @@ export const createTextfileEditors = (
                     if (current.open && current.state) {
                         if (!inner) inner = new EditorView({ state: current.state, parent: host });
                         else if (inner.state !== current.state) inner.setState(current.state);
+                        inner.contentDOM.ariaLabel = `${t(remote ? "View remote text file" : "Edit text file")}: ${this.file}`;
                         if (reveal !== undefined) {
                             const line = Math.max(1, Math.min(inner.state.doc.lines, reveal));
                             reveal = undefined;

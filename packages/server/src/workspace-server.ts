@@ -506,8 +506,14 @@ export const nodeWorkspaceOperations = async (
                         signal,
                     );
                 };
+                // A working copy's version list scans committed history. Let it finish in
+                // the background after earlier writes without blocking edits to live files.
+                if (!published && name === "versions" && input.action === "list")
+                    return Promise.resolve(queues.get(id)).then(run);
                 const reading =
-                    (name === "http" && input.method === "GET") ||
+                    (name === "http" &&
+                        (input.method === "GET" ||
+                            (input.method === "POST" && input.url === "/api/render"))) ||
                     (name === "files" &&
                         ["read", "complete", "hashes", "icon-preview"].includes(
                             String(input.action),

@@ -108,15 +108,23 @@ export const parseManifestText = (
     return manifest;
 };
 
-// Ignore checks run before includes are resolved. Only consult the selected source here.
-export const configuredGitignore = (root: string): string | undefined => {
+/** Read root settings for startup and ignore checks without resolving the document tree. */
+export const manifestSettings = (
+    root: string,
+): Pick<ParsedManifest, "gitignore" | "themes" | "accentColor" | "version"> | undefined => {
     const file = manifestFile(root);
-    return withinRead(`gitignore\0${resolve(root, file)}`, () => {
+    return withinRead(`settings\0${resolve(root, file)}`, () => {
         if (!existsSync(join(root, file))) return;
-        return parsed.get(textfilePath(root, file), (raw) => parseManifestText(raw, file, false))
-            .gitignore;
+        const { gitignore, themes, accentColor, version } = parsed.get(
+            textfilePath(root, file),
+            (raw) => parseManifestText(raw, file, false),
+        );
+        return { gitignore, themes, accentColor, version };
     });
 };
+
+export const configuredGitignore = (root: string): string | undefined =>
+    manifestSettings(root)?.gitignore;
 
 /** Empty tree if missing (a new docs root with zero docs). */
 export const readManifest = (root: string, file = manifestFile(root)): ParsedManifest => {

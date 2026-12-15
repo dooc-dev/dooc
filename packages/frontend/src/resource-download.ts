@@ -309,6 +309,10 @@ export const mountResourceExpand = (): void => {
     const translate = (key: string): string =>
         (window as Window & { __docsTranslate?: (key: string) => string }).__docsTranslate?.(key) ??
         key;
+    const labelControl = (control: HTMLElement, key: string) => {
+        control.dataset.i18nTitle = control.dataset.i18nAriaLabel = key;
+        control.title = control.ariaLabel = translate(key);
+    };
     let active:
         | { preview: HTMLElement; trigger: HTMLElement; close: (focus?: boolean) => void }
         | undefined;
@@ -330,7 +334,7 @@ export const mountResourceExpand = (): void => {
         const grip = document.createElement("button");
         grip.type = "button";
         grip.className = "resource-preview-resize";
-        grip.title = grip.ariaLabel = translate("Resize preview");
+        labelControl(grip, "Resize preview");
         grip.innerHTML =
             '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 13 10-10m-5 10 5-5"/></svg>';
         preview.append(grip);
@@ -482,8 +486,7 @@ export const mountResourceExpand = (): void => {
             controls.innerHTML = zoomButtons;
             let zoom = 1;
             for (const button of controls.querySelectorAll("button")) {
-                button.title = translate(button.getAttribute("aria-label") ?? "");
-                button.setAttribute("aria-label", button.title);
+                labelControl(button, button.ariaLabel ?? "");
                 button.onclick = () => {
                     zoom = zoomStep(zoom, button.dataset.zoom);
                     block.style.setProperty("--code-zoom", String(zoom));
@@ -495,17 +498,16 @@ export const mountResourceExpand = (): void => {
                 };
             }
             block.append(controls);
-            const original = trigger.getAttribute("aria-label") ?? "Expand";
-            const close = translate("Close");
-            trigger.title = close;
-            trigger.setAttribute("aria-label", close);
-            openPreview(block, trigger, original, () => {
+            const original = trigger.dataset.i18nAriaLabel ?? "Expand code block";
+            block.dataset.i18nAriaLabel = original;
+            labelControl(trigger, "Close");
+            openPreview(block, trigger, translate(original), () => {
+                delete block.dataset.i18nAriaLabel;
                 block.style.removeProperty("--code-zoom");
                 controls.remove();
                 pre?.scrollTo(...sourcePosition);
                 api?.postMessage("dooc:restore-scroll", "*");
-                trigger.title = original;
-                trigger.setAttribute("aria-label", original);
+                labelControl(trigger, original);
             });
             trigger.focus({ preventScroll: true });
             return;
@@ -517,21 +519,21 @@ export const mountResourceExpand = (): void => {
         const image = source.querySelector<HTMLImageElement | HTMLIFrameElement>(
             'img, iframe[data-doc-figure-frame="svg"]',
         );
-        const label =
+        const caption =
             (image instanceof HTMLImageElement && image.alt) ||
             source.querySelector("iframe")?.title ||
             source.querySelector<HTMLElement>("dooc-file-view[data-file]")?.dataset.file ||
-            source.querySelector<HTMLElement>("[data-resource-open-tab]")?.dataset
-                .resourceOpenTab ||
-            translate(image ? "Image preview" : "Preview");
+            source.querySelector<HTMLElement>("[data-resource-open-tab]")?.dataset.resourceOpenTab;
+        const fallback = image ? "Image preview" : "Preview";
+        const label = caption || translate(fallback);
         const bar = document.createElement("div");
         bar.className = "resource-modal-bar";
         bar.innerHTML = `<div class="resource-preview-header"><button type="button" class="resource-preview-move" aria-label="Move preview"></button><button data-close type="button" class="resource-download resource-expand" aria-label="Close"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div><div class="resource-zoom-controls">${zoomButtons}</div>`;
-        bar.querySelector(".resource-preview-move")?.append(label);
-        for (const control of bar.querySelectorAll<HTMLElement>("[aria-label]")) {
-            control.title = translate(control.getAttribute("aria-label") ?? "");
-            control.setAttribute("aria-label", control.title);
-        }
+        const move = bar.querySelector<HTMLElement>(".resource-preview-move") as HTMLElement;
+        move.textContent = label;
+        if (!caption) move.dataset.i18n = fallback;
+        for (const control of bar.querySelectorAll<HTMLElement>("[aria-label]"))
+            labelControl(control, control.ariaLabel ?? "");
         let zoom = 1;
         const percent = bar.querySelector("output") as HTMLOutputElement;
         const showZoom = () => {
@@ -549,6 +551,7 @@ export const mountResourceExpand = (): void => {
             if (thumbnail) thumbnail.inert = false;
             source.classList.add("resource-modal");
             source.prepend(bar);
+            if (!caption) source.dataset.i18nAriaLabel = fallback;
             bar.onclick = (click) => {
                 const button = (click.target as Element).closest<HTMLButtonElement>("button");
                 if (!button) return;
@@ -559,6 +562,7 @@ export const mountResourceExpand = (): void => {
                 showZoom();
             };
             openPreview(source, trigger, label, () => {
+                if (!caption) delete source.dataset.i18nAriaLabel;
                 source.classList.remove("resource-modal");
                 source.style.removeProperty("--resource-zoom");
                 bar.remove();
@@ -569,12 +573,12 @@ export const mountResourceExpand = (): void => {
         }
         const dialog = document.createElement("div");
         dialog.className = "resource-modal";
+        if (!caption) dialog.dataset.i18nAriaLabel = fallback;
         dialog.innerHTML =
             '<div class="resource-viewport"><div class="resource-stage"></div><div class="resource-surface" tabindex="0" role="region"></div></div>';
         const viewport = dialog.firstElementChild as HTMLElement;
         const [stage, surface] = viewport.children as unknown as [HTMLElement, HTMLElement];
-        surface.title = translate("Image preview");
-        surface.setAttribute("aria-label", surface.title);
+        labelControl(surface, "Image preview");
         dialog.append(bar);
         surface.hidden = !!source.querySelector("video, audio");
         if (image) {

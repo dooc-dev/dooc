@@ -1,4 +1,4 @@
-Create a page, embed a file, and share the result. To open a new workspace in the editor, follow [Getting Started](dooc-docs/contents/md/index.md#getting-started).
+Create a page, embed a file, and share the result. To open a new workspace in the editor, follow [Start a project](dooc-docs/contents/md/install.md#start-a-project).
 
 ## Add your first page
 

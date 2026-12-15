@@ -20,6 +20,7 @@ export const codeFileButtons = (documentId: () => string, workspace = workspaceI
             const button = document.createElement("button");
             button.type = "button";
             button.className = "code-file-button";
+            button.dataset.i18nTitle = button.dataset.i18nAriaLabel = "Create file";
             button.title = t("Create file");
             button.setAttribute("aria-label", button.title);
             button.innerHTML =

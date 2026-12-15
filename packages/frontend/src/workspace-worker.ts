@@ -464,6 +464,23 @@ const server = createWorkspaceServer(
                             app = previousApp;
                         }
                     };
+                    // Startup previews share the snapshot just opened by initialize.
+                    if (
+                        name === "http" &&
+                        input.method === "GET" &&
+                        typeof input.url === "string"
+                    ) {
+                        const url = new URL(input.url, "http://workspace");
+                        if (
+                            url.searchParams.has("startup") &&
+                            (url.pathname === "/api/nav" || url.pathname === "/api/reading-layout")
+                        ) {
+                            // Published versions may depend on included remote manifests.
+                            if (readOnly || input.revision !== undefined)
+                                await prepareBrowserSources(root, options.corsProxy);
+                            return execute();
+                        }
+                    }
                     // Draft previews use the current snapshot; saves and navigation resync storage.
                     if (
                         name === "http" &&

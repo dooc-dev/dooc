@@ -124,18 +124,18 @@ export const clientContentType = (file: string): string =>
     contentTypes[extname(file)] ?? "text/plain";
 
 export const staticClientHandler =
-    (files: Map<string, Buffer>): RequestListener =>
+    (files: Map<string, Buffer>, localShell?: () => string | undefined): RequestListener =>
     (req, res) => {
         if (req.method !== "GET" && req.method !== "HEAD") {
             res.writeHead(405, { Allow: "GET, HEAD" });
             res.end();
             return;
         }
+        let url: URL;
         let path: string;
         try {
-            path = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname).slice(
-                1,
-            );
+            url = new URL(req.url ?? "/", "http://localhost");
+            path = decodeURIComponent(url.pathname).slice(1);
         } catch {
             res.writeHead(400);
             res.end();
@@ -148,7 +148,9 @@ export const staticClientHandler =
                 /^_(?:docs|files)\//.test(path) ||
                 req.headers.accept?.includes("text/html"));
         const file = files.has(path) ? path : fallback ? "index.html" : "";
-        const data = files.get(file);
+        const shell =
+            file === "index.html" && !url.searchParams.has("version") ? localShell?.() : undefined;
+        const data = shell ?? files.get(file);
         if (!data) {
             res.writeHead(404);
             res.end("Not found");

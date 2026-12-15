@@ -175,7 +175,10 @@ export const watchProject = (
         }
     };
     let ignorePath = readIgnorePath();
+    const watchSource = process.env.DOOC_WATCH_SOURCE !== "0";
     const stopWatchingContent = watchContent(docsRoot, (path) => {
+        // The handbook shares its workspace root with the application source.
+        if (!watchSource && /^(packages|plugins|scripts)\/.+\.[cm]?tsx?$/.test(path)) return;
         if (path === manifestFile(docsRoot)) ignorePath = readIgnorePath();
         if (
             isManifestFile(path) ||

@@ -69,11 +69,11 @@ export const mountLlm = (toggle: HTMLInputElement, editor: LlmEditor): void => {
     panel.dataset.i18nAriaLabel = "LLM chat";
     panel.innerHTML = `
       <header class="llm-header"><div class="llm-grip" role="button" tabindex="-1" aria-disabled="true" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight" title="${h("Move conversation")}" aria-label="${h("Move conversation")}" data-i18n-title="Move conversation" data-i18n-aria-label="Move conversation"><span class="llm-scope" data-scope></span></div>${button("Move to sidebar", icon("M3 4h14v12H3ZM13 4v12M7 7l3 3-3 3"), "data-dock hidden")}${button("New chat", icon("M10 4v12M4 10h12"), "data-new")}${button("Close", CLOSE, "data-close")}</header>
-      <div class="llm-messages" role="log" aria-live="polite" aria-label="${h("Conversation")}"></div>
+      <div class="llm-messages" role="log" aria-live="polite" aria-label="${h("Conversation")}" data-i18n-aria-label="Conversation"></div>
       <form class="llm-compose">
-      <div class="llm-context" aria-label="${h("Selected context")}"></div>
+      <div class="llm-context" aria-label="${h("Selected context")}" data-i18n-aria-label="Selected context"></div>
       <div class="llm-input"><button type="button" data-compose-resize aria-label="${h("Resize message input")}" data-i18n-aria-label="Resize message input" title="${h("Resize message input")}" data-i18n-title="Resize message input" aria-controls="llm-message" aria-keyshortcuts="ArrowUp ArrowDown">${icon("M6 3l11 11M11 3l6 6M16 3l1 1")}</button><textarea id="llm-message" rows="3" required aria-label="${h("Message")}" data-i18n-aria-label="Message"></textarea>
-      <div class="llm-suggestions" aria-label="${h("References")}"></div>
+      <div class="llm-suggestions" aria-label="${h("References")}" data-i18n-aria-label="References"></div>
       <div class="llm-actions"><div class="llm-model"><select id="llm-model" data-model data-placeholder="" aria-label="${h("Model")}" data-i18n-aria-label="Model"></select>${button("API key missing", KEY_MISSING, 'data-llm-settings aria-haspopup="dialog" aria-expanded="false" aria-controls="llm-provider-overlay"')}</div>${button("Cancel", icon("M5 5h10v10H5Z"), "data-cancel hidden")}<button type="submit" class="pbtn" title="${h("Send")}" aria-label="${h("Send")}" data-i18n-title="Send" data-i18n-aria-label="Send">${SEND}</button></div></div>
       <p class="llm-status" data-status role="status"></p></form>`;
     document.body.append(panel);
@@ -343,13 +343,27 @@ export const mountLlm = (toggle: HTMLInputElement, editor: LlmEditor): void => {
                 details = document.createElement("details"),
                 summary = document.createElement("summary"),
                 code = document.createElement("pre");
-            summary.textContent = `${item.label} · ${item.content.length.toLocaleString()} ${t("characters")}`;
+            const unit = document.createElement("span");
+            unit.dataset.i18n = "characters";
+            unit.textContent = t("characters");
+            summary.append(`${item.label} · ${item.content.length.toLocaleString()} `, unit);
             code.textContent = item.content;
             details.append(summary, code);
             row.append(details);
             contextList.append(row);
         }
     };
+    document.addEventListener("docs:ui-language", () => {
+        for (const card of document.querySelectorAll<HTMLElement>("[data-llm-provider]")) {
+            const input = card.querySelector("input");
+            if (input)
+                input.ariaLabel = `${card.querySelector("legend")?.textContent} ${t("API key")}`;
+        }
+        if (scope) get("[data-scope]").title = t(scope.write ? "Read and write" : "Read only");
+        if (!suggestions.childElementCount && suggestions.textContent)
+            suggestions.textContent = t("No matching files or skills.");
+        if (controller) status.textContent = t("Sending…");
+    });
     const reset = () => {
         controller?.abort();
         controller = undefined;
@@ -569,20 +583,22 @@ export const mountLlm = (toggle: HTMLInputElement, editor: LlmEditor): void => {
             )?.focus();
         }
     });
-    const appendMessage = (role: string, text: string, context: LlmContext[] = []) => {
+    const appendMessage = (role: "You" | "Agent", text: string, context: LlmContext[] = []) => {
         messages.querySelector(":scope > .llm-help")?.remove();
         const item = document.createElement("div"),
             heading = document.createElement("strong"),
             body = document.createElement("div");
         item.className = "llm-message";
-        item.dataset.role = role === t("You") ? "user" : "assistant";
-        heading.textContent = role;
+        item.dataset.role = role === "You" ? "user" : "assistant";
+        heading.dataset.i18n = role;
+        heading.textContent = t(role);
         body.textContent = text;
         item.append(heading, body);
         if (context.length) {
             const details = document.createElement("details"),
                 summary = document.createElement("summary"),
                 pre = document.createElement("pre");
+            summary.dataset.i18n = "Sent context";
             summary.textContent = t("Sent context");
             pre.textContent = context.map((c) => `${c.label}\n${c.content}`).join("\n\n");
             details.append(summary, pre);
@@ -643,7 +659,7 @@ export const mountLlm = (toggle: HTMLInputElement, editor: LlmEditor): void => {
             const content = llmPrompt(text, contexts);
             if (failedPrompt !== content) {
                 history.push({ role: "user", content });
-                appendMessage(t("You"), text, contexts);
+                appendMessage("You", text, contexts);
             }
             failedPrompt = content;
             const conversation = history;
@@ -658,16 +674,16 @@ export const mountLlm = (toggle: HTMLInputElement, editor: LlmEditor): void => {
                         const activity = document.createElement("div");
                         activity.className = "llm-activity";
                         activity.dataset.error = String(!!item.error);
-                        activity.textContent = item.error
-                            ? t(JSON.parse(item.content).error)
-                            : t(
-                                  item.action === "write_section"
-                                      ? "Section updated"
-                                      : "Section read",
-                              );
+                        const key = item.error
+                            ? JSON.parse(item.content).error
+                            : item.action === "write_section"
+                              ? "Section updated"
+                              : "Section read";
+                        activity.dataset.i18n = key;
+                        activity.textContent = t(key);
                         messages.append(activity);
                         messages.scrollTop = messages.scrollHeight;
-                    } else appendMessage(t("Agent"), item.content);
+                    } else appendMessage("Agent", item.content);
                 },
             );
             pending.signal.throwIfAborted();

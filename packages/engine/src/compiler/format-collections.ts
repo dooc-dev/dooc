@@ -31,8 +31,12 @@ export const readFormatCollection = (
 ): SubformatCollection => {
     validateSubformatOptions(options, FORMAT_META_FIELDS);
     const paths = projectFiles(root).map((file) => file.path);
-    const index = resourceIndex(root, paths);
     const alias = selector && fenceFormat(selector);
+    // Named collections already have their file list. Only "all" and ambiguous fence
+    // aliases need a complete workspace index to discover available formats and sources.
+    const inlineFolder =
+        selector && selector !== "all" && alias === selector ? (options.folder ?? ".") : undefined;
+    const index = resourceIndex(root, paths, [], inlineFolder);
     const match =
         alias !== selector &&
         !index.formats?.includes(selector) &&

@@ -1,6 +1,21 @@
-Work from a source checkout to change dooc itself. To install dooc and start the editor, follow [Getting Started](dooc-docs/contents/md/index.md#getting-started). Plugin authors can start with [Write a plugin](dooc-docs/contents/md/plugin-dev.md).
+This guide explains how to work on dooc from a source checkout. To run the editor without building it yourself, see [Install & update](dooc-docs/contents/md/install.md#install). To extend the editor, see [Write a plugin](dooc-docs/contents/md/plugin-dev.md).
 
 Feature records describe implemented work and open gaps. [Release](dooc-docs/contents/md/release.md) describes publication and distribution checks.
+
+## Changes in 0.0.41
+
+| Area | What to try |
+| --- | --- |
+| [Startup](dooc-docs/contents/md/ux-sidebar.md) | Open a large document and select a chapter while the first page loads. The sidebar and heading appear before the icons and full page. The version field stays blank until the version is known. |
+| [Editing](dooc-docs/contents/md/markdown.md) | Edit a page that embeds a text file. The preview includes your unsaved changes. Previewing and saving the current page skip collections on unrelated pages and can proceed while the working copy loads its version history. |
+| [Themes](dooc-docs/contents/md/variants.md) | Reload a document with a single theme. The preview follows the document theme and the source editor keeps its own setting. Embedded HTML figures apply the preview theme before they appear. |
+| [Images](dooc-docs/contents/md/media.md#images) | Resize the reading pane. Images and SVG figures in the text fill the column and keep their proportions. |
+| [Editor language](dooc-docs/contents/md/ux-header.md) | Switch back to English in **View settings** while a board, branch comparison or preview is open. The controls and their accessible names update in place. The document keeps its own language. |
+| [Handbook skills](dooc-docs/contents/md/web-mcp.md#project-skills) | Start from the [handbook home](README.md). Use `sync` to reconcile code and docs, `d2c` to implement documented behavior, or `c2d` to document verified behavior. |
+
+## Changes in 0.0.40
+
+Set [`system.gitignore`](dooc-docs/contents/md/manifest.md#ignore-file) to choose the ignore rules for a workspace. Automatic discovery skips nested `node_modules` and `__pycache__` directories in code projects.
 
 ## Changes in 0.0.39
 
@@ -18,7 +33,7 @@ Feature records describe implemented work and open gaps. [Release](dooc-docs/con
 
 The standalone `dooc-loading.svg` in the repository root includes a static reduced-motion state. The applications keep their own loading cards.
 
-### Feature board on 2026-12-13
+## Feature board on 2026-12-15
 
 The **Specification → Feature gaps** board lists 34 records. It marks 17 as shipped, 5 as planned and 12 as missing. The table lists all open records by area. Bold entries have high priority.
 
@@ -30,7 +45,7 @@ The **Specification → Feature gaps** board lists 34 records. It marks 17 as sh
 | Security | 0 | Additional authorization for child manifests, plugin isolation | **Security policy**, security model guide, code scanning, reader approval before running plugins |
 | Supply chain | 0 | — | **Dependency audits in CI**, automated dependency updates, license checks, GitHub Actions pinned to commits |
 
-The preview overflow report still needs a reproducible example. The image sizing change above addresses text shifting while images load.
+The preview overflow report still needs a reproducible example. Images with known dimensions already reserve space to keep the surrounding text in place.
 
 ## Set up and run
 
@@ -45,7 +60,7 @@ mise run docs
 | Task | Where edits go |
 | --- | --- |
 | `mise run docs` | Edits the handbook in the checkout using the root `dooc.yaml`. |
-| `mise run tmp` | Copies the root manifest, handbook contents, and themes, including uncommitted changes and new unignored files. Saves last for this run and the copy is deleted on exit. |
+| `mise run tmp` | Copies the root manifest, README, handbook contents, and themes, including uncommitted changes and new unignored files. Saves last for this run and the copy is deleted on exit. |
 
 Both tasks start an editor on port 2000 and a read-only reader on port 2001. The two processes share the selected document, so a save in the editor appears in the reader.
 
@@ -70,17 +85,17 @@ Each application serves its UI at `/` and connects to the working files through 
 
 The pnpm workspace and its `packages/*` and `plugins` packages remain the development and build structure.
 
-Opening either client URL connects to the selected workspace directly. Application source changes restart the server and reload the browser. Unsaved editor changes defer the browser reload until they are saved. A hot reload keeps the current temporary copy.
+Opening either client URL connects to the selected workspace directly. With `mise run docs`, the editor picks up handbook changes as you save them. Restart the task to apply TypeScript changes to the editor. The reader and the other development tasks still restart on application source changes and reload the browser. Unsaved editor changes defer the browser reload until they are saved. A hot reload keeps the current temporary copy.
 
 ## Sample playgrounds
 
 `mise run editor` generates its playground in `build/dev/editor/`. `mise run reader` uses `build/dev/reader/`. Each playground has its own Git repository with `main` and `example` branches. Restarting either task resets its playground.
 
-While the task runs, changes to `dooc.yaml`, `dooc-docs/contents/`, `themes/`, `sample/dooc-sample-project`, and `scripts/fixtures/dev-workspace` update their generated copies and trigger document hot reload. A file changed locally in the playground is kept; the terminal lists any conflicting source update. Git history, runtime settings and unrelated local files remain in place. Other sample workspaces, including the URL gallery, are opened by passing their folder to the CLI and watch their own files directly.
+While the task runs, changes to `dooc.yaml`, `README.md`, `dooc-docs/contents/`, `themes/`, `sample/dooc-sample-project`, and `scripts/fixtures/dev-workspace` update their generated copies and trigger document hot reload. The playground keeps local edits and lists conflicting source updates in the terminal. Git history, runtime settings and unrelated local files remain in place. Other sample workspaces, including the URL gallery, are opened by passing their folder to the CLI and watch their own files directly.
 
 The development task loads the local demo plugins into the generated workspace. It copies tracked and unignored new documentation and sample inputs into that playground; local reports, studies and build output stay outside it.
 
-The playground sidebar and home page list the handbook [README.md](dooc-docs/contents/md/README.md) first, followed by **Getting Started**, **Concept**, **Usage**, **Specification**, **UseCases**, and [AGENTS.md](dooc-docs/contents/md/AGENTS.md). The four sections that follow the documentation contain the examples. **Features** combines editing, form, history, and iframe demonstrations with the complete feature inventory. **Project delivery** contains the linked sample records. **Formats** exposes every semantic content group and working gallery examples. **Library** provides URL references, URL previews, a sample project skill, and local plugin demos. English, Japanese, and Chinese home pages share these entry points. LLM replies and external MCP clients require a connection chosen by the user.
+The playground sidebar and home page list the handbook [README.md](README.md) first, followed by **Concept**, **Usage**, **Specification**, **UseCases**, and [AGENTS.md](dooc-docs/contents/md/AGENTS.md). The four sections that follow the documentation contain the examples. **Features** combines editing, form, history, and iframe demonstrations with the complete feature inventory. **Project delivery** contains the linked sample records. **Formats** exposes every semantic content group and working gallery examples. **Library** provides URL references, URL previews, the handbook skills, a sample project skill, and local plugin demos. English, Japanese, and Chinese home pages share these entry points. LLM replies and external MCP clients require a connection chosen by the user.
 
 **Features → Iframe test page** opens a local page that permits embedding. The development task serves it on an available loopback port and stops it with the task. Use it to check that reader and editor retain the sidebar while displaying a website. **dooc.dev** remains available to check framing refusal.
 
@@ -99,7 +114,7 @@ mise run dooc reader embed dooc.yaml
 
 Run these commands from the repository root to open the handbook with local workspace services. Use `mise run dooc editor run team.dooc.yaml --port 4000` to change the manifest and port.
 
-`mise run dooc` forwards arguments unchanged and resolves project paths from the invocation directory. Regular editor and reader commands watch document changes and update the page automatically. `mise run docs` and `mise run tmp` also watch application source code. `mise run packed` takes the same CLI arguments, builds first, and runs only the npm package's published files through its `bin` entry.
+`mise run dooc` forwards arguments unchanged and resolves project paths from the invocation directory. Regular editor and reader commands watch document changes and update the page automatically. `mise run packed` takes the same CLI arguments, builds first, and runs only the npm package's published files through its `bin` entry.
 
 ## Build and verify
 
@@ -116,7 +131,7 @@ mise run binary
 
 Pushes, pull requests and release preparation run `pnpm run check:ci`. Its two Chromium scenarios open the packaged editor and reader from a standalone HTML file and from a nested static site. The release workflow also builds and tests native executables for Linux (glibc) and macOS on x64 and arm64. Use `mise run binary` to exercise the executable on your own machine.
 
-Production npm packages and standalone executables include runtime assets such as fonts, syntax grammars, and the Japanese proofreading dictionary. To read the handbook from a published installation, `dooc reader run --repo https://github.com/dooc-dev/dooc.git` clones the repository using system Git. `dooc self docs` downloads the root manifest, handbook contents, and themes from GitHub `main` into `<os.tmpdir()>/dooc-docs-<random>/`, without Git. Both readers remove their temporary workspace on exit and leave the invocation directory untouched. Edit pages in `dooc-docs/contents/` and register them in the root `dooc.yaml`.
+Production npm packages and standalone executables include runtime assets such as fonts, syntax grammars, and the Japanese proofreading dictionary. To read the handbook from a published installation, `dooc reader run --repo https://github.com/dooc-dev/dooc.git` clones the repository using system Git. `dooc self docs` downloads the root manifest, README, handbook contents, and themes from GitHub `main` into `<os.tmpdir()>/dooc-docs-<random>/`, without Git. Both readers remove their temporary workspace on exit and leave the invocation directory untouched. Edit pages in `dooc-docs/contents/` and register them in the root `dooc.yaml`.
 
 ## Release
 
@@ -137,7 +152,7 @@ Keep each sample self-contained: no links or schema references to sibling worksp
 
 ## Keep documentation organized
 
-The handbook home displays the repository README with links relative to the handbook workspace. Its first child is [Getting Started](dooc-docs/contents/md/index.md#getting-started), which covers installation through editor startup. Use **Concept** for the ideas behind dooc and **Usage** for authoring, editing, and publishing. Put exact syntax and behavior in **Specification**. Use **UseCases** to show how an existing workspace answers a concrete question. Keep fictional operational data in the standalone samples.
+The [handbook home](README.md) shows how to connect a coding agent, choose a dooc skill, and open the editor. The root manifest publishes the skills in `dooc-docs/contents/skills/` over MCP. Use **Concept** for the ideas behind dooc and **Usage** for authoring, editing, and publishing. Put exact syntax and behavior in **Specification**. Use **UseCases** to show how an existing workspace answers a concrete question. Keep fictional operational data in the standalone samples.
 
 Register new pages in the root `dooc.yaml`, update links when a section moves, and run the document export checks after changing embedded assets.
 

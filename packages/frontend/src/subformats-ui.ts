@@ -315,8 +315,11 @@ export const filterSubformats = (
         document.body.classList.contains("edit") &&
         !workspaceConnection(state.workspace)?.readOnly
     ) {
-        if (![...select.options].some((option) => option.value === "+"))
-            select.add(new Option(t("Add subformat…"), "+"));
+        if (![...select.options].some((option) => option.value === "+")) {
+            const add = new Option(t("Add subformat…"), "+");
+            add.dataset.i18n = "Add subformat…";
+            select.add(add);
+        }
         if (select.value === "+") {
             select.value = state.selected ?? state.collections[0]?.ext ?? "";
             addSubformat(root, state, select);
@@ -620,8 +623,9 @@ const addSubformat = (root: HTMLElement, state: State, select: HTMLSelectElement
     form.dataset.workspace = state.workspace;
     form.className = "subformat-create-form";
     form.dataset.subformatRegister = "";
+    form.dataset.i18nAriaLabel = "Add subformat";
     form.setAttribute("aria-label", t("Add subformat"));
-    form.innerHTML = `<fieldset class="subformat-register-fields"><input name="ext" required placeholder="ext." aria-label="${t("Extension")}" autocomplete="off" spellcheck="false"><label class="subformat-control"><span class="subformat-control-label">format</span><select id="subformat-format" name="format" data-placeholder="format" aria-label="${t("Storage format")}"><option value="json">json</option><option value="yaml">yaml</option><option value="toml">toml</option></select></label><input name="schema" placeholder="path" aria-label="${t("Schema file (optional)")}" autocomplete="off" spellcheck="false"></fieldset><fieldset><label class="subformat-register-icon">${t("SVG icon path (optional)")}<input name="icon" placeholder="icons/example.svg" autocomplete="off" spellcheck="false"></label><textarea name="content" hidden></textarea><div data-subformat-schema-editor></div><div class="subformat-create-actions"><button type="button" data-cancel>${t("Cancel")}</button><button type="submit">${t("Add subformat")}</button></div></fieldset>`;
+    form.innerHTML = `<fieldset class="subformat-register-fields"><input name="ext" required placeholder="ext." aria-label="${t("Extension")}" data-i18n-aria-label="Extension" autocomplete="off" spellcheck="false"><label class="subformat-control"><span class="subformat-control-label">format</span><select id="subformat-format" name="format" data-placeholder="format" aria-label="${t("Storage format")}" data-i18n-aria-label="Storage format"><option value="json">json</option><option value="yaml">yaml</option><option value="toml">toml</option></select></label><input name="schema" placeholder="path" aria-label="${t("Schema file (optional)")}" data-i18n-aria-label="Schema file (optional)" autocomplete="off" spellcheck="false"></fieldset><fieldset><label class="subformat-register-icon"><span data-i18n="SVG icon path (optional)">${t("SVG icon path (optional)")}</span><input name="icon" placeholder="icons/example.svg" autocomplete="off" spellcheck="false"></label><textarea name="content" hidden></textarea><div data-subformat-schema-editor></div><div class="subformat-create-actions"><button type="button" data-cancel data-i18n="Cancel">${t("Cancel")}</button><button type="submit" data-i18n="Add subformat">${t("Add subformat")}</button></div></fieldset>`;
     (form.elements.namedItem("content") as HTMLTextAreaElement).value = SUBFORMAT_SCHEMA_TEMPLATE;
     const extension = form.elements.namedItem("ext") as HTMLInputElement;
     const path = form.elements.namedItem("schema") as HTMLInputElement;
@@ -781,6 +785,14 @@ const openRecord = async (
         state.dialogOpen = false;
     }
 };
+
+const readFilterRows = (form: HTMLFormElement): SubformatFilter[] =>
+    [...form.querySelectorAll(".subformat-filter-row")].map((row) => [
+        (row.querySelector("[data-filter-field]") as HTMLSelectElement).value,
+        (row.querySelector("[data-filter-value]") as HTMLInputElement).value,
+        (row.querySelector("[data-filter-operator]") as HTMLSelectElement)
+            .value as SubformatFilterOperator,
+    ]);
 
 const render = (
     root: HTMLElement,
@@ -1392,9 +1404,11 @@ const render = (
             controls.querySelector<HTMLElement>("[data-format-display]") as HTMLElement,
             displayPopup,
         );
-    root.querySelector(":scope > .subformat-filters")?.remove();
+    const previousFilters = root.querySelector<HTMLFormElement>(":scope > .subformat-filters");
+    previousFilters?.remove();
     if (openSetting === "filters") {
         const form = document.createElement("form");
+        form.dataset.collection = collection.ext;
         form.id = `subformat-${state.id}-filters`;
         form.className = "subformat-filters";
         form.setAttribute("aria-label", t("Filters"));
@@ -1444,7 +1458,12 @@ const render = (
             });
             rows.append(row);
         };
-        for (const filter of filters) addRow(filter);
+        // Keep unapplied values when refreshing the controls in another language.
+        const draft =
+            previousFilters?.dataset.collection === collection.ext
+                ? readFilterRows(previousFilters)
+                : filters;
+        for (const filter of draft) addRow(filter);
         add.addEventListener("click", () => {
             const field = collection.fields[0];
             if (!field) return;
@@ -1453,12 +1472,7 @@ const render = (
         });
         form.addEventListener("submit", (event) => {
             event.preventDefault();
-            const next: SubformatFilter[] = [...rows.children].map((row) => [
-                (row.querySelector("[data-filter-field]") as HTMLSelectElement).value,
-                (row.querySelector("[data-filter-value]") as HTMLInputElement).value,
-                (row.querySelector("[data-filter-operator]") as HTMLSelectElement)
-                    .value as SubformatFilterOperator,
-            ]);
+            const next = readFilterRows(form);
             try {
                 validateSubformatOptions({ filters: next }, collection.fields);
                 state.filters.set(collection.ext, next);
@@ -1518,7 +1532,7 @@ const render = (
             state.iconForm = form;
             form.className = "subformat-icon-form";
             form.dataset.ext = collection.ext;
-            form.innerHTML = `<fieldset><label>${t("SVG icon path")}<input name="icon" placeholder="icons/${escapeHtml(collection.ext)}.svg" autocomplete="off" spellcheck="false"></label><p>${t("Leave empty to remove. New Pages entries copy this path; existing pages keep their own icon.")}</p><div class="subformat-create-actions"><button type="button" data-cancel>${t("Cancel")}</button><button type="submit">${t("Save")}</button></div></fieldset>`;
+            form.innerHTML = `<fieldset><label><span data-i18n="SVG icon path">${t("SVG icon path")}</span><input name="icon" placeholder="icons/${escapeHtml(collection.ext)}.svg" autocomplete="off" spellcheck="false"></label><p data-i18n="Leave empty to remove. New Pages entries copy this path; existing pages keep their own icon.">${t("Leave empty to remove. New Pages entries copy this path; existing pages keep their own icon.")}</p><div class="subformat-create-actions"><button type="button" data-cancel data-i18n="Cancel">${t("Cancel")}</button><button type="submit" data-i18n="Save">${t("Save")}</button></div></fieldset>`;
             const input = form.elements.namedItem("icon") as HTMLInputElement;
             input.value = collection.icon ?? "";
             const base = collection.icon ?? null;
@@ -1587,8 +1601,9 @@ const render = (
             form.className = "subformat-create-form";
             form.dataset.subformatRecord = collection.format;
             form.dataset.recordType = collection.ext;
+            form.dataset.i18nAriaLabel = "Create";
             form.setAttribute("aria-label", t("Create"));
-            form.innerHTML = `<fieldset class="subformat-register-fields"><input name="file" required aria-label="${t("File path")}" autocomplete="off" spellcheck="false"></fieldset><fieldset><textarea name="content" hidden></textarea><div data-subformat-schema-editor></div><div class="subformat-create-actions"><button type="button" data-cancel>${t("Cancel")}</button><button type="submit">${t("Create")}</button></div></fieldset>`;
+            form.innerHTML = `<fieldset class="subformat-register-fields"><input name="file" required aria-label="${t("File path")}" data-i18n-aria-label="File path" autocomplete="off" spellcheck="false"></fieldset><fieldset><textarea name="content" hidden></textarea><div data-subformat-schema-editor></div><div class="subformat-create-actions"><button type="button" data-cancel data-i18n="Cancel">${t("Cancel")}</button><button type="submit" data-i18n="Create">${t("Create")}</button></div></fieldset>`;
             const file = form.elements.namedItem("file") as HTMLInputElement;
             const content = form.elements.namedItem("content") as HTMLTextAreaElement;
             const folder =

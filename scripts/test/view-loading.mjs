@@ -142,10 +142,14 @@ window.testViewLoading = async () => {
             dimensions: { width: 1600, height: 880 },
         };
         document.querySelector("main").innerHTML =
-            `<figure class="fig">${deferredFigureHtml(wide)}</figure><p>Next paragraph</p>`;
+            `<article><figure class="fig">${deferredFigureHtml(wide)}</figure><p>Next paragraph</p></article>`;
         const frame = document.querySelector("figure");
         await wait(() => release);
         const pending = frame.querySelector("[data-figure-preview]");
+        assert(
+            pending.querySelector('[role="status"]').textContent === "",
+            "Unexpected loading text",
+        );
         const sizes = [640, 320, 120, 1800];
         const measure = (element, width) => {
             frame.style.width = `${width}px`;
@@ -159,7 +163,7 @@ window.testViewLoading = async () => {
         const image = frame.querySelector("img");
         for (const [i, width] of sizes.entries()) {
             const after = measure(image, width);
-            assert(after[0] === Math.min(width, 1600), "The deferred image has the wrong width");
+            assert(after[0] === width, "The deferred image should fill the text column");
             assert(
                 after[1] === (after[0] * 880) / 1600,
                 "The deferred image lost its aspect ratio",
@@ -169,6 +173,14 @@ window.testViewLoading = async () => {
                 `Layout shifted at ${width}px: ${before[i]} to ${after}`,
             );
         }
+        // Refreshing an image file mounts the viewer without the original figure wrapper.
+        const viewer = document.createElement("dooc-viewer-image");
+        viewer.append(image);
+        frame.replaceWith(viewer);
+        const article = viewer.closest("article");
+        article.style.width = "320px";
+        const box = image.getBoundingClientRect();
+        assert(box.width === 320 && box.height === 176, "A refreshed image overflowed the article");
     } finally {
         window.fetch = originalFetch;
     }

@@ -78,6 +78,22 @@ it("compiles reusable trait views with native previews, folder boundaries and so
     ).toHaveLength(3);
 });
 
+it("keeps inline and standalone terms inside the requested collection folder", () => {
+    const { root, write } = fixture();
+    const term = "name: Editor\ndefinition: A document editor.";
+    const example = `# Example\n\n\`\`\`termth\n${term}\n\`\`\`\n`;
+    write("assets/entry.termth", term);
+    write("assets/nested/guide.md", example);
+    write("assets-other/guide.md", example);
+    write("elsewhere.termth", term);
+    const records = readFormatCollection(root, "termth", { folder: "assets" }).records;
+    expect(records.map(({ data }) => [data.file, data.kind, data.line])).toEqual([
+        ["assets/entry.termth", "file", 1],
+        ["assets/nested/guide.md", "codeblock", 3],
+    ]);
+    expect(readFormatCollection(root, "termth").records).toHaveLength(4);
+});
+
 it("refreshes collections and unsaved code previews while preserving virtual references", () => {
     const { root, write, svg, source } = fixture();
     const compiler = createCompiler(root);
