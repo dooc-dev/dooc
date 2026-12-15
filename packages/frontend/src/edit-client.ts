@@ -62,10 +62,14 @@ import {
 } from "../../workspace/src/connection.js";
 import type { GitState } from "../../workspace/src/git-types.js";
 import {
+    type BranchShortcut,
+    branchControls,
     branchPreferences,
     commitSavedFile,
     configureBranches,
+    mountBranchShortcuts,
     pullBranch,
+    pushBranch,
 } from "./branch-sync.js";
 import type { ReadingFollow } from "./continuous-reading.js";
 import { mountDocumentVersions } from "./document-versions-ui.js";
@@ -2355,7 +2359,23 @@ const workspaceOptionsTasks = new Map<string, Promise<void>>();
 const workspaceOptionsInvalidated = new Set<string>();
 let workspaceOptionsQueue = Promise.resolve();
 let openingWorkspaceBranch = false;
-const workspacePickers = new Map<number, { selector: HTMLSelectElement; dispose: () => void }>();
+const workspacePickers = new Map<
+    number,
+    {
+        selector: HTMLSelectElement;
+        dispose: () => void;
+        shortcuts: ReturnType<typeof mountBranchShortcuts>;
+    }
+>();
+const syncBranchShortcuts = () => {
+    for (const pane of panes) {
+        workspacePickers
+            .get(pane.id)
+            ?.shortcuts(
+                pane === activePane && !boot.readOnly ? projectFor(pane.workspace) : undefined,
+            );
+    }
+};
 const syncWorkspaceSelectors = (): void => {
     const host = $("editor-header-workspace");
     host.dataset.split = String(panes.length === 2);
@@ -2385,19 +2405,33 @@ const syncWorkspaceSelectors = (): void => {
                 "docs:branch-settings",
                 () => void selectPaneWorkspace(pane, selector, "settings"),
             );
-            selector.addEventListener(
-                "docs:pull-branch",
-                (event) =>
-                    void selectPaneWorkspace(
-                        pane,
-                        selector,
-                        "pull",
-                        (event as CustomEvent<string>).detail,
-                    ),
-            );
             selector.addEventListener("docs:picker-open", () => void refreshWorkspaceOptions(pane));
             host.append(selector);
-            picker = { selector, dispose: mountSelectPickers(t, [selector]) };
+            picker = {
+                selector,
+                dispose: mountSelectPickers(t, [selector], {
+                    renderBranchControls(option) {
+                        const project = projectFor(pane.workspace);
+                        const branch = option.dataset.syncBranch;
+                        if (!project || !branch || boot.readOnly) return;
+                        const { body, save } = branchControls({ ...project, branch }, "row");
+                        body.onchange = (event) => {
+                            try {
+                                save();
+                            } catch (error) {
+                                const input = event.target as HTMLInputElement;
+                                input.checked = !input.checked;
+                                setStatus(String(error), true);
+                            }
+                        };
+                        return body;
+                    },
+                }),
+                shortcuts: mountBranchShortcuts(
+                    selector,
+                    (action) => void selectPaneWorkspace(pane, selector, action),
+                ),
+            };
             workspacePickers.set(pane.id, picker);
         }
         const { selector } = picker;
@@ -2437,9 +2471,7 @@ const syncWorkspaceSelectors = (): void => {
                 if (branch !== undefined) option.dataset.branch = branch;
                 if (workspace !== undefined) option.dataset.workspace = workspace;
                 if (change) option.dataset.change = change;
-                if (item.isDefault) option.dataset.defaultBranch = "true";
-                if (item.pull && !boot.readOnly)
-                    option.dataset.pull = t("Pull {branch} from origin", { branch: item.pull });
+                if (item.syncBranch) option.dataset.syncBranch = item.syncBranch;
                 if (create) option.dataset.create = "true";
                 if (manage) option.dataset[manage] = "true";
                 if (missingManifest) {
@@ -2463,6 +2495,7 @@ const syncWorkspaceSelectors = (): void => {
         selector.title = selector.selectedOptions[0]?.title ?? "";
         selector.dataset.change = selector.selectedOptions[0]?.dataset.change ?? "";
     }
+    syncBranchShortcuts();
 };
 const refreshWorkspaceOptions = (pane = activePane): Promise<void> => {
     if (!panes.includes(pane)) return Promise.resolve();
@@ -2500,12 +2533,7 @@ const invalidateWorkspaceOptions = (): void => {
 let commitQueue = Promise.resolve();
 const autoCommit = (workspace: string, file: string, content: string) => {
     const project = projectFor(workspace);
-    if (
-        !project?.defaultBranch ||
-        project.branch === project.defaultBranch ||
-        !branchPreferences(project).commit
-    )
-        return;
+    if (!project?.defaultBranch || !branchPreferences(project).commit) return;
     commitQueue = commitQueue
         .then(async () => {
             if (reviewConflicts(workspace)) return;
@@ -2515,6 +2543,7 @@ const autoCommit = (workspace: string, file: string, content: string) => {
             }
         })
         .catch((error) => {
+            invalidateWorkspaceOptions();
             if (workspace === workspaceId())
                 setStatus(t("Auto commit failed: {error}", { error: String(error) }), true);
         });
@@ -3307,10 +3336,10 @@ const changeWorkspace = async (
 const selectPaneWorkspace = async (
     pane: PreviewPane,
     selector: HTMLSelectElement,
-    action?: "merge" | "settings" | "pull",
-    id = selector.value,
+    action?: "merge" | "settings" | BranchShortcut,
 ): Promise<void> => {
     if (selector.disabled || !panes.includes(pane)) return;
+    const id = selector.value;
     const option = [...selector.options].find((item) => item.value === id);
     if (!option || option.disabled) return;
     const item = workspaceOptions.get(pane.workspace)?.find((item) => item.id === id);
@@ -3320,6 +3349,7 @@ const selectPaneWorkspace = async (
     const from = pane.workspace;
     const previous = projectFor(from);
     let startPull = false;
+    let controls: ReturnType<typeof branchControls> | undefined;
     delete pane.pendingWorkspace;
     openingWorkspaceBranch = true;
     syncWorkspaceSelectors();
@@ -3342,6 +3372,10 @@ const selectPaneWorkspace = async (
                 "New branches start from the latest commit. Unsaved changes stay in the current workspace.",
             );
             body.append(label, hint);
+            if (previous) {
+                controls = branchControls(previous, "create");
+                body.append(controls.body);
+            }
             const answer = showDialog(t("Create branch"), body, [
                 { value: "", label: t("Cancel") },
                 { value: "create", label: t("Create branch") },
@@ -3375,29 +3409,47 @@ const selectPaneWorkspace = async (
         await activatePane(pane);
         if (!panes.includes(pane) || pane !== activePane || pane.workspace !== from || paneBusy)
             return;
+        if (action === "commit") {
+            if (boot.readOnly || !previous) return;
+            if (dirty || saveTask) await save();
+            if (dirty || pane !== activePane || pane.workspace !== from) return;
+            await navigateTo("/_git");
+            return;
+        }
+        if (action === "push") {
+            if (boot.readOnly || !previous?.push) return;
+            await commitQueue;
+            if (pane !== activePane || pane.workspace !== from) return;
+            if (await pushBranch(from, previous)) {
+                invalidateWorkspaceOptions();
+                setStatus("Push complete");
+            } else setStatus("No commits to push");
+            return;
+        }
+        if (action === "pull") {
+            if (boot.readOnly || !previous?.remoteChanged || pulling) return;
+            const ready = () =>
+                pane === activePane &&
+                pane.workspace === from &&
+                !reviewConflicts(from) &&
+                pullReady();
+            await commitQueue;
+            if (pane !== activePane || pane.workspace !== from) return;
+            if (await pullBranch(from, previous.branch, ready)) {
+                pausedPulls.delete(from);
+                invalidateWorkspaceOptions();
+                if (pane === activePane && pane.workspace === from) {
+                    await handleContentChange([ownWatchPath(), "dooc.yaml"]);
+                    setStatus("Pull complete");
+                }
+            }
+            return;
+        }
         if (action === "settings") {
             if (!boot.readOnly && previous && (await configureBranches(previous))) {
                 pausedPulls.delete(from);
                 startPull = branchPreferences(previous).pull;
             }
-            return;
-        }
-        if (action === "pull") {
-            if (boot.readOnly || !item?.pull || pulling) return;
-            if (!pullReady()) throw new Error("Save and commit changes before pulling.");
-            const workspace =
-                branch === undefined
-                    ? id
-                    : (await resolveWorkspaceBranch(branch, false, source ?? from)).id;
-            await pullBranch(
-                workspace,
-                item.pull,
-                () => pullReady() && pane.workspace === from && pane === activePane,
-            );
-            pausedPulls.delete(workspace);
-            invalidateWorkspaceOptions();
-            if (workspace === workspaceId())
-                void handleContentChange([ownWatchPath(), "dooc.yaml"]);
             return;
         }
         if (item?.manage) {
@@ -3469,7 +3521,10 @@ const selectPaneWorkspace = async (
             return;
         }
         if (branch === undefined) await changeWorkspace(id, pane);
-        else await openWorkspaceBranch(branch, create, from, String(pane.id), source);
+        else {
+            await openWorkspaceBranch(branch, create, from, String(pane.id), source);
+            controls?.save(branch);
+        }
     } catch (error) {
         if (item?.manage || action)
             await showNotice(t(error instanceof Error ? error.message : String(error)));
@@ -3483,6 +3538,8 @@ const selectPaneWorkspace = async (
 };
 document.addEventListener("dooc:workspace-changed", () => void refreshWorkspaceOptions());
 document.addEventListener("docs:ui-language", syncWorkspaceSelectors);
+document.addEventListener("docs:branch-preferences", syncBranchShortcuts);
+document.addEventListener("dooc:branch-status", invalidateWorkspaceOptions);
 $("sidebar").addEventListener("click", (event) => {
     if (!(event.target as Element).closest("#nav-tools button.workspace-address")) return;
     event.preventDefault();
@@ -4257,7 +4314,7 @@ const llmRange = (source: EditorView, start = 1, end = source.state.doc.lines): 
     };
 };
 
-bindToggle(llmToggle.id, "docs-edit:llm", true, (enabled) => {
+bindToggle(llmToggle.id, "docs-edit:llm", false, (enabled) => {
     $("editor-llm").hidden = !enabled;
     document.body.classList.toggle("llm-enabled", enabled);
     if (enabled)

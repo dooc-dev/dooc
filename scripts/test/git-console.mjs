@@ -198,6 +198,7 @@ export async function testGitConsole(page, root, start) {
         await unstaged.getByRole("button", { name: "Stage · notes.md", exact: true }).waitFor();
         await host.getByLabel("Filter by path").fill("notes");
         assert.equal(await show(staged).count(), 0);
+        await host.locator(".git-commit-options summary").click();
         const commit = host.getByRole("button", { name: "Commit and push" });
         await host.getByLabel("Commit message").fill("  ");
         assert.ok(await commit.isDisabled());
@@ -969,39 +970,64 @@ export async function testBranchMenu(page, root, start) {
     const footer = popup.locator(".workspace-branch-actions");
     const buttons = footer.getByRole("button");
     await footer.waitFor();
-    const caption = popup.locator(".branch-default");
-    assert.equal(await caption.innerText(), "(default)");
+    assert.equal(await popup.locator(".branch-default, .workspace-pull").count(), 0);
+    const preference = (name, setting) =>
+        popup.getByRole("checkbox", { name: `${name} · ${setting}`, exact: true });
+    assert.equal(await preference("main", "Auto commit").isChecked(), false);
+    assert.equal(await preference("main", "Auto push").isChecked(), false);
+    const shortcuts = page.locator("#editor-header-workspace .workspace-select > button:visible");
+    const names = () => shortcuts.evaluateAll((buttons) => buttons.map((button) => button.title));
+    assert.deepEqual(await names(), ["Commit", "Push"]);
+    assert.equal(await shortcuts.locator("svg").count(), 2);
+    assert.deepEqual(await shortcuts.allTextContents(), ["", ""]);
+    const beforeToggle = await popup.boundingBox();
+    await preference("main", "Auto commit").check();
+    assert.deepEqual(await names(), ["Push"]);
+    await preference("main", "Auto push").check();
+    assert.deepEqual(await names(), []);
+    await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    assert.deepEqual(await popup.boundingBox(), beforeToggle);
+    await preference("main", "Auto commit").uncheck();
+    assert.deepEqual(await names(), ["Commit"]);
+    await preference("main", "Auto push").uncheck();
+    assert.deepEqual(await names(), ["Commit", "Push"]);
+    await preference("review", "Auto commit").check();
+    assert.equal(await preference("main", "Auto commit").isChecked(), false);
+    assert.equal(await preference("review", "Auto push").isChecked(), false);
+    await trigger.press("Escape");
+    await trigger.click();
+    assert.equal(await preference("review", "Auto commit").isChecked(), true);
+    await preference("review", "Auto commit").uncheck();
     assert.equal(await trigger.inputValue(), "main");
-    assert.deepEqual(
-        await popup.evaluate((picker) => {
-            const label = picker.querySelector(".branch-default");
-            const row = label.parentElement;
-            const button = row.querySelector('[role="option"]');
-            const pull = row.querySelector(".workspace-pull");
-            const rect = label.getBoundingClientRect();
-            return {
-                name: button.textContent,
-                afterPull: rect.left >= pull.getBoundingClientRect().right,
-                inset: Math.round(row.getBoundingClientRect().right - rect.right),
-                smaller:
-                    parseFloat(getComputedStyle(label).fontSize) <
-                    parseFloat(getComputedStyle(button).fontSize),
-                weight: getComputedStyle(label).fontWeight,
-            };
-        }),
-        { name: "main", afterPull: true, inset: 9, smaller: true, weight: "350" },
+    assert.ok(
+        await popup.locator(".workspace-branch-row").evaluateAll(
+            (rows) =>
+                rows.length > 0 &&
+                rows.every((row) => {
+                    const name = row.querySelector('[role="option"]');
+                    const settings = row.querySelector(".branch-settings");
+                    return (
+                        name &&
+                        settings &&
+                        settings.querySelectorAll('input[type="checkbox"]').length === 2 &&
+                        name.getBoundingClientRect().right === settings.getBoundingClientRect().left
+                    );
+                }),
+        ),
     );
     assert.deepEqual(await buttons.allTextContents(), ["Create", "Merge", "Delete", ""]);
     await footer.getByRole("button", { name: "Branch settings" }).click();
     const autoPull = dialog.getByLabel("Auto pull");
     assert.equal(await autoPull.isChecked(), false);
     await autoPull.check();
-    await dialog.getByLabel("Auto commit on non-default branches").check();
+    await dialog.getByLabel("Auto commit").check();
     await dialog.getByRole("button", { name: "Save" }).click();
     await trigger.click();
     await footer.getByRole("button", { name: "Branch settings" }).click();
     assert.equal(await autoPull.isChecked(), true);
-    assert.equal(await dialog.getByLabel("Auto commit on non-default branches").isChecked(), true);
+    assert.equal(await dialog.getByLabel("Auto commit").isChecked(), true);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await trigger.click();
     const layout = await popup.evaluate((picker) => {
@@ -1070,11 +1096,8 @@ export async function testBranchMenu(page, root, start) {
     assert.equal(git("branch", "--show-current"), "main");
     assert.equal(git("status", "--porcelain"), "");
 
-    await trigger.click();
-    await popup.getByRole("button", { name: "Pull sample/7 from origin" }).click();
-    await page.locator('.workspace-picker-input[aria-disabled="false"]').waitFor();
     assert.equal(await trigger.getAttribute("title"), "review");
-    assert.equal(git("rev-parse", "sample/7"), incoming);
+    assert.equal(git("rev-parse", "sample/7"), base);
     assert.equal(git("rev-parse", "sample/6"), base);
 
     await trigger.click();
@@ -1083,8 +1106,12 @@ export async function testBranchMenu(page, root, start) {
         .locator('.workspace-picker-input[title="sample/6"][aria-disabled="false"]')
         .waitFor();
     await trigger.click();
+    assert.equal(await popup.getByRole("option").first().textContent(), "main");
+    assert.equal(await popup.locator(".language-options").evaluate((list) => list.scrollTop), 0);
     await footer.getByRole("button", { name: "Branch settings" }).click();
     assert.equal(await autoPull.isChecked(), true);
+    assert.equal(await dialog.getByLabel("Auto commit").isChecked(), false);
+    await dialog.getByLabel("Auto commit").check();
     await dialog.getByRole("button", { name: "Save" }).click();
     const editor = page.locator("#cm .cm-content").first();
     await editor.getByText("New text.").waitFor();

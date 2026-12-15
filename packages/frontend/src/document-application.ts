@@ -2881,9 +2881,9 @@ details[open] > summary.removal-stat::before { transform: rotate(45deg); }
 .app-dialog button.danger { color: var(--c-danger); }
 .file-placement, .icon-picker { display: grid; gap: 14px; margin-bottom: 18px; }
 .file-placement label, .branch-creation label { display: grid; gap: 5px; font-weight: 600; }
-.file-placement :is(input, select), .icon-picker input[type=search], .branch-creation :is(input, select) { width: 100%; box-sizing: border-box; min-width: 0; min-height: 34px; padding: 5px 8px; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-bg0); color: var(--c-fg); font: inherit; }
+.file-placement :is(input, select), .icon-picker input[type=search], .branch-creation :is(input:not([type=checkbox]), select) { width: 100%; box-sizing: border-box; min-width: 0; min-height: 34px; padding: 5px 8px; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-bg0); color: var(--c-fg); font: inherit; }
 .app-dialog.branch-creation { background: var(--c-surface); border-color: var(--c-line); }
-.branch-creation :is(input, select) { font-weight: var(--fw-body); }
+.branch-creation :is(input:not([type=checkbox]), select) { font-weight: var(--fw-body); }
 .branch-creation input::placeholder { color: var(--c-fg-faint); }
 .branch-creation input:focus { border-color: var(--c-fg-muted); outline: 2px solid transparent; }
 .branch-creation p { margin-top: 8px; font-size: 12px; text-wrap: balance; }
@@ -3186,7 +3186,22 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
 #editor-header-context, #editor-header-actions { display: flex; align-items: center; gap: 2px; min-width: 0; }
 #editor-header-actions { justify-content: flex-end; }
 #editor-header-workspace { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; }
-#editor-header-workspace .workspace-select { flex: 1 1 0; min-width: 0; }
+#editor-header-workspace .workspace-select { display: flex; align-items: center; justify-content: center; flex: 1 1 0; min-width: 0; }
+.workspace-select .pbtn[hidden] { display: none; }
+.workspace-select .pbtn[data-pending=true], .workspace-select .workspace-pull,
+#phead:has(#save:is([data-state=pending], [data-state=saving], [data-state=error])) .workspace-select .workspace-commit { color: var(--c-accent); }
+.workspace-select .pbtn:disabled { cursor: wait; }
+.workspace-select .pbtn:focus-visible { outline: 1px solid currentColor; outline-offset: -2px; }
+.workspace-select .git-icon { display: flex; }
+#editor-header-workspace:not(:has(.merge-comparison:not([hidden]))) .workspace-select:has(.pbtn:not([hidden])) .workspace-picker-input { max-width: max(32px, var(--workspace-label-width, 100%)); }
+@media (pointer: coarse) {
+  #editor-header-workspace .workspace-select { min-height: 32px; }
+  .workspace-select .pbtn { width: 32px; height: 32px; }
+}
+@container editor-header (max-width: 350px) {
+  #editor-header-workspace[data-split=true] .workspace-select .pbtn { width: 23px; }
+  #editor-header-workspace[data-split=true] .workspace-select[data-active=true] { flex-grow: 1.8; }
+}
 #editor-header-context .file-editor-heading { margin-left: 0; }
 .workspace-select::after { display: none; }
 .workspace-select .workspace-picker-input { display: block; width: 100%; min-width: 0; height: 28px; padding: 4px; color: var(--c-fg); background: transparent; border: 0; border-radius: 0; outline: 0; font: 12px var(--font-sans); text-align: center; text-decoration: none; text-underline-offset: 3px; caret-color: transparent; cursor: pointer; }
@@ -3205,18 +3220,32 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
 .workspace-branch-row:has([data-active="true"]), .workspace-branch-row:hover { background: var(--c-raised); }
 .workspace-branch-row [role="option"] { flex: 1; min-width: 0; }
 .workspace-branch-row .branch-default { flex: none; margin-inline-end: 9px; color: var(--c-fg-muted); font: 350 10.5px/1.4 var(--font-sans); white-space: nowrap; cursor: pointer; }
-.workspace-picker .workspace-branch-row .workspace-pull { flex: 0 0 30px; height: 28px; padding: 0; color: var(--c-fg-muted); }
 .workspace-picker .workspace-fetch { position: relative; padding-inline-end: 30px; }
 .workspace-fetch .git-icon { position: absolute; inset-block: 0; inset-inline-end: 0; width: 30px; color: var(--c-fg-muted); }
 .workspace-fetch:is(:hover,[data-active="true"]) .git-icon { color: var(--c-fg); }
-.workspace-picker :is(.workspace-fetch,.workspace-pull,.workspace-settings) .git-icon { display: grid; place-items: center; }
-.workspace-picker :is(.workspace-fetch,.workspace-pull,.workspace-settings) svg { width: 15px; height: 15px; }
-.workspace-picker :is(.workspace-pull,.workspace-settings):enabled:is(:hover,:focus-visible) { color: var(--c-fg); }
+.workspace-picker :is(.workspace-fetch,.workspace-settings) .git-icon { display: grid; place-items: center; }
+.workspace-picker :is(.workspace-fetch,.workspace-settings) svg { width: 15px; height: 15px; }
+.workspace-picker .workspace-settings:enabled:is(:hover,:focus-visible) { color: var(--c-fg); }
 .app-dialog:has(.branch-settings) { width: min(360px, calc(100vw - 32px)); }
 .branch-settings { display: grid; gap: 12px; padding-bottom: 20px; }
 .branch-settings label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .branch-settings label:has(:disabled) { opacity: .55; cursor: default; }
 .branch-settings input { accent-color: var(--c-accent); margin: 0; }
+.branch-settings strong { overflow-wrap: anywhere; }
+.branch-creation .branch-settings, .git-new-branch .branch-settings { padding-block: 12px 4px; font-size: 13px; }
+.branch-creation .branch-settings label { display: flex; font-weight: var(--fw-body); }
+.workspace-picker { --branch-column: clamp(68px, 21vw, 86px); }
+.workspace-branch-header:not([hidden]) { display: flex; align-items: center; flex: none; padding-block: 7px; border-bottom: 1px solid var(--c-line); color: var(--c-fg-muted); font: 500 11px/1.4 var(--font-sans); }
+.workspace-branch-header span:first-child { flex: 1; padding-inline-start: 8px; }
+.workspace-branch-header span:not(:first-child) { width: var(--branch-column); text-align: center; }
+.workspace-branch-row .branch-settings { display: flex; align-self: stretch; flex: none; padding: 0; gap: 0; }
+.workspace-branch-row .branch-settings label { width: var(--branch-column); justify-content: center; min-height: 30px; }
+.workspace-branch-row .branch-settings label:hover { background: var(--c-line); }
+.workspace-branch-row .branch-settings input:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .workspace-branch-row .branch-settings label, .workspace-picker .workspace-branch-row button { min-height: 44px; }
+  .workspace-branch-actions button { min-height: 36px; }
+}
 .branch-settings small { color: var(--c-fg-muted); overflow-wrap: anywhere; }
 .workspace-branch-actions button:disabled { opacity: .45; cursor: default; }
 .workspace-branch-actions button:enabled:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }

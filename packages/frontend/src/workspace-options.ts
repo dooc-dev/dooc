@@ -37,9 +37,8 @@ export interface WorkspaceOption {
     missingManifest?: string;
     create?: boolean;
     mergeTarget?: string;
-    isDefault?: boolean;
-    pull?: string;
-    sync?: { project: string; branch: string; defaultBranch: string; pull: boolean };
+    syncBranch?: string;
+    sync?: NonNullable<GitState["branchSync"]> & { project: string; branch: string };
     incoming?: string[];
     manage?: "fetch" | "delete";
     conflicts?: string[];
@@ -128,16 +127,23 @@ export const readWorkspaceOptions = async (
     if (active?.branch && sync && currentOption) {
         currentOption.sync = {
             ...sync,
+            unpublished: sync.unpublished ?? active.ahead,
+            remoteChanged: sync.remoteChanged ?? (sync.pull && active.behind > 0),
             project: sync.project ?? family ?? workspace,
             branch: active.branch,
         };
+        let primary: WorkspaceOption | undefined;
         for (const option of options) {
             const state = states.get(option.workspace ?? option.id);
             const branch = option.branch ?? (sources.has(option.id) ? state?.branch : undefined);
-            if (branch && branch === sync.defaultBranch) option.isDefault = true;
+            if (branch && branch === sync.defaultBranch) primary = option;
             if (option.missingManifest || connections.find((c) => c.id === option.id)?.readOnly)
                 continue;
-            if (branch && state?.branchSync?.pull && state.head) option.pull = branch;
+            if (branch) option.syncBranch = branch;
+        }
+        if (primary && options[0] !== primary) {
+            options.splice(options.indexOf(primary), 1);
+            options.unshift(primary);
         }
     }
     if (active?.head && active.branch && active.localCapabilities?.includes("checkConflicts")) {

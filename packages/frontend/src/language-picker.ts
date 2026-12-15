@@ -8,10 +8,12 @@ const fitWorkspaceLabel = (input: HTMLInputElement, label: string): void => {
     const context = document.createElement("canvas").getContext("2d");
     if (!context) return;
     context.font = style.font;
-    const width =
-        input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    const measured = context.measureText(label).width;
+    input.style.setProperty("--workspace-label-width", `${Math.ceil(measured + padding + 2)}px`);
+    const width = input.clientWidth - padding;
     const characters = [...label];
-    if (context.measureText(label).width > width) {
+    if (measured > width) {
         while (characters.length && context.measureText(`${characters.join("")}...`).width > width)
             characters.pop();
         input.value = `${characters.join("")}...`;
@@ -47,13 +49,16 @@ const mountBranchActions = (
     };
     merge.setAttribute("aria-keyshortcuts", "Control+Enter");
     footer.onpointerdown = (event) => event.preventDefault();
-    footer.onkeydown = (event) => {
+    popup.onkeydown = (event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
         popup.hidePopover();
         input.focus();
     };
+    const header = document.createElement("div");
+    header.className = "workspace-branch-header";
+    popup.prepend(header);
     popup.append(footer);
     const bind = (button: HTMLButtonElement, option: HTMLOptionElement | null) => {
         button.disabled = select.disabled || !option || option.disabled;
@@ -66,6 +71,16 @@ const mountBranchActions = (
             const add = select.querySelector<HTMLOptionElement>("option[data-create]");
             const del = select.querySelector<HTMLOptionElement>("option[data-delete]");
             settings.hidden = !select.dataset.branchSettings;
+            header.hidden = settings.hidden;
+            if (!header.hidden) {
+                header.replaceChildren(
+                    ...["Branch", "Auto commit", "Auto push"].map((key) => {
+                        const label = document.createElement("span");
+                        label.textContent = t(key);
+                        return label;
+                    }),
+                );
+            }
             settings.disabled = select.disabled;
             settings.title = t("Branch settings");
             settings.setAttribute("aria-label", settings.title);
@@ -96,6 +111,7 @@ export const mountSelectPickers = (
         minWidth?: number;
         numbered?: boolean;
         renderOption?: (item: HTMLButtonElement, option: HTMLOptionElement) => void;
+        renderBranchControls?: (option: HTMLOptionElement) => HTMLElement | undefined;
         onAction?: () => void;
     } = {},
 ): (() => void) => {
@@ -162,9 +178,18 @@ export const mountSelectPickers = (
                         ? select.selectedOptions[0]?.value
                         : select.selectedOptions[0]?.text) ?? "");
         const position = (): void => {
-            const rect = (trigger ?? input).getBoundingClientRect();
+            const rect = (workspace ? wrapper : (trigger ?? input)).getBoundingClientRect();
             const minWidth =
-                settings.minWidth ?? (translations ? 240 : workspace ? 280 : versions ? 180 : 0);
+                settings.minWidth ??
+                (translations
+                    ? 240
+                    : workspace
+                      ? select.dataset.branchSettings
+                          ? 372
+                          : 280
+                      : versions
+                        ? 180
+                        : 0);
             const width = minWidth
                 ? Math.min(Math.max(rect.width, minWidth), innerWidth - 16)
                 : rect.width;
@@ -181,7 +206,7 @@ export const mountSelectPickers = (
         const actions = workspace
             ? mountBranchActions(popup, select, input, t, (item, merge) => choose(item, merge))
             : undefined;
-        const highlight = (index: number): void => {
+        const highlight = (index: number, reveal = true): void => {
             const options = [...list.querySelectorAll<HTMLButtonElement>('[role="option"]')];
             active = options.length ? (index + options.length) % options.length : 0;
             options.forEach((option, i) => {
@@ -191,7 +216,7 @@ export const mountSelectPickers = (
             actions?.highlight(option);
             if (option) {
                 input.setAttribute("aria-activedescendant", option.id);
-                if (isOpen()) option.scrollIntoView({ block: "nearest" });
+                if (reveal && isOpen()) option.scrollIntoView({ block: "nearest" });
             } else input.removeAttribute("aria-activedescendant");
         };
         const render = (): void => {
@@ -280,31 +305,15 @@ export const mountSelectPickers = (
                 settings.renderOption?.(item, option);
                 if (option.selected && !(settings.numbered && query)) selected = count;
                 if (option.value === highlighted) preserved = count;
-                const pullLabel = workspace && !option.disabled && option.dataset.pull;
+                const controls =
+                    workspace && !option.disabled && settings.renderBranchControls?.(option);
                 const row =
-                    pullLabel || option.dataset.defaultBranch
+                    controls || option.dataset.defaultBranch
                         ? document.createElement("div")
                         : undefined;
                 if (row) {
                     row.className = "workspace-branch-row";
                     row.append(item);
-                }
-                if (row && pullLabel) {
-                    const pull = document.createElement("button");
-                    pull.type = "button";
-                    pull.className = "workspace-pull";
-                    pull.title = pullLabel;
-                    pull.setAttribute("aria-label", pull.title);
-                    pull.disabled = select.disabled;
-                    pull.append(gitIcon("Pull (fast-forward)"));
-                    pull.onclick = (event) => {
-                        event.stopPropagation();
-                        popup.hidePopover();
-                        select.dispatchEvent(
-                            new CustomEvent("docs:pull-branch", { detail: option.value }),
-                        );
-                    };
-                    row.append(pull);
                 }
                 if (row && option.dataset.defaultBranch) {
                     const caption = document.createElement("span");
@@ -315,6 +324,7 @@ export const mountSelectPickers = (
                     caption.onclick = () => item.click();
                     row.append(caption);
                 }
+                if (row && controls) row.append(controls);
                 fragment.append(row ?? item);
                 count++;
             }
@@ -322,7 +332,7 @@ export const mountSelectPickers = (
             actions?.render();
             empty.hidden = count > 0;
             empty.textContent = t("No results");
-            highlight(preserved ?? selected);
+            highlight(preserved ?? selected, !workspace);
         };
         const sync = (): void => {
             input.title = settings.numbered
@@ -496,7 +506,9 @@ export const mountSelectPickers = (
             else choose(item);
         });
         popup.addEventListener("toggle", () => {
-            if (isOpen()) highlight(active);
+            if (!isOpen()) return;
+            if (workspace) list.scrollTop = 0;
+            else highlight(active);
         });
         wrapper.addEventListener("focusout", (event) => {
             if (
@@ -524,6 +536,7 @@ export const mountSelectPickers = (
             if (isOpen()) position();
         });
         resize.observe(trigger ?? input);
+        if (workspace) resize.observe(wrapper);
         const reposition = () => {
             if (isOpen()) position();
         };

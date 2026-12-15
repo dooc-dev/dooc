@@ -481,6 +481,9 @@ browserTest(
         writeFileSync(join(project, "next.md"), "Next page.\n");
         const url = await start("editor", "node", project);
         await open(page, url);
+        await page.locator("#gear > button").click();
+        await page.locator("#opt-llm").check();
+        await page.locator("#gear > button").click();
         const language = (code) => page.locator("#ui-language").selectOption(code, { force: true });
         const trigger = page.locator(".codeblk [data-resource-expand]").first();
         await trigger.click();

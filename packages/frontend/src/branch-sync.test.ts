@@ -1,7 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { pageWorkspace } from "../../workspace/src/client.js";
 import type { GitState } from "../../workspace/src/git-types.js";
-import { branchPreferences, commitSavedFile, pullBranch } from "./branch-sync.js";
+import {
+    branchPreferences,
+    commitSavedFile,
+    mountBranchShortcuts,
+    pullBranch,
+    pushBranch,
+} from "./branch-sync.js";
 
 vi.mock("../../workspace/src/client.js", () => ({ pageWorkspace: vi.fn() }));
 afterEach(() => {
@@ -51,11 +57,11 @@ it("only pulls a clean matching branch and rechecks editor readiness after readi
     await expect(pullBranch("id", "other", () => true)).rejects.toThrow("Repository changed");
 });
 
-it("keeps automatic commits opt-in, project-scoped and relative to the manifest", async () => {
+it("keeps automatic commits branch-scoped and relative to the manifest", async () => {
     const changes = [{ path: "docs/a.md", index: " ", worktree: "M" }];
     const settings = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (key: string) => settings.get(key) });
-    expect(branchPreferences(project)).toEqual({ pull: false, commit: false });
+    expect(branchPreferences(project)).toEqual({ pull: false, commit: false, push: false });
     const save = () => commitSavedFile("id", project, "a.md", "updated");
     const off = connect({ changes });
     expect(await save()).toBe(false);
@@ -82,5 +88,113 @@ it("keeps automatic commits opt-in, project-scoped and relative to the manifest"
         const request = connect({ changes, ...overrides });
         expect(await save()).toBe(false);
         expect(request).toHaveBeenCalledOnce();
+    }
+});
+
+it("keeps default, personal and named branch settings separate", () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => storage.get(key) });
+    const personal = { ...project, personalBranch: "topic", push: true };
+    const main = { ...personal, branch: "main" };
+    const expected = { pull: false, commit: false, push: false };
+    expect(branchPreferences(main)).toEqual(expected);
+    expect(branchPreferences(personal)).toEqual({ pull: false, commit: true, push: true });
+    expect(branchPreferences({ ...personal, branch: "another" })).toEqual(expected);
+    storage.set('dooc.branch-settings:["repo","topic",false]', '{"commit":true,"push":false}');
+    expect(branchPreferences(personal)).toEqual({ ...expected, commit: true });
+    expect(branchPreferences({ ...personal, defaultBranch: "topic" })).toEqual(expected);
+});
+
+it("pushes only the new saved commit on the same personal branch", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => null });
+    const personal = { ...project, push: true, personalBranch: "topic" };
+    for (const head of ["new", "other"]) {
+        const request = connect({
+            changes: [{ path: "docs/a.md", index: " ", worktree: "M" }],
+            branchSync: personal,
+        });
+        request.mockResolvedValueOnce({ head: "new" }).mockResolvedValueOnce({
+            head,
+            branch: "topic",
+            branchSync: personal,
+            version: "next",
+        });
+        await commitSavedFile("id", personal, "a.md", "saved");
+        expect(request).toHaveBeenCalledTimes(head === "new" ? 4 : 3);
+        if (head === "new")
+            expect(request).toHaveBeenLastCalledWith("git", {
+                action: "push",
+                version: "next",
+                automatic: true,
+            });
+    }
+});
+
+it("keeps manual commands visible and highlights each kind of pending change", () => {
+    vi.stubGlobal("document", {
+        createElement: () => ({ dataset: {}, setAttribute: vi.fn(), append: vi.fn() }),
+    });
+    vi.stubGlobal("localStorage", { getItem: () => null });
+    const buttons: HTMLButtonElement[] = [];
+    const selector = {
+        disabled: false,
+        dataset: { change: "" },
+        parentElement: { append: (button: HTMLButtonElement) => buttons.push(button) },
+    } as unknown as HTMLSelectElement;
+    const update = mountBranchShortcuts(selector, vi.fn());
+    const visible = () =>
+        buttons.filter((button) => !button.hidden).map((button) => button.dataset.i18nTitle);
+    const manual = { ...project, push: true, unpublished: 0 };
+    const pending = () => buttons.filter((b) => b.dataset.pending === "true").map((b) => b.title);
+    update(manual);
+    expect(visible()).toEqual(["Commit", "Push"]);
+    expect(pending()).toEqual([]);
+    selector.dataset.change = "modified";
+    update(manual);
+    expect(pending()).toEqual(["Commit"]);
+    update({ ...manual, unpublished: 1 });
+    expect(pending()).toEqual(["Commit", "Push"]);
+    selector.dataset.change = "";
+    update({ ...manual, unpublished: 1 });
+    expect(pending()).toEqual(["Push"]);
+    update({ ...manual, remoteChanged: true });
+    expect(visible()).toEqual(["Commit", "Push", "Pull"]);
+    update({ ...manual, personalBranch: manual.branch, remoteChanged: true });
+    expect(visible()).toEqual(["Pull"]);
+    update({ ...manual, personalBranch: manual.branch });
+    expect(visible()).toEqual([]);
+    selector.disabled = true;
+    update(manual);
+    expect(visible()).toEqual(["Commit", "Push"]);
+    expect(buttons.every((button) => button.disabled)).toBe(true);
+});
+
+it("keeps local commits intact when the remote changes", async () => {
+    const state = { branchSync: { ...project, unpublished: 1, remoteChanged: true } };
+    const automatic = connect(state);
+    expect(await pullBranch("id", "topic", () => true, true)).toBe(false);
+    expect(automatic).toHaveBeenCalledOnce();
+    const manual = connect(state);
+    await expect(pullBranch("id", "topic", () => true)).rejects.toThrow("unpublished");
+    expect(manual).toHaveBeenCalledOnce();
+});
+
+it("pushes the selected branch only, using the current version and pending commits", async () => {
+    const supported = { ...project, push: true };
+    const request = connect({ branchSync: supported });
+    expect(await pushBranch("id", supported)).toBe(true);
+    expect(request).toHaveBeenLastCalledWith("git", { action: "push", version: "snapshot" });
+    const empty = connect({ branchSync: { ...supported, unpublished: 0 } });
+    expect(await pushBranch("id", supported)).toBe(false);
+    expect(empty).toHaveBeenCalledOnce();
+    for (const overrides of [
+        { branch: "main" },
+        { branchSync: { ...supported, project: "elsewhere" } },
+        { branchSync: { ...supported, defaultBranch: "trunk" } },
+        { branchSync: { ...supported, push: false } },
+    ]) {
+        const stale = connect({ branchSync: supported, ...overrides });
+        await expect(pushBranch("id", supported)).rejects.toThrow("Repository changed");
+        expect(stale).toHaveBeenCalledOnce();
     }
 });

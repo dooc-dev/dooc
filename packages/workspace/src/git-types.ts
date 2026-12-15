@@ -101,7 +101,16 @@ export interface GitState {
     mergeHead?: string;
     branches: string[];
     branchActions?: GitBranchActions;
-    branchSync?: { project?: string; defaultBranch: string; pull: boolean };
+    branchSync?: {
+        project?: string;
+        defaultBranch: string;
+        pull: boolean;
+        push?: boolean;
+        personalBranch?: string;
+        unpublished?: number;
+        remoteChanged?: boolean;
+        reviewOpen?: boolean;
+    };
     branchWorkspaces?: { manifest: string; unavailable: string[]; canCreate: boolean };
     changes: GitChange[];
     scopedDiff?: boolean;

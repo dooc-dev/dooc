@@ -127,8 +127,7 @@ export async function testEditorLayout(page, root, start, open) {
     assert.equal(await page.locator("#validate, .cm-textfile-validate").count(), 0);
     assert.ok(await page.locator("#opt-autovalidate").isVisible());
     const chat = page.locator("#editor-llm");
-    assert.ok(await chat.isVisible());
-    await page.locator("#opt-llm").uncheck();
+    assert.equal(await page.locator("#opt-llm").isChecked(), false);
     assert.equal(await chat.boundingBox(), null);
     await gear.click();
     await editor.press("Control+End");

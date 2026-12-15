@@ -20,6 +20,14 @@ import { branchConflicts } from "./git-conflicts.js";
 import { nativeGitOrigin } from "./git-origin.js";
 import { readWorkspaceSource } from "./workspace.js";
 
+export const nativeDefaultBranch = async (root: string, branches: string[]) =>
+    defaultBranch(
+        branches,
+        (
+            await git(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]).catch(() => "")
+        ).trim(),
+    );
+
 export const git = (root: string, args: string[], input = ""): Promise<string> =>
     new Promise((resolve, reject) => {
         const child = execFile(
@@ -263,20 +271,22 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
             const { state, context } = await snapshot();
             const configuredOrigin = getOrigin();
             const origin = configuredOrigin ?? (await nativeGitOrigin(context.root, git));
-            const primary = async () =>
-                defaultBranch(
-                    state.branches,
-                    await git(context.root, [
-                        "symbolic-ref",
-                        "--quiet",
-                        "refs/remotes/origin/HEAD",
-                    ]).then(
-                        (value) => value.trim(),
-                        () => "",
-                    ),
-                );
+            const primary = () => nativeDefaultBranch(context.root, state.branches);
             if (!["read", "branches"].includes(input.action) && input.version !== state.version)
                 throw new Error("Repository changed. Reload before continuing.");
+            if (input.action === "read" || input.action === "branches") {
+                const common = await git(context.root, [
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--git-common-dir",
+                ]);
+                state.branchSync = {
+                    project: createHash("sha256").update(common).digest("hex"),
+                    defaultBranch: await primary(),
+                    push: origin?.capabilities.includes("push") ?? false,
+                    pull: origin?.capabilities.includes("pull") ?? false,
+                };
+            }
             if (["branches", "trackBranch", "deleteBranch"].includes(input.action)) {
                 const [worktrees, refs] = await Promise.all([
                     gitWorktrees(context.root),
@@ -317,16 +327,6 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                     return { ok: true };
                 }
                 const manifest = gitManifestPath(documentRoot, context.root);
-                const common = await git(context.root, [
-                    "rev-parse",
-                    "--path-format=absolute",
-                    "--git-common-dir",
-                ]);
-                state.branchSync = {
-                    project: createHash("sha256").update(common).digest("hex"),
-                    defaultBranch: await primary(),
-                    pull: origin?.capabilities.includes("pull") ?? false,
-                };
                 const available = await Promise.all(
                     state.branches.map((branch) => {
                         const path = worktrees.get(branch);
@@ -467,6 +467,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                     ["commit", "--only", "--file=-", "--", path],
                     `Update ${path}`,
                 );
+                return { ok: true, head: (await git(context.root, ["rev-parse", "HEAD"])).trim() };
             } else if (input.action === "commit") {
                 const message = text(input.message, 65_536);
                 if (

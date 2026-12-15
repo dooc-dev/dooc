@@ -39,6 +39,7 @@ const paths: Record<string, string> = {
     Unstage: "M4 10h12",
     "Pull (fast-forward)":
         "M5 6v8M5 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM10 4h2a3 3 0 0 1 3 3v9m-3-3 3 3 3-3",
+    Pull: "M10 3v10m-4-4 4 4 4-4M3 13v4h14v-4",
     Push: "M10 14V4m-4 4 4-4 4 4M3 13v4h14v-4",
 };
 

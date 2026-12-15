@@ -554,3 +554,15 @@ it("shows merged PRs without merge actions and hides unsupported stash controls"
     ).toBe(false);
     dispose?.();
 });
+
+it("uses Commit by default on main and retains an explicit combined action", async () => {
+    const a = provider("a");
+    a.state.branchSync = { project: "docs", defaultBranch: "main", pull: true, push: true };
+    const dispose = await mount();
+    type(field("Commit message"), "Keep on this device");
+    expect(button("Commit and push")).toBeDefined();
+    host.querySelector(".git-commit")?.onsubmit?.(new Event("submit"));
+    await vi.waitFor(() => expect(field("Commit message").value).toBe(""));
+    expect(a.request.mock.calls.some(([, input]) => input.action === "push")).toBe(false);
+    dispose?.();
+});

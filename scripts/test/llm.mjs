@@ -24,6 +24,10 @@ export async function testLlmCardTouch(page, url) {
         route.fulfill({ status: 503, body: "Unavailable" }),
     );
     await page.goto(url);
+    await page.locator("#cm .cm-content").first().waitFor();
+    await page.locator("#gear > button").tap();
+    await page.locator("#opt-llm").check();
+    await page.locator("#gear > button").tap();
     const trigger = page.locator("#panel #cm .llm-trigger").first();
     await trigger.tap();
     const panel = page.locator("#llm-chat");
@@ -271,6 +275,10 @@ export async function testLlmChat(page, url, browserFiles) {
         assert.equal(await launcher.evaluate((button) => button.hidden), !enabled);
         await llmFeatures.press("Escape");
     };
+    assert.equal(await launch.isVisible(), false);
+    assert.equal(await page.locator("#llm-chat").count(), 0);
+    assert.equal(await page.locator(".llm-trigger:visible").count(), 0);
+    await setLlmFeatures(true);
     const panel = page.locator("#llm-chat");
     const settings = panel.locator("#llm-provider-overlay");
     const keySettings = panel.locator("[data-llm-settings]");
@@ -793,7 +801,7 @@ export async function testLlmChat(page, url, browserFiles) {
     });
     await page.waitForFunction(
         () =>
-            document.querySelector('[data-model] option[value="openai:custom/model"]').dataset
+            document.querySelector('[data-model] option[value="openai:custom/model"]')?.dataset
                 .keyMissing === "false",
     );
     await chooseModel(panel, "openai:custom/model", "custom/model");
@@ -810,7 +818,7 @@ export async function testLlmChat(page, url, browserFiles) {
     );
     await page.waitForFunction(
         () =>
-            document.querySelector('[data-model] option[value="openai:custom/model"]').dataset
+            document.querySelector('[data-model] option[value="openai:custom/model"]')?.dataset
                 .keyMissing === "true",
     );
     assert.equal(

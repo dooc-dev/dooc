@@ -444,6 +444,7 @@ it("retains picker identity across updates and disposes only the collapsed pane'
                 { id: "feature", label: "feature/docs" },
             ],
             mountSelectPickers: mount,
+            mountBranchShortcuts: () => vi.fn(),
             selectPaneWorkspace: vi.fn(),
             refreshWorkspaceOptions: vi.fn(),
             t: (value: string) => value,

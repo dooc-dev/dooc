@@ -1,6 +1,7 @@
 import { pageWorkspace, type WorkspaceClient } from "../../workspace/src/client.js";
-import { workspaceId } from "../../workspace/src/connection.js";
+import { workspaceConnection, workspaceId } from "../../workspace/src/connection.js";
 import type { GitState } from "../../workspace/src/git-types.js";
+import { branchPreferences, branchControls as createBranchControls } from "./branch-sync.js";
 import { showDialog } from "./edit-dialog.js";
 import { openWorkspaceBranch, updateWorkspaceLocation } from "./git-branches.js";
 import { type GitFileView, gitFiles, groupChanges } from "./git-changes.js";
@@ -352,7 +353,11 @@ export const mountGit = (
                 next.origin?.capabilities.includes("push")
             )
                 offerPush(next);
-            if (action === "push" && next.origin?.capabilities.includes("createPr"))
+            if (
+                action === "push" &&
+                next.branch !== next.branchSync?.defaultBranch &&
+                next.origin?.capabilities.includes("createPr")
+            )
                 following.append(button("Pull requests", () => startPullRequest(true)));
             if (action === "createPr") {
                 const created = next.origin?.pullRequests.find(
@@ -501,6 +506,13 @@ export const mountGit = (
             const newBranch = disclosure("new-branch", drafts.opened);
             newBranch.className = "git-new-branch";
             newBranch.append(element("summary", "", t("New branch")));
+            const sync = current.branchSync;
+            const project = sync && {
+                ...sync,
+                project: sync.project ?? workspaceConnection(workspace)?.family ?? workspace,
+                branch: current.branch,
+            };
+            const settings = project && createBranchControls(project, "create");
             const createBranch = element("form", "git-actions");
             const name = element("input");
             name.dataset.gitFocus = "New branch";
@@ -521,11 +533,13 @@ export const mountGit = (
                 event.preventDefault();
                 if (!create.disabled)
                     void openBranch(name.value, true, () => {
+                        settings?.save(name.value.trim());
                         drafts.branchName = "";
                         drafts.opened.delete("new-branch");
                     });
             };
             newBranch.append(createBranch);
+            if (settings) newBranch.append(settings.body);
             if (!current.head)
                 newBranch.append(
                     element("p", "git-hint", t("Create the first commit to switch branches.")),
@@ -605,7 +619,8 @@ export const mountGit = (
             commit.hidden = !reviewing;
             commit.setAttribute("aria-label", t("Commit"));
             const canPush = !!current.branch && !!origin?.capabilities.includes("push");
-            const save = actionButton(canPush ? "Commit and push" : "Commit");
+            const pushByDefault = canPush && (!project || branchPreferences(project).push);
+            const save = actionButton(pushByDefault ? "Commit and push" : "Commit");
             save.type = "submit";
             save.className += " git-primary";
             const submitCommit = (push: boolean) => {
@@ -621,14 +636,16 @@ export const mountGit = (
             };
             const commitActions = element("div", "git-actions git-commit-actions");
             commitActions.append(save);
-            const localOnly = button("Commit only", () => submitCommit(false));
+            const alternate = button(pushByDefault ? "Commit only" : "Commit and push", () =>
+                submitCommit(!pushByDefault),
+            );
             if (canPush) {
                 const options = disclosure("commit-options", drafts.opened);
                 options.className = "git-commit-options";
                 const summary = element("summary");
                 summary.title = t("Commit options");
                 summary.setAttribute("aria-label", summary.title);
-                options.append(summary, localOnly);
+                options.append(summary, alternate);
                 commitActions.append(options);
             }
             if (groups.staged.length) {
@@ -642,7 +659,7 @@ export const mountGit = (
                 commitActions.append(staged);
             }
             const validate = () => {
-                localOnly.disabled = save.disabled =
+                alternate.disabled = save.disabled =
                     (!groups.staged.length && !current.mergeHead) ||
                     !!groups.conflicts.length ||
                     !drafts.message.trim();
@@ -688,7 +705,7 @@ export const mountGit = (
                 );
             commit.onsubmit = (event) => {
                 event.preventDefault();
-                submitCommit(canPush);
+                submitCommit(pushByDefault);
             };
             rail.append(commit);
 
@@ -729,7 +746,9 @@ export const mountGit = (
                     () => void act({ action }),
                     !current.branch ||
                         !current.head ||
-                        (action === "pull" && (hasChanges || !!current.mergeHead)),
+                        (action === "push" && sync?.unpublished === 0) ||
+                        (action === "pull" &&
+                            (hasChanges || !!current.mergeHead || !!sync?.unpublished)),
                 );
                 if (action === "pull") {
                     control.replaceChildren(gitIcon(label), element("span", "", t("Pull")));
@@ -868,6 +887,7 @@ export const mountGit = (
             setTimeout(render, 0);
         }
     });
+    document.addEventListener("docs:branch-preferences", render);
     document.addEventListener("docs:ui-language", relocalize);
     document.addEventListener("visibilitychange", watchVisibility);
     window.addEventListener("focus", wake);
@@ -884,6 +904,7 @@ export const mountGit = (
         document.removeEventListener("visibilitychange", watchVisibility);
         window.removeEventListener("focus", wake);
         window.removeEventListener("online", reconnect);
+        document.removeEventListener("docs:branch-preferences", render);
         document.removeEventListener("docs:ui-language", relocalize);
         if (host) delete host.dataset.mounted;
     }

@@ -21,7 +21,7 @@ const run = (code: string, globals: Record<string, unknown>) => {
 };
 
 it("fits workspace labels with literal dots while retaining the full title and Unicode characters", () => {
-    const input = { clientWidth: 108, value: "", title: "" };
+    const input = { clientWidth: 108, value: "", title: "", style: { setProperty: vi.fn() } };
     let sizing = "fixed";
     const context = run(
         `${extract("const fitWorkspaceLabel =", "\n/**")}\nglobalThis.fit = fitWorkspaceLabel;`,

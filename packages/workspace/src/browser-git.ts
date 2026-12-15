@@ -36,6 +36,12 @@ export const gitOptions = (dir: string, options: BrowserGitOptions) => ({
     },
 });
 
+export const browserDefaultBranch = (root: string, branches: string[]) => {
+    const path = `${root}/.git/refs/remotes/origin/HEAD`;
+    const ref = fs.existsSync(path) ? String(fs.readFileSync(path)).trim() : "";
+    return defaultBranch(branches, ref.match(/^ref: (refs\/remotes\/origin\/.+)$/)?.[1]);
+};
+
 export const createBrowserGit = (
     root: string,
     options: BrowserGitOptions,
@@ -142,14 +148,7 @@ export const createBrowserGit = (
     };
     const execute = async (input: Record<string, unknown>) => {
         const current = await state();
-        const primary = () => {
-            const path = `${root}/.git/refs/remotes/origin/HEAD`;
-            const ref = fs.existsSync(path) ? String(fs.readFileSync(path)).trim() : "";
-            return defaultBranch(
-                current.branches,
-                ref.match(/^ref: (refs\/remotes\/origin\/.+)$/)?.[1],
-            );
-        };
+        const primary = () => browserDefaultBranch(root, current.branches);
         const url = await remote();
         options.url = url;
         const remoteUrl = url?.startsWith("https://") ? new URL(url) : undefined;
@@ -227,7 +226,6 @@ export const createBrowserGit = (
                     current.branches.filter((branch) => branch !== current.branch),
                 ),
             };
-            current.branchSync = { defaultBranch: primary(), pull: !!remoteUrl };
             if (input.action !== "branches") {
                 const { branch, oid } = selectedBranchTip(current.branchActions, input);
                 if (input.action === "trackBranch") {
@@ -262,6 +260,7 @@ export const createBrowserGit = (
             }
         }
         if (input.action === "read" || input.action === "branches") {
+            current.branchSync = { defaultBranch: primary(), pull: !!remoteUrl, push: !!remoteUrl };
             if (origin && input.action === "read")
                 await readGitOrigin(
                     current,
@@ -354,7 +353,12 @@ export const createBrowserGit = (
                 throw new Error("Repository changed. Reload before continuing.");
             const repo = { fs, dir: root };
             await git.add({ ...repo, filepath: path });
-            await git.commit({ ...repo, author: await author(), message: `Update ${path}` });
+            const head = await git.commit({
+                ...repo,
+                author: await author(),
+                message: `Update ${path}`,
+            });
+            return { ok: true, head };
         } else if (input.action === "commit") {
             if (
                 typeof input.message !== "string" ||

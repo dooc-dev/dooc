@@ -253,7 +253,22 @@ it("uses a sibling provider that has the manifest when another provider lacks it
     expect(shared[0]?.missingManifest).toBeUndefined();
 });
 
-it("marks the default branch within the current project, with or without an open workspace", async () => {
+it("reports outgoing and incoming changes for the tracked branch", async () => {
+    vi.mocked(workspaceConnections).mockReturnValue([connection("current", "repo", "topic")]);
+    provide("current", {
+        ...state("topic", ["main", "topic"]),
+        ahead: 2,
+        behind: 1,
+        branchSync: { defaultBranch: "main", pull: true, push: true },
+    });
+    const rows = await readWorkspaceOptions("current");
+    expect(rows.find((option) => option.id === "current")?.sync).toMatchObject({
+        unpublished: 2,
+        remoteChanged: true,
+    });
+});
+
+it("offers sync controls only for branches in the current project, including unopened branches", async () => {
     const topic = connection("current", "repo", "topic");
     const other = connection("other", "unrelated", "trunk");
     provide("current", {
@@ -262,16 +277,21 @@ it("marks the default branch within the current project, with or without an open
     });
     provide("other", state("trunk", ["trunk"]));
     vi.mocked(workspaceConnections).mockReturnValue([topic, other]);
-    const marked = async () =>
-        (await readWorkspaceOptions("current")).filter((option) => option.isDefault);
-    expect(await marked()).toMatchObject([{ branch: "trunk" }]);
+    const rows = await readWorkspaceOptions("current");
+    expect(rows[0]).toMatchObject({ branch: "trunk", syncBranch: "trunk" });
+    expect(rows.find((row) => row.id === "current")?.sync?.defaultBranch).toBe("trunk");
+    expect(rows.find((row) => row.id === "current")?.syncBranch).toBe("topic");
+    expect(rows.find((row) => row.id === "other")?.syncBranch).toBeUndefined();
     provide("default", state("trunk", ["trunk"]));
     vi.mocked(workspaceConnections).mockReturnValue([
         topic,
         other,
         connection("default", "repo", "trunk"),
     ]);
-    expect(await marked()).toMatchObject([{ id: "default" }]);
+    expect((await readWorkspaceOptions("current"))[0]).toMatchObject({
+        id: "default",
+        syncBranch: "trunk",
+    });
 });
 
 it("offers merge targets and incoming branches only within the same workspace family", async () => {
