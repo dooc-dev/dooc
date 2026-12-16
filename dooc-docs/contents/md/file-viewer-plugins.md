@@ -14,12 +14,19 @@ Reinstalling an identical standard component from its ZIP preserves the displaye
 | --- | --- |
 | PNG, JPEG, WebP, GIF and SVG, including `.drawio.svg` | Display the selected image and preserve SVG isolation. |
 | Video, HTML, PDF and DXF | Play media or display the document or drawing. Active HTML keeps its isolated frame. |
+| GLB, glTF, FBX, OBJ, STL, PLY, DAE, 3MF, 3DS, DRC, USD, USDA, USDC, USDZ, AMF, VRML, WRL, VTK, PCD, XYZ and VRM | Open a local 3D model with the bundled `dooc-model-viewer`. VRM uses its glTF geometry. |
 | CSV and TSV | Draw a table from the file. A Markdown table written in the page is ordinary Markdown. |
 | Source code, plain text, JSON, YAML, TOML and XML | Display source and provide format-specific tools such as highlighting or the OpenAPI view. |
 | Mermaid, `.graphth`, `.schemath`, `.callouth` and `.termth` | Render the diagram, callout or term from its source. |
 | Registered Subformat record files | Draw the selected record's body. dooc owns the schema, record index, board controls and edits. |
 
 Shipped viewers work on the first open, including offline. [File embeds](dooc-docs/contents/md/embeds.md) and [Diagrams and blocks](dooc-docs/contents/md/blocks.md)
+
+## 3D models
+
+Embed a model with `![Assembly](assembly.glb)`. The standard editor and reader include the viewer, its decoders and the UI font. Rendering needs WebGL 2. Drag the model to orbit, scroll to zoom, or double-click to reset. Select an axis beside the grid button to align the view. Hold and drag that axis to rotate around it. The timeline plays the first animation or one turn of a static model.
+
+For external textures and buffers, put one model and its referenced resources in a ZIP with the original relative paths. Assign `zip` to `dooc-model-viewer` in **Plugins → File viewers** to open these archives. This choice applies to all ZIPs in that workspace. The viewer limits the unpacked archive to 256 MiB. Ordinary ZIPs have no 3D association by default.
 
 ## How dooc selects a viewer
 

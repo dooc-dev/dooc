@@ -196,7 +196,8 @@ const collectEntries = (
             for (const file of refs.figures) if (!isRemoteTextfile(file)) add(file, origin);
             for (const file of [...refs.terms, ...refs.textfiles])
                 if (!isRemoteTextfile(file)) {
-                    if (resolvePreviewer(file)) readTextfile(root, file);
+                    const viewer = resolvePreviewer(file);
+                    if (viewer && viewer !== "dooc-model-viewer") readTextfile(root, file);
                     add(file, origin);
                 }
             const reference = (url: string) => {

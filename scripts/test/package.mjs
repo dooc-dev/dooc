@@ -18,6 +18,7 @@ try {
         readFileSync(new URL("../../dist/viewers/catalog.json", import.meta.url), "utf8"),
     );
     assert.ok(paths.includes("dist/viewers/catalog.json"));
+    assert.ok(catalog.some(({ name }) => name === "dooc-model-viewer"));
     for (const { name } of catalog) {
         assert.ok(paths.includes(`dist/viewers/${name}.js`));
         assert.ok(paths.includes(`dist/viewers/${name}.zip`));

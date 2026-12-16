@@ -298,11 +298,6 @@ const resolveFiles = (
                 }
                 return formatCollectionBlock(collection, { title: b.alt || selector, ...b.embed });
             }
-            source = selectTextfileRange(
-                textfiles?.get(b.filename.replace(/^(\.\/)+/, "")) ??
-                    readTextfile(root, b.filename, false, previews?.domains),
-                b.range,
-            );
             const file = b.filename.replace(/^(\.\/)+/, "");
             const schema = subformats?.find((format) => format.schema === file);
             const config =
@@ -310,6 +305,19 @@ const resolveFiles = (
                     ? (schema ??
                       (manifest && recordSubformat(root, manifest, file, previews?.domains)))
                     : undefined;
+            // Hand whole models to the browser as files. Ranges and records still require text.
+            if (!config && !b.range && !b.embed && resolvePreviewer(file) === "dooc-model-viewer") {
+                if (!textfiles?.has(file)) {
+                    const path = textfilePath(root, file);
+                    assertNotIgnored(root, file);
+                    if (!statSync(path).isFile()) throw new Error("expected a regular model file");
+                }
+                return b;
+            }
+            source = selectTextfileRange(
+                textfiles?.get(file) ?? readTextfile(root, b.filename, false, previews?.domains),
+                b.range,
+            );
             if (config) {
                 const loaded = loadSubformat(root, config, previews?.domains);
                 referencedFiles.add(config.schema);

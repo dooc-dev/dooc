@@ -11,6 +11,22 @@ const roots: string[] = [];
 afterEach(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+it("retains whole GLB and FBX files without decoding binary data as text", () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-export-models-"));
+    roots.push(root);
+    writeFileSync(join(root, "dooc.yaml"), "document:\n  url: index.md\n  title: Models\n");
+    writeFileSync(join(root, "index.md"), "![Part](part.glb)\n\n![Rig](rig.FBX)\n");
+    const bytes = Buffer.from([0x67, 0x6c, 0x54, 0x46, 0, 255, 254]);
+    const models = ["part.glb", "rig.FBX"];
+    for (const name of models) writeFileSync(join(root, name), bytes);
+    expect(compileSite(root).errors).toEqual([]);
+    const entries = exportEntries(root);
+    for (const name of models)
+        expect(entries.find((entry) => entry.name === name)?.data).toEqual(bytes);
+    writeFileSync(join(root, "index.md"), "![](part.glb#L1)\n");
+    expect(compileSite(root).errors.join(" ")).toContain("part.glb");
+});
+
 const fixture = () => {
     const root = mkdtempSync(join(tmpdir(), "dooc-export-graph-"));
     roots.push(root);

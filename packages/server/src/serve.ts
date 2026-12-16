@@ -189,11 +189,16 @@ export const bundleClient = async (entry: string): Promise<string> => {
     if (usePrebuiltAssets && prebuilt) {
         return readReaderAsset(prebuilt).toString("utf8");
     }
+    if (viewer) {
+        const script = new URL("../../../scripts/build/compile-viewer.mjs", import.meta.url).href;
+        const { compileViewer } = await import(script);
+        return compileViewer(viewer.id);
+    }
     const esbuild = await import("esbuild");
     const out = await esbuild.build({
         entryPoints: [join(frontendRoot, entry)],
         bundle: true,
-        format: viewer ? "esm" : "iife",
+        format: "iife",
         target: "es2022",
         write: false,
         minify: true,

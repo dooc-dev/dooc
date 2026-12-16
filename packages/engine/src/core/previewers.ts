@@ -1,4 +1,5 @@
 import { fileExtension } from "./files.js";
+import { modelFormats } from "./model-formats.js";
 import { parseFileReference } from "./textfile.js";
 
 export const PREVIEWERS = [
@@ -57,6 +58,7 @@ export const PREVIEWERS = [
     { id: "callouth", label: "Callout", extensions: ["callouth"] },
     { id: "termth", label: "Term", extensions: ["termth"] },
     { id: "record", label: "Subformat record", extensions: [] },
+    { id: "dooc-model-viewer", label: "3D model", extensions: modelFormats },
     { id: "dxf", label: "DXF", extensions: ["dxf"] },
 ] as const;
 

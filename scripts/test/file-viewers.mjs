@@ -69,6 +69,7 @@ export async function testFileViewers(page, root, start, open, buildBundle) {
     await standalone.goto(new URL("blank", url).href);
     const source = (type, file) => readFileSync(join("dooc-docs/contents", type, file), "utf8");
     const fixtures = {
+        "dooc-model-viewer": ["triangle.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", "canvas"],
         markdown: ["sample.md", "# Heading\n\n![Missing](file.png)", "h1"],
         table: ["data.csv", "a,b\n1,2", "table td"],
         image: [

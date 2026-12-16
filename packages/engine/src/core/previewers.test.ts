@@ -19,6 +19,9 @@ describe("preview registration", () => {
         ["a%20b.ts#L10-L20", "code"],
         ["a.webm", "video"],
         ["drawing.DXF", "dxf"],
+        ["models/cover.GLB", "dooc-model-viewer"],
+        ["models/assembly.fbx", "dooc-model-viewer"],
+        ["data.zip", undefined],
         ["document.pdf", "pdf"],
         ["a.bin", undefined],
     ])("selects %s without reading the file", (file, kind) => {
