@@ -1,6 +1,8 @@
 declare global {
     var __doocClientBase: string | undefined;
     var __doocClientAssets: Record<string, string> | undefined;
+    /** Tokenizes the code blocks of page HTML that is about to be shown inside this element. */
+    var __docsPrepareCode: ((html: string, context: Element) => Promise<void>) | undefined;
     var __doocAppNavigation: { readonly page: URL; href(value: string | URL): string } | undefined;
 }
 

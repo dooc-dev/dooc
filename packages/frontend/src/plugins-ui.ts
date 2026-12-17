@@ -216,7 +216,8 @@ const mountWorkspacePlugins = (
             }
             mount();
         },
-        { rootMargin: "200px" },
+        // rootMargin stops at a nested scroll container, where the preview scrolls.
+        { rootMargin: "200px", scrollMargin: "200px" } as IntersectionObserverInit,
     );
     const mount = (): void => {
         if (!registration) return;

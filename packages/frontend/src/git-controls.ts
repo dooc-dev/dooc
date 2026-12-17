@@ -17,6 +17,8 @@ const paths: Record<string, string> = {
         "M5 3h11v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-1 12a2 2 0 0 1 2-2h10M8 3v6l2-1.5L12 9V3",
     Branch: "M5 7v6m0-6a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm10-10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 0v1a5 5 0 0 1-5 5H5",
     Commit: "M2 10h4m8 0h4m-4 0a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
+    "Pull request":
+        "M5 7v6m0-6a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0-4V8a3 3 0 0 0-3-3h-2m2-2-2 2 2 2",
     Synchronization: "M5 14a4 4 0 0 1-.3-8 5 5 0 0 1 9.5 0 4 4 0 0 1 .8 8H5Z",
     Stash: "M3 8h14l-1 9H4ZM2.5 4h15v4h-15ZM8 11h4",
     "Search files": SEARCH_ICON_PATH,
@@ -27,6 +29,7 @@ const paths: Record<string, string> = {
     Previous: "M5 12l5-5 5 5",
     Next: "M5 8l5 5 5-5",
     "Filter changes": "M2 5h16M5 10h10M8 15h4",
+    Undo: "M7 4 3 8l4 4M3 8h9a5 5 0 0 1 0 10H8",
     "Previous change": "M12 5l-5 5 5 5",
     "Next change": "M8 5l5 5-5 5",
     Incoming: "M17 10H3m5-5-5 5 5 5",
@@ -48,6 +51,17 @@ export const gitIcon = (key: string) => {
     icon.setAttribute("aria-hidden", "true");
     icon.innerHTML = `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
     return icon;
+};
+
+/**
+ * The short text of a header Git button. It replaces the icon when the editor setting
+ * "Git buttons as text" is on.
+ */
+export const gitLabel = (key: string) => {
+    const label = element("span", "git-label", t(key));
+    label.dataset.i18n = key;
+    label.setAttribute("aria-hidden", "true");
+    return label;
 };
 
 export const actionButton = (label: string, iconOnly = false) => {

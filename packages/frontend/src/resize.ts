@@ -13,6 +13,11 @@ export const mountPanelResize = (): void => {
             split() ? 480 : 240,
             Math.max(0, window.innerWidth - (closed() ? 52 : 200) - (editor ? 320 : 0)),
         );
+    // Each panel by its direction, so that one can make room for the other while it is dragged.
+    const peers: Record<
+        number,
+        { apply: (width: number) => number; persist: () => void; min: number } | undefined
+    > = {};
     const panels = [
         {
             element: sidebar,
@@ -75,8 +80,24 @@ export const mountPanelResize = (): void => {
                 value === min ? "collapsed" : value === max ? "full" : "split";
             setRange(min, max, value);
         };
-        const apply = (width: number, otherWidth?: number): number => {
+        // Whether this drag made the other panel narrower, which is then remembered as well.
+        let pushed = false;
+        const apply = (width: number, otherWidth?: number, push = false): number => {
             const other = options.direction === 1 ? editor : sidebar;
+            if (push) {
+                // A panel that is dragged wider takes its room from the other panel, down to
+                // that panel's minimum, instead of stopping where the other one happens to be.
+                const peer = peers[-options.direction];
+                const current = other?.getBoundingClientRect().width ?? 0;
+                const wanted = Math.max(options.min, Math.min(width, options.max));
+                const excess = wanted + current + contentWidth() - window.innerWidth;
+                const closedSidebar = options.direction === -1 && closed();
+                if (peer && !closedSidebar && excess > 0 && current > peer.min) {
+                    // Its new width is used directly: a sliding sidebar reports a stale one.
+                    otherWidth = peer.apply(Math.max(peer.min, current - excess));
+                    pushed = true;
+                }
+            }
             const max = Math.max(
                 0,
                 Math.min(
@@ -112,6 +133,8 @@ export const mountPanelResize = (): void => {
             handle.classList.remove("drag");
             document.body.classList.remove("resizing");
             persist(height);
+            if (pushed) peers[-options.direction]?.persist();
+            pushed = false;
             if (document.activeElement === handle) handle.blur();
             document.dispatchEvent(new Event("docs:resize-end"));
         };
@@ -157,7 +180,12 @@ export const mountPanelResize = (): void => {
             if (drag?.id !== event.pointerId) return;
             if (event.pointerType === "mouse" && !(event.buttons & 1)) return stop(event);
             if (drag.height) applyHeight(drag.size - (event.clientY - drag.start));
-            else apply(drag.size + options.direction * (event.clientX - drag.start));
+            else
+                apply(
+                    drag.size + options.direction * (event.clientX - drag.start),
+                    undefined,
+                    true,
+                );
         });
         window.addEventListener("pointerup", stop, true);
         handle.addEventListener("pointercancel", stop);
@@ -214,8 +242,12 @@ export const mountPanelResize = (): void => {
             apply(
                 element.getBoundingClientRect().width +
                     options.direction * (event.key === "ArrowRight" ? 20 : -20),
+                undefined,
+                true,
             );
             persist();
+            if (pushed) peers[-options.direction]?.persist();
+            pushed = false;
         });
         const layoutHeight = (): void => {
             if (element !== editor) return;
@@ -229,6 +261,11 @@ export const mountPanelResize = (): void => {
             }
             if (vertical() && !singlePage())
                 applyHeight(heightRatio * document.body.clientHeight, false);
+        };
+        peers[options.direction] = {
+            apply: (width) => apply(width),
+            persist: () => persist(),
+            min: options.min,
         };
         return [{ ...options, element, apply, requested, persist, layoutHeight }];
     });

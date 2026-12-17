@@ -6,6 +6,8 @@ system:
     - dooc-docs/contents/skills/c2d/SKILL.md
   files:
     default_layout: false
+  format:
+    release: { folders: [dooc-docs/contents/release] }
 document:
   url: README.md
   title: dooc
@@ -138,6 +140,11 @@ document:
                     url: dooc-docs/contents/md/release.md
                     title: Release
                     icon: dooc-docs/contents/svg/icons/release.svg
+                    children:
+                      - document:
+                          subformat: release
+                          title: Release records
+                          icon: dooc-docs/contents/svg/icons/release.svg
     - document:
         url: dooc-docs/contents/md/reference.md
         title: Specification
@@ -213,4 +220,12 @@ json_subformats:
       card_title: name
       group_by: status
       sort_by: priority
+  - ext: release
+    format: yaml
+    schema: dooc-docs/contents/json/release.schema.json
+    icon: dooc-docs/contents/svg/icons/release.svg
+    layouts:
+      view: list
+      card_title: version
+      sort_by: version
 default_subformat_folder: dooc-docs/contents/feature

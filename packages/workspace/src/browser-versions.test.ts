@@ -113,3 +113,41 @@ it("generates a Git card review of saved files in the selected browser document"
     await expect(report("invalid")).rejects.toThrow("Expected diff view");
     expect(await driver.state()).toMatchObject({ head, version: state.version });
 });
+
+it("uses the origin default branch and ignores unfinished commits in the version display", async () => {
+    fs.mkdirSync(root, { recursive: true });
+    const local = { fs, dir: root };
+    await git.init({ ...local, defaultBranch: "trunk" });
+    fs.writeFileSync(
+        `${root}/dooc.yaml`,
+        "version: { major: 0, minor: 4, patch: 1 }\ndocument: {}\n",
+    );
+    const commit = async () => {
+        await git.add({ ...local, filepath: "." });
+        return git.commit({
+            ...local,
+            message: "Change",
+            author: { name: "Test", email: "test@example.com" },
+        });
+    };
+    const first = await commit();
+    await git.writeRef({ ...local, ref: "refs/remotes/origin/trunk", value: first });
+    await git.writeRef({
+        ...local,
+        ref: "refs/remotes/origin/HEAD",
+        value: "refs/remotes/origin/trunk",
+        symbolic: true,
+    });
+    const versions = createBrowserVersions(root, root);
+    try {
+        expect(await versions.workingVersion()).toBeUndefined();
+        await git.branch({ ...local, ref: "main", checkout: true });
+        const base = await versions.workingVersion();
+        expect(base).toMatchObject({ workingBranch: true, selected: "0.4.1", showSelector: false });
+        fs.writeFileSync(`${root}/dooc.yaml`, "version: [unfinished");
+        await commit();
+        expect(await createBrowserVersions(root, root).workingVersion()).toEqual(base);
+    } finally {
+        versions.close();
+    }
+});

@@ -3,7 +3,7 @@ import { pageWorkspace } from "../../workspace/src/client.js";
 import { canAutoCommit } from "../../workspace/src/git-sync.js";
 import type { GitState } from "../../workspace/src/git-types.js";
 import { showDialog } from "./edit-dialog.js";
-import { element, gitIcon } from "./git-controls.js";
+import { element, gitIcon, gitLabel } from "./git-controls.js";
 import { t } from "./i18n.js";
 import type { WorkspaceOption } from "./workspace-options.js";
 
@@ -44,7 +44,7 @@ export function mountBranchShortcuts(
         button.dataset.i18nTitle = button.dataset.i18nAriaLabel = label;
         button.title = t(label);
         button.setAttribute("aria-label", button.title);
-        button.append(gitIcon(label));
+        button.append(gitIcon(label), gitLabel(label));
         button.onclick = () => run(action);
         selector.parentElement?.append(button);
         return button;

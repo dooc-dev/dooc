@@ -1,0 +1,16 @@
+version: 0.0.44
+status: Unreleased
+summary: |
+  Pull requests can be opened, reviewed and merged from the editor header, without the Git console. Joined pages scroll without flicker.
+changes:
+  - The branch selector has a PR column. Its count lists the requests waiting to be merged into that branch, and the same list opens beside the open branch name.
+  - One press beside the branch name, or PR in the branch list, commits, pushes and opens a pull request into the chosen branch.
+  - A pull request opens as a comparison in the editor. Each file is taken or skipped, conflicts are resolved in place, and dooc merges, commits and pushes the result.
+  - Choosing a conflict side continues with the next conflict. Undo takes back the last review decision. The preview follows the review to the page of the change.
+  - Commit messages are optional. An empty message becomes a generated one.
+  - Switching branches keeps the selector, its open list and the version field in place while the branch loads, and replaces only the parts of the page that differ.
+  - Fetch from origin runs in the background.
+  - A long branch name widens the selector before it is shortened.
+  - In joined pages a neighboring page replaces its loading card once, complete. The plain Markdown stage in between is gone.
+  - Crossing a page boundary no longer moves the text. A page keeps the same spacing as the current page and as a neighbor, and a previous page entered by scrolling up grows upward.
+  - Code blocks appear with their colors while scrolling. Code, figures, diagrams and plugin views start loading before they scroll into view.

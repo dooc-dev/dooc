@@ -709,11 +709,11 @@ export async function testBrowserWorkspace(page, url) {
             }),
         );
     }, longLabel);
-    await page.waitForFunction(() =>
-        document
-            .querySelector('input.workspace-picker-input[data-active="true"]')
-            ?.value.endsWith("..."),
-    );
+    // A name too long for the header is shortened, by the browser where it sizes the field.
+    await page.waitForFunction(() => {
+        const input = document.querySelector('input.workspace-picker-input[data-active="true"]');
+        return input?.value.endsWith("...") || input?.scrollWidth > input?.clientWidth;
+    });
     assert.equal(await pickerInput.getAttribute("title"), longLabel);
     assert.equal(await selector.locator("option:checked").innerText(), longLabel);
     for (const width of [1440, 390, 320]) {

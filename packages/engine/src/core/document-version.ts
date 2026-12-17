@@ -21,7 +21,20 @@ export interface DocumentVersionList {
     current?: string;
     selector: string;
     showSelector: boolean;
+    workingBranch?: boolean;
 }
+
+export const workingVersionList = (rows: DocumentRevision[]): DocumentVersionList => {
+    const base = rows.find((row) => row.current);
+    return {
+        versions: base ? [base] : [],
+        selected: base?.version,
+        current: base?.version,
+        selector: "*",
+        showSelector: false,
+        workingBranch: true,
+    };
+};
 
 const integer = (value: unknown): value is number =>
     typeof value === "number" && Number.isSafeInteger(value) && value >= 0;

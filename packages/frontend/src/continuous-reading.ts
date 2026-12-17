@@ -139,25 +139,12 @@ export function mountContinuousReading(
                 (template) => [`/${template.dataset.route}`, template],
             ),
         );
-        const layoutTemplates = new Map(
-            [
-                ...document.querySelectorAll<HTMLTemplateElement>("template[data-reading-layout]"),
-            ].map((template) => [`/${template.dataset.readingLayout}`, template]),
-        );
-        const layoutRequests = new Map<HTMLElement, AbortController>();
-        const layoutDone = new WeakSet<HTMLElement>();
-        const cancelLayout = (section: HTMLElement) => {
-            layoutRequests.get(section)?.abort();
-            layoutRequests.delete(section);
-        };
         const restoreAnchors = new WeakMap<HTMLElement, () => void>();
         const loaded = new WeakSet<HTMLElement>();
         const renderedPages = new WeakMap<HTMLElement, string>();
-        const bodyBlocks = (surface: HTMLElement) =>
-            articleOf(surface).querySelectorAll(":scope > :not(.doc-title, .errors)");
         const readingAnchor = (surface: HTMLElement) => {
             const article = articleOf(surface);
-            if (!article.matches("article")) return { element: contentAnchor(surface), index: -1 };
+            if (!article.matches("article")) return contentAnchor(surface);
             const blocks = article.children;
             const line = readingLine();
             let low = 0;
@@ -168,70 +155,16 @@ export function mountContinuousReading(
                 else high = mid;
             }
             const block = blocks[low];
-            return {
-                element: block?.getClientRects().length ? block : contentAnchor(surface),
-                index: article.classList.contains("reading-layout") ? low : -1,
-            };
+            return block?.getClientRects().length ? block : contentAnchor(surface);
         };
-        const afterAnchor = (surface: HTMLElement, index: number) =>
-            (index >= 0 ? bodyBlocks(surface)[index] : undefined) ?? contentAnchor(surface);
         const updateSection = (section: HTMLElement, update: () => void) => {
             restorePosition();
             rememberPosition();
             update();
-            if (!position.element.isConnected)
-                position.element = afterAnchor(section, position.index);
+            if (!position.element.isConnected) position.element = contentAnchor(section);
             restorePosition();
             sizes.observe(section);
             scheduleMark();
-        };
-        const loadLayout = async (section: HTMLElement) => {
-            const entry = sections.get(section);
-            if (
-                !entry?.markdown ||
-                loaded.has(section) ||
-                layoutDone.has(section) ||
-                layoutRequests.has(section)
-            )
-                return;
-            const template = layoutTemplates.get(entry.path);
-            if (published && !template) return;
-            const requestController = new AbortController();
-            layoutRequests.set(section, requestController);
-            const signal = requestController.signal;
-            try {
-                let html: string;
-                if (template && !template.dataset.src) html = template.innerHTML;
-                else {
-                    const query = new URLSearchParams({ route: entry.path, lang: language });
-                    const response = template?.dataset.src
-                        ? await fetch(template.dataset.src, { signal })
-                        : await request(`/api/reading-layout?${query}`, { signal }, workspace);
-                    if (signal.aborted || !response.ok) return;
-                    html = await response.text();
-                }
-                if (signal.aborted || !section.isConnected) return;
-                layoutDone.add(section);
-                if (!html) return;
-                const placeholder = section.querySelector(":scope > .reading-placeholder");
-                if (!placeholder) return;
-                updateSection(section, () => {
-                    placeholder.outerHTML = html;
-                    const title = section.querySelector<HTMLElement>(".reading-page-title");
-                    const first = section.querySelector(".reading-layout")?.firstElementChild;
-                    if (
-                        title &&
-                        first?.matches("h1,h2") &&
-                        first.textContent?.trim() === entry.title
-                    )
-                        title.hidden = true;
-                });
-            } catch {
-                // The complete page loads independently of the preliminary layout.
-            } finally {
-                if (layoutRequests.get(section) === requestController)
-                    layoutRequests.delete(section);
-            }
         };
         const prepareContent = (
             section: HTMLElement,
@@ -361,11 +294,16 @@ export function mountContinuousReading(
                     }
                 });
                 if (html === undefined || signal.aborted) return;
+                // Code arrives with its colors. A slow grammar must not hold the page back.
+                await Promise.race([
+                    globalThis.__docsPrepareCode?.(html, section).catch(() => {}),
+                    new Promise((resolve) => setTimeout(resolve, 200)),
+                ]);
+                if (signal.aborted) return;
                 if (template?.dataset.src) {
                     template.innerHTML = html;
                     delete template.dataset.src;
                 }
-                cancelLayout(section);
                 updateSection(section, () => {
                     const label = section.querySelector<HTMLElement>(
                         ":scope > .reading-page-title",
@@ -395,11 +333,7 @@ export function mountContinuousReading(
                     section.toggleAttribute("data-reading-visible", visible);
                     if (visible && section.hasAttribute("aria-busy")) visibleSections.add(section);
                     else visibleSections.delete(section);
-                    if (visible) void loadLayout(section);
-                    else {
-                        cancelLayout(section);
-                        cancelLoad(section);
-                    }
+                    if (!visible) cancelLoad(section);
                 }
                 scheduleLoad();
             },
@@ -475,17 +409,26 @@ export function mountContinuousReading(
         // Reader file wrappers use display: contents and have no measurable box.
         const pageBox = (surface: HTMLElement) =>
             surface === primary && !pane ? articleOf(surface) : surface;
-        let position: { element: Element; index: number; offset: number; scroll: number };
-        const rememberPosition = (index = atReadingLine()) => {
+        let position: { element: Element; offset: number; scroll: number };
+        let scrollingUp = false;
+        const heldBlock = (index: number) => {
             const surface = surfaces[index] ?? primary;
-            // In a divider, hold the upcoming page rather than the end of the preceding card.
             const next = surfaces[index + 1];
-            const anchor = readingAnchor(
-                next && pageBox(surface).getBoundingClientRect().bottom <= readingLine()
-                    ? next
-                    : surface,
-            );
-            position = { ...anchor, offset: offsetOf(anchor.element), scroll: scroller.scrollTop };
+            if (!next) return readingAnchor(surface);
+            const bottom = pageBox(surface).getBoundingClientRect().bottom;
+            // In a divider, hold the upcoming page rather than the end of the preceding card.
+            if (bottom <= readingLine()) return readingAnchor(next);
+            // A card entered from the page below grows upward, away from that page.
+            return scrollingUp &&
+                surface.hasAttribute("aria-busy") &&
+                !next.hasAttribute("aria-busy") &&
+                bottom < scroller.getBoundingClientRect().bottom
+                ? readingAnchor(next)
+                : readingAnchor(surface);
+        };
+        const rememberPosition = (index = atReadingLine()) => {
+            const element = heldBlock(index);
+            position = { element, offset: offsetOf(element), scroll: scroller.scrollTop };
         };
         const restorePosition = () => {
             if (!position.element.isConnected || !scroller.clientHeight) return;
@@ -553,10 +496,9 @@ export function mountContinuousReading(
                 atReadingLine() !== index
             )
                 return;
-            const anchor = readingAnchor(section);
-            const top = anchor.element.getBoundingClientRect().top;
+            const anchor = heldBlock(index);
+            const top = anchor.getBoundingClientRect().top;
             clearTarget();
-            cancelLayout(section);
             cancelLoad(section);
             if (changesSurface || primary.matches(".pane-resource")) {
                 editorResume = { path: entry.path, offset: top };
@@ -617,10 +559,8 @@ export function mountContinuousReading(
             swap();
             scroller.dispatchEvent(new Event("docs:reading-moved", { bubbles: true }));
             scroller.scrollTop +=
-                (anchor.element.isConnected
-                    ? anchor.element
-                    : afterAnchor(primary, anchor.index)
-                ).getBoundingClientRect().top - top;
+                (anchor.isConnected ? anchor : contentAnchor(primary)).getBoundingClientRect().top -
+                top;
             lastScrollTop = scroller.scrollTop;
             rememberPosition();
             sizes.observe(pageBox(primary));
@@ -776,6 +716,7 @@ export function mountContinuousReading(
                 const now = performance.now();
                 const elapsed = Math.max(16, now - lastScrollTime);
                 lastScrollTime = now;
+                scrollingUp = scroller.scrollTop < lastScrollTop;
                 lastScrollTop = scroller.scrollTop;
                 const height = scroller.clientHeight;
                 if (readingInput && (distance > height / 2 || distance / elapsed > height / 450)) {
@@ -836,8 +777,6 @@ export function mountContinuousReading(
                 controller.abort();
                 cancelLoads();
                 cancelFollow();
-                for (const controller of layoutRequests.values()) controller.abort();
-                layoutRequests.clear();
                 clearTarget(true);
                 clearTimeout(settleTimer);
                 clearTimeout(loadTimer);

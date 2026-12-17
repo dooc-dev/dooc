@@ -7,7 +7,7 @@ import { browserBranchConflicts } from "./browser-git-conflicts.js";
 import { createHash, fs } from "./browser-host.js";
 import type { WorkspaceDirectory } from "./browser-storage.js";
 import { readGitOrigin, runGitReview } from "./git-review.js";
-import { defaultBranch, savedChange } from "./git-sync.js";
+import { commitMessage, defaultBranch, savedChange } from "./git-sync.js";
 import {
     type GitOriginAction,
     type GitState,
@@ -259,6 +259,8 @@ export const createBrowserGit = (
                 return { ok: true };
             }
         }
+        // Browser repositories publish the tip of a branch only: no earlier commit is offered.
+        if (input.action === "commits") return { commits: [] };
         if (input.action === "read" || input.action === "branches") {
             current.branchSync = { defaultBranch: primary(), pull: !!remoteUrl, push: !!remoteUrl };
             if (origin && input.action === "read")
@@ -360,18 +362,25 @@ export const createBrowserGit = (
             });
             return { ok: true, head };
         } else if (input.action === "commit") {
-            if (
-                typeof input.message !== "string" ||
-                !input.message.trim() ||
-                input.message.length > 65536
+            const message = commitMessage(current, input);
+            if (input.all === true) {
+                if (!current.mergeHead && !current.changes.length)
+                    throw new Error("No changes to commit");
+                for (const { path, worktree } of current.changes) {
+                    if (worktree === " ") continue;
+                    if (fs.existsSync(`${root}/${path}`))
+                        await git.add({ fs, dir: root, filepath: path });
+                    else await git.remove({ fs, dir: root, filepath: path });
+                }
+            } else if (
+                !current.mergeHead &&
+                !current.changes.some((c) => ![" ", "?"].includes(c.index))
             )
-                throw new Error("Enter a commit message");
-            if (!current.mergeHead && !current.changes.some((c) => ![" ", "?"].includes(c.index)))
                 throw new Error("No staged changes");
             const head = await git.commit({
                 fs,
                 dir: root,
-                message: input.message,
+                message,
                 parent: current.mergeHead ? [current.head, current.mergeHead] : undefined,
                 author: await author(),
             });

@@ -164,6 +164,26 @@ export const copyDocsWorkspace = (source: string, root: string): string[] => {
     const pages = drafts.map(({ file }) => file);
     const example = drafts[0];
     if (!example) return pages;
+    // Earlier editions of the front page give the version selector several versions to open.
+    const front = join(root, "README.md");
+    if (existsSync(front)) {
+        const text = readFileSync(front, "utf8");
+        const editions = [
+            [
+                "Announce the first edition",
+                "\n## Editions\n\nFirst edition: the handbook is open for review.\n",
+            ],
+            [
+                "Announce the second edition",
+                "\n## Editions\n\nSecond edition: review comments are included.\n",
+            ],
+            ["Publish the current edition", ""],
+        ] as const;
+        for (const [message, note] of editions) {
+            writeFileSync(front, note ? `${text.trimEnd()}\n${note}` : text);
+            git("commit", "-m", message, "--", "README.md");
+        }
+    }
     const origin = join(root, ".git", "demo-origin.git");
     git("init", "--bare", "--initial-branch=main", origin);
     git("remote", "add", "origin", origin);

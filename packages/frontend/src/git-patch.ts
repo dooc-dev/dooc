@@ -2,7 +2,16 @@ import { patchLimit } from "../../workspace/src/git-conflicts.js";
 import { element } from "./git-controls.js";
 import { t } from "./i18n.js";
 
-export const showPatch = (preview: HTMLElement, patch: string, truncated = false) => {
+/**
+ * Show a patch. `plain` leaves out what only Git needs: file headers, hunk headers and the
+ * leading marker of each line, so a change reads like the file it belongs to.
+ */
+export const showPatch = (
+    preview: HTMLElement,
+    patch: string,
+    truncated = false,
+    plain = false,
+) => {
     if (!patch || patch === "Binary file" || patch === "File too large to preview") {
         preview.replaceChildren(element("p", "git-hint", t(patch || "No text changes")));
         return;
@@ -27,6 +36,16 @@ export const showPatch = (preview: HTMLElement, patch: string, truncated = false
                   : line.startsWith("-")
                     ? "del"
                     : "";
+        if (plain && unified) {
+            if (kind === "meta" || line.startsWith("\\ ")) continue;
+            if (kind === "hunk") {
+                // Later hunks are separated; the first one starts the view.
+                if (pre.childElementCount) pre.append(element("span", "git-line gap", "\n"));
+                continue;
+            }
+            pre.append(element("span", `git-line ${kind}`, `${line.slice(1)}\n`));
+            continue;
+        }
         pre.append(element("span", `git-line ${kind}`, `${line}\n`));
     }
     preview.replaceChildren(pre);

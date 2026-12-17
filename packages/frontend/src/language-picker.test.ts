@@ -21,22 +21,45 @@ const run = (code: string, globals: Record<string, unknown>) => {
 };
 
 it("fits workspace labels with literal dots while retaining the full title and Unicode characters", () => {
-    const input = { clientWidth: 108, value: "", title: "", style: { setProperty: vi.fn() } };
+    const header = {
+        style: { setProperty: vi.fn() },
+        querySelectorAll: () => [
+            { style: { getPropertyValue: () => "260px" } },
+            { style: { getPropertyValue: () => "" } },
+        ],
+    };
+    const input = {
+        clientWidth: 108,
+        value: "",
+        title: "",
+        style: { setProperty: vi.fn() },
+        closest: () => header,
+    };
     let sizing = "fixed";
+    let shorthand = "12px sans-serif";
+    let canvasFont = "";
     const context = run(
         `${extract("const fitWorkspaceLabel =", "\n/**")}\nglobalThis.fit = fitWorkspaceLabel;`,
         {
             document: {
                 createElement: () => ({
                     getContext: () => ({
-                        font: "",
+                        set font(value: string) {
+                            canvasFont = value;
+                        },
                         measureText: (text: string) => ({ width: [...text].length * 10 }),
                     }),
                 }),
             },
             getComputedStyle: () => ({
                 getPropertyValue: (name: string) => (name === "field-sizing" ? sizing : ""),
-                font: "12px sans-serif",
+                get font() {
+                    return shorthand;
+                },
+                fontStyle: "italic",
+                fontWeight: "600",
+                fontSize: "12px",
+                fontFamily: "Example",
                 paddingLeft: "4px",
                 paddingRight: "4px",
             }),
@@ -46,6 +69,7 @@ it("fits workspace labels with literal dots while retaining the full title and U
     context.fit(input, label);
     expect(input.value).toBe("feature...");
     expect(input.title).toBe(label);
+    expect(header.style.setProperty).toHaveBeenLastCalledWith("--workspace-labels-width", "260px");
     input.clientWidth = 118;
     context.fit(input, label);
     expect(input.value).toBe("feature🦄...");
@@ -53,6 +77,15 @@ it("fits workspace labels with literal dots while retaining the full title and U
     context.fit(input, label);
     expect(input.value).toBe(label);
     expect(input.title).toBe(label);
+    // A name drawn wider than the canvas measured gets the drawn width, not a clipped box.
+    Object.assign(input, { clientWidth: 268, scrollWidth: 300 });
+    context.fit(input, label);
+    expect(input.style.setProperty).toHaveBeenLastCalledWith("--workspace-label-width", "302px");
+    Object.assign(input, { scrollWidth: undefined });
+    // Without a computed shorthand the canvas font comes from the longhands.
+    shorthand = "";
+    context.fit(input, label);
+    expect(canvasFont).toBe("italic 600 12px Example");
     sizing = "content";
     input.clientWidth = 108;
     context.fit(input, label);
@@ -194,7 +227,8 @@ it("rejects disabled or removed workspace rows and dispatches the creation actio
         options: [
             { value: "main", disabled: false },
             { value: "offline", disabled: true },
-            { value: "create", disabled: false },
+            { value: "create", disabled: false, dataset: { create: "true" } },
+            { value: "topic", disabled: false, dataset: {} },
         ],
         dispatchEvent: vi.fn(),
     };
@@ -224,4 +258,9 @@ it("rejects disabled or removed workspace rows and dispatches the creation actio
     );
     expect(hidePopover).toHaveBeenCalledOnce();
     expect(sync).toHaveBeenCalledOnce();
+    // Opening a branch leaves the list open for the next choice.
+    context.choose({ dataset: { value: "topic" } });
+    expect(select.value).toBe("topic");
+    expect(select.dispatchEvent).toHaveBeenCalledTimes(2);
+    expect(hidePopover).toHaveBeenCalledOnce();
 });

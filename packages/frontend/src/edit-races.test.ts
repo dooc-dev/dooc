@@ -237,7 +237,7 @@ it.each([
     const second = { id: 1, workspace: "other", pendingWorkspace: "older-choice" };
     const context = run(
         [
-            "let openingWorkspaceBranch = false;",
+            "let openingWorkspaceBranch = false; const chosenOptions = new Map();",
             extract(
                 "const selectPaneWorkspace =",
                 '\ndocument.addEventListener("dooc:workspace-changed"',
@@ -296,7 +296,7 @@ it("does not switch a removed pane after an asynchronous activation", async () =
     const pane = { id: 1, workspace: "main" };
     const context = run(
         [
-            "let openingWorkspaceBranch = false;",
+            "let openingWorkspaceBranch = false; const chosenOptions = new Map();",
             extract(
                 "const selectPaneWorkspace =",
                 '\ndocument.addEventListener("dooc:workspace-changed"',
@@ -350,7 +350,7 @@ it.each([
     const other = { id: 0, workspace: "other" };
     const context = run(
         [
-            "let openingWorkspaceBranch = false;",
+            "let openingWorkspaceBranch = false; const chosenOptions = new Map();",
             extract(
                 "const selectPaneWorkspace =",
                 '\ndocument.addEventListener("dooc:workspace-changed"',
@@ -445,6 +445,8 @@ it("retains picker identity across updates and disposes only the collapsed pane'
             ],
             mountSelectPickers: mount,
             mountBranchShortcuts: () => vi.fn(),
+            mountRequestChip: () => vi.fn(),
+            requestsInto: () => [],
             selectPaneWorkspace: vi.fn(),
             refreshWorkspaceOptions: vi.fn(),
             t: (value: string) => value,

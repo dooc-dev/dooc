@@ -86,10 +86,7 @@ async function testFastScroll(page, pane, mode) {
     const moveToCard = (path) =>
         pane.evaluate(async (scroller, path) => {
             const section = scroller.querySelector(`.reading-section[data-reading-path="${path}"]`);
-            const start = () =>
-                section.querySelector(
-                    ".reading-layout > :first-child, :scope > .reading-placeholder",
-                );
+            const start = () => section.querySelector(":scope > .reading-placeholder");
             const line = scroller.getBoundingClientRect().top + 80;
             scroller.scrollTop += start().getBoundingClientRect().top - line;
             await new Promise(requestAnimationFrame);
@@ -112,24 +109,16 @@ async function testFastScroll(page, pane, mode) {
     const landing = await moveToCard("/guide/details");
     assert.equal(landing.card, true);
     assert.ok(landing.row.length === 1 && ["/guide", "/guide/details"].includes(landing.row[0]));
-    let paragraphTop;
     if (mode !== "standalone") {
-        const preview = pane.locator('[data-reading-path="/guide/details"] .reading-layout');
-        await preview.getByText("Details introduction.").waitFor();
-        const afterMap = preview.getByText("Details after the map.");
-        await afterMap.waitFor();
-        const card = preview.locator(".reading-placeholder");
+        // The card stays until the complete page replaces it in one step.
+        const section = pane.locator('[data-reading-path="/guide/details"]');
+        const card = section.locator(".reading-placeholder");
         const wave = () => card.evaluate((el) => getComputedStyle(el, "::after").animationName);
         assert.equal(await wave(), "reading-wave");
         await page.emulateMedia({ reducedMotion: "reduce" });
         assert.equal(await wave(), "none");
         await page.emulateMedia({ reducedMotion: "no-preference" });
-        paragraphTop = await afterMap.evaluate((el) => {
-            const scroller = el.closest(".preview-pane, main");
-            scroller.scrollTop +=
-                el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 115;
-            return el.getBoundingClientRect().top;
-        });
+        assert.equal(await section.locator("article").count(), 0);
         assert.equal(await page.evaluate(() => document.body.dataset.documentPath), "/guide");
         await page.evaluate(() => window.releaseDestination());
     }
@@ -141,12 +130,8 @@ async function testFastScroll(page, pane, mode) {
     });
     const heading = pane.locator("article:not(.reading-section *) h1").first();
     assert.equal(await heading.innerText(), "Details");
-    const anchor =
-        paragraphTop === undefined
-            ? heading
-            : pane.locator("article:not(.reading-section *)").getByText("Details after the map.");
     assert.ok(
-        Math.abs((await anchor.boundingBox()).y - (paragraphTop ?? landing.top)) < 3,
+        Math.abs((await heading.boundingBox()).y - landing.top) < 3,
         "The content at the reading line stays in place as the layout is filled",
     );
     if (mode === "editor")
@@ -296,7 +281,7 @@ export async function testContinuousReading(page, mode) {
             section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 350;
     });
     await next
-        .locator("article:not(.reading-layout) h1")
+        .locator("article h1")
         .filter({ hasText: /^Details$/ })
         .waitFor();
     const paragraph = await next.locator("article p").first().elementHandle();

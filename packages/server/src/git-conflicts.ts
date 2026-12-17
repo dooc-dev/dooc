@@ -5,6 +5,7 @@ import {
     checkBranchPair,
     checkResolutions,
     conflictText,
+    skippedPaths,
 } from "../../workspace/src/git-conflicts.js";
 import type { GitState } from "../../workspace/src/git-types.js";
 
@@ -145,6 +146,7 @@ export const branchConflicts = async (
     }
 
     const resolutions = checkResolutions(state, preview, input);
+    const skip = skippedPaths(preview, input);
     const index: string[] = [];
     for (const [path, text] of resolutions) {
         const mode = (await git(root, ["ls-tree", "-z", tree, "--", path])).split(" ")[0];
@@ -182,6 +184,16 @@ export const branchConflicts = async (
     }
     const mergeHead = (await git(root, ["rev-parse", "--verify", "MERGE_HEAD"])).trim();
     if (mergeHead !== incoming) throw new Error("Unexpected merge state. Check Git status.");
+    for (const path of skip) {
+        // Keep the target's side: its committed file, or no file when the change adds one.
+        const kept = await git(root, ["cat-file", "-e", `${state.head}:${path}`]).then(
+            () => true,
+            () => false,
+        );
+        if (kept) await git(root, ["checkout", state.head, "--", path]);
+        else if (await git(root, ["ls-files", "-z", "--", path]))
+            await git(root, ["rm", "--force", "--quiet", "--", path]);
+    }
     if (!index.length) return { ok: true };
     await git(root, ["update-index", "-z", "--index-info"], index.join(""));
     await git(

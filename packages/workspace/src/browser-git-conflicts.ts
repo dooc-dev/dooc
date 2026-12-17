@@ -10,6 +10,7 @@ import {
     checkBranchPair,
     checkResolutions,
     conflictText,
+    skippedPaths,
 } from "./git-conflicts.js";
 import type { GitState } from "./git-types.js";
 
@@ -143,6 +144,7 @@ export const browserBranchConflicts = async (
         }
 
         const resolutions = checkResolutions(state, preview, input);
+        const skip = skippedPaths(preview, input);
         const before = memoryFiles(root);
         const after = new Map(before);
         const tracked = new Set(await git.listFiles({ fs, dir: root }));
@@ -154,6 +156,12 @@ export const browserBranchConflicts = async (
                 throw new Error(`Untracked file would be overwritten: ${path}`);
             const text = resolutions.get(path);
             after.set(path, text === undefined ? data : encoder.encode(text));
+        }
+        for (const path of skip) {
+            // The worktree is clean, so its tracked bytes are the target's committed file.
+            const kept = tracked.has(path) ? before.get(path) : undefined;
+            if (kept) after.set(path, kept);
+            else if (!before.has(path)) after.delete(path);
         }
         const changed = changedFiles(before, after);
         for (const [path, bytes] of objects) after.set(`.git/objects/${path}`, bytes);

@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -192,6 +200,52 @@ describe("local Git workflow", () => {
             await expect(act("branch", { branch })).rejects.toThrow();
     });
 
+    it("lists the commits of a request and publishes a branch up to a chosen commit", async () => {
+        const { root, git, handle, act, connect } = fixture();
+        const commit = (name: string) => {
+            writeFileSync(join(root, name), `${name}\n`);
+            git("add", name);
+            git("commit", "-m", `Add ${name}`);
+            return git("rev-parse", "HEAD").trim();
+        };
+        commit("base.txt");
+        git("switch", "-c", "topic");
+        const first = commit("one.txt");
+        const second = commit("two.txt");
+        expect(await handle({ action: "commits", base: "main" })).toMatchObject({
+            commits: [
+                { oid: second, subject: "Add two.txt" },
+                { oid: first, subject: "Add one.txt" },
+            ],
+        });
+        const execute = vi.fn(async () => {});
+        connect({
+            name: "Injected origin",
+            capabilities: ["push", "createPr"],
+            read: async () => ({ url: "", defaultBranch: "main", pullRequests: [] }),
+            execute,
+        });
+        await act("push", { commit: first });
+        expect(execute).toHaveBeenLastCalledWith(expect.anything(), {
+            action: "push",
+            commit: first,
+        });
+        // The tip is the default and is not named.
+        await act("push", { commit: second });
+        expect(execute).toHaveBeenLastCalledWith(expect.anything(), { action: "push" });
+        await act("createPr", { title: "T", body: "", base: "main", draft: false, commit: first });
+        expect(execute).toHaveBeenLastCalledWith(
+            expect.anything(),
+            expect.objectContaining({ action: "createPr", commit: first }),
+        );
+        // Only commits of the open branch can be published.
+        git("switch", "main");
+        const other = commit("other.txt");
+        git("switch", "topic");
+        await expect(act("push", { commit: other })).rejects.toThrow();
+        await expect(act("push", { commit: "HEAD~1" })).rejects.toThrow("Invalid commit");
+    });
+
     it("uses the repository root from nested document folders and previews links without reading their targets", async () => {
         const { root } = fixture();
         mkdirSync(join(root, "docs"));
@@ -349,6 +403,37 @@ it("delegates origin actions without credentials, validates PR revisions and sup
     connect(undefined);
     await expect(act("push")).rejects.toThrow("not available");
     expect(() => validateGitOrigin({ ...origin, capabilities: ["shell"] })).toThrow();
+});
+
+it("lets a change wait for a state read, and keeps the provider lookup outside the lock", async () => {
+    const { root, handle, read, connect } = fixture();
+    writeFileSync(join(root, "file.txt"), "text\n");
+    const { version } = await read();
+    let answer = () => {};
+    connect({
+        name: "Slow",
+        capabilities: [],
+        read: () =>
+            new Promise((resolve) => {
+                answer = () => resolve({ url: "", defaultBranch: "main", pullRequests: [] });
+            }),
+        execute: async () => {},
+    });
+    const { version: connected } = (await handle({ action: "branches" })) as GitState;
+    expect(connected).not.toBe(version);
+    const lookup = handle({ action: "read" });
+    const branches = handle({ action: "branches" });
+    // Queued behind both reads while the provider has not answered.
+    await handle({ action: "stage", path: "file.txt", version: connected });
+    await branches;
+    answer();
+    expect((await lookup) as GitState).toMatchObject({ origin: { name: "Slow" } });
+    connect(undefined);
+    const stash = handle({ action: "stash", version: ((await read()) as GitState).version });
+    await expect(handle({ action: "unstage", path: "file.txt", version: "" })).rejects.toThrow(
+        "A Git operation is running",
+    );
+    await stash.catch(() => {});
 });
 
 const conflictingBranches = () => {
@@ -522,6 +607,36 @@ it("previews a three-way merge without changing either branch, then stages the r
     await act("commit", { message: "Merge topic" });
     expect(git("log", "-1", "--format=%P").trim()).toBe(`${before.head} ${preview.incoming}`);
     expect((await read()).changes).toEqual([]);
+});
+
+it("keeps the target's version of skipped files and commits without a message", async () => {
+    const { root, git, check, act, file, pair } = conflictingBranches();
+    const preview = await check();
+    const text = "resolved\n";
+    const resolve = (skip: unknown) =>
+        act("resolveConflicts", {
+            ...pair,
+            incoming: preview.incoming,
+            resolutions: [{ path: file, text }],
+            skip,
+        });
+    for (const skip of [[file], [""], "other.md", [1]])
+        await expect(resolve(skip)).rejects.toThrow("Invalid skipped files");
+    await resolve(["other.md"]);
+    expect(existsSync(join(root, "other.md"))).toBe(false);
+    expect(git("ls-files", "--", "other.md")).toBe("");
+    expect(git("show", `:${file}`)).toBe(text);
+    await act("commit", {});
+    expect(git("log", "-1", "--format=%P %s").trim()).toBe(
+        `${git("rev-parse", "HEAD^1").trim()} ${preview.incoming} Merge ${preview.incoming.slice(0, 7)}`,
+    );
+    writeFileSync(join(root, "a.md"), "a\n");
+    writeFileSync(join(root, "b.md"), "b\n");
+    await expect(act("commit", {})).rejects.toThrow("No staged changes");
+    await act("commit", { all: true });
+    expect(git("log", "-1", "--format=%s").trim()).toBe("Update a.md and 1 more");
+    expect(git("status", "--porcelain")).toBe("");
+    await expect(act("commit", { all: true })).rejects.toThrow("No changes to commit");
 });
 
 it("rejects unsafe or outdated resolutions before changing the index or worktree", async () => {

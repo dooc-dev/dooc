@@ -46,8 +46,8 @@ export const mountDocumentVersions = () => {
         const id = workspaceId();
         const manifest = section();
         if (id !== currentWorkspace || manifest !== currentManifest) {
+            // The previous version stays on screen, inactive, until the new list arrives.
             select.disabled = true;
-            select.replaceChildren();
             select.dataset.placeholder = "";
             footer.setAttribute("aria-busy", "true");
             status.hidden = true;
@@ -65,6 +65,7 @@ export const mountDocumentVersions = () => {
             }
             const data = await pageWorkspace(id).request<DocumentVersionList>("versions", {
                 action: "list",
+                display: true,
                 manifest,
             });
             if (request !== sequence || id !== workspaceId() || manifest !== section()) return;
@@ -73,10 +74,16 @@ export const mountDocumentVersions = () => {
             if (
                 select.value !== (data.selected ?? "") ||
                 options.length !== data.versions.length ||
+                !!options[0]?.dataset.working !== !!data.workingBranch ||
                 options.some((option, index) => option.value !== data.versions[index]?.version)
             ) {
                 select.replaceChildren(
                     ...data.versions.map((row, index) => {
+                        if (data.workingBranch) {
+                            const option = new Option(`${row.version}+`, row.version);
+                            option.dataset.working = "true";
+                            return option;
+                        }
                         const option = new Option(
                             index === 0 ? `${row.version} latest` : row.version,
                             row.version,
@@ -92,6 +99,7 @@ export const mountDocumentVersions = () => {
             footer.dataset.readOnly = String(!!workspaceConnection(id)?.readOnly);
         } catch (error) {
             if (request !== sequence || id !== workspaceId() || manifest !== section()) return;
+            select.replaceChildren();
             showError(error);
         } finally {
             if (request === sequence) {

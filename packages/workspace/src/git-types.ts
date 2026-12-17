@@ -41,8 +41,18 @@ export interface GitReviewFiles {
 }
 
 export type GitOriginAction =
-    | { action: "fetch" | "pull" | "push" }
-    | { action: "createPr"; title: string; body: string; base: string; draft: boolean }
+    | { action: "fetch" | "pull" }
+    /** `commit` publishes the branch up to that commit instead of its tip. */
+    | { action: "push"; commit?: string }
+    | {
+          action: "createPr";
+          title: string;
+          body: string;
+          base: string;
+          draft: boolean;
+          /** The published commit, when the branch was pushed up to an earlier commit. */
+          commit?: string;
+      }
     | { action: "updatePr"; number: number; title: string; body: string; previous: GitPullRequest }
     | ({ action: "reviewPr"; event: GitReviewEvent; body: string } & GitReviewTarget)
     | {
@@ -127,4 +137,11 @@ export interface GitState {
         canReadFiles?: boolean;
     };
     originError?: string;
+}
+
+/** A commit of the open branch that a pull request can end at. */
+export interface GitBranchCommit {
+    oid: string;
+    date: string;
+    subject: string;
 }

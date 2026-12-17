@@ -62,7 +62,8 @@ export function mountFigurePreviews(
                 void load(entry.target as HTMLElement);
             }
         },
-        { rootMargin: "200px" },
+        // rootMargin stops at a nested scroll container, where the preview scrolls.
+        { rootMargin: "200px", scrollMargin: "200px" } as IntersectionObserverInit,
     );
     const watch = () => {
         for (const [host, controller] of watched)

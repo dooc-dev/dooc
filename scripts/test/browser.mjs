@@ -33,6 +33,7 @@ import {
     testBranchMenu,
     testConflictPager,
     testGitConsole,
+    testHeaderPullRequests,
 } from "./git-console.mjs";
 import { testInteractivePreview } from "./interactive-preview.mjs";
 import { testLinkGraph } from "./link-graph.mjs";
@@ -177,6 +178,11 @@ browserTest(
 browserTest(
     "Branch menu fetches and deletes locally and merges into the selected worktree",
     (page) => testBranchMenu(page, root, start),
+);
+
+browserTest(
+    "Header pull requests open with one press and merge selected changes in the editor",
+    (page) => testHeaderPullRequests(page, root, start),
 );
 
 browserTest("Conflict pager stays fixed across digit boundaries and accepts direct jumps", (page) =>
@@ -2294,6 +2300,41 @@ browserTest(
         );
     },
 );
+
+browserTest("Working branch versions show a single plus from the first checkout", async (page) => {
+    const project = join(root, "working-version");
+    mkdirSync(project);
+    const git = (...args) => execFileSync("git", ["-C", project, ...args], { stdio: "pipe" });
+    git("init", "-b", "main");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.com");
+    writeFileSync(
+        join(project, "dooc.yaml"),
+        "version: { major: 0, minor: 4, patch: git }\ndocument: { title: Guide, url: guide.md }\n",
+    );
+    const commit = (text) => {
+        writeFileSync(join(project, "guide.md"), text);
+        git("add", ".");
+        git("commit", "-m", text);
+    };
+    commit("First version");
+    commit("Published");
+    git("switch", "-c", "alice");
+    const url = await start("editor", "node", project);
+    const check = async () => {
+        await open(page, url);
+        await page.waitForFunction(
+            () => document.querySelector("#document-versions input")?.value === "0.4.1+",
+        );
+        const select = page.locator("#document-version-select");
+        assert.equal(await select.inputValue(), "0.4.1");
+        assert.equal(await select.isDisabled(), true);
+        assert.equal(await page.locator(".version-select > .version-status").innerText(), "");
+    };
+    await check();
+    commit("Work in progress");
+    await check();
+});
 
 for (const latest of [false, true]) {
     browserTest(`Reader versions (${latest ? "latest" : "all"})`, async (page) => {

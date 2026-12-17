@@ -207,13 +207,23 @@ it.each([
     await expect(run("resolveConflicts", { incoming: head, resolutions })).rejects.toThrow(
         "Incoming branch changed",
     );
-    await run("resolveConflicts", { incoming, resolutions });
+    await expect(
+        run("resolveConflicts", { incoming, resolutions, skip: ["a.md"] }),
+    ).rejects.toThrow("Invalid skipped files");
+    await run("resolveConflicts", {
+        incoming,
+        resolutions,
+        skip: separate ? [] : ["new", "removed"],
+    });
     expect((await driver.state()).mergeHead).toBe(incoming);
     expect(fs.readFileSync(`${dir}/a.md`, "utf8")).toBe("resolved\n");
-    expect(fs.readFileSync(`${dir}/new`, "utf8")).toBe("added\n");
-    expect(fs.existsSync(`${dir}/removed`)).toBe(false);
-    await run("commit", { message: "merged" });
+    expect(fs.existsSync(`${dir}/new`)).toBe(separate);
+    expect(fs.existsSync(`${dir}/removed`)).toBe(!separate);
+    await run("commit");
     const state = await driver.state();
+    expect((await git.readCommit({ fs, dir, oid: state.head })).commit.message).toBe(
+        `Merge ${incoming.slice(0, 7)}\n`,
+    );
     expect(state.mergeHead).toBeUndefined();
     expect(state.changes).toEqual([]);
     expect((await git.readCommit({ fs, dir, oid: state.head })).commit.parent).toEqual([

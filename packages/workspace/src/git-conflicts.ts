@@ -100,6 +100,28 @@ export const checkBranchPair = (state: GitState, input: Record<string, unknown>)
     return input.branch;
 };
 
+/** Changed paths that keep the target's version. Conflicted paths need a resolution instead. */
+export const skippedPaths = (
+    preview: BranchConflicts,
+    input: Record<string, unknown>,
+): string[] => {
+    const skip = input.skip ?? [];
+    if (
+        !Array.isArray(skip) ||
+        skip.length > 10_000 ||
+        skip.some(
+            (path) =>
+                typeof path !== "string" ||
+                !path ||
+                path.length > 4096 ||
+                path.includes("\0") ||
+                preview.files.some((file) => file.path === path),
+        )
+    )
+        throw new Error("Invalid skipped files.");
+    return [...new Set(skip as string[])];
+};
+
 export const checkResolutions = (
     state: GitState,
     preview: BranchConflicts,

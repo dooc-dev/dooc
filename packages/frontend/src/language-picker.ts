@@ -4,21 +4,55 @@ const fitWorkspaceLabel = (input: HTMLInputElement, label: string): void => {
     input.title = label;
     input.value = label;
     const style = getComputedStyle(input);
-    if (style.getPropertyValue("field-sizing") === "content") return;
+    const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    const reserve = (text: number): void => {
+        input.style.setProperty("--workspace-label-width", `${Math.ceil(text + padding + 2)}px`);
+        // The header gives the branch names the room they need before a name is shortened.
+        const header = input.closest<HTMLElement>("#phead");
+        if (!header) return;
+        let total = 0;
+        for (const item of header.querySelectorAll<HTMLElement>(".workspace-picker-input"))
+            total += parseFloat(item.style.getPropertyValue("--workspace-label-width")) || 0;
+        header.style.setProperty("--workspace-labels-width", `${Math.ceil(total)}px`);
+    };
+    if (style.getPropertyValue("field-sizing") === "content") {
+        // The browser sizes the field to the name as drawn, so nothing is shortened here.
+        if (input.scrollWidth) reserve(input.scrollWidth - padding);
+        return;
+    }
     const context = document.createElement("canvas").getContext("2d");
     if (!context) return;
-    context.font = style.font;
-    const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    // Some browsers report no computed `font` shorthand. The canvas would then keep its
+    // default 10px font and measure every name too narrow, so build it from the longhands.
+    context.font =
+        style.font ||
+        [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily]
+            .filter(Boolean)
+            .join(" ");
     const measured = context.measureText(label).width;
-    input.style.setProperty("--workspace-label-width", `${Math.ceil(measured + padding + 2)}px`);
+    reserve(measured);
+    // The canvas can measure another face than the one drawn, such as a fallback while a web
+    // font loads. When the full name overflows the box sized for it, trust the drawn width.
+    const rendered = input.scrollWidth - padding;
+    const scale =
+        measured > 0 && rendered > input.clientWidth - padding
+            ? Math.max(1, rendered / measured)
+            : 1;
+    if (scale > 1) reserve(rendered);
     const width = input.clientWidth - padding;
     const characters = [...label];
-    if (measured > width) {
-        while (characters.length && context.measureText(`${characters.join("")}...`).width > width)
+    if (measured * scale > width) {
+        while (
+            characters.length &&
+            context.measureText(`${characters.join("")}...`).width * scale > width
+        )
             characters.pop();
         input.value = `${characters.join("")}...`;
     }
 };
+
+/** How a branch row is used: opened, made the merge target, or made a pull request's base. */
+type BranchAction = false | true | "request";
 
 /** Keep branch commands outside the scrolling list and its option navigation. */
 const mountBranchActions = (
@@ -26,7 +60,7 @@ const mountBranchActions = (
     select: HTMLSelectElement,
     input: HTMLInputElement,
     t: (key: string) => string,
-    choose: (item: HTMLButtonElement, merge: boolean) => void,
+    choose: (item: HTMLButtonElement, action: BranchAction) => void,
 ) => {
     const footer = document.createElement("div");
     footer.className = "workspace-branch-actions";
@@ -40,6 +74,8 @@ const mountBranchActions = (
     };
     const create = action("Create");
     const merge = action("Merge");
+    const request = action("Request");
+    request.remove();
     const remove = action("Delete");
     const settings = action("Settings");
     settings.append(gitIcon("Branch settings"));
@@ -48,6 +84,7 @@ const mountBranchActions = (
         select.dispatchEvent(new Event("docs:branch-settings"));
     };
     merge.setAttribute("aria-keyshortcuts", "Control+Enter");
+    request.setAttribute("aria-keyshortcuts", "Shift+Enter");
     footer.onpointerdown = (event) => event.preventDefault();
     popup.onkeydown = (event) => {
         if (event.key !== "Escape") return;
@@ -73,10 +110,14 @@ const mountBranchActions = (
             settings.hidden = !select.dataset.branchSettings;
             header.hidden = settings.hidden;
             if (!header.hidden) {
+                // Pull requests get the last column once a branch has some waiting.
+                const columns = ["Branch", "Auto commit", "Auto push"];
+                if (select.querySelector("option[data-requests]")) columns.push("PR");
                 header.replaceChildren(
-                    ...["Branch", "Auto commit", "Auto push"].map((key) => {
+                    ...columns.map((key) => {
                         const label = document.createElement("span");
                         label.textContent = t(key);
+                        if (key === "PR") label.className = "branch-requests";
                         return label;
                     }),
                 );
@@ -91,6 +132,10 @@ const mountBranchActions = (
                 !select.querySelector("option[data-merge-target]");
             create.textContent = t("Create");
             merge.textContent = t("Merge");
+            request.textContent = t("PR");
+            // Present only when a row can become a pull request's base.
+            if (select.querySelector("option[data-request-target]")) merge.after(request);
+            else request.remove();
             remove.textContent = t("Delete");
             bind(create, add);
             bind(remove, del);
@@ -99,6 +144,9 @@ const mountBranchActions = (
             merge.disabled = !item?.dataset.mergeTarget || item.disabled;
             merge.title = item?.dataset.mergeTarget ?? "";
             merge.onclick = () => item && choose(item, true);
+            request.disabled = !item?.dataset.requestTarget || item.disabled;
+            request.title = item?.dataset.requestTarget ?? "";
+            request.onclick = () => item && choose(item, "request");
         },
     };
 };
@@ -110,6 +158,8 @@ export const mountSelectPickers = (
     settings: {
         minWidth?: number;
         numbered?: boolean;
+        /** Controls shown below the options. Meant for a single select. */
+        footer?: HTMLElement;
         renderOption?: (item: HTMLButtonElement, option: HTMLOptionElement) => void;
         renderBranchControls?: (option: HTMLOptionElement) => HTMLElement | undefined;
         onAction?: () => void;
@@ -153,6 +203,17 @@ export const mountSelectPickers = (
         empty.className = "language-empty";
         empty.setAttribute("role", "status");
         popup.append(list, empty);
+        if (settings.footer && !settings.footer.isConnected) {
+            const footer = settings.footer;
+            popup.append(footer);
+            // Escape closes the list from the footer controls as it does from the field.
+            footer.addEventListener("keydown", (event) => {
+                if (event.key !== "Escape") return;
+                event.preventDefault();
+                popup.hidePopover();
+                if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            });
+        }
         select.before(wrapper);
         if (translations) {
             wrapper.style.display = "contents";
@@ -169,12 +230,14 @@ export const mountSelectPickers = (
         let active = 0;
         let query = "";
         const isOpen = (): boolean => popup.matches(":popover-open");
+        // True while the open list follows a branch switch instead of closing.
+        let holding = false;
         const selectedText = (): string =>
-            settings.numbered && select.disabled
+            settings.numbered && (select.disabled || !select.options.length)
                 ? "0"
                 : translations
                   ? ""
-                  : ((versions
+                  : ((versions && !select.selectedOptions[0]?.dataset.working
                         ? select.selectedOptions[0]?.value
                         : select.selectedOptions[0]?.text) ?? "");
         const position = (): void => {
@@ -185,7 +248,9 @@ export const mountSelectPickers = (
                     ? 240
                     : workspace
                       ? select.dataset.branchSettings
-                          ? 372
+                          ? [...select.options].some((option) => option.dataset.requests)
+                              ? 416
+                              : 372
                           : 280
                       : versions
                         ? 180
@@ -262,6 +327,10 @@ export const mountSelectPickers = (
                     }
                     if (option.dataset.mergeTarget)
                         item.dataset.mergeTarget = option.dataset.mergeTarget;
+                    if (option.dataset.requestTarget)
+                        item.dataset.requestTarget = option.dataset.requestTarget;
+                    if (option.dataset.requests)
+                        item.setAttribute("aria-description", option.dataset.requestsTitle ?? "");
                     item.setAttribute("aria-disabled", String(select.disabled || option.disabled));
                     if (option.disabled) {
                         const reason = option.dataset.unavailable || option.title || option.text;
@@ -325,6 +394,29 @@ export const mountSelectPickers = (
                     row.append(caption);
                 }
                 if (row && controls) row.append(controls);
+                if (workspace && [...select.options].some((other) => other.dataset.requests)) {
+                    // Open pull requests waiting to be merged into this branch, in their own
+                    // column. The branch name stays the option's accessible name.
+                    // In a row the count opens the list of those requests.
+                    const requests = document.createElement(
+                        row && option.dataset.requests ? "button" : "span",
+                    );
+                    requests.className = "branch-requests";
+                    if (option.dataset.requests) {
+                        requests.textContent = `+${option.dataset.requests}`;
+                        requests.title = option.dataset.requestsTitle ?? "";
+                    }
+                    if (requests instanceof HTMLButtonElement) {
+                        requests.type = "button";
+                        requests.tabIndex = -1;
+                        requests.disabled = select.disabled;
+                        requests.dataset.pickerRequests = option.value;
+                        requests.setAttribute("aria-label", requests.title);
+                        requests.setAttribute("aria-haspopup", "menu");
+                    } else requests.setAttribute("aria-hidden", "true");
+                    if (row) row.append(requests);
+                    else if (option.dataset.requests) item.append(requests);
+                }
                 fragment.append(row ?? item);
                 count++;
             }
@@ -353,7 +445,7 @@ export const mountSelectPickers = (
                 input.setAttribute("aria-current", String(select.dataset.active === "true"));
                 input.dataset.change = select.selectedOptions[0]?.dataset.change ?? "";
                 input.setAttribute("aria-description", selectedText());
-                if (select.disabled && isOpen()) popup.hidePopover();
+                if (select.disabled && isOpen() && !holding) popup.hidePopover();
             }
             if (trigger) trigger.disabled = select.disabled;
             input.setAttribute("aria-disabled", String(select.disabled));
@@ -384,7 +476,10 @@ export const mountSelectPickers = (
                 if (workspace) fitWorkspaceLabel(input, selectedText());
                 else input.value = selectedText();
             }
-            if (isOpen()) render();
+            if (isOpen()) {
+                render();
+                if (holding) position();
+            }
         };
         popup.addEventListener("beforetoggle", (event) => {
             const open = (event as ToggleEvent).newState === "open";
@@ -400,6 +495,7 @@ export const mountSelectPickers = (
                 render();
                 position();
             } else {
+                holding = false;
                 query = "";
                 if (status) status.hidden = false;
                 if (workspace) fitWorkspaceLabel(input, selectedText());
@@ -407,7 +503,7 @@ export const mountSelectPickers = (
                 input.removeAttribute("aria-activedescendant");
             }
         });
-        const choose = (item: HTMLButtonElement | null, merge = false): void => {
+        const choose = (item: HTMLButtonElement | null, action: BranchAction = false): void => {
             if (!item || select.disabled) return;
             if (
                 workspace &&
@@ -415,15 +511,32 @@ export const mountSelectPickers = (
                     (option) =>
                         option.value === item.dataset.value &&
                         !option.disabled &&
-                        (!merge || option.dataset.mergeTarget),
+                        (!action ||
+                            (action === "request"
+                                ? option.dataset.requestTarget
+                                : option.dataset.mergeTarget)),
                 )
             )
                 return;
             select.value = item.dataset.value ?? "";
-            popup.hidePopover();
-            trigger?.focus({ preventScroll: true });
+            // Opening another branch keeps the list open so that the next one is a click away.
+            const chosen = [...select.options].find(
+                (option) => option.value === select.value,
+            )?.dataset;
+            holding = workspace && !action && !chosen?.create && !chosen?.fetch && !chosen?.delete;
+            if (!holding) {
+                popup.hidePopover();
+                trigger?.focus({ preventScroll: true });
+            }
             select.dispatchEvent(
-                new Event(merge ? "docs:merge-branch" : "change", { bubbles: true }),
+                new Event(
+                    action === "request"
+                        ? "docs:request-branch"
+                        : action
+                          ? "docs:merge-branch"
+                          : "change",
+                    { bubbles: true },
+                ),
             );
             sync();
         };
@@ -484,6 +597,8 @@ export const mountSelectPickers = (
                 const item = list.querySelector<HTMLButtonElement>('[data-active="true"]');
                 if (translations && event.ctrlKey) toggle(item);
                 else if (workspace && event.ctrlKey) choose(item, true);
+                else if (workspace && event.shiftKey && event.key === "Enter")
+                    choose(item, "request");
                 else if (settings.onAction && event.ctrlKey) act(item);
                 else choose(item);
             } else if (workspace && (event.key === "Enter" || event.key === " ")) {
@@ -501,6 +616,14 @@ export const mountSelectPickers = (
         list.addEventListener("click", (event) => {
             const target = event.target as Element;
             const item = target.closest<HTMLButtonElement>("button");
+            if (item?.dataset.pickerRequests !== undefined) {
+                select.dispatchEvent(
+                    new CustomEvent("docs:branch-requests", {
+                        detail: { value: item.dataset.pickerRequests, anchor: item },
+                    }),
+                );
+                return;
+            }
             if (translations && target.closest(".language-toggle")) toggle(item);
             else if (settings.onAction && target.closest("[data-picker-action]")) act(item);
             else choose(item);
@@ -537,6 +660,16 @@ export const mountSelectPickers = (
         });
         resize.observe(trigger ?? input);
         if (workspace) resize.observe(wrapper);
+        // A web font that arrives later changes the width of the branch name.
+        // Parts of a font can also load after the first paint, once their characters are used.
+        const refit = (): void => {
+            if (wrapper.isConnected) fitWorkspaceLabel(input, selectedText());
+        };
+        if (workspace) {
+            void document.fonts?.ready.then(refit);
+            document.fonts?.addEventListener("loadingdone", refit);
+            disposers.push(() => document.fonts?.removeEventListener("loadingdone", refit));
+        }
         const reposition = () => {
             if (isOpen()) position();
         };

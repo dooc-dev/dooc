@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 it.each([
-    [".", ["feature"]],
+    [".", ["feature", "release"]],
     ["sample/dooc-sample-saas", ["container", "slo", "incident"]],
     ["sample/dooc-sample-project", ["project", "milestone", "issue", "note"]],
 ] as const)("keeps %s usable as an independent source export", (source, expectedTypes) => {
@@ -45,7 +45,8 @@ it.each([
     expect(site.subformats?.map((type) => type.ext)).toEqual(
         expect.arrayContaining([...expectedTypes]),
     );
-    if (source === ".") expect(site.subformats?.map((type) => type.ext)).toEqual(["feature"]);
+    if (source === ".")
+        expect(site.subformats?.map((type) => type.ext)).toEqual(["feature", "release"]);
     else expect(site.subformats?.some((type) => type.ext === "feature")).toBe(false);
 
     const checkPaths = (directory: string, value: unknown): void => {

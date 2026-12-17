@@ -60,7 +60,18 @@ import {
     workspaceFetch,
     workspaceId,
 } from "../../workspace/src/connection.js";
-import type { GitState } from "../../workspace/src/git-types.js";
+import type { GitPullRequest, GitState } from "../../workspace/src/git-types.js";
+import {
+    forgetPullRequests,
+    mountRequestChip,
+    type OpenRequests,
+    openRequestMenu,
+    preparePullRequest,
+    readPullRequests,
+    readRequestCommits,
+    requestPullRequest,
+    requestsInto,
+} from "./branch-pull-requests.js";
 import {
     type BranchShortcut,
     branchControls,
@@ -76,6 +87,7 @@ import { mountDocumentVersions } from "./document-versions-ui.js";
 import {
     hasConflictDraft,
     openBranchConflicts,
+    openingReview,
     reviewConflicts,
     syncConflictPanels,
     syncIncomingBranches,
@@ -2180,6 +2192,10 @@ bindToggle("opt-corr", CORR_KEY, false, (v) => {
 bindToggle("opt-git-diff", "docs-edit:git-diff", true, (visible) => {
     document.body.classList.toggle("git-diff-hidden", !visible);
 });
+// Header Git buttons show their name instead of an icon.
+bindToggle("opt-git-labels", "docs-edit:git-labels", false, (enabled) => {
+    document.body.classList.toggle("git-labels", enabled);
+});
 bindToggle("opt-line-wrap", "docs-edit:line-wrap", true, (enabled) => {
     document.body.classList.toggle("line-wrap-off", !enabled);
     document.dispatchEvent(new Event("docs:line-wrap"));
@@ -2359,21 +2375,93 @@ const workspaceOptionsTasks = new Map<string, Promise<void>>();
 const workspaceOptionsInvalidated = new Set<string>();
 let workspaceOptionsQueue = Promise.resolve();
 let openingWorkspaceBranch = false;
+// Workspaces with a fetch from origin in progress.
+const fetchingBranches = new Set<string>();
 const workspacePickers = new Map<
     number,
     {
         selector: HTMLSelectElement;
         dispose: () => void;
         shortcuts: ReturnType<typeof mountBranchShortcuts>;
+        requests: ReturnType<typeof mountRequestChip>;
     }
 >();
+// Open pull requests per repository, read after its branch list.
+const pullRequests = new Map<string, OpenRequests>();
+const pullRequestsFor = (workspace: string) =>
+    pullRequests.get(projectFor(workspace)?.project ?? "");
+// What each selector last showed. A branch switch keeps it on screen until the options of the
+// new branch arrive, so the header and its open list do not collapse in between.
+const shownOptions = new Map<
+    number,
+    { options: WorkspaceOption[]; project: ReturnType<typeof projectFor> }
+>();
+// The row chosen in a selector, while the workspace it opens is not listed yet.
+const chosenOptions = new Map<number, string>();
+const keptOptions = (pane: { id: number; workspace: string }) => {
+    if (workspaceOptions.has(pane.workspace)) return;
+    const kept = shownOptions.get(pane.id);
+    return chosenOptions.has(pane.id) ||
+        kept?.options.some((option) => option.id === pane.workspace)
+        ? kept
+        : undefined;
+};
+const loadPullRequests = async (workspace: string) => {
+    const project = projectFor(workspace)?.project;
+    if (!project) return;
+    const found = await readPullRequests(workspace, project);
+    if (found === pullRequests.get(project)) return;
+    if (found) pullRequests.set(project, found);
+    else pullRequests.delete(project);
+    if (panes.some((pane) => pane.workspace === workspace)) syncWorkspaceSelectors();
+};
+const requestTargets = (
+    selector: HTMLSelectElement | undefined,
+    head: string,
+    defaultBranch: string | undefined,
+    found: OpenRequests,
+) => {
+    const branches = [...(selector?.options ?? [])]
+        .map((option) => option.dataset.syncBranch ?? option.dataset.branch ?? "")
+        .filter(Boolean);
+    const outgoing = found.requests.filter((pr) => !pr.forkHead && pr.head === head);
+    const targets = [
+        ...new Set([
+            ...(defaultBranch ? [defaultBranch] : []),
+            ...outgoing.map((pr) => pr.base),
+            ...branches,
+        ]),
+    ].filter((branch) => branch !== head);
+    return { head, targets, outgoing };
+};
 const syncBranchShortcuts = () => {
+    const canCompare = panes.length === 1 && !resourceView && !fileEditor;
     for (const pane of panes) {
-        workspacePickers
-            .get(pane.id)
-            ?.shortcuts(
-                pane === activePane && !boot.readOnly ? projectFor(pane.workspace) : undefined,
-            );
+        const picker = workspacePickers.get(pane.id);
+        // Shortcuts of the previous branch stay in place, but inactive, until the new one is read.
+        const waiting = !!keptOptions(pane);
+        for (const button of picker?.selector.parentElement?.querySelectorAll<HTMLElement>(
+            ":scope > .pbtn",
+        ) ?? [])
+            button.inert = waiting;
+        if (waiting) continue;
+        const project =
+            pane === activePane && !boot.readOnly ? projectFor(pane.workspace) : undefined;
+        picker?.shortcuts(project);
+        const found = pullRequestsFor(pane.workspace);
+        picker?.requests(
+            canCompare ? project?.branch : undefined,
+            requestsInto(found, project?.branch),
+            // The button lists every other branch as a target, the default branch first, with
+            // the requests that the open branch already has.
+            // The default branch receives requests; it does not send them.
+            found?.canCreate &&
+                project?.push &&
+                project.branch &&
+                project.branch !== project.defaultBranch
+                ? requestTargets(picker?.selector, project.branch, project.defaultBranch, found)
+                : undefined,
+        );
     }
 };
 const syncWorkspaceSelectors = (): void => {
@@ -2387,6 +2475,8 @@ const syncWorkspaceSelectors = (): void => {
         picker.dispose();
         picker.selector.remove();
         workspacePickers.delete(id);
+        shownOptions.delete(id);
+        chosenOptions.delete(id);
     }
     for (const [index, pane] of panes.entries()) {
         let picker = workspacePickers.get(pane.id);
@@ -2402,6 +2492,39 @@ const syncWorkspaceSelectors = (): void => {
                 () => void selectPaneWorkspace(pane, selector, "merge"),
             );
             selector.addEventListener(
+                "docs:request-branch",
+                () => void selectPaneWorkspace(pane, selector, "request"),
+            );
+            // The count in a branch row lists the requests into that branch. Choosing one opens
+            // the branch first when it is not the open one.
+            selector.addEventListener("docs:branch-requests", (event) => {
+                const { value, anchor } = (
+                    event as CustomEvent<{ value: string; anchor: HTMLElement }>
+                ).detail;
+                const option = [...selector.options].find((item) => item.value === value);
+                const base = option?.dataset.syncBranch ?? option?.dataset.branch;
+                const found = requestsInto(
+                    pullRequests.get(
+                        (projectFor(pane.workspace) ?? keptOptions(pane)?.project)?.project ?? "",
+                    ),
+                    base,
+                );
+                if (!base || !found.length) return;
+                openRequestMenu(anchor, base, found, async (pr) => {
+                    selector.parentElement
+                        ?.querySelector<HTMLElement>(".workspace-picker:popover-open")
+                        ?.hidePopover();
+                    if (projectFor(pane.workspace)?.branch !== base) {
+                        selector.value = value;
+                        await selectPaneWorkspace(pane, selector);
+                        if (!panes.includes(pane)) return;
+                        await refreshWorkspaceOptions(pane);
+                        if (projectFor(pane.workspace)?.branch !== base) return;
+                    }
+                    void selectPaneWorkspace(pane, selector, "review", pr);
+                });
+            });
+            selector.addEventListener(
                 "docs:branch-settings",
                 () => void selectPaneWorkspace(pane, selector, "settings"),
             );
@@ -2411,7 +2534,7 @@ const syncWorkspaceSelectors = (): void => {
                 selector,
                 dispose: mountSelectPickers(t, [selector], {
                     renderBranchControls(option) {
-                        const project = projectFor(pane.workspace);
+                        const project = projectFor(pane.workspace) ?? keptOptions(pane)?.project;
                         const branch = option.dataset.syncBranch;
                         if (!project || !branch || boot.readOnly) return;
                         const { body, save } = branchControls({ ...project, branch }, "row");
@@ -2431,12 +2554,30 @@ const syncWorkspaceSelectors = (): void => {
                     selector,
                     (action) => void selectPaneWorkspace(pane, selector, action),
                 ),
+                requests: mountRequestChip(
+                    selector,
+                    (pr) => void selectPaneWorkspace(pane, selector, "review", pr),
+                    (base, commit) =>
+                        void selectPaneWorkspace(
+                            pane,
+                            selector,
+                            "request",
+                            undefined,
+                            base,
+                            commit,
+                        ),
+                    (base) => readRequestCommits(pane.workspace, base),
+                ),
             };
             workspacePickers.set(pane.id, picker);
         }
         const { selector } = picker;
+        const kept = keptOptions(pane);
+        const current = workspaceOptions.get(pane.workspace);
+        if (current)
+            shownOptions.set(pane.id, { options: current, project: projectFor(pane.workspace) });
         const options: WorkspaceOption[] =
-            workspaceOptions.get(pane.workspace)?.map((option) => ({ ...option })) ??
+            (current ?? kept?.options)?.map((option) => ({ ...option })) ??
             workspaceConnections().map(({ id, label }) => ({ id, label }));
         for (const { id, label } of workspaceConnections()) {
             const option = options.find((option) => option.id === id);
@@ -2444,11 +2585,17 @@ const syncWorkspaceSelectors = (): void => {
         }
         if (localWorkspaceLabel && !options.some((connection) => connection.id === "local"))
             options.unshift({ id: "local", label: localWorkspaceLabel });
-        if (!options.some((connection) => connection.id === pane.workspace))
+        // A kept list already has the chosen row for a workspace that is still opening.
+        if (
+            !(kept && chosenOptions.has(pane.id)) &&
+            !options.some((connection) => connection.id === pane.workspace)
+        )
             options.unshift({
                 id: pane.workspace,
                 label: pane.workspace === "local" ? t("Local workspace") : pane.workspace,
             });
+        const open = projectFor(pane.workspace) ?? kept?.project;
+        const found = pullRequests.get(open?.project ?? "");
         selector.replaceChildren(
             ...options.map((item) => {
                 const {
@@ -2472,6 +2619,27 @@ const syncWorkspaceSelectors = (): void => {
                 if (workspace !== undefined) option.dataset.workspace = workspace;
                 if (change) option.dataset.change = change;
                 if (item.syncBranch) option.dataset.syncBranch = item.syncBranch;
+                const base = item.syncBranch ?? branch;
+                const waiting = requestsInto(found, base).length;
+                if (waiting) {
+                    option.dataset.requests = String(waiting);
+                    option.dataset.requestsTitle = t("{count} pull requests into {branch}", {
+                        count: waiting,
+                        branch: base ?? "",
+                    });
+                }
+                if (
+                    base &&
+                    found?.canCreate &&
+                    open?.push &&
+                    base !== open.branch &&
+                    pane === activePane &&
+                    !boot.readOnly &&
+                    !missingManifest
+                )
+                    option.dataset.requestTarget = t("Open a pull request into {branch}", {
+                        branch: base,
+                    });
                 if (create) option.dataset.create = "true";
                 if (manage) option.dataset[manage] = "true";
                 if (missingManifest) {
@@ -2487,8 +2655,9 @@ const syncWorkspaceSelectors = (): void => {
             }),
         );
         selector.value = pane.workspace;
-        selector.dataset.branchSettings =
-            projectFor(pane.workspace) && !boot.readOnly ? "true" : "";
+        const chosen = chosenOptions.get(pane.id);
+        if (kept && chosen && selector.selectedIndex < 0) selector.value = chosen;
+        selector.dataset.branchSettings = open && !boot.readOnly ? "true" : "";
         selector.dataset.active = String(pane === activePane);
         selector.setAttribute("aria-label", `${t("Workspace and branch")} (${index + 1})`);
         selector.disabled = paneBusy || openingWorkspaceBranch;
@@ -2512,6 +2681,7 @@ const refreshWorkspaceOptions = (pane = activePane): Promise<void> => {
             const incoming = options.find((option) => option.id === id)?.incoming;
             if (incoming) syncIncomingBranches(id, incoming, projectFor(id)?.defaultBranch);
             syncWorkspaceSelectors();
+            void loadPullRequests(id);
         })
         .catch(() => {})
         .finally(() => {
@@ -3264,7 +3434,20 @@ const changeWorkspace = async (
     const previous = pane.workspace;
     try {
         await saveTask;
-        const saved = pane.drafts.get(id);
+        const stored = pane.drafts.get(id);
+        // A clean snapshot of the page already on screen is not restored: the page is read
+        // again and only the parts that differ between the branches are replaced.
+        const saved =
+            stored &&
+            (stored.dirty ||
+                stored.resource ||
+                stored.fileEditor ||
+                resourceView ||
+                fileEditor ||
+                stored.boot.file !== boot.file ||
+                stored.boot.contentLanguage !== boot.contentLanguage)
+                ? stored
+                : undefined;
         let page: PageResponse | undefined;
         let nav = "";
         if (!saved) {
@@ -3306,7 +3489,13 @@ const changeWorkspace = async (
             $("cm").hidden = false;
             document.body.classList.remove("textfile-open", "resource-library-open");
             updateNav($("nav-groups"), nav);
-            swapDoc(page, false);
+            // The same page on another branch keeps the scroll positions and the cursor.
+            // The preview then replaces only the blocks that differ.
+            const samePage =
+                !fileEditor &&
+                page.boot.file === boot.file &&
+                page.boot.contentLanguage === boot.contentLanguage;
+            swapDoc(page, false, samePage, samePage);
         }
         pendingContentFiles = [];
         document.dispatchEvent(new Event("dooc:workspace-changed"));
@@ -3336,7 +3525,10 @@ const changeWorkspace = async (
 const selectPaneWorkspace = async (
     pane: PreviewPane,
     selector: HTMLSelectElement,
-    action?: "merge" | "settings" | BranchShortcut,
+    action?: "merge" | "request" | "review" | "settings" | BranchShortcut,
+    pullRequest?: GitPullRequest,
+    requestBase?: string,
+    requestCommit?: string,
 ): Promise<void> => {
     if (selector.disabled || !panes.includes(pane)) return;
     const id = selector.value;
@@ -3351,6 +3543,25 @@ const selectPaneWorkspace = async (
     let startPull = false;
     let controls: ReturnType<typeof branchControls> | undefined;
     delete pane.pendingWorkspace;
+    if (item?.manage === "fetch" && !action) {
+        // Origin is read in the background: the selector and the editor stay usable, and the
+        // result is offered when it arrives.
+        syncWorkspaceSelectors();
+        if (fetchingBranches.has(from)) return;
+        fetchingBranches.add(from);
+        setStatus(t("Fetching from origin…"));
+        void manageBranches(from, "fetch")
+            .then(
+                () => {
+                    if (workspaceId() === from) setStatus("");
+                    invalidateWorkspaceOptions();
+                },
+                (error) => showNotice(t(error instanceof Error ? error.message : String(error))),
+            )
+            .finally(() => fetchingBranches.delete(from));
+        return;
+    }
+    if (!create && !item?.manage && !action) chosenOptions.set(pane.id, id);
     openingWorkspaceBranch = true;
     syncWorkspaceSelectors();
     try {
@@ -3426,6 +3637,35 @@ const selectPaneWorkspace = async (
             } else setStatus("No commits to push");
             return;
         }
+        if (action === "request") {
+            const base = requestBase ?? item?.syncBranch ?? branch;
+            if (boot.readOnly || !previous?.push || !base || base === previous.branch) return;
+            if (dirty || saveTask) await save();
+            if (dirty || pane !== activePane || pane.workspace !== from) return;
+            await commitQueue;
+            if (pane !== activePane || pane.workspace !== from) return;
+            try {
+                const { number } = await requestPullRequest(from, previous, base, requestCommit);
+                setStatus(
+                    number
+                        ? t("Pull request #{number} updated: {branch} → {base}", {
+                              number,
+                              branch: previous.branch,
+                              base,
+                          })
+                        : t("Pull request opened: {branch} → {base}", {
+                              branch: previous.branch,
+                              base,
+                          }),
+                );
+            } finally {
+                // A commit or push may have succeeded before a later step failed.
+                forgetPullRequests(previous.project);
+                invalidateWorkspaceOptions();
+                if (from === workspaceId()) void render();
+            }
+            return;
+        }
         if (action === "pull") {
             if (boot.readOnly || !previous?.remoteChanged || pulling) return;
             const ready = () =>
@@ -3457,14 +3697,16 @@ const selectPaneWorkspace = async (
             invalidateWorkspaceOptions();
             return;
         }
-        if (action === "merge") {
-            if (!item?.mergeTarget || panes.length !== 1 || boot.readOnly) return;
-            const workspace =
-                branch === undefined
-                    ? id
-                    : (await resolveWorkspaceBranch(branch, false, source ?? from)).id;
+        if (action === "merge" || action === "review") {
+            const target = pullRequest?.base ?? item?.mergeTarget;
+            if (!target || panes.length !== 1 || boot.readOnly) return;
+            const workspace = pullRequest
+                ? from
+                : branch === undefined
+                  ? id
+                  : (await resolveWorkspaceBranch(branch, false, source ?? from)).id;
             if (pane !== activePane || pane.workspace !== from || paneBusy) return;
-            await changeWorkspace(workspace, pane);
+            if (!pullRequest) await changeWorkspace(workspace, pane);
             if (
                 pane !== activePane ||
                 pane.workspace !== workspace ||
@@ -3474,50 +3716,89 @@ const selectPaneWorkspace = async (
                 boot.readOnly
             )
                 return;
-            const state = await pageWorkspace(workspace).request<GitState>("git", {
-                action: "branches",
-            });
-            if (state.branch !== item.mergeTarget)
-                throw new Error(t("Repository changed. Reload before continuing."));
-            if (
-                pane !== activePane ||
-                pane.workspace !== workspace ||
-                paneBusy ||
-                panes.length !== 1
-            )
-                return;
-            openBranchConflicts(
-                {
-                    target: state.branch,
-                    branches: incomingBranches(workspace, state),
-                    defaultBranch: state.branchSync?.defaultBranch,
-                    preferred:
-                        previous?.branch !== state.branch
-                            ? previous?.branch
-                            : state.branchSync?.defaultBranch,
-                },
-                {
-                    workspace,
-                    theme,
-                    currentFile: ownWatchPath,
-                    canApply: () =>
-                        activePane.workspace === workspace &&
-                        !paneBusy &&
-                        !boot.readOnly &&
-                        !dirty &&
-                        !saveTask &&
-                        !textfiles.hasUnsavedChanges() &&
-                        !hasManifestDraft() &&
-                        !hasSubformatDraft(),
-                    onDirty: () => setDirty(dirty),
-                    onIssues: sidebarIssues.update,
-                    onApplied: () => {
-                        invalidateWorkspaceOptions();
-                        if (activePane.workspace === workspace)
-                            void handleContentChange([ownWatchPath(), "dooc.yaml"]);
+            // A request shows where its decisions will be made before its branch is prepared.
+            const opened = pullRequest ? openingReview() : undefined;
+            try {
+                let state = await pageWorkspace(workspace).request<GitState>("git", {
+                    action: "branches",
+                });
+                if (state.branch !== target)
+                    throw new Error(t("Repository changed. Reload before continuing."));
+                if (pullRequest)
+                    state = await preparePullRequest(
+                        workspace,
+                        pullRequest,
+                        pullRequestsFor(workspace)?.provider ?? "Git",
+                    );
+                if (
+                    pane !== activePane ||
+                    pane.workspace !== workspace ||
+                    paneBusy ||
+                    panes.length !== 1
+                )
+                    return;
+                openBranchConflicts(
+                    {
+                        target: state.branch,
+                        branches: incomingBranches(workspace, state),
+                        defaultBranch: state.branchSync?.defaultBranch,
+                        preferred:
+                            pullRequest?.head ??
+                            (previous?.branch !== state.branch
+                                ? previous?.branch
+                                : state.branchSync?.defaultBranch),
+                        pullRequest,
                     },
-                },
-            );
+                    {
+                        workspace,
+                        theme,
+                        currentFile: ownWatchPath,
+                        canApply: () =>
+                            activePane.workspace === workspace &&
+                            !paneBusy &&
+                            !boot.readOnly &&
+                            !dirty &&
+                            !saveTask &&
+                            !textfiles.hasUnsavedChanges() &&
+                            !hasManifestDraft() &&
+                            !hasSubformatDraft(),
+                        onDirty: () => setDirty(dirty),
+                        onIssues: sidebarIssues.update,
+                        // The preview follows the review to the page of the change on display.
+                        onLocation: (file) => {
+                            if (
+                                activePane.workspace !== workspace ||
+                                dirty ||
+                                file === ownWatchPath()
+                            )
+                                return;
+                            const item = [
+                                ...document.querySelectorAll<HTMLElement>(
+                                    "#sidebar [data-source-file]",
+                                ),
+                            ].find((entry) => entry.dataset.sourceFile === file);
+                            const link =
+                                item?.id === "nav-docs"
+                                    ? document.querySelector<HTMLAnchorElement>("#site-title")
+                                    : item?.querySelector<HTMLAnchorElement>(
+                                          ":scope > .nav-row > a[href]",
+                                      );
+                            if (link) void navigateTo(workspacePath(workspaceLink(link).pathname));
+                        },
+                        onApplied: (files) => {
+                            forgetPullRequests();
+                            invalidateWorkspaceOptions();
+                            // Only what the merge changed is shown again; a merge that does not
+                            // touch this document leaves the page, its navigation and editor alone.
+                            if (activePane.workspace === workspace && files.length)
+                                void handleContentChange(files);
+                        },
+                    },
+                );
+            } finally {
+                // The review, which mounts its own bar in the same task, takes its place.
+                opened?.();
+            }
             return;
         }
         if (branch === undefined) await changeWorkspace(id, pane);
@@ -3532,7 +3813,11 @@ const selectPaneWorkspace = async (
     } finally {
         openingWorkspaceBranch = false;
         syncWorkspaceSelectors();
-        if (panes.includes(pane)) void refreshWorkspaceOptions(pane);
+        if (panes.includes(pane))
+            void Promise.resolve(refreshWorkspaceOptions(pane)).finally(() => {
+                chosenOptions.delete(pane.id);
+            });
+        else chosenOptions.delete(pane.id);
         if (startPull) void autoPull();
     }
 };
@@ -3755,8 +4040,11 @@ $("split-preview").addEventListener("click", () => {
 // Editor history belongs to a pane, workspace, language and file.
 const docStates = new Map<string, EditorState>();
 
-const swapDoc = (data: PageResponse, remember = true, following = false): void => {
+const swapDoc = (data: PageResponse, remember = true, following = false, inPlace = false): void => {
     const prevKey = stateKey(boot);
+    const previousText = view.state.doc.toString();
+    const previousSelection = view.state.selection.main;
+    const previousScroll = view.scrollDOM.scrollTop;
     activePane.drafts.delete(activePane.workspace);
     activePane.draft = undefined;
     const key = stateKey(data.boot);
@@ -3780,6 +4068,35 @@ const swapDoc = (data: PageResponse, remember = true, following = false): void =
     if (cached && !draft && cached.doc.toString() !== boot.body) {
         suppressChange = true;
         view.dispatch({ changes: { from: 0, to: cached.doc.length, insert: boot.body } });
+    }
+    if (inPlace) {
+        // Carry the cursor across the text both versions share around the changed part.
+        const text = view.state.doc.toString();
+        const limit = Math.min(previousText.length, text.length);
+        let prefix = 0;
+        while (prefix < limit && previousText[prefix] === text[prefix]) prefix++;
+        let suffix = 0;
+        while (
+            suffix < limit - prefix &&
+            previousText[previousText.length - 1 - suffix] === text[text.length - 1 - suffix]
+        )
+            suffix++;
+        const map = (position: number) =>
+            position <= prefix
+                ? position
+                : position >= previousText.length - suffix
+                  ? position + text.length - previousText.length
+                  : prefix;
+        view.dispatch({
+            selection: { anchor: map(previousSelection.anchor), head: map(previousSelection.head) },
+        });
+        view.scrollDOM.scrollTop = previousScroll;
+        view.requestMeasure({
+            read: () => {},
+            write: () => {
+                view.scrollDOM.scrollTop = previousScroll;
+            },
+        });
     }
     updateLanguageControls();
     applyUiLanguage();

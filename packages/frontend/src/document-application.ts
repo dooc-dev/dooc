@@ -1927,7 +1927,10 @@ body.sidebar-closed #nav-groups .nav-doc-icon { pointer-events: none; }
 .workspace-location > .nav-icon:nth-last-child(2) { margin-left: auto; }
 #nav-tools[open] > .workspace-location > .nav-icon:nth-last-child(2) { transform: rotate(90deg); }
 .workspace-address { min-width: 0; padding: 0 2px; background: var(--c-bg1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-button.workspace-address { font: inherit; color: inherit; border: 0; cursor: pointer; }
+button.workspace-address { display: flex; font: inherit; color: inherit; border: 0; cursor: pointer; }
+/* The repository name gives way first, so the branch stays readable in a narrow sidebar. */
+.workspace-address > .git-repo-name { flex: 0 1000 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-address > .git-branch-caption { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.workspace-address:is(:hover, :focus-visible) { text-decoration: underline; }
 body.sidebar-closed #nav-tools { margin-left: 4px; margin-right: 4px; padding-left: 0; padding-right: 0; }
 body.sidebar-closed .workspace-location { left: 2px; right: 2px; min-height: 16px; }
@@ -1967,7 +1970,7 @@ main { flex: 1; min-width: 0; padding: 20px 24px 50vh; }
 main:not(.editor-workspace) { height: 100dvh; overflow: auto; overscroll-behavior: contain; }
 main:has(> .page-actions:not(:empty)):not(:has(> .subformat-page [data-subformat-page])) { padding-top: 0; }
 :is(.page-actions, .pane-actions):empty { display: none; }
-.reading-section { max-width: 860px; margin: 0 auto; padding-block: 20px; }
+.reading-section { max-width: 860px; margin: 0 auto; }
 /* Empty pages reserve a visible card while their text is loading. */
 .reading-placeholder, main[aria-busy="true"]:not(:has(> :not(.page-actions, noscript)))::after,
 body[data-client-loading] main #client-loading:not(:has(~ #client-start:not([hidden])))::after,
@@ -2021,11 +2024,13 @@ body[data-empty-editor] main[aria-busy="true"] .preview-content:not(:has(.readin
 .reading-after:not(:empty) { display: contents; }
 .reading-after > .reading-section:last-child, [data-continuous] > :has(+ .reading-after:empty),
 [data-continuous] > dooc-file-view:has(+ .reading-after:empty) article { min-block-size: 100%; }
-.reading-divider { max-width: 860px; margin: clamp(20px, 4vh, 40px) auto; border-top: 1px solid var(--doc-border-2); }
-[data-continuous="compact"] .reading-section { padding-block: 4px; }
+/* A page keeps the same spacing as the current page and as a neighbor, so a turn moves nothing. */
+.reading-divider { max-width: 860px; margin: calc(20px + clamp(20px, 4vh, 40px)) auto; border-top: 1px solid var(--doc-border-2); }
+.reading-before:not(:empty) ~ :not(.reading-neighbors) article > .doc-title:empty,
+.reading-before:not(:empty) ~ article > .doc-title:empty { display: block; height: 28px; }
 [data-continuous="compact"] .reading-page-title { margin-bottom: 4px; }
 [data-continuous="compact"] .reading-divider { display: flex; align-items: center; justify-content: space-between;
-  box-sizing: border-box; height: 10px; margin: 4px auto; border-top: 0; border-inline: 2px solid currentColor; color: var(--c-fg-faint); }
+  box-sizing: border-box; height: 10px; margin: 8px auto; border-top: 0; border-inline: 2px solid currentColor; color: var(--c-fg-faint); }
 [data-continuous="compact"] .reading-divider::before, [data-continuous="compact"] .reading-divider::after {
   content: ""; width: clamp(14px, 4%, 32px); border-top: 2px solid currentColor; }
 @media (forced-colors: active) { .reading-placeholder { border-color: GrayText; } .reading-divider { color: CanvasText; border-color: CanvasText; } }
@@ -3181,7 +3186,7 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
 @container(max-width:440px) { .schema-range { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; } .schema-range [data-schema-bound="max"] { grid-column: 2; } .schema-range > .schema-range-track { grid-column: 1 / -1; grid-row: 2; } .schema-range .schema-parameter label { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 
 /* Workspace and document controls share the editor's compact header. */
-#phead { flex: none; display: grid; grid-template-columns: minmax(32px, 1fr) clamp(144px, calc(100% - 240px), 280px) minmax(max-content, 1fr); align-items: center; gap: 4px; height: 36px; padding: 0 6px; container: editor-header / inline-size;
+#phead { flex: none; display: grid; grid-template-columns: minmax(32px, 1fr) clamp(144px, calc(100% - 160px), clamp(280px, calc(var(--workspace-labels-width, 0px) + 150px), 560px)) minmax(max-content, 1fr); align-items: center; gap: 4px; height: 36px; padding: 0 6px; container: editor-header / inline-size;
   border-bottom: 1px solid var(--c-line); }
 #editor-header-context, #editor-header-actions { display: flex; align-items: center; gap: 2px; min-width: 0; }
 #editor-header-actions { justify-content: flex-end; }
@@ -3194,6 +3199,10 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
 .workspace-select .pbtn:focus-visible { outline: 1px solid currentColor; outline-offset: -2px; }
 .workspace-select .git-icon { display: flex; }
 #editor-header-workspace:not(:has(.merge-comparison:not([hidden]))) .workspace-select:has(.pbtn:not([hidden])) .workspace-picker-input { max-width: max(32px, var(--workspace-label-width, 100%)); }
+/* Where the browser can size a field to its text, the branch name is never measured by script. */
+@supports (field-sizing: content) {
+  #editor-header-workspace:not(:has(.merge-comparison:not([hidden]))) .workspace-select:has(.pbtn:not([hidden])) .workspace-picker-input { field-sizing: content; width: auto; max-width: 100%; }
+}
 @media (pointer: coarse) {
   #editor-header-workspace .workspace-select { min-height: 32px; }
   .workspace-select .pbtn { width: 32px; height: 32px; }
@@ -5301,13 +5310,11 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
             route: string;
             title: string;
             main: string;
-            layout?: string;
             redirect?: string;
         }[] = site.entries.map((e) => ({
             route: docPath(site.entries, e.id).slice(1),
             title: docDisplayName(e.frontmatter, e.id),
             main: entryMain(site, e),
-            layout: isContentPage(e) && e.body ? readingLayout(e.body) : undefined,
             redirect:
                 docHref(site.entries, e.id, true) !== docPath(site.entries, e.id)
                     ? docHref(site.entries, e.id, true)
@@ -5406,12 +5413,7 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
                 const content = toHashLinks(p.main, p.route);
                 const source = output?.asset(content, "html");
                 const route = escapeHtml(p.route);
-                const layout = p.layout
-                    ? output
-                        ? `<template data-reading-layout="${route}" data-src="${escapeHtml(output.asset(p.layout, "html"))}"></template>`
-                        : `<template data-reading-layout="${route}">${p.layout}</template>`
-                    : "";
-                return `<template data-route="${route}" data-title="${escapeHtml(pageTitle("preview", p.title, publishedSite))}"${p.redirect ? ` data-redirect="${escapeHtml(p.redirect)}"` : ""}${source ? ` data-src="${escapeHtml(source)}"` : ""}>${source ? "" : content}</template>${layout}`;
+                return `<template data-route="${route}" data-title="${escapeHtml(pageTitle("preview", p.title, publishedSite))}"${p.redirect ? ` data-redirect="${escapeHtml(p.redirect)}"` : ""}${source ? ` data-src="${escapeHtml(source)}"` : ""}>${source ? "" : content}</template>`;
             })
             .join("");
         return toHashLinks(
@@ -5632,6 +5634,7 @@ ${
 <label><input type="checkbox" id="opt-corr"><span data-i18n="Source mapping">Source mapping</span></label>
 <label><input type="checkbox" id="opt-llm"><span data-i18n="LLM features">LLM features</span></label>
 <label><input type="checkbox" id="opt-git-diff"><span data-i18n="Show Git changes">Show Git changes</span></label>
+<label><input type="checkbox" id="opt-git-labels"><span data-i18n="Git buttons as text">Git buttons as text</span></label>
 <label><input type="checkbox" id="opt-line-wrap" checked><span data-i18n="Wrap lines">Wrap lines</span></label>
 <label><input type="checkbox" id="opt-page-jump" checked><span data-i18n="Space + arrow page jump">space+arrow page jump</span></label>
 <button id="editor-presence" class="pbtn" type="button" aria-haspopup="dialog" data-i18n="Editor presence">Editor presence</button>`

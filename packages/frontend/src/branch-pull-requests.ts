@@ -1,0 +1,360 @@
+import { pageWorkspace } from "../../workspace/src/client.js";
+import type { GitBranchCommit, GitPullRequest, GitState } from "../../workspace/src/git-types.js";
+import type { BranchProject } from "./branch-sync.js";
+import { element, gitIcon, gitLabel } from "./git-controls.js";
+import { t } from "./i18n.js";
+
+export interface OpenRequests {
+    provider: string;
+    canCreate: boolean;
+    requests: GitPullRequest[];
+}
+
+export const openRequests = (state: GitState): OpenRequests | undefined => {
+    const origin = state.origin;
+    if (!origin || state.originError) return undefined;
+    return {
+        provider: origin.name,
+        canCreate: origin.capabilities.includes("createPr"),
+        requests: origin.pullRequests.filter((pr) => (pr.state ?? "open") === "open"),
+    };
+};
+
+export const requestsInto = (found: OpenRequests | undefined, branch: string | undefined) =>
+    found && branch ? found.requests.filter((pr) => pr.base === branch) : [];
+
+const lifetime = 30_000;
+const cache = new Map<string, { at: number; task: Promise<OpenRequests | undefined> }>();
+export const forgetPullRequests = (project?: string) => {
+    if (project === undefined) cache.clear();
+    else cache.delete(project);
+};
+/** Open requests of the repository behind `workspace`, shared by its branches. */
+export const readPullRequests = (workspace: string, project: string) => {
+    const hit = cache.get(project);
+    if (hit && Date.now() - hit.at < lifetime) return hit.task;
+    const task = pageWorkspace(workspace)
+        .request<GitState>("git", { action: "read", openPullRequestsOnly: true })
+        .then(openRequests, () => undefined);
+    cache.set(project, { at: Date.now(), task });
+    return task;
+};
+
+const current = async (workspace: string, project: BranchProject) => {
+    const state = await pageWorkspace(workspace).request<GitState>("git", { action: "branches" });
+    if (
+        state.branch !== project.branch ||
+        state.branchSync?.defaultBranch !== project.defaultBranch ||
+        (state.branchSync.project && state.branchSync.project !== project.project)
+    )
+        throw new Error("Repository changed. Reload before continuing.");
+    return state;
+};
+
+/** Commit pending work, push the open branch and make sure a request into `base` exists. */
+export const requestPullRequest = async (
+    workspace: string,
+    project: BranchProject,
+    base: string,
+    /** Publish the branch up to this commit instead of its latest one. */
+    commit?: string,
+) => {
+    const client = pageWorkspace(workspace);
+    const found = openRequests(
+        await client.request<GitState>("git", { action: "read", openPullRequestsOnly: true }),
+    );
+    if (!found?.canCreate) throw new Error("This workspace has no pull request provider.");
+    let state = await current(workspace, project);
+    if (!state.head) throw new Error("Create a commit on a branch before opening a pull request.");
+    if (state.mergeHead) throw new Error("Finish the pending merge before continuing.");
+    if (!state.branchSync?.push || base === state.branch)
+        throw new Error("Repository changed. Reload before continuing.");
+    // The latest state includes pending work. An earlier commit is published as it is.
+    if (state.changes.length && !commit) {
+        await client.request("git", { action: "commit", version: state.version, all: true });
+        state = await current(workspace, project);
+    }
+    await client.request("git", { action: "push", version: state.version, commit });
+    const existing = found.requests.find(
+        (pr) => !pr.forkHead && pr.head === state.branch && pr.base === base,
+    );
+    if (existing) return { number: existing.number };
+    state = await current(workspace, project);
+    await client.request("git", {
+        action: "createPr",
+        version: state.version,
+        title: state.branch,
+        body: "",
+        base,
+        draft: false,
+        commit,
+    });
+    return {};
+};
+
+/** Make the request's head branch available as a local branch at the requested commit. */
+export const preparePullRequest = async (
+    workspace: string,
+    pr: GitPullRequest,
+    provider: string,
+): Promise<GitState> => {
+    const client = pageWorkspace(workspace);
+    const read = () => client.request<GitState>("git", { action: "branches" });
+    if (pr.forkHead)
+        throw new Error(
+            t("Pull requests from forks cannot be merged here. Open #{number} in {provider}.", {
+                number: pr.number,
+                provider,
+            }),
+        );
+    let state = await read();
+    if (state.branch !== pr.base) throw new Error("Repository changed. Reload before continuing.");
+    if (state.branches.includes(pr.head)) {
+        const local = state.branchActions?.removable.find(({ branch }) => branch === pr.head);
+        if (local && local.oid !== pr.headCommit)
+            throw new Error(
+                t(
+                    "Local {branch} differs from pull request #{number}. Open {branch} and pull it first.",
+                    {
+                        branch: pr.head,
+                        number: pr.number,
+                    },
+                ),
+            );
+        return state;
+    }
+    const remote = () =>
+        state.branchActions?.origin.find(
+            ({ branch, oid }) => branch === pr.head && oid === pr.headCommit,
+        );
+    if (!remote() && state.branchActions?.fetch) {
+        await client.request("git", { action: "fetch", version: state.version });
+        state = await read();
+    }
+    const tip = remote();
+    if (!tip)
+        throw new Error(
+            t("{branch} at pull request #{number} was not found on origin. Fetch and try again.", {
+                branch: pr.head,
+                number: pr.number,
+            }),
+        );
+    await client.request("git", { action: "trackBranch", version: state.version, ...tip });
+    return read();
+};
+
+const describe = (pr: GitPullRequest) => `#${pr.number} ${pr.title} · ${pr.forkHead ?? pr.head}`;
+
+// The anchor of the list that was just dismissed, so that its own click does not reopen it.
+let dismissed: { anchor: HTMLElement; at: number } | undefined;
+
+interface MenuRow {
+    title: string;
+    parts: HTMLElement[];
+    run: () => void;
+}
+
+/** A small menu below its anchor. */
+const openMenu = (anchor: HTMLElement, label: string, rows: MenuRow[], next = false) => {
+    // A second menu follows the first on the same anchor; only a click on the anchor is ignored.
+    if (!next && dismissed?.anchor === anchor && performance.now() - dismissed.at < 400) return;
+    const menu = element("div", "branch-requests-menu");
+    menu.popover = "auto";
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", label);
+    for (const row of rows) {
+        const item = element("button");
+        item.type = "button";
+        item.setAttribute("role", "menuitem");
+        item.title = row.title;
+        item.append(...row.parts);
+        item.onclick = () => {
+            menu.hidePopover();
+            row.run();
+        };
+        menu.append(item);
+    }
+    menu.addEventListener("toggle", (event) => {
+        if ((event as ToggleEvent).newState !== "closed") return;
+        dismissed = { anchor, at: performance.now() };
+        anchor.setAttribute("aria-expanded", "false");
+        menu.remove();
+    });
+    menu.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        event.preventDefault();
+        const items = [...menu.querySelectorAll<HTMLElement>("button")];
+        const next =
+            items.indexOf(document.activeElement as HTMLElement) +
+            (event.key === "ArrowDown" ? 1 : -1);
+        items[(next + items.length) % items.length]?.focus();
+    });
+    // Inside the selector, so that an open branch list stays open behind the menu.
+    (anchor.closest(".workspace-select") ?? document.body).append(menu);
+    menu.showPopover();
+    const rect = anchor.getBoundingClientRect();
+    const width = menu.offsetWidth;
+    menu.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - width - 8))}px`;
+    menu.style.top = `${Math.min(rect.bottom + 4, innerHeight - menu.offsetHeight - 8)}px`;
+    anchor.setAttribute("aria-expanded", "true");
+    menu.querySelector("button")?.focus();
+};
+
+/** List pull requests in a small menu below its anchor. */
+export const openRequestMenu = (
+    anchor: HTMLElement,
+    base: string,
+    requests: GitPullRequest[],
+    choose: (pr: GitPullRequest) => void,
+) =>
+    openMenu(
+        anchor,
+        t("Pull requests into {branch}", { branch: base }),
+        requests.map((pr) => ({
+            title: describe(pr),
+            parts: [
+                element("span", "branch-request-number", `#${pr.number}`),
+                element("span", "branch-request-title", pr.title),
+                element("span", "branch-request-head", pr.forkHead ?? pr.head),
+            ],
+            run: () => choose(pr),
+        })),
+    );
+
+/**
+ * List the branches that the open branch can be requested into. A branch that already has a
+ * request from the open branch shows it; choosing that row brings the request up to date.
+ */
+export const openTargetMenu = (
+    anchor: HTMLElement,
+    branch: string,
+    targets: string[],
+    outgoing: GitPullRequest[],
+    choose: (base: string) => void,
+) =>
+    openMenu(
+        anchor,
+        t("Pull request from {branch}", { branch }),
+        targets.map((base) => {
+            const pr = outgoing.find((item) => item.base === base);
+            const title = pr
+                ? t("Update pull request #{number} into {branch}", {
+                      number: pr.number,
+                      branch: base,
+                  })
+                : t("Open a pull request into {branch}", { branch: base });
+            return {
+                title,
+                parts: [
+                    element(
+                        "span",
+                        pr ? "branch-request-number" : "branch-request-number new",
+                        pr ? `#${pr.number}` : t("New"),
+                    ),
+                    element("span", "branch-request-target", `→ ${base}`),
+                    element("span", "branch-request-title muted", pr?.title ?? ""),
+                ],
+                run: () => choose(base),
+            };
+        }),
+    );
+
+/** The commits of the open branch that a request into `base` can end at, newest first. */
+export const readRequestCommits = (workspace: string, base: string) =>
+    pageWorkspace(workspace)
+        .request<{ commits?: GitBranchCommit[] }>("git", { action: "commits", base })
+        .then(
+            ({ commits }) => commits ?? [],
+            () => [],
+        );
+
+/**
+ * The second list of a new request: which commit of the open branch it ends at. The first row
+ * is the latest state, which is what a request normally carries.
+ */
+export const openCommitMenu = (
+    anchor: HTMLElement,
+    base: string,
+    commits: GitBranchCommit[],
+    choose: (commit?: string) => void,
+) =>
+    openMenu(
+        anchor,
+        t("Commit to request into {branch}", { branch: base }),
+        commits.map(({ oid, date, subject }, index) => ({
+            title: `${oid.slice(0, 12)} · ${date.replace("T", " ").slice(0, 19)} · ${subject}`,
+            parts: [
+                element(
+                    "span",
+                    index ? "branch-request-number commit" : "branch-request-number new",
+                    index ? oid.slice(0, 7) : t("Latest"),
+                ),
+                element("span", "branch-request-title", subject),
+                element("span", "branch-request-head", date.slice(0, 10)),
+            ],
+            run: () => choose(index ? oid : undefined),
+        })),
+        true,
+    );
+
+/**
+ * Beside the open branch: a button that lists where the branch can be requested into, and the
+ * `+N` control for requests waiting to be merged into the open branch.
+ */
+export const mountRequestChip = (
+    selector: HTMLSelectElement,
+    open: (pr: GitPullRequest) => void,
+    create: (base: string, commit?: string) => void,
+    /** The commits that a request into `base` can end at; fewer than two leave no choice. */
+    commits: (base: string) => Promise<GitBranchCommit[]>,
+) => {
+    const request = element("button", "pbtn workspace-open-request");
+    request.type = "button";
+    request.hidden = true;
+    request.setAttribute("aria-haspopup", "menu");
+    request.append(gitIcon("Pull request"), gitLabel("PR"));
+    let head = "";
+    let targets: string[] = [];
+    let outgoing: GitPullRequest[] = [];
+    request.onclick = () =>
+        targets.length &&
+        openTargetMenu(request, head, targets, outgoing, async (base) => {
+            const found = await commits(base);
+            if (found.length < 2) return create(base);
+            openCommitMenu(request, base, found, (commit) => create(base, commit));
+        });
+    selector.parentElement?.append(request);
+    const chip = element("button", "pbtn workspace-requests");
+    chip.type = "button";
+    chip.hidden = true;
+    let base = "";
+    let requests: GitPullRequest[] = [];
+    chip.setAttribute("aria-haspopup", "menu");
+    chip.onclick = () => openRequestMenu(chip, base, requests, open);
+    selector.parentElement?.append(chip);
+    return (
+        branch?: string,
+        found?: GitPullRequest[],
+        into?: { head: string; targets: string[]; outgoing: GitPullRequest[] },
+    ) => {
+        head = into?.head ?? "";
+        targets = into?.targets ?? [];
+        outgoing = into?.outgoing ?? [];
+        request.hidden = !targets.length;
+        request.disabled = selector.disabled;
+        request.title = t("Pull request from {branch}", { branch: head });
+        request.setAttribute("aria-label", request.title);
+        // The open branch already has requests: say so on the button.
+        request.dataset.requests = outgoing.length ? String(outgoing.length) : "";
+        base = branch ?? "";
+        requests = found ?? [];
+        chip.hidden = !base || !requests.length;
+        chip.disabled = selector.disabled;
+        chip.textContent = `+${requests.length}`;
+        chip.title = t("{count} pull requests into {branch}", {
+            count: requests.length,
+            branch: base,
+        });
+        chip.setAttribute("aria-label", chip.title);
+    };
+};

@@ -27,7 +27,8 @@ export const loadPreviewScript = (src: string, selector: string, type = ""): voi
             if (entries.some((entry) => entry.isIntersecting && root.contains(entry.target)))
                 load();
         },
-        { rootMargin: "200px" },
+        // rootMargin stops at a nested scroll container, where the preview scrolls.
+        { rootMargin: "200px", scrollMargin: "200px" } as IntersectionObserverInit,
     );
     const watch = () => {
         for (const node of pending)

@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Release",
+  "type": "object",
+  "required": [
+    "version",
+    "status",
+    "summary"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Version"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Unreleased",
+        "Released"
+      ],
+      "title": "Status"
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "title": "Released on"
+    },
+    "tag": {
+      "type": "string",
+      "title": "Tag"
+    },
+    "release": {
+      "type": "string",
+      "format": "uri",
+      "title": "GitHub release"
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "title": "Source commit"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Summary"
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "title": "Changes"
+    },
+    "npm": {
+      "type": "object",
+      "title": "npm package",
+      "required": [
+        "package",
+        "version",
+        "integrity"
+      ],
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "integrity": {
+          "type": "string",
+          "pattern": "^sha512-"
+        }
+      },
+      "additionalProperties": false
+    },
+    "artifacts": {
+      "type": "array",
+      "title": "Archives",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "sha256"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "pull_requests": {
+      "type": "array",
+      "title": "Pull requests",
+      "items": {
+        "type": "string",
+        "format": "uri"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "examples": [
+    {
+      "version": "0.0.1",
+      "status": "Unreleased",
+      "summary": "What this release is about.",
+      "changes": [
+        "One user-visible change."
+      ]
+    }
+  ]
+}

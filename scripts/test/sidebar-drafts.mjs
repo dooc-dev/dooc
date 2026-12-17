@@ -160,6 +160,51 @@ export async function testPanelResizeFocus(page, root, start, open) {
         assert.equal(await width(), initial + 50);
         assert.equal(await page.locator("body.resizing").count(), 0);
     }
+
+    // A dragged panel takes its room from the other one, down to that panel's minimum, instead
+    // of stopping where the other panel happens to be.
+    await page.setViewportSize({ width: 1100, height: 720 });
+    const widths = () =>
+        page.evaluate(() =>
+            ["sidebar", "panel"].map((id) =>
+                Math.round(document.getElementById(id).getBoundingClientRect().width),
+            ),
+        );
+    const drag = async (handleId, offset) => {
+        const box = await page.locator(`#${handleId}`).boundingBox();
+        const x = box.x + box.width / 2;
+        await page.mouse.move(x, box.y + 120);
+        await page.mouse.down();
+        await page.mouse.move(x + offset, box.y + 120, { steps: 6 });
+        await page.mouse.up();
+    };
+    // The narrower window first fits both panels beside the page.
+    await page.waitForFunction(
+        () =>
+            document.getElementById("sidebar").getBoundingClientRect().width +
+                document.getElementById("panel").getBoundingClientRect().width <=
+            1100 - 240,
+    );
+    const [sidebarBefore, panelBefore] = await widths();
+    await drag("sidebar-resize", 150);
+    const [sidebarWide, panelPushed] = await widths();
+    assert.equal(sidebarWide, sidebarBefore + 150);
+    assert.equal(panelPushed, 1100 - 240 - sidebarWide);
+    assert(panelPushed < panelBefore && panelPushed >= 320);
+    assert.equal(
+        await page.evaluate(() => Math.round(Number(localStorage.getItem("docs-edit:panelw")))),
+        panelPushed,
+    );
+    await drag("resize", -100);
+    const [sidebarPushed, panelWide] = await widths();
+    assert.equal(panelWide, panelPushed + 100);
+    assert.equal(sidebarPushed, 1100 - 240 - panelWide);
+    assert(sidebarPushed >= 200);
+    // Both minimums hold: the page between the panels keeps its width.
+    await drag("resize", -900);
+    const [sidebarMin, panelMax] = await widths();
+    assert.equal(sidebarMin, 200);
+    assert.equal(panelMax, 1100 - 240 - 200);
 }
 
 export async function testSidebarEditing(page, root, start, open) {

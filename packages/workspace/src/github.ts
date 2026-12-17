@@ -50,7 +50,11 @@ const pullRequest = (pr: PullRequest): GitPullRequest => ({
 export const createGithubOrigin = (
     repository: string,
     request: <T>(path: string, method?: string, body?: unknown) => Promise<T>,
-    sync: (action: "fetch" | "pull" | "push", context: GitContext) => Promise<void>,
+    sync: (
+        action: "fetch" | "pull" | "push",
+        context: GitContext,
+        commit?: string,
+    ) => Promise<void>,
     authenticated = false,
 ): GitOrigin => {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error("Invalid GitHub repository");
@@ -139,13 +143,14 @@ export const createGithubOrigin = (
             };
         },
         async execute(context, input: GitOriginAction) {
-            if (input.action === "fetch" || input.action === "pull" || input.action === "push")
+            if (input.action === "fetch" || input.action === "pull")
                 return sync(input.action, context);
+            if (input.action === "push") return sync("push", context, input.commit);
             if (input.action === "createPr") {
                 const remote = await request<{ object: { sha: string } }>(
                     `${prefix}/git/ref/heads/${encodeURIComponent(context.branch)}`,
                 );
-                if (remote.object.sha !== context.head)
+                if (remote.object.sha !== (input.commit ?? context.head))
                     throw new Error("Push this branch before creating a pull request");
                 await request(`${prefix}/pulls`, "POST", {
                     title: input.title,

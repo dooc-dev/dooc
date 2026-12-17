@@ -7,13 +7,37 @@ Releases are published only by GitHub Actions, dispatched from a source checkout
 
 `<bump>` is `patch`, `minor`, or `major`. The workflow computes the next version itself; never edit `version` in a `package.json` by hand.
 
+## Release records
+
+Each release from 0.0.44 on has a record in `dooc-docs/contents/release/<version>.release`. The record is the internal documentation of that release: what it is about and each user-visible change. Earlier versions have none.
+
+![](dooc-docs/contents/json/release.schema.json?view=list&fields=status,date,summary&sort_by=version&sort_order=desc)
+
+You write the first group of fields. The workflow fills in the second group when it releases.
+
+| Field | Written by | Value |
+| ----- | ---------- | ----- |
+| `version` | you, then the workflow | The expected version. The workflow replaces it with the one it computes and renames the file to match |
+| `summary` | you | One or two sentences on what the release is about |
+| `changes` | you | One line per user-visible change |
+| `status` | workflow | `Unreleased` while changes collect, `Released` once published |
+| `date` | workflow | The publication date (UTC) |
+| `tag`, `release` | workflow | The `dooc-v<version>` tag and the URL of its GitHub release |
+| `commit` | workflow | The commit of `main` that was built and tested |
+| `npm` | workflow | Package name, version, registry URL and the `sha512` integrity of the published tarball |
+| `artifacts` | workflow | File name and `sha256` of each executable archive, as in `SHA256SUMS` |
+| `pull_requests` | workflow | URLs of the pull requests merged since the previous release |
+
+Add a line to the unreleased record with each change that users will notice. A release without a prepared record still gets one, with a generated summary. The GitHub release notes are still generated from commits.
+
 ## Before you release
 
 1. Commit and push everything to `main`. The workflow releases the remote `main` branch, not your working tree.
 2. Confirm the **Check** workflow passed for that commit with the command below. It covers the build, unit and package checks, and the standalone and split-application Chromium scenarios. The developer pre-commit hook runs the full Chromium suite for staged application and test changes.
-3. Update the root handbook for the changes being released. `dooc reader run --repo …` serves the documentation from `main`, so it goes live with the push, not with the release.
-4. Confirm GitHub CLI is signed in to an account that may run the repository's workflows: `gh auth status`.
-5. Release `dooc-plugin` only when `plugins/` changed. Both workflows share one concurrency group, so two releases started together run one after the other.
+3. Check that the unreleased record lists the changes being released. Keep exactly one record with `status: Unreleased`.
+4. Update the root handbook for the changes being released. `dooc reader run --repo …` serves the documentation from `main`, so it goes live with the push, not with the release.
+5. Confirm GitHub CLI is signed in to an account that may run the repository's workflows: `gh auth status`.
+6. Release `dooc-plugin` only when `plugins/` changed. Both workflows share one concurrency group, so two releases started together run one after the other.
 
 ```sh
 gh run list --repo dooc-dev/dooc --workflow check.yml --branch main --limit 1
@@ -35,10 +59,11 @@ If the command times out or is interrupted, the workflow keeps running. Inspect 
 1. Builds and tests the standalone executable on Linux and macOS, x64 and arm64, with the new version already applied so each executable embeds the version it is released as. In parallel, a separate job bumps `package.json`, runs `pnpm run check:ci`, and packs the tested npm package.
 2. Waits for both validation jobs to succeed, then downloads the tested npm package, its versioned `package.json`, and the four executables. The publishing job uses that exact package without rebuilding it.
 3. Writes `SHA256SUMS` for the four archives.
-4. Commits `Release dooc-v<version>`, tags it, and pushes both atomically. Nothing is public before this step.
-5. Publishes `@dooc-dev/dooc` to npm.
-6. Publishes the GitHub release with the archives, `SHA256SUMS`, `install.sh`, and generated notes, and marks it latest.
-7. Updates `Formula/dooc.rb` with the released version and its published archive checksums, then pushes the formula as a second commit. The source repository is also the Homebrew tap, so this push makes the new version available through Homebrew.
+4. Completes the release record with the tag, source commit, npm package, archive hashes and merged pull requests, and starts the record for the next version.
+5. Commits `Release dooc-v<version>` with the version and the record, tags it, and pushes both atomically. Nothing is public before this step.
+6. Publishes `@dooc-dev/dooc` to npm.
+7. Publishes the GitHub release with the archives, `SHA256SUMS`, `install.sh`, and generated notes, and marks it latest.
+8. Updates `Formula/dooc.rb` with the released version and its published archive checksums, then pushes the formula as a second commit. The source repository is also the Homebrew tap, so this push makes the new version available through Homebrew.
 
 The plugin workflow tests the plugin runtime, verifies the packed SDK in a separate consumer, commits and tags the bumped `plugins/package.json`, and publishes to npm. It has no executables, GitHub release, or formula.
 
@@ -53,6 +78,8 @@ gh release view --repo dooc-dev/dooc
 ```
 
 `git pull` brings in the release commit and the formula commit. To check an installation, run `dooc self update` or `brew update && brew upgrade dooc`.
+
+The pull also brings the completed record of the published version and a new unreleased record for the next one.
 
 ## When a release fails
 

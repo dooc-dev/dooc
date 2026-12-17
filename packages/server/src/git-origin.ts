@@ -19,7 +19,11 @@ export const nativeGitOrigin = async (root: string, git: Git): Promise<GitOrigin
                 "Origin must have one matching fetch and push URL. Reload after changing it.",
             );
     };
-    const sync = async (action: "fetch" | "pull" | "push", context: GitContext) => {
+    const sync = async (
+        action: "fetch" | "pull" | "push",
+        context: GitContext,
+        commit?: string,
+    ) => {
         await validate();
         if (action === "fetch") {
             await git(root, ["fetch", "origin"]);
@@ -43,7 +47,7 @@ export const nativeGitOrigin = async (root: string, git: Git): Promise<GitOrigin
                 "--no-force",
                 "--no-follow-tags",
                 "origin",
-                `${context.head}:refs/heads/${context.branch}`,
+                `${commit ?? context.head}:refs/heads/${context.branch}`,
             ]);
         else {
             if ((await git(root, ["status", "--porcelain"])).trim())
@@ -65,7 +69,11 @@ export const nativeGitOrigin = async (root: string, git: Git): Promise<GitOrigin
             execute: async (context, input) => {
                 if (input.action !== "fetch" && input.action !== "pull" && input.action !== "push")
                     throw new Error("Pull requests require a GitHub origin or an origin plugin");
-                await sync(input.action, context);
+                await sync(
+                    input.action,
+                    context,
+                    input.action === "push" ? input.commit : undefined,
+                );
             },
         };
     return createGithubOrigin(

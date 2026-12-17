@@ -325,6 +325,10 @@ const operations = {
     initialize,
     versions: async (input: Record<string, unknown>) => {
         const context = versionContext(input);
+        if (input.action === "list" && input.display === true && !readOnly && !input.revision) {
+            const display = await context.catalog.workingVersion();
+            if (display) return { ...display, basePath: context.basePath };
+        }
         const rows = await versionRows(context.catalog);
         const selectedVersion =
             typeof input.revision === "string"

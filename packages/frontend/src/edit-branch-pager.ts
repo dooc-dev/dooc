@@ -1,5 +1,5 @@
 import type { BranchChange } from "../../workspace/src/git-conflicts.js";
-import { element, gitIcon } from "./git-controls.js";
+import { element, gitIcon, gitLabel } from "./git-controls.js";
 import { t } from "./i18n.js";
 import { mountSelectPickers } from "./language-picker.js";
 
@@ -21,7 +21,7 @@ const iconButton = (name: string) => {
     button.dataset.i18nTitle = button.dataset.i18nAriaLabel = name;
     button.title = t(name);
     button.setAttribute("aria-label", button.title);
-    button.append(gitIcon(name));
+    button.append(gitIcon(name), gitLabel(name === "Next change" ? "Next" : "Previous"));
     return button;
 };
 
@@ -43,20 +43,11 @@ export const createBranchPager = (
     position.append(page, denominator);
     pager.append(previous, position, next);
 
-    const filter = iconButton("Filter changes");
-    filter.classList.add("merge-filter");
+    // The filters share the list that opens from the position number.
     const menu = element("div", "merge-filter-menu");
-    menu.popover = "auto";
     menu.setAttribute("role", "group");
-    menu.setAttribute("aria-label", filter.title);
+    menu.setAttribute("aria-label", t("Filter changes"));
     menu.dataset.i18nAriaLabel = "Filter changes";
-    filter.popoverTargetElement = menu;
-    menu.addEventListener("beforetoggle", (event) => {
-        if ((event as ToggleEvent).newState !== "open") return;
-        const rect = filter.getBoundingClientRect();
-        menu.style.right = `${Math.max(6, Math.min(innerWidth - 166, innerWidth - rect.right))}px`;
-        menu.style.top = `${Math.max(6, Math.min(innerHeight - 138, rect.bottom + 4))}px`;
-    });
     const filters = kinds.map((kind) => {
         const label = element("label");
         const checkbox = element("input");
@@ -93,11 +84,12 @@ export const createBranchPager = (
             filters.filter(({ checkbox }) => checkbox.checked).map(({ kind }) => kind),
         );
         locations = all.filter(({ kind }) => enabled.has(kind));
-        filter.classList.toggle("active", enabled.size < kinds.length);
-        pager.hidden = filter.hidden = !all.length;
+        position.classList.toggle("filtered", enabled.size < kinds.length);
+        pager.hidden = !all.length;
         previous.disabled = next.disabled = locations.length < 2;
-        page.disabled = !locations.length;
-        if (page.disabled) page.title = t("No results");
+        // The list stays available while filters hide every change, so they can be restored.
+        page.disabled = !all.length;
+        if (!locations.length) page.title = t("No results");
         if (page.options.length !== locations.length) {
             const options = document.createDocumentFragment();
             for (let i = 1; i <= locations.length; i++)
@@ -121,6 +113,7 @@ export const createBranchPager = (
     const dispose = mountSelectPickers(t, [page], {
         numbered: true,
         minWidth: 220,
+        footer: menu,
         renderOption: (item, option) => {
             const spot = locations[Number(option.value) - 1];
             if (!spot) return;
@@ -130,15 +123,39 @@ export const createBranchPager = (
             item.append(element("span", "", label));
         },
     });
+    /** Open the change of a file, at a conflict offset when one is given. */
+    const show = (path: string, from?: number) => {
+        const spot =
+            locations.find(
+                (item) => item.path === path && item.kind === "conflict" && item.from === from,
+            ) ?? locations.find((item) => item.path === path);
+        if (spot) open(spot, true);
+    };
     return {
         pager,
-        filter,
-        menu,
         sync,
         dispose,
+        show,
+        /** Whether the location on display is the last one of the review. */
+        atEnd: () => locations.length > 0 && current === locations.length - 1,
+        /** Open the next location, after the current one, that still needs a decision. */
+        seek(pending: (spot: ReviewLocation) => boolean) {
+            for (let step = 1; step <= locations.length; step++) {
+                const spot = locations[(current + step) % locations.length];
+                if (!spot || !pending(spot)) continue;
+                open(spot, true);
+                return true;
+            }
+            return false;
+        },
+        /** Continue with the change that follows a file. */
+        after(path: string) {
+            const last = locations.findLastIndex((item) => item.path === path);
+            const spot = locations[(last + 1) % locations.length];
+            if (last >= 0 && spot && spot.path !== path) open(spot, true);
+        },
         first: () => open(locations[0], true),
         reset() {
-            if (menu.matches(":popover-open")) menu.hidePopover();
             for (const { checkbox } of filters) checkbox.checked = true;
             all = locations = [];
             current = 0;

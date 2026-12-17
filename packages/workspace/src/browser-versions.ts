@@ -18,8 +18,10 @@ import {
     parseVersionSelection,
     selectVersions,
     type VersionState,
+    workingVersionList,
 } from "../../engine/src/core/document-version.js";
 import { isDependencyDirectory } from "../../engine/src/core/files.js";
+import { browserDefaultBranch } from "./browser-git.js";
 import { fs } from "./browser-host.js";
 import { type FileSnapshot, replaceMemory } from "./browser-storage.js";
 
@@ -95,6 +97,9 @@ export const createBrowserVersions = (
                   ];
         }
         const head = await git.resolveRef({ fs, dir: repository, ref: "HEAD" }).catch(() => "");
+        return history(head);
+    };
+    const history = async (head: string): Promise<DocumentRevision[]> => {
         if (!head) return [];
         if (head === cachedHead) return cached;
         revisionVersions.clear();
@@ -160,6 +165,25 @@ export const createBrowserVersions = (
             fs.existsSync(`${repository}/.git`) ||
             (fs.existsSync(`${root}/${name}`) && !!readManifest(root, name).version),
         list,
+        async workingVersion() {
+            if (!fs.existsSync(`${repository}/.git`)) return;
+            const local = { fs, dir: repository };
+            const branch = await git.currentBranch({ ...local, fullname: false });
+            if (!branch) return;
+            const branches = await git.listBranches(local);
+            const primary = browserDefaultBranch(repository, branches);
+            if (!primary || branch === primary) return;
+            const ref = branches.includes(primary)
+                ? `refs/heads/${primary}`
+                : `refs/remotes/origin/${primary}`;
+            const tip = await git.resolveRef({ ...local, ref }).catch(() => "");
+            const head = await git.resolveRef({ ...local, ref: "HEAD" }).catch(() => "");
+            if (!tip || !head) return workingVersionList([]);
+            const bases =
+                tip === head ? [head] : await git.findMergeBase({ ...local, oids: [head, tip] });
+            const [base] = bases;
+            return workingVersionList(base && bases.length === 1 ? await history(base) : []);
+        },
         openCommit: snapshot,
         async versionAt(revision: string): Promise<string | undefined> {
             const rows = await list();

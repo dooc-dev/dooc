@@ -295,6 +295,10 @@ export const nodeWorkspaceOperations = async (
                 return (await openVersion(current, input.version)).description;
             }
             if (input.action !== "list") throw new Error("Invalid version action");
+            if (input.display === true && !published && !current.description.revision) {
+                const display = await current.versions.workingVersion();
+                if (display) return { ...display, basePath };
+            }
             const rows = await versionRows(current);
             return {
                 versions: rows,

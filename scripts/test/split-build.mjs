@@ -256,29 +256,19 @@ export async function testSplitBuild(page, root) {
         );
         await page.goto(url.replace("index.html#", "index.html?continuous#"));
         await page.locator("main article").waitFor();
-        const layoutFile = await page
-            .locator('template[data-reading-layout="next"]')
-            .getAttribute("data-src");
-        delayed = layoutFile.slice(2);
-        const layoutRequested = new Promise((resolve) => {
+        assert.equal(await page.locator("template[data-reading-layout]").count(), 0);
+        failed = nextFile.slice(2);
+        delayed = nextFile.slice(2);
+        const retrying = new Promise((resolve) => {
             started = resolve;
         });
-        failed = nextFile.slice(2);
         const failure = page.waitForResponse((response) => response.status() === 503);
         await page.getByRole("button", { name: "Page layout", exact: true }).click();
         await page.getByRole("menuitemradio", { name: "Joined pages", exact: true }).click();
         const adjacent = page.locator('.reading-section[data-reading-path="/next"]');
         const skeleton = adjacent.locator(".reading-placeholder");
         await adjacent.scrollIntoViewIfNeeded();
-        await layoutRequested;
         await failure;
-        const releaseLayout = release;
-        delayed = nextFile.slice(2);
-        const retrying = new Promise((resolve) => {
-            started = resolve;
-        });
-        releaseLayout();
-        await adjacent.locator(".reading-layout").getByText("Second document content.").waitFor();
         const wave = () => skeleton.evaluate((el) => getComputedStyle(el, "::after").animationName);
         assert.equal(await wave(), "reading-wave");
         await page.emulateMedia({ reducedMotion: "reduce" });
@@ -288,9 +278,11 @@ export async function testSplitBuild(page, root) {
         assert.equal(await adjacent.getAttribute("aria-busy"), "true");
         assert.equal(await skeleton.isVisible(), true);
         assert.ok((await skeleton.boundingBox()).height >= 80);
+        // The card stays until the complete page replaces it in one step.
+        assert.equal(await adjacent.locator("article").count(), 0);
         release();
         await adjacent
-            .locator("article:not(.reading-layout)")
+            .locator("article")
             .getByText("Second document content.", { exact: true })
             .waitFor();
         assert.equal(await skeleton.count(), 0);

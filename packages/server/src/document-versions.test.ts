@@ -214,3 +214,48 @@ it("does not expose an uncommitted Git workspace as the default latest publicati
         reader.close();
     }
 });
+
+it("shows the shared version on working branches without changing the release catalog", async () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-working-version-"));
+    roots.push(root);
+    const manifest = join(root, "dooc.yaml");
+    await git(root, ["init", "-b", "main"]);
+    await git(root, ["config", "user.name", "Test"]);
+    await git(root, ["config", "user.email", "test@example.com"]);
+    writeFileSync(
+        manifest,
+        "version: { major: 0, minor: 4, patch: git }\ndocument: { url: guide.md }\n",
+    );
+    const commit = async (text: string) => {
+        writeFileSync(join(root, "guide.md"), text);
+        await git(root, ["add", "."]);
+        await git(root, ["commit", "-m", text]);
+    };
+    await commit("initial");
+    await commit("base");
+    const editor = await nodeWorkspaceOperations(manifest);
+    const versions = (display = true) =>
+        editor.ops.versions?.({ action: "list", display }, { local: true });
+    try {
+        expect(await versions()).toMatchObject({ current: "0.4.1", showSelector: true });
+        await git(root, ["switch", "-c", "alice"]);
+        const base = await versions();
+        expect(base).toMatchObject({
+            current: "0.4.1",
+            selected: "0.4.1",
+            workingBranch: true,
+            showSelector: false,
+        });
+        await commit("work");
+        expect(await versions()).toEqual(base);
+        expect(await versions(false)).toMatchObject({ current: "0.4.2" });
+        await git(root, ["switch", "main"]);
+        await commit("upstream");
+        await git(root, ["switch", "alice"]);
+        expect(await versions()).toEqual(base);
+        await git(root, ["merge", "-s", "ours", "main", "-m", "integrate"]);
+        expect(await versions()).toMatchObject({ current: "0.4.2", workingBranch: true });
+    } finally {
+        editor.close();
+    }
+});

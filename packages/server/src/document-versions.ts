@@ -16,8 +16,9 @@ import {
     parseVersionSelection,
     selectVersions,
     type VersionState,
+    workingVersionList,
 } from "../../engine/src/core/document-version.js";
-import { git } from "./git.js";
+import { git, nativeDefaultBranch } from "./git.js";
 import { gitDocumentSnapshot } from "./git-document-snapshot.js";
 import { prepareDocumentSources } from "./remote-manifests.js";
 import { gitHeadFile } from "./workspace.js";
@@ -130,7 +131,10 @@ export const createDocumentVersions = (
             return [];
         }
         const head = (await git(root, ["rev-parse", "--verify", "HEAD"]).catch(() => "")).trim();
-        if (!head) return [];
+        return history(head);
+    };
+    const history = (head: string): Promise<DocumentRevision[]> => {
+        if (!head) return Promise.resolve([]);
         if (cachedHead !== head || !pending) {
             cachedHead = head;
             pending = load(head).catch((error) => {
@@ -143,6 +147,28 @@ export const createDocumentVersions = (
     return {
         enabled: () => !!gitHeadFile(root) || !!readManifest(root, name).version,
         list,
+        async workingVersion() {
+            if (!gitHeadFile(root)) return;
+            const branch = (
+                await git(root, ["symbolic-ref", "-q", "--short", "HEAD"]).catch(() => "")
+            ).trim();
+            if (!branch) return;
+            const branches = (
+                await git(root, ["for-each-ref", "--format=%(refname:strip=2)", "refs/heads/"])
+            )
+                .trim()
+                .split("\n");
+            const primary = await nativeDefaultBranch(root, branches);
+            if (!primary || branch === primary) return;
+            const ref = branches.includes(primary)
+                ? `refs/heads/${primary}`
+                : `refs/remotes/origin/${primary}`;
+            const base = (
+                await git(root, ["merge-base", "--all", "HEAD", ref]).catch(() => "")
+            ).trim();
+            if (!base || base.includes("\n")) return workingVersionList([]);
+            return workingVersionList(await history(base));
+        },
         openCommit,
         async versionAt(revision: string): Promise<string | undefined> {
             const rows = await list();

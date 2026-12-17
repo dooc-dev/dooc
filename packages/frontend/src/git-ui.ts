@@ -1,5 +1,6 @@
 import { pageWorkspace, type WorkspaceClient } from "../../workspace/src/client.js";
 import { workspaceConnection, workspaceId } from "../../workspace/src/connection.js";
+import { defaultCommitMessage } from "../../workspace/src/git-sync.js";
 import type { GitState } from "../../workspace/src/git-types.js";
 import { branchPreferences, branchControls as createBranchControls } from "./branch-sync.js";
 import { showDialog } from "./edit-dialog.js";
@@ -660,15 +661,13 @@ export const mountGit = (
             }
             const validate = () => {
                 alternate.disabled = save.disabled =
-                    (!groups.staged.length && !current.mergeHead) ||
-                    !!groups.conflicts.length ||
-                    !drafts.message.trim();
+                    (!groups.staged.length && !current.mergeHead) || !!groups.conflicts.length;
             };
             const message = element("textarea");
             message.dataset.gitFocus = "Commit message";
-            message.placeholder = t("Commit message");
-            message.setAttribute("aria-label", message.placeholder);
-            message.required = true;
+            // A blank message is replaced by this default when the commit is created.
+            message.placeholder = defaultCommitMessage(current);
+            message.setAttribute("aria-label", t("Commit message"));
             message.maxLength = 65_536;
             message.rows = 2;
             message.value = drafts.message;

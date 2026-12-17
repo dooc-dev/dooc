@@ -118,7 +118,8 @@ export const watchMermaid = (root: ParentNode & Node): (() => void) => {
                 void renderMermaid(root, diagram);
             }
         },
-        { rootMargin: "200px" },
+        // rootMargin stops at a nested scroll container, where the preview scrolls.
+        { rootMargin: "200px", scrollMargin: "200px" } as IntersectionObserverInit,
     );
     const render = (node: ParentNode): void => {
         const diagrams = [...node.querySelectorAll<HTMLElement>("[data-mermaid]")];

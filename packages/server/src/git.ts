@@ -5,7 +5,7 @@ import { basename, join, relative } from "node:path";
 import { manifestFile } from "../../engine/src/compiler/manifest.js";
 import { gitDiffHtml } from "../../frontend/src/document-diff-report.js";
 import { readGitOrigin, runGitReview } from "../../workspace/src/git-review.js";
-import { defaultBranch, savedChange } from "../../workspace/src/git-sync.js";
+import { commitMessage, defaultBranch, savedChange } from "../../workspace/src/git-sync.js";
 import type {
     GitBranchActions,
     GitChange,
@@ -137,6 +137,9 @@ export const validateGitOrigin = (value: unknown): GitOrigin => {
 /** Serialize UI operations; Git's own locks still arbitrate with other Git clients. */
 export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigin | undefined) => {
     let busy = false;
+    // A state read in progress. Later requests wait for it: a background read must not make
+    // a save, commit or fetch fail.
+    let reading: Promise<void> | undefined;
     let lastOrigin = getOrigin();
     let originRevision = 0;
     const snapshot = async (): Promise<{ state: GitState; context: GitContext }> => {
@@ -265,15 +268,63 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
     };
     return async (input: Record<string, unknown> | undefined): Promise<unknown> => {
         if (!input || typeof input.action !== "string") throw new Error("Invalid Git action");
+        while (reading) await reading;
         if (busy) throw new Error("A Git operation is running. Reload when it finishes.");
         busy = true;
+        let finishRead = () => {};
+        // Reads and a fetch from origin can take a while. Requests that arrive meanwhile wait
+        // for them instead of failing.
+        if (["read", "branches", "fetch"].includes(input.action))
+            reading = new Promise((resolve) => {
+                finishRead = resolve;
+            });
+        let released = false;
+        const release = () => {
+            if (released) return;
+            released = true;
+            busy = false;
+            reading = undefined;
+            finishRead();
+        };
         try {
             const { state, context } = await snapshot();
             const configuredOrigin = getOrigin();
             const origin = configuredOrigin ?? (await nativeGitOrigin(context.root, git));
             const primary = () => nativeDefaultBranch(context.root, state.branches);
-            if (!["read", "branches"].includes(input.action) && input.version !== state.version)
+            if (
+                !["read", "branches", "commits"].includes(input.action) &&
+                input.version !== state.version
+            )
                 throw new Error("Repository changed. Reload before continuing.");
+            // A commit that a push or a pull request may end at: on the open branch.
+            const published = async (value: unknown) => {
+                if (value === undefined || value === context.head) return undefined;
+                if (typeof value !== "string" || !/^[a-f\d]{40,64}$/.test(value))
+                    throw new Error("Invalid commit");
+                await git(context.root, ["merge-base", "--is-ancestor", value, context.head]);
+                return value;
+            };
+            if (input.action === "commits") {
+                if (!context.head) return { commits: [] };
+                // The commits that a request into `base` would carry, newest first.
+                const base = typeof input.base === "string" ? input.base : "";
+                const range = state.branches.includes(base) ? `${base}..HEAD` : "HEAD";
+                const log = await git(context.root, [
+                    "log",
+                    "--max-count=30",
+                    "--format=%H%x09%cI%x09%s",
+                    range,
+                ]);
+                return {
+                    commits: log
+                        .split("\n")
+                        .filter(Boolean)
+                        .map((line) => {
+                            const [oid = "", date = "", ...subject] = line.split("\t");
+                            return { oid, date, subject: subject.join("\t") };
+                        }),
+                };
+            }
             if (input.action === "read" || input.action === "branches") {
                 const common = await git(context.root, [
                     "rev-parse",
@@ -345,6 +396,9 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 return state;
             }
             if (input.action === "read") {
+                // The provider lookup uses the network and no repository state. Let saves,
+                // commits and branch reads continue while it runs.
+                release();
                 if (origin)
                     await readGitOrigin(
                         state,
@@ -469,8 +523,12 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 );
                 return { ok: true, head: (await git(context.root, ["rev-parse", "HEAD"])).trim() };
             } else if (input.action === "commit") {
-                const message = text(input.message, 65_536);
-                if (
+                const message = commitMessage(state, input);
+                if (input.all === true) {
+                    if (!state.mergeHead && !state.changes.length)
+                        throw new Error("No changes to commit");
+                    await git(context.root, ["add", "--all"]);
+                } else if (
                     !state.mergeHead &&
                     !state.changes.some((change) => ![" ", "?"].includes(change.index))
                 )
@@ -526,17 +584,22 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                         throw new Error("A committed branch is required");
                     if (input.action === "pull" && state.changes.length)
                         throw new Error("Commit changes before pulling");
-                    request = { action: input.action };
+                    if (input.action === "push") {
+                        const commit = await published(input.commit);
+                        request = { action: "push", ...(commit ? { commit } : {}) };
+                    } else request = { action: input.action };
                 } else if (input.action === "createPr") {
                     if (!context.branch || !context.head)
                         throw new Error("A committed branch is required");
                     if (typeof input.draft !== "boolean") throw new Error("Invalid draft setting");
+                    const commit = await published(input.commit);
                     request = {
                         action: "createPr",
                         title: text(input.title, 256),
                         body: text(input.body, 65_536, true),
                         base: text(input.base, 256),
                         draft: input.draft,
+                        ...(commit ? { commit } : {}),
                     };
                 } else if (input.action === "updatePr" || input.action === "mergePr") {
                     if (!Number.isSafeInteger(input.number) || Number(input.number) < 1)
@@ -572,7 +635,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
             }
             return { ok: true };
         } finally {
-            busy = false;
+            release();
         }
     };
 };
