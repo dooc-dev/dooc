@@ -1,5 +1,9 @@
 version: 0.0.44
-status: Unreleased
+status: Released
+date: 2026-12-17
+tag: dooc-v0.0.44
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.44
+commit: 5faa72f637df9b2b979910c4d8e79b1b63e11409
 summary: |
   Pull requests can be opened, reviewed and merged from the editor header, without the Git console. Joined pages scroll without flicker.
 changes:
@@ -14,3 +18,17 @@ changes:
   - In joined pages a neighboring page replaces its loading card once, complete. The plain Markdown stage in between is gone.
   - Crossing a page boundary no longer moves the text. A page keeps the same spacing as the current page and as a neighbor, and a previous page entered by scrolling up grows upward.
   - Code blocks appear with their colors while scrolling. Code, figures, diagrams and plugin views start loading before they scroll into view.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.44
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.44
+  integrity: sha512-h1ZA4WmlskRJw8prPgqe9akb+Y1Ky97qtvcEjq9CB/kt0Q/EgODAXsV2PZYKXk8AlQ3MAc3FdsLvX7QNoM1DlQ==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: 2caacb437bf02f693d8aac75f7e1722e1cd50a22660ba2734479fe22805868e3
+  - file: dooc-darwin-x64.tar.gz
+    sha256: eb28e3ca078cc8a4e40e25aed5c3908970964c9f696ba7e03f60602b556bb310
+  - file: dooc-linux-arm64.tar.gz
+    sha256: 01cce59b2ef1f22dca859aad8509cd2df7acf107f02f57a62f32b21a75a418a5
+  - file: dooc-linux-x64.tar.gz
+    sha256: 688b6076be2d48530a9ad4ef4fbc1545b23e7c40f1cf1eefa8e1df9d1735ab59
