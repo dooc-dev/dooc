@@ -1,5 +1,9 @@
 version: 0.0.45
-status: Unreleased
+status: Released
+date: 2026-12-18
+tag: dooc-v0.0.45
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.45
+commit: b97665a98f6596b1e607760ee6c631bd29d4a78e
 summary: |
   The editor responds faster on long pages. You can commit without leaving the page, keep editing during a push and inspect individual commits before merging.
 changes:
@@ -13,3 +17,17 @@ changes:
   - Change markers clear as soon as you commit locally. Unstaged edits stay marked, including changes made while the commit runs.
   - Branch names and the push and pull request buttons keep their usual colors as the repository changes.
   - Branch and pull request reviews list incoming commits. Expand a commit to read its file patches without changing your merge decisions.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.45
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.45
+  integrity: sha512-6AQW7xG7mtdRAO6tA8uK6DUbOyfIs6xEr5Osg1UhAtu1iCC9QJtPHHUoq2XEq5vOvbSOObpcDCoui3qGFEyHdQ==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: f8e86c964a6f0f355b5f2d90042784917d75d1005d260a8935d822d7e31caf6f
+  - file: dooc-darwin-x64.tar.gz
+    sha256: 96c57dc6642c210031e4bcc76360d9932bb7788e7b78967eb82c67db677bb1e8
+  - file: dooc-linux-arm64.tar.gz
+    sha256: c637d85715aa545a90de39be63e6e1adc4f84bcabd8e51408b1cf2eb094f411d
+  - file: dooc-linux-x64.tar.gz
+    sha256: ad272e198afbb62610e480ff5fd4534928c6120898f7c5ebb7ec3d6ca5cde359
