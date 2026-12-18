@@ -476,6 +476,58 @@ it("compares committed tips including automatically merged files", async () => {
     expect(diff?.patch).toContain("-current");
 });
 
+it("reviews only incoming commits and compares each with its first parent without merging", async () => {
+    const { git, act, pair } = conflictingBranches();
+    const incoming = git("rev-parse", pair.branch).trim();
+    const history = (options = {}) => act("mergeHistory", { ...pair, incoming, ...options });
+    expect(await history()).toMatchObject({
+        commits: [{ oid: incoming, subject: "theirs" }],
+        more: false,
+    });
+    expect(await history({ offset: 1 })).toEqual({ commits: [], more: false });
+    const patch = await history({ commit: incoming });
+    expect(patch).toMatchObject({ files: 2, patch: expect.stringContaining("-base") });
+    expect(patch).not.toMatchObject({ patch: expect.stringContaining("-current") });
+    for (const commit of [
+        "HEAD",
+        git("rev-parse", "HEAD").trim(),
+        git("rev-parse", "HEAD^").trim(),
+    ])
+        await expect(history({ commit })).rejects.toThrow("Invalid commit");
+    await expect(history({ offset: -1 })).rejects.toThrow("Invalid commit");
+    expect(git("status", "--porcelain")).toBe("");
+    git("branch", "-f", pair.branch, "HEAD");
+    await expect(history()).rejects.toThrow("Incoming branch changed");
+});
+
+it("pages a merge history and preserves the diff of a merge commit", async () => {
+    const { git, root, act } = fixture();
+    git("commit", "--allow-empty", "-m", "base");
+    git("switch", "-qc", "topic");
+    for (let i = 0; i < 30; i++) git("commit", "--allow-empty", "-m", `step ${i}`);
+    git("switch", "-qc", "side");
+    writeFileSync(join(root, "side.txt"), "from side\n");
+    git("add", ".");
+    git("commit", "-m", "side");
+    git("switch", "-q", "topic");
+    git("merge", "--no-ff", "side", "-m", "combined");
+    const incoming = git("rev-parse", "HEAD").trim();
+    git("switch", "-q", "main");
+    const pair = { target: "main", branch: "topic", incoming };
+    expect(await act("mergeHistory", pair)).toMatchObject({
+        commits: expect.arrayContaining([expect.objectContaining({ subject: "combined" })]),
+        more: true,
+    });
+    expect(await act("mergeHistory", { ...pair, offset: 30 })).toMatchObject({
+        commits: [{ subject: "step 1" }, { subject: "step 0" }],
+        more: false,
+    });
+    expect(await act("mergeHistory", { ...pair, commit: incoming })).toMatchObject({
+        files: 1,
+        patch: expect.stringContaining("+from side"),
+    });
+});
+
 it("keeps file patches aligned for empty, binary and deleted files", async () => {
     const { root, git, act } = fixture();
     writeFileSync(join(root, "deleted.txt"), "removed line\n");

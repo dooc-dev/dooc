@@ -120,3 +120,32 @@ it("remembers newly created panes before their cards mount", () => {
     expect(source.article.children).toEqual(source.blocks);
     expect(source.article.insertBefore).not.toHaveBeenCalled();
 });
+
+it("keeps a card that mounted before the client started", () => {
+    const initial = content("sent card", "other");
+    const mounted = initial.blocks[0] as Block;
+    // The page records the markup while it is parsed; the card then rewrites itself.
+    globalThis.__doocBlockSources = new WeakMap([[mounted as unknown as Element, "sent card"]]);
+    mounted.outerHTML = "mounted card";
+    vi.stubGlobal("document", {
+        createElement: () => {
+            const template = { content: { firstElementChild: null as Block | null } };
+            Object.defineProperty(template, "innerHTML", {
+                set: (markup: string) => {
+                    template.content.firstElementChild = new Block(markup);
+                },
+            });
+            return template;
+        },
+    });
+    try {
+        const update = createPreviewUpdater(initial.root);
+        initial.article.insertBefore.mockClear();
+        update(initial.root, content("sent card", "changed").root);
+        expect(initial.article.children[0]).toBe(mounted);
+        expect(initial.article.insertBefore).toHaveBeenCalledTimes(1);
+    } finally {
+        vi.unstubAllGlobals();
+        globalThis.__doocBlockSources = undefined;
+    }
+});

@@ -36,6 +36,8 @@ export async function testWebPresence(page, url) {
             await chooser.waitFor({ state: "detached" });
         };
         await create();
+        // The chooser closes before the first editor mounts its settings and presence controls.
+        await page.waitForFunction(() => window.presenceWorkspaces.length > 0);
         let dialog = await dialogFor(page);
         assert.equal(await dialog.getByLabel("Presence server URL").inputValue(), endpoint);
         assert.equal(await dialog.getByLabel("Your name").inputValue(), "Mina");

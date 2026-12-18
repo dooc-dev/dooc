@@ -208,15 +208,37 @@ export const mountGit = (
         clearTimeout(queued);
         queued = setTimeout(() => void refresh(), delay);
     };
-    const lock = () => {
+    let running: "commit" | "push" | undefined;
+    const showRunning = () => {
+        if (!running) return;
+        // Keep draft fields, path filters and file inspection usable between Git writes.
+        for (const control of controls.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
+            ".git-button, .git-branch-select select",
+        ))
+            control.disabled = true;
+        const command =
+            running === "push"
+                ? controls.querySelector('[data-git-focus="Push"]')
+                : returnFocus?.matches(".git-button") && controls.contains(returnFocus)
+                  ? returnFocus
+                  : controls.querySelector(".git-commit .git-primary");
+        if (!command) return;
+        command.setAttribute("aria-busy", "true");
+        if (!command.querySelector(".git-icon")) command.append(gitIcon("Commit"));
+    };
+    const lock = (action?: string) => {
         returnFocus = controls.contains(document.activeElement)
             ? (document.activeElement as HTMLElement)
             : null;
-        busy = controls.disabled = true;
+        busy = true;
+        running = action === "commit" || action === "push" ? action : undefined;
+        controls.disabled = !running;
+        showRunning();
         controls.setAttribute("aria-busy", "true");
         report("working", t("Working…"));
     };
     const unlock = () => {
+        running = undefined;
         busy = controls.disabled = false;
         controls.removeAttribute("aria-busy");
         if (refreshPending) void refresh();
@@ -304,16 +326,22 @@ export const mountGit = (
         pushAfterCommit = false,
     ) => {
         if (busy || disposed) return;
-        lock();
-        let completed = false;
         let action = String(input.action);
+        lock(action);
+        let completed = false;
         let newHead: string | undefined;
         const before = state;
+        const refreshAfterWrite = () => {
+            document.dispatchEvent(
+                new CustomEvent("dooc:branch-status", { detail: { workspace, action } }),
+            );
+            return load();
+        };
         try {
             const result = await request<{ head?: string }>(input);
             completed = true;
             saved?.();
-            await load();
+            await refreshAfterWrite();
             if (
                 pushAfterCommit &&
                 result?.head &&
@@ -324,10 +352,12 @@ export const mountGit = (
             ) {
                 newHead = result.head;
                 action = "push";
+                running = "push";
+                render();
                 completed = false;
                 await request({ action, version: state.version });
                 completed = true;
-                await load();
+                await refreshAfterWrite();
             }
             const messages: Record<string, string> = {
                 stage: "Staged {path}",
@@ -625,11 +655,12 @@ export const mountGit = (
             save.type = "submit";
             save.className += " git-primary";
             const submitCommit = (push: boolean) => {
+                const submitted = drafts.message;
                 if (!save.disabled)
                     void perform(
-                        { action: "commit", version: current.version, message: drafts.message },
+                        { action: "commit", version: current.version, message: submitted },
                         () => {
-                            drafts.message = "";
+                            if (drafts.message === submitted) drafts.message = "";
                             drafts.opened.delete("commit-options");
                         },
                         push,
@@ -661,7 +692,9 @@ export const mountGit = (
             }
             const validate = () => {
                 alternate.disabled = save.disabled =
-                    (!groups.staged.length && !current.mergeHead) || !!groups.conflicts.length;
+                    busy ||
+                    (!groups.staged.length && !current.mergeHead) ||
+                    !!groups.conflicts.length;
             };
             const message = element("textarea");
             message.dataset.gitFocus = "Commit message";
@@ -805,6 +838,7 @@ export const mountGit = (
                         request({ action: "prFiles", version: current.version, ...target, page }),
                 );
         } finally {
+            showRunning();
             if (active) {
                 const owner = scope
                     ? controls.querySelector(`[data-git-key="${CSS.escape(scope)}"]`)

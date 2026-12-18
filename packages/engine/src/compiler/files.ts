@@ -158,15 +158,43 @@ const walkProjectFiles = (root: string): ProjectFile[] => {
     };
     walk("");
     const excluded = ignored ? undefined : ignoredFiles(root, paths);
+    // The walk skips symbolic links, so every listed path resolves to itself under the root.
+    const base = realpathSync(root);
     return paths
         .filter((path) => !excluded?.has(path))
         .sort(compareFilePaths)
         .map((path) => ({
             path,
-            size: statSync(textfilePath(root, path)).size,
+            size: statSync(join(base, path)).size,
             extension: fileExtension(path),
         }));
 };
+
+/** Whether `projectFiles` lists this file, answered without walking the other folders. */
+export const isProjectFile = (root: string, file: string): boolean => {
+    const ignored = localIgnoreMatcher(root);
+    const parts = file.split("/");
+    let directory = "";
+    for (const [index, name] of parts.entries()) {
+        const path = directory ? `${directory}/${name}` : name;
+        if (!managedFile(path)) return false;
+        let entries: ReturnType<typeof readDirectory>;
+        try {
+            entries = readDirectory(join(root, directory));
+        } catch {
+            return false;
+        }
+        // An exact name from the listing, as the walk compares them.
+        const entry = entries.find((item) => item.name === name);
+        if (!entry || entry.isSymbolicLink()) return false;
+        if (index < parts.length - 1) {
+            if (!entry.isDirectory() || ignored?.(`${path}/`)) return false;
+        } else if (!entry.isFile() || ignored?.(path)) return false;
+        directory = path;
+    }
+    return ignored ? true : !ignoredFiles(root, [file]).has(file);
+};
+const readDirectory = (path: string) => readdirSync(path, { withFileTypes: true });
 
 export const filesSnapshot = (root: string) => {
     const manifest = readManifest(root);
@@ -179,9 +207,10 @@ export const filesSnapshot = (root: string) => {
             ? readFileSync(join(root, manifestFile(root)))
             : "",
     );
+    const base = realpathSync(root);
     for (const file of files)
         hash.update(file.path)
-            .update(String(statSync(textfilePath(root, file.path)).mtimeMs))
+            .update(String(statSync(join(base, file.path)).mtimeMs))
             .update(String(file.size));
     for (const file of translationFiles(root))
         hash.update(file).update(fileSig(textfilePath(root, file)));

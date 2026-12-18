@@ -670,6 +670,12 @@ export async function testBrowserWorkspace(page, url) {
             document.querySelector('select[data-workspace-pane][data-active="true"]')?.dataset
                 .change === "added",
     );
+    assert.equal(
+        await page
+            .locator('.workspace-select[data-active="true"] .workspace-commit')
+            .getAttribute("data-pending"),
+        "true",
+    );
     await activatePane(page, first);
     await page.waitForFunction(() =>
         document.querySelector("#cm .cm-content")?.textContent.includes("Unsaved left"),
@@ -720,7 +726,6 @@ export async function testBrowserWorkspace(page, url) {
         await page.setViewportSize({ width, height: 1000 });
         const header = await pickerInput.evaluate((input) => {
             const root = input.closest("#phead");
-            const select = root.querySelector('select[data-workspace-pane][data-active="true"]');
             const open = root.querySelector("#editor-open-workspace").getBoundingClientRect();
             const gear = root.querySelector("#gear > button").getBoundingClientRect();
             const saved = document.getElementById("save").getBoundingClientRect();
@@ -729,7 +734,7 @@ export async function testBrowserWorkspace(page, url) {
             const style = getComputedStyle(input);
             const arrow = getComputedStyle(input.closest(".workspace-select"), "::after");
             const color = document.createElement("span");
-            color.style.color = `var(${({ added: "--c-ok", modified: "--c-accent", deleted: "--c-danger" })[select.dataset.change] ?? "--c-fg"})`;
+            color.style.color = "var(--c-fg-faint)";
             root.append(color);
             const expectedColor = getComputedStyle(color).color;
             color.remove();
@@ -741,7 +746,9 @@ export async function testBrowserWorkspace(page, url) {
                 left: open.left - bounds.left,
                 right: bounds.right - gear.right,
                 center: Math.abs(rect.left + rect.width / 2 - bounds.left - bounds.width / 2),
-                statusColor: style.color === expectedColor,
+                normalBranchColor: [...root.querySelectorAll(".workspace-picker-input")].every(
+                    (label) => getComputedStyle(label).color === expectedColor,
+                ),
                 underlined: style.textDecorationLine.includes("underline"),
                 inactivePlain: [
                     ...root.querySelectorAll('input.workspace-picker-input[data-active="false"]'),
@@ -764,7 +771,7 @@ export async function testBrowserWorkspace(page, url) {
         assert.ok(header.left >= 0 && header.left <= 12);
         assert.ok(header.right >= 0 && header.right <= 12);
         if (width === 1440) assert.ok(header.center <= 2);
-        assert.equal(header.statusColor, true);
+        assert.equal(header.normalBranchColor, true);
         assert.equal(header.underlined, true);
         assert.equal(header.inactivePlain, true);
         assert.equal(header.borderless, true);
@@ -823,21 +830,12 @@ export async function testBrowserWorkspace(page, url) {
                             );
                         }
                         const item = items.find((button) => button.dataset.value === option.value);
-                        const change = option.dataset.change ?? "";
                         return (
                             item &&
                             item.textContent === option.text &&
                             item.title === option.text &&
-                            (item.dataset.change ?? "") === change &&
                             item.getAttribute("aria-selected") === String(option.selected) &&
-                            getComputedStyle(item).color ===
-                                color(
-                                    {
-                                        added: "--c-ok",
-                                        modified: "--c-accent",
-                                        deleted: "--c-danger",
-                                    }[change] ?? "--c-fg",
-                                ) &&
+                            getComputedStyle(item).color === color("--c-fg") &&
                             getComputedStyle(item).textDecorationLine.includes("underline") ===
                                 option.selected
                         );

@@ -1,3 +1,15 @@
 version: 0.0.45
 status: Unreleased
-summary: Changes since 0.0.44.
+summary: |
+  The editor responds faster on long pages. You can commit without leaving the page, keep editing during a push and inspect individual commits before merging.
+changes:
+  - Editor pages load less data up front. The full language list loads when you open the picker and appears in batches as you scroll.
+  - Switching pages is faster, and typing stays responsive on pages with many code blocks and file references.
+  - Opening the sidebar or settings and resizing panels take less time.
+  - Embedded files load faster in the editor and the reader.
+  - Figures keep their input and expanded view even when you edit immediately after opening a page.
+  - Commit beside the branch name opens a message dialog on the current page. It shows the branch and whether you are committing staged changes, a pending merge or all saved changes.
+  - You can keep editing and navigating while Git runs. The active button shows progress, and the Git panel keeps a new message typed during a commit.
+  - Change markers clear as soon as you commit locally. Unstaged edits stay marked, including changes made while the commit runs.
+  - Branch names and the push and pull request buttons keep their usual colors as the repository changes.
+  - Branch and pull request reviews list incoming commits. Expand a commit to read its file patches without changing your merge decisions.

@@ -182,6 +182,17 @@ it.each([
             ...input,
         });
     const before = memoryFiles(root);
+    expect(await run("mergeHistory", { incoming })).toMatchObject({
+        commits: [{ oid: incoming, subject: "incoming", date: "2026-01-03T17:23:45" }],
+        more: false,
+    });
+    const detail = await run("mergeHistory", { incoming, commit: incoming });
+    expect(detail).toMatchObject({ files: 3, patch: expect.stringContaining("-base") });
+    expect(detail).not.toMatchObject({ patch: expect.stringContaining("-current") });
+    await expect(run("mergeHistory", { incoming, commit: head })).rejects.toThrow("Invalid commit");
+    await expect(run("mergeHistory", { incoming: head })).rejects.toThrow(
+        "Incoming branch changed",
+    );
     expect(await run("checkConflicts", { compare: true })).toMatchObject({
         diff: {
             files: 3,

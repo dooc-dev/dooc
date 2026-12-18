@@ -320,10 +320,12 @@ export async function testSidebarEditing(page, root, start, open) {
     await confirmation.getByRole("button", { name: "Delete", exact: true }).click();
     await row("Soundings").waitFor();
     assert(existsSync(join(dir, "coast.md")));
-    assert.equal(
-        parse(readFileSync(join(dir, "dooc.yaml"), "utf8")).document.children[0].document.url,
-        "soundings.md",
-    );
+    const firstChild = () =>
+        parse(readFileSync(join(dir, "dooc.yaml"), "utf8")).document.children[0].document.url;
+    // The Soundings row exists before the deletion too; wait for the manifest itself.
+    for (let attempt = 0; attempt < 50 && firstChild() !== "soundings.md"; attempt++)
+        await page.waitForTimeout(100);
+    assert.equal(firstChild(), "soundings.md");
     assert(
         await page.evaluate(
             () => window.editorSentinel === document.querySelector("#cm .cm-content"),
@@ -480,7 +482,8 @@ export async function testSubformatDrafts(page, root, start, open) {
     const url = await start("editor", "node", dir);
     await noAutoSave(page);
     await open(page, url);
-    const board = (ext) => page.locator(`[data-subformat-page="${ext}"]`);
+    // Joined reading can already hold the neighbouring boards; the selected one is outside them.
+    const board = (ext) => page.locator(`[data-subformat-page="${ext}"]:not(.reading-neighbors *)`);
     const select = async (ext, name) => {
         await page.locator("#nav-docs .nav-row a", { hasText: name }).click();
         await board(ext).waitFor();

@@ -137,9 +137,8 @@ export const validateGitOrigin = (value: unknown): GitOrigin => {
 /** Serialize UI operations; Git's own locks still arbitrate with other Git clients. */
 export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigin | undefined) => {
     let busy = false;
-    // A state read in progress. Later requests wait for it: a background read must not make
-    // a save, commit or fetch fail.
-    let reading: Promise<void> | undefined;
+    // Background work must not make a concurrent status refresh fail.
+    let pending: Promise<void> | undefined;
     let lastOrigin = getOrigin();
     let originRevision = 0;
     const snapshot = async (): Promise<{ state: GitState; context: GitContext }> => {
@@ -266,25 +265,38 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
             },
         };
     };
-    return async (input: Record<string, unknown> | undefined): Promise<unknown> => {
+    return async (
+        input: Record<string, unknown> | undefined,
+        indexReady?: () => void,
+    ): Promise<unknown> => {
         if (!input || typeof input.action !== "string") throw new Error("Invalid Git action");
-        while (reading) await reading;
+        while (pending) await pending;
         if (busy) throw new Error("A Git operation is running. Reload when it finishes.");
         busy = true;
-        let finishRead = () => {};
-        // Reads and a fetch from origin can take a while. Requests that arrive meanwhile wait
-        // for them instead of failing.
-        if (["read", "branches", "fetch"].includes(input.action))
-            reading = new Promise((resolve) => {
-                finishRead = resolve;
+        let finish = () => {};
+        if (
+            [
+                "read",
+                "branches",
+                "mergeHistory",
+                "fetch",
+                "commit",
+                "autoCommit",
+                "push",
+                "pull",
+                "createPr",
+            ].includes(input.action)
+        )
+            pending = new Promise((resolve) => {
+                finish = resolve;
             });
         let released = false;
         const release = () => {
             if (released) return;
             released = true;
             busy = false;
-            reading = undefined;
-            finishRead();
+            pending = undefined;
+            finish();
         };
         try {
             const { state, context } = await snapshot();
@@ -414,7 +426,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 ["pull", "stash", "restoreStash", "switch", "branch"].includes(input.action)
             )
                 throw new Error("Finish the pending merge before continuing.");
-            if (input.action === "checkConflicts" || input.action === "resolveConflicts")
+            if (["checkConflicts", "mergeHistory", "resolveConflicts"].includes(input.action))
                 return await branchConflicts(git, context.root, state, input);
             if (input.action === "diffReport")
                 return await gitDiffHtml(
@@ -533,6 +545,8 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                     !state.changes.some((change) => ![" ", "?"].includes(change.index))
                 )
                     throw new Error("No staged changes");
+                // Commit uses the prepared index. Later saves stay in the working tree.
+                indexReady?.();
                 await git(context.root, ["commit", "--file=-"], message);
                 return {
                     ok: true,

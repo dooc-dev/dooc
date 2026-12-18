@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { createWorkspaceClient } from "../../workspace/src/client.js";
 import { git } from "./git.js";
@@ -80,6 +80,79 @@ it.each([
         expect(readFileSync(source, "utf8")).toBe(conflict ? "Original body.\n" : "Edited body.\n");
     } finally {
         manager.close();
+    }
+});
+
+it.each(["commit", "push"])("allows edits while Git finishes a %s", async (action) => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-background-git-"));
+    roots.push(root);
+    const manifest = join(root, "dooc.yaml");
+    const file = join(root, "guide.md");
+    writeFileSync(manifest, "document: {title: Guide, url: guide.md}\n");
+    writeFileSync(file, "Original.\n");
+    await git(root, ["init", "-b", "main"]);
+    await git(root, ["config", "user.name", "Editor"]);
+    await git(root, ["config", "user.email", "editor@example.invalid"]);
+    await git(root, ["config", "core.hooksPath", ".git/hooks"]);
+    await git(root, ["add", "."]);
+    await git(root, ["commit", "-m", "Initial"]);
+    if (action === "push") {
+        await git(root, ["init", "--bare", ".git/remote.git"]);
+        await git(root, ["remote", "add", "origin", ".git/remote.git"]);
+    } else writeFileSync(file, "Ready to commit.\n");
+    mkdirSync(join(root, ".git/hooks"), { recursive: true });
+    writeFileSync(
+        join(root, ".git/hooks", `pre-${action}`),
+        `#!/bin/sh
+touch .git/started
+attempts=0
+while [ ! -f .git/done ]; do
+    attempts=$((attempts+1))
+    [ "$attempts" -lt 80 ] || exit 1
+    sleep 0.05
+done
+`,
+        { mode: 0o755 },
+    );
+    const manager = await nodeWorkspaceOperations(manifest);
+    const session = { local: true };
+    const request = async (url: string, body?: object) => {
+        const result = (await manager.ops.http?.(
+            { url, method: body ? "POST" : "GET", body: JSON.stringify(body ?? {}) },
+            session,
+        )) as { status: number; body: string };
+        expect(result.status).toBe(200);
+        return JSON.parse(result.body);
+    };
+    let task: unknown;
+    try {
+        const { version } = (await manager.ops.git?.({ action: "branches" }, session)) as {
+            version: string;
+        };
+        task = manager.ops.git?.({ action, version, all: true, message: "Snapshot" }, session);
+        await vi.waitFor(() => expect(existsSync(join(root, ".git/started"))).toBe(true), {
+            timeout: 3000,
+        });
+        // A status refresh queued behind Git must not hold up a save either.
+        const status = manager.ops.git?.({ action: "branches" }, session);
+        const { boot } = await request("/api/page?route=/");
+        const saved = await request("/api/save", {
+            file: boot.file,
+            baseRaw: boot.baseRaw,
+            frontmatter: { title: "Guide" },
+            body: "Next edit.\n",
+        });
+        expect(saved.saved).toBe(true);
+        expect(readFileSync(file, "utf8")).toBe("Next edit.\n");
+        writeFileSync(join(root, ".git/done"), "");
+        await task;
+        expect(await status).toMatchObject({ changes: [{ path: "guide.md" }] });
+        expect(await git(root, ["show", "HEAD:guide.md"])).toBe(
+            action === "commit" ? "Ready to commit.\n" : "Original.\n",
+        );
+    } finally {
+        writeFileSync(join(root, ".git/done"), "");
+        await Promise.resolve(task).finally(() => manager.close());
     }
 });
 

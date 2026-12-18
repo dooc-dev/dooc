@@ -30,7 +30,7 @@ import { fileOperation } from "../../workspace/src/file-operation.js";
 import { createHistoryOp, type Person, parsePerson } from "../../workspace/src/history.js";
 import { callBrowserMcpTool } from "../../workspace/src/mcp-tools.js";
 import { assertReadOnlyOperation } from "../../workspace/src/read-only.js";
-import { createWorkspaceServer, type WorkspaceOps } from "../../workspace/src/server.js";
+import { createWorkspaceServer } from "../../workspace/src/server.js";
 import { clientOrigin } from "./client-origin.js";
 import { createDocumentVersions } from "./document-versions.js";
 import {
@@ -287,7 +287,13 @@ export const nodeWorkspaceOperations = async (
             current.sourceRoot,
         );
     };
-    const ops: WorkspaceOps<Session> = {
+    type Operation = (
+        input: Record<string, unknown>,
+        session: Session,
+        signal?: AbortSignal,
+        indexReady?: () => void,
+    ) => unknown;
+    const ops: Record<string, Operation> = {
         versions: async (input) => {
             const { current, basePath } = await versionContext(entry(input), input.manifest);
             if (input.action === "open") {
@@ -416,11 +422,11 @@ export const nodeWorkspaceOperations = async (
             const { root } = entry(input);
             return fileOperation(root, input);
         },
-        git: (input, session) => {
+        git: (input, session, _signal, indexReady) => {
             if (!session.local) throw new Error("Git requires a same-origin local editor request");
             if (input.action === "switch" || input.action === "branch")
                 throw new Error("Open the branch in a separate workspace");
-            return entry(input).git(input);
+            return entry(input).git(input, indexReady);
         },
         history: (input, session) => entry(input).history.op(input, session),
         extensions: (input, session) => {
@@ -467,13 +473,14 @@ export const nodeWorkspaceOperations = async (
     }
     const queues = new Map<string, Promise<unknown>>();
     const reads = new Map<string, Set<Promise<unknown>>>();
-    const gitReads = new Map<string, Promise<unknown>>();
+    const gitTasks = new Map<string, Promise<unknown>>();
     const serial = Object.fromEntries(
         Object.entries(ops).map(([name, operation]) => [
             name,
             (input: Record<string, unknown>, session: Session, signal?: AbortSignal) => {
                 if (readOnly || session.readOnly) assertReadOnlyOperation(name, input);
                 const id = typeof input.workspace === "string" ? input.workspace : "main";
+                let indexReady: (() => void) | undefined;
                 const run = async () => {
                     signal?.throwIfAborted();
                     let target = entry(input);
@@ -508,13 +515,30 @@ export const nodeWorkspaceOperations = async (
                         { ...input, workspace: target.description.id },
                         session,
                         signal,
+                        indexReady,
                     );
                 };
                 // A working copy's version list scans committed history. Let it finish in
                 // the background after earlier writes without blocking edits to live files.
                 if (!published && name === "versions" && input.action === "list")
                     return Promise.resolve(queues.get(id)).then(run);
+                const gitAction = name === "git" ? String(input.action) : "";
+                // These operations neither replace working files nor stage their contents.
+                const background = [
+                    "read",
+                    "branches",
+                    "commits",
+                    "mergeHistory",
+                    "prFiles",
+                    "fetch",
+                    "push",
+                    "createPr",
+                    "updatePr",
+                    "mergePr",
+                    "reviewPr",
+                ].includes(gitAction);
                 const reading =
+                    background ||
                     (name === "http" &&
                         (input.method === "GET" ||
                             (input.method === "POST" && input.url === "/api/render"))) ||
@@ -522,33 +546,39 @@ export const nodeWorkspaceOperations = async (
                         ["read", "complete", "hashes", "icon-preview"].includes(
                             String(input.action),
                         )) ||
-                    (name === "git" &&
-                        [
-                            "read",
-                            "branches",
-                            "diff",
-                            "diffReport",
-                            "checkConflicts",
-                            "prFiles",
-                        ].includes(String(input.action)));
+                    ["diff", "diffReport", "checkConflicts", "commit", "autoCommit"].includes(
+                        gitAction,
+                    );
                 const active = reads.get(id) ?? new Set<Promise<unknown>>();
                 reads.set(id, active);
-                // Reads share a snapshot between writes; slow remote Git reads do not hold up navigation.
-                const before = reading
-                    ? [queues.get(id), ...(name === "git" ? [gitReads.get(id)] : [])]
-                    : [queues.get(id), ...active];
+                // Keep Git operations in order without making document requests wait for the network.
+                const before = [queues.get(id)];
+                if (name === "git") before.push(gitTasks.get(id));
+                if (!reading) before.push(...active);
                 const next = Promise.allSettled(before).then(run);
-                if (reading) {
-                    active.add(next);
-                    void next.then(
-                        () => active.delete(next),
-                        () => active.delete(next),
+                if (name === "git")
+                    gitTasks.set(
+                        id,
+                        next.catch(() => {}),
                     );
-                    if (name === "git")
-                        gitReads.set(
-                            id,
-                            next.catch(() => {}),
-                        );
+                if (background) return next;
+                if (reading) {
+                    // A manual commit needs the files only until staging finishes. An
+                    // automatic commit uses --only and reads its file during the commit.
+                    const snapshot =
+                        gitAction === "commit"
+                            ? Promise.race([
+                                  next,
+                                  new Promise<void>((resolve) => {
+                                      indexReady = resolve;
+                                  }),
+                              ])
+                            : next;
+                    active.add(snapshot);
+                    void snapshot.then(
+                        () => active.delete(snapshot),
+                        () => active.delete(snapshot),
+                    );
                 } else
                     queues.set(
                         id,

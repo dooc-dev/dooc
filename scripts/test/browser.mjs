@@ -33,6 +33,7 @@ import {
     testBranchMenu,
     testConflictPager,
     testGitConsole,
+    testHeaderCommit,
     testHeaderPullRequests,
 } from "./git-console.mjs";
 import { testInteractivePreview } from "./interactive-preview.mjs";
@@ -141,7 +142,12 @@ function browserTest(name, run, options = {}) {
             viewport: { width: 1440, height: 1000 },
             ...options,
         });
-        t.after(() => context.close());
+        // Keep the shared playground, but release each case's private servers and file watchers.
+        const shared = applications.length;
+        t.after(async () => {
+            await context.close();
+            for (const application of applications.splice(shared)) await application.close();
+        });
         const page = await context.newPage();
         page.setDefaultTimeout(30_000);
         const errors = [];
@@ -178,6 +184,10 @@ browserTest(
 browserTest(
     "Branch menu fetches and deletes locally and merges into the selected worktree",
     (page) => testBranchMenu(page, root, start),
+);
+
+browserTest("Header commit keeps the editor open and respects staged changes", (page) =>
+    testHeaderCommit(page, root, start),
 );
 
 browserTest(
@@ -2754,6 +2764,8 @@ browserTest("Sidebar stays responsive while document content loads", async (page
             );
         await page.goto(await start(product, "node", project));
         await page.getByText("home document content.", { exact: true }).last().waitFor();
+        // The editor takes over link clicks once its client has started.
+        if (product === "editor") await page.locator("#cm .cm-content").waitFor();
         await page.evaluate(() => {
             window.retainedSidebar = document.getElementById("sidebar");
             const state = globalThis.__doocConnections;

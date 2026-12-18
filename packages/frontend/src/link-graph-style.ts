@@ -1,3 +1,5 @@
+import { stateOff, stateOn } from "./layout-state.js";
+
 export const LINK_GRAPH_CSS = `
 .link-graph-view { position: relative; min-width: 0; min-height: 0; height: calc(100dvh - 56px); overflow: hidden; user-select: none;
     background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--doc-fg-3) 26%, transparent) 1px, transparent 1.1px); background-size: 22px 22px; }
@@ -28,8 +30,8 @@ main[data-continuous]:has(> .link-graph-page:not([hidden])),
 #preview-panes .preview-pane[data-continuous]:has(.preview-content:not([hidden]) > .link-graph-page) { display: block; }
 main[data-continuous] > .link-graph-page, .preview-pane[data-continuous] > .preview-content:has(> .link-graph-page) { height: 100%; }
 .reading-section .link-graph-page { height: min(65dvh, 640px); }
-body.edit:not([data-editor-page="edit"]):has(#preview-panes:not(.split) .preview-content:not([hidden]) > .link-graph-page)
-    #panel:not(:has(> .link-graph-details)) { display: none; }
+body.edit:not([data-editor-page="edit"])${stateOn("link-graph", 1, 4)}${stateOff("link-graph-details", 0, 1)}
+    #panel { display: none; }
 .lg-edge { fill: none; stroke: color-mix(in srgb, var(--doc-fg-3) 54%, transparent); stroke-width: 1.15; }
 .lg-edge.lg-related { stroke: var(--doc-accent); stroke-width: 1.65; }
 .lg-node circle { fill: color-mix(in srgb, var(--doc-accent) 22%, var(--doc-bg)); stroke: var(--doc-accent); stroke-width: 1.6; }
@@ -63,12 +65,12 @@ body.edit:not([data-editor-page="edit"]):has(#preview-panes:not(.split) .preview
 .lg-detail-body li code { color: var(--doc-fg-3); font-size: 11px; }
 .lg-detail-body li :is(a, button):hover span { text-decoration: underline; }
 #panel > .link-graph-details { flex: 1; }
-#panel:has(> .link-graph-details) > :not(.link-graph-details, #resize) { display: none; }
+${stateOn("link-graph-details", 0, 1)} #panel > :not(.link-graph-details, #resize) { display: none; }
 body > .link-graph-details { position: fixed; z-index: 30; inset: 0 0 0 auto; width: min(340px, 94vw); border-left: 1px solid var(--doc-border); box-shadow: -4px 0 16px #0002; }
 @media (max-width: 820px) {
-    body.edit:not([data-editor-page]):has(#preview-panes:not(.split) .preview-content:not([hidden]) > .link-graph-page):not(:has(#panel > .link-graph-details)) { grid-template-rows: minmax(0, 1fr) 0; }
-    body.edit[data-editor-page="read"]:has(#panel > .link-graph-details) #panel { display: flex; }
-    body.edit[data-editor-page="read"]:has(#panel > .link-graph-details) main.editor-workspace { display: none; }
-    body.edit:not([data-editor-page])[data-editor-height="collapsed"]:has(#panel > .link-graph-details) { grid-template-rows: minmax(0, 1fr) 45%; }
+    body.edit:not([data-editor-page])${stateOn("link-graph", 1, 4)}${stateOff("link-graph-details", 1, 1)} { grid-template-rows: minmax(0, 1fr) 0; }
+    body.edit[data-editor-page="read"]${stateOn("link-graph-details", 1, 1)} #panel { display: flex; }
+    body.edit[data-editor-page="read"]${stateOn("link-graph-details", 1, 1)} main.editor-workspace { display: none; }
+    body.edit:not([data-editor-page])[data-editor-height="collapsed"]${stateOn("link-graph-details", 1, 1)} { grid-template-rows: minmax(0, 1fr) 45%; }
 }
 `;

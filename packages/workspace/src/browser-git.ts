@@ -281,7 +281,11 @@ export const createBrowserGit = (
                 };
             return current;
         }
-        if (input.action === "checkConflicts" || input.action === "resolveConflicts")
+        if (
+            input.action === "checkConflicts" ||
+            input.action === "mergeHistory" ||
+            input.action === "resolveConflicts"
+        )
             return browserBranchConflicts(root, current, input);
         if (input.action === "diffReport" && renderDiff) return renderDiff(current.head, input);
         if (input.action === "prFiles" || input.action === "reviewPr")

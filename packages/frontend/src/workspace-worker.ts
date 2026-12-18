@@ -378,6 +378,8 @@ const operations = {
     git: async (input: Record<string, unknown>) => {
         if (!driver) throw new Error("This directory is not a Git repository");
         const result = await driver.execute(input);
+        // The next draft preview can run without another storage read.
+        if (["commit", "autoCommit", "pull"].includes(String(input.action))) await configure();
         if (input.action === "branches") {
             const state = result as GitState;
             const unavailable: string[] = [];
@@ -530,6 +532,7 @@ const server = createWorkspaceServer(
                                     "diff",
                                     "diffReport",
                                     "checkConflicts",
+                                    "mergeHistory",
                                     "prFiles",
                                 ].includes(String(input.action))) ||
                             (name === "files" &&

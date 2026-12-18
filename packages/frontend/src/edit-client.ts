@@ -73,9 +73,10 @@ import {
     requestsInto,
 } from "./branch-pull-requests.js";
 import {
-    type BranchShortcut,
+    type BranchAction,
     branchControls,
     branchPreferences,
+    commitBranch,
     commitSavedFile,
     configureBranches,
     mountBranchShortcuts,
@@ -105,7 +106,7 @@ import {
     setPreviewSettings,
 } from "./edit-file-preview.js";
 import { inlineFoldButtons } from "./edit-fold.js";
-import { gitBaseState, gitDiffState, gitDiffTheme, setGitBase } from "./edit-git-diff.js";
+import { gitBaseState, gitDiffTheme, pageGitDiffState, setGitBase } from "./edit-git-diff.js";
 import { pageIssues, toolIssues } from "./edit-issue-lines.js";
 import { jsonEditor } from "./edit-json.js";
 import { filePathCompletion } from "./edit-path-completion.js";
@@ -139,6 +140,14 @@ import { mountGit } from "./git-ui.js";
 import { mountHmr } from "./hmr-client.js";
 import { applyUiLanguage, mountUiLanguage, t } from "./i18n.js";
 import { mountIdentity } from "./identity.js";
+import {
+    knownLanguageName,
+    type LanguageEntry,
+    loadLanguageCatalog,
+    rememberLanguageName,
+    resetLanguageCatalog,
+    setLanguageCatalogLoader,
+} from "./language-catalog.js";
 import { mountSelectPickers } from "./language-picker.js";
 import { llmLines } from "./llm.js";
 import { type LlmSelection, type LlmSource, mountLlm } from "./llm-ui.js";
@@ -376,24 +385,73 @@ document.addEventListener("docs:subformat-saved", (event) => {
     void workspaceTextfiles(workspace).reloadChanged([file]);
 });
 
+setLanguageCatalogLoader(async () => {
+    const response = await localeFetch("/api/languages");
+    if (!response.ok) throw new Error(response.statusText);
+    return (await response.json()) as LanguageEntry[];
+});
+for (const option of $<HTMLSelectElement>("fm-lang").options)
+    rememberLanguageName(option.value, option.dataset.name ?? option.value);
+
+let catalogWorkspace = "";
 const updateLanguageControls = (): void => {
     const lang = $<HTMLSelectElement>("fm-lang");
+    // Declared languages belong to a workspace's manifest.
+    if (catalogWorkspace !== workspaceId()) {
+        catalogWorkspace = workspaceId();
+        resetLanguageCatalog();
+    }
     const language = boot.contentLanguage ?? boot.defaultLang;
     const existing = new Set(boot.translatedLanguages ?? [boot.sourceLanguage ?? boot.defaultLang]);
-    const options = [...lang.options].sort(
-        (a, b) =>
-            Number(existing.has(b.value)) - Number(existing.has(a.value)) ||
-            (a.dataset.name ?? "").localeCompare(b.dataset.name ?? ""),
-    );
-    lang.dataset.source = boot.sourceLanguage ?? boot.defaultLang;
-    lang.dataset.readOnly = String(!!boot.readOnly);
+    const current = new Map([...lang.options].map((option) => [option.value, option]));
+    // With a lazily loaded list the select holds this document's languages only.
+    const lazy = lang.dataset.catalog !== undefined;
+    const codes = lazy ? [...new Set([...existing, language])] : [...current.keys()];
+    const unnamed: string[] = [];
+    const options = codes
+        .map((code) => {
+            const name = knownLanguageName(code);
+            if (name === undefined) unnamed.push(code);
+            const option = current.get(code) ?? new Option("", code);
+            const label = name ?? option.dataset.name ?? code;
+            if (option.dataset.name !== label) {
+                option.dataset.name = label;
+                option.text = `${label} (${code})`;
+            }
+            return option;
+        })
+        .sort(
+            (a, b) =>
+                Number(existing.has(b.value)) - Number(existing.has(a.value)) ||
+                (a.dataset.name ?? "").localeCompare(b.dataset.name ?? ""),
+        );
+    const source = boot.sourceLanguage ?? boot.defaultLang;
+    if (lang.dataset.source !== source) lang.dataset.source = source;
+    if (lang.dataset.readOnly !== String(!!boot.readOnly))
+        lang.dataset.readOnly = String(!!boot.readOnly);
     for (const option of options) {
-        option.dataset.added = String(existing.has(option.value));
-        option.disabled = !!boot.readOnly && !existing.has(option.value);
+        const added = String(existing.has(option.value));
+        if (option.dataset.added !== added) option.dataset.added = added;
+        const disabled = !!boot.readOnly && !existing.has(option.value);
+        if (option.disabled !== disabled) option.disabled = disabled;
     }
-    lang.replaceChildren(...options);
-    lang.value = language;
+    // Unchanged options stay in place so that observers of the select are not woken.
+    if (
+        options.length !== lang.options.length ||
+        options.some((option, index) => lang.options[index] !== option)
+    )
+        lang.replaceChildren(...options);
+    if (lang.value !== language) lang.value = language;
     applyUiLanguage();
+    // A translation added elsewhere arrives as a code; its name comes with the list.
+    if (unnamed.length && lazy)
+        void loadLanguageCatalog().then(
+            () => {
+                if (unnamed.some((code) => knownLanguageName(code) !== undefined))
+                    updateLanguageControls();
+            },
+            () => {},
+        );
 };
 updateLanguageControls();
 
@@ -874,9 +932,8 @@ const theme = EditorView.theme({
     ".cm-searchMatch-selected": {
         backgroundColor: "color-mix(in srgb, var(--c-accent) 38%, transparent)",
     },
-    ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--doc-accent) 7%, transparent)" },
-    ".cm-activeLineGutter": {
-        backgroundColor: "color-mix(in srgb, var(--doc-accent) 7%, transparent)",
+    ".cm-activeLine, .cm-activeLineGutter": {
+        backgroundColor: "light-dark(rgb(0 0 0 / 5%), rgb(255 255 255 / 6%))",
     },
     ".cm-corrline": {
         backgroundColor: "color-mix(in srgb, var(--doc-accent) 16%, transparent)",
@@ -980,7 +1037,7 @@ const editorExtensions = (): Extension[] => [
     ]),
     editorSetup,
     gitBaseState.init(() => boot.gitBase),
-    gitDiffState,
+    pageGitDiffState,
     gitDiffTheme,
     pageIssues.field,
     toolIssues.field,
@@ -2375,6 +2432,7 @@ const workspaceOptionsTasks = new Map<string, Promise<void>>();
 const workspaceOptionsInvalidated = new Set<string>();
 let workspaceOptionsQueue = Promise.resolve();
 let openingWorkspaceBranch = false;
+const branchActions = new Map<string, BranchAction>();
 // Workspaces with a fetch from origin in progress.
 const fetchingBranches = new Set<string>();
 const workspacePickers = new Map<
@@ -2447,7 +2505,8 @@ const syncBranchShortcuts = () => {
         if (waiting) continue;
         const project =
             pane === activePane && !boot.readOnly ? projectFor(pane.workspace) : undefined;
-        picker?.shortcuts(project);
+        const running = project && branchActions.get(pane.workspace);
+        picker?.shortcuts(project, running);
         const found = pullRequestsFor(pane.workspace);
         picker?.requests(
             canCompare ? project?.branch : undefined,
@@ -2461,6 +2520,7 @@ const syncBranchShortcuts = () => {
                 project.branch !== project.defaultBranch
                 ? requestTargets(picker?.selector, project.branch, project.defaultBranch, found)
                 : undefined,
+            running,
         );
     }
 };
@@ -2700,23 +2760,33 @@ const invalidateWorkspaceOptions = (): void => {
         void refreshWorkspaceOptions(pane);
     }
 };
-let commitQueue = Promise.resolve();
+const commitQueues = new Map<string, Promise<void>>();
+const committed = (workspace: string) => {
+    // Read the new HEAD before a possible push. Later edits still belong in the diff.
+    invalidateWorkspaceOptions();
+    void textfileWorkspaces.get(workspace)?.refreshGitBases();
+    if (workspace !== workspaceId()) return;
+    if (boot.file) void render();
+    void refreshNav();
+};
 const autoCommit = (workspace: string, file: string, content: string) => {
     const project = projectFor(workspace);
     if (!project?.defaultBranch || !branchPreferences(project).commit) return;
-    commitQueue = commitQueue
+    const task = Promise.resolve(commitQueues.get(workspace))
         .then(async () => {
             if (reviewConflicts(workspace)) return;
-            if (await commitSavedFile(workspace, project, file, content)) {
+            if (await commitSavedFile(workspace, project, file, content, committed))
                 invalidateWorkspaceOptions();
-                if (workspace === workspaceId()) void render();
-            }
         })
         .catch((error) => {
             invalidateWorkspaceOptions();
             if (workspace === workspaceId())
                 setStatus(t("Auto commit failed: {error}", { error: String(error) }), true);
+        })
+        .finally(() => {
+            if (commitQueues.get(workspace) === task) commitQueues.delete(workspace);
         });
+    commitQueues.set(workspace, task);
 };
 const pullReady = () => !boot.readOnly && !paneBusy && !dirty && !saveTask && !otherUnsaved();
 const pausedPulls = new Set<string>();
@@ -2727,6 +2797,7 @@ const autoPull = async () => {
     const ready = () =>
         !document.hidden &&
         !openingWorkspaceBranch &&
+        !branchActions.has(id) &&
         workspaceId() === id &&
         !reviewConflicts(id) &&
         pullReady() &&
@@ -3522,10 +3593,90 @@ const changeWorkspace = async (
         await changeWorkspace(next, pane);
     }
 };
+const runBranchAction = async (
+    pane: PreviewPane,
+    action: BranchAction,
+    base?: string,
+    requestCommit?: string,
+) => {
+    const from = pane.workspace;
+    const project = projectFor(from);
+    if (!project || branchActions.has(from)) return;
+    const current = () => pane === activePane && pane.workspace === from && !paneBusy;
+    branchActions.set(from, action);
+    syncBranchShortcuts();
+    try {
+        await activatePane(pane);
+        if (!current() || boot.readOnly) return;
+        const page = boot;
+        if (action === "commit" || action === "request") {
+            if (dirty || saveTask || fileEditor) await save();
+            if (!current() || dirty || boot !== page) return;
+            if (!fileEditor && textfiles.hasUnsavedChanges()) await textfiles.flush(true);
+        }
+        await commitQueues.get(from);
+        if (!current() || boot.readOnly) return;
+        const ready = () =>
+            current() &&
+            boot === page &&
+            !boot.readOnly &&
+            !dirty &&
+            !saveTask &&
+            !textfiles.hasUnsavedChanges() &&
+            !reviewConflicts(from);
+        if (action === "commit") {
+            if (!ready()) return;
+            const status = await commitBranch(from, project, ready, committed);
+            if (status && current()) setStatus(status);
+        } else if (action === "push") {
+            if (!project.push) return;
+            const pushed = await pushBranch(from, project);
+            if (current()) setStatus(pushed ? "Push complete" : "No commits to push");
+        } else if (action === "request") {
+            if (!project.push || !base || base === project.branch || !ready()) return;
+            const { number } = await requestPullRequest(
+                from,
+                project,
+                base,
+                requestCommit,
+                committed,
+            );
+            if (current())
+                setStatus(
+                    number
+                        ? t("Pull request #{number} updated: {branch} → {base}", {
+                              number,
+                              branch: project.branch,
+                              base,
+                          })
+                        : t("Pull request opened: {branch} → {base}", {
+                              branch: project.branch,
+                              base,
+                          }),
+                );
+        } else if (project.remoteChanged && !pulling) {
+            const canPull = () => current() && !reviewConflicts(from) && pullReady();
+            if (await pullBranch(from, project.branch, canPull)) {
+                pausedPulls.delete(from);
+                if (!current()) return;
+                await handleContentChange([ownWatchPath(), "dooc.yaml"]);
+                if (current()) setStatus("Pull complete");
+            }
+        }
+    } catch (error) {
+        if (current()) setStatus(t(error instanceof Error ? error.message : String(error)), true);
+    } finally {
+        branchActions.delete(from);
+        if (action === "request") forgetPullRequests(project.project);
+        syncBranchShortcuts();
+        // A local commit or push may have succeeded before a later step failed.
+        invalidateWorkspaceOptions();
+    }
+};
 const selectPaneWorkspace = async (
     pane: PreviewPane,
     selector: HTMLSelectElement,
-    action?: "merge" | "request" | "review" | "settings" | BranchShortcut,
+    action?: "merge" | "review" | "settings" | BranchAction,
     pullRequest?: GitPullRequest,
     requestBase?: string,
     requestCommit?: string,
@@ -3535,6 +3686,12 @@ const selectPaneWorkspace = async (
     const option = [...selector.options].find((item) => item.value === id);
     if (!option || option.disabled) return;
     const item = workspaceOptions.get(pane.workspace)?.find((item) => item.id === id);
+    if (action === "commit" || action === "push" || action === "pull" || action === "request") {
+        // The picker temporarily selects the target when requesting a different base.
+        const base = requestBase ?? item?.syncBranch ?? option.dataset.branch;
+        if (action === "request") syncWorkspaceSelectors();
+        return runBranchAction(pane, action, base, requestCommit);
+    }
     let branch = option.dataset.branch;
     const create = option.dataset.create === "true";
     const source = option.dataset.workspace;
@@ -3620,71 +3777,6 @@ const selectPaneWorkspace = async (
         await activatePane(pane);
         if (!panes.includes(pane) || pane !== activePane || pane.workspace !== from || paneBusy)
             return;
-        if (action === "commit") {
-            if (boot.readOnly || !previous) return;
-            if (dirty || saveTask) await save();
-            if (dirty || pane !== activePane || pane.workspace !== from) return;
-            await navigateTo("/_git");
-            return;
-        }
-        if (action === "push") {
-            if (boot.readOnly || !previous?.push) return;
-            await commitQueue;
-            if (pane !== activePane || pane.workspace !== from) return;
-            if (await pushBranch(from, previous)) {
-                invalidateWorkspaceOptions();
-                setStatus("Push complete");
-            } else setStatus("No commits to push");
-            return;
-        }
-        if (action === "request") {
-            const base = requestBase ?? item?.syncBranch ?? branch;
-            if (boot.readOnly || !previous?.push || !base || base === previous.branch) return;
-            if (dirty || saveTask) await save();
-            if (dirty || pane !== activePane || pane.workspace !== from) return;
-            await commitQueue;
-            if (pane !== activePane || pane.workspace !== from) return;
-            try {
-                const { number } = await requestPullRequest(from, previous, base, requestCommit);
-                setStatus(
-                    number
-                        ? t("Pull request #{number} updated: {branch} → {base}", {
-                              number,
-                              branch: previous.branch,
-                              base,
-                          })
-                        : t("Pull request opened: {branch} → {base}", {
-                              branch: previous.branch,
-                              base,
-                          }),
-                );
-            } finally {
-                // A commit or push may have succeeded before a later step failed.
-                forgetPullRequests(previous.project);
-                invalidateWorkspaceOptions();
-                if (from === workspaceId()) void render();
-            }
-            return;
-        }
-        if (action === "pull") {
-            if (boot.readOnly || !previous?.remoteChanged || pulling) return;
-            const ready = () =>
-                pane === activePane &&
-                pane.workspace === from &&
-                !reviewConflicts(from) &&
-                pullReady();
-            await commitQueue;
-            if (pane !== activePane || pane.workspace !== from) return;
-            if (await pullBranch(from, previous.branch, ready)) {
-                pausedPulls.delete(from);
-                invalidateWorkspaceOptions();
-                if (pane === activePane && pane.workspace === from) {
-                    await handleContentChange([ownWatchPath(), "dooc.yaml"]);
-                    setStatus("Pull complete");
-                }
-            }
-            return;
-        }
         if (action === "settings") {
             if (!boot.readOnly && previous && (await configureBranches(previous))) {
                 pausedPulls.delete(from);
@@ -3824,7 +3916,12 @@ const selectPaneWorkspace = async (
 document.addEventListener("dooc:workspace-changed", () => void refreshWorkspaceOptions());
 document.addEventListener("docs:ui-language", syncWorkspaceSelectors);
 document.addEventListener("docs:branch-preferences", syncBranchShortcuts);
-document.addEventListener("dooc:branch-status", invalidateWorkspaceOptions);
+document.addEventListener("dooc:branch-status", (event) => {
+    const { workspace, action } = (event as CustomEvent<{ workspace: string; action: string }>)
+        .detail;
+    if (action === "commit" || action === "pull") committed(workspace);
+    else invalidateWorkspaceOptions();
+});
 $("sidebar").addEventListener("click", (event) => {
     if (!(event.target as Element).closest("#nav-tools button.workspace-address")) return;
     event.preventDefault();

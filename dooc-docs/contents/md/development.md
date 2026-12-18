@@ -2,6 +2,17 @@ This guide explains how to work on dooc from a source checkout. To run the edito
 
 Feature records describe implemented work and open gaps. [Release](dooc-docs/contents/md/release.md) describes publication and distribution checks.
 
+## Changes in 0.0.42 through 0.0.45
+
+| Version | What to try |
+| --- | --- |
+| 0.0.45 | Edit a long page with code blocks and embedded files. Choose [Commit](dooc-docs/contents/md/workspaces.md#workspaces-and-branches) beside the branch name, check which changes will be included and keep editing during the push. In a [merge review](dooc-docs/contents/md/workspaces.md#resolve-branch-conflicts), expand an incoming commit to inspect its patches. |
+| 0.0.44 | Open and merge a [pull request](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header) from the header. Scroll across joined pages to check that the text stays in place as the next page loads. |
+| 0.0.43 | Embed a local [3D model](dooc-docs/contents/md/file-viewer-plugins.md#3d-models) in Markdown. Drag to rotate it in the standard editor or reader. |
+| 0.0.42 | Set automatic commits and pushes separately for each branch. Enable [LLM features](dooc-docs/contents/md/llm.md) in **View settings** to use chat. |
+
+The [release records](dooc-docs/contents/md/release.md#release-records) list individual changes and download checksums starting with 0.0.44.
+
 ## Changes in 0.0.41
 
 | Area | What to try |
@@ -33,14 +44,14 @@ Set [`system.gitignore`](dooc-docs/contents/md/manifest.md#ignore-file) to choos
 
 The standalone `dooc-loading.svg` in the repository root includes a static reduced-motion state. The applications keep their own loading cards.
 
-## Feature board on 2026-12-15
+## Feature board on 2026-12-19
 
-The **Specification → Feature gaps** board lists 34 records. It marks 17 as shipped, 5 as planned and 12 as missing. The table lists all open records by area. Bold entries have high priority.
+The **Specification → Feature gaps** board lists 34 records. It marks 18 as shipped, 5 as planned and 11 as missing. The table lists all open records by area. Bold entries have high priority.
 
 | Area | Shipped | Planned | Missing |
 | --- | ---: | --- | --- |
 | Runtime | 12 | Versioned `dooc.yaml` interface, initial resource preview overflow | — |
-| Release | 3 | Separate releases for the manifest interface and editor | Signed executables, curated changelog |
+| Release | 4 | Separate releases for the manifest interface and editor | Signed executables |
 | MCP | 2 | — | **Subformat tools**, Library queries |
 | Security | 0 | Additional authorization for child manifests, plugin isolation | **Security policy**, security model guide, code scanning, reader approval before running plugins |
 | Supply chain | 0 | — | **Dependency audits in CI**, automated dependency updates, license checks, GitHub Actions pinned to commits |

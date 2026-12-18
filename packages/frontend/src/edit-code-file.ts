@@ -2,7 +2,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import { codeFileName } from "../../engine/src/core/code-file.js";
-import { codeBlockAt, parseMdast } from "../../engine/src/core/markdown.js";
+import { codeBlockAt, readMdast } from "../../engine/src/core/markdown.js";
 import { pageWorkspace } from "../../workspace/src/client.js";
 import { workspaceFetch, workspaceId } from "../../workspace/src/connection.js";
 import { showDialog, showNotice } from "./edit-dialog.js";
@@ -103,7 +103,7 @@ export const codeFileButtons = (documentId: () => string, workspace = workspaceI
     }
     const decorations = (body: string) =>
         Decoration.set(
-            parseMdast(body).children.flatMap((node) => {
+            readMdast(body).children.flatMap((node) => {
                 if (node.type !== "code" || node.position?.start.offset === undefined) return [];
                 try {
                     const block = codeBlockAt(body, node.position.start.offset);

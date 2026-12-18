@@ -14,9 +14,10 @@ import { confirmDialog, showDialog, showNotice } from "./edit-dialog.js";
 import { issueLines } from "./edit-issue-lines.js";
 import { editorSetup } from "./edit-setup.js";
 import { element, gitIcon, gitLabel } from "./git-controls.js";
-import { showPatch } from "./git-patch.js";
+import { showBranchChange, showPatch } from "./git-patch.js";
 import { t } from "./i18n.js";
 import { mountSelectPickers } from "./language-picker.js";
+import { mergeCommitList } from "./merge-history.js";
 
 const control = (label: string, action: () => void, caption = label) => {
     const button = element("button", "", caption);
@@ -235,11 +236,15 @@ export const openBranchConflicts = (
     reviews.set(workspace, review);
     syncIncomingBranches(workspace, branches, defaultBranch);
     incoming.value = preferred && branches.includes(preferred) ? preferred : (branches[0] ?? "");
+    const commitList = (tip: string) =>
+        mergeCommitList(client, { target, branch, version, incoming: tip }, (name) =>
+            mergeSource(workspace, name),
+        );
     const summary = control(
         t("Branch diff"),
         () => {
-            const diff = preview?.diff;
-            if (!diff) return;
+            if (!preview?.diff) return;
+            const diff = preview.diff;
             const body = element("div", "branch-diff-preview");
             const patch = element("div");
             showPatch(
@@ -249,7 +254,9 @@ export const openBranchConflicts = (
                     (change) => change.truncated || (change.start === undefined && !change.binary),
                 ),
             );
-            body.append(element("div", "", summary.title), patch);
+            const comparison = element("section", "git-group");
+            comparison.append(element("h3", "git-group-title", summary.title), patch);
+            body.append(commitList(preview.incoming), comparison);
             void showDialog(`${target} ← ${branch}`, body, [{ value: "", label: t("Close") }]);
         },
         "",
@@ -296,6 +303,7 @@ export const openBranchConflicts = (
     const editor = element("div", "merge-editor");
     // The last page of a review: every change with the decision taken for it.
     const overview = element("div", "merge-overview");
+    let history: HTMLElement | undefined;
     overview.hidden = true;
     const unsupported = element("p", "merge-unsupported");
     unsupported.dataset.i18n =
@@ -420,7 +428,11 @@ export const openBranchConflicts = (
             ...conflicted.map((path) => {
                 const state = states.get(path);
                 const open = !state || state.field(conflicts).blocks.length > 0;
-                return { path, status: open ? "Conflict" : "Resolved", kind: "resolved" };
+                return {
+                    path,
+                    status: open ? "Conflict" : "Resolved",
+                    kind: open ? "conflict" : "resolved",
+                };
             }),
             ...changedPaths().map((path) => ({
                 path,
@@ -438,7 +450,7 @@ export const openBranchConflicts = (
             );
             const item = element("li");
             item.append(row);
-            if (kind !== "open" && status !== "Conflict") {
+            if (kind !== "open" && kind !== "conflict") {
                 // Takes the decision of this row back, and stays on the overview.
                 const revert = control(`${t("Undo")} · ${path}`, () => revertDecision(path), "");
                 revert.className = "merge-overview-undo";
@@ -447,8 +459,15 @@ export const openBranchConflicts = (
             }
             list.append(item);
         }
-        const title = element("div", "merge-overview-title", `${t("Changes")} · ${rows.length}`);
-        overview.replaceChildren(title, list);
+        const changes = element("section", "git-group");
+        const title = element("h3", "git-group-title", t("Changes"));
+        title.append(element("span", "git-count", String(rows.length)));
+        changes.append(title, list);
+        overview.replaceChildren(changes);
+        if (preview) {
+            history ??= commitList(preview.incoming);
+            overview.append(history);
+        }
         overview.hidden = false;
         editor.hidden = fileDiff.hidden = unsupported.hidden = true;
         selected = "";
@@ -629,16 +648,7 @@ export const openBranchConflicts = (
         } else if (spot) {
             fileDiff.dataset.skipped = String(skipped.has(spot.path));
             fileHeading.replaceChildren(element("span", "merge-file-path", spot.path));
-            const patch =
-                spot.start === undefined
-                    ? undefined
-                    : preview?.diff?.patch.slice(spot.start, spot.end);
-            showPatch(
-                filePatch,
-                spot.binary ? "Binary file" : (patch ?? "File too large to preview"),
-                spot.truncated,
-                true,
-            );
+            showBranchChange(filePatch, preview?.diff?.patch ?? "", spot);
         } else {
             delete fileDiff.dataset.skipped;
             fileHeading.textContent = t("No results");
@@ -660,6 +670,8 @@ export const openBranchConflicts = (
         decided.clear();
         originals.clear();
         choices.clear();
+        history = undefined;
+        overview.replaceChildren();
         overview.hidden = true;
         shown = undefined;
         ready = false;
@@ -693,7 +705,7 @@ export const openBranchConflicts = (
     const syncPosition = () => pager.sync(selected, states.get(selected)?.selection.main.head ?? 0);
     const update = () => {
         const diff = preview?.diff;
-        if (diff?.files)
+        if (diff)
             summary.title = t("{files} files · {added} additions · {removed} deletions", {
                 files: diff.files,
                 added: diff.additions,
@@ -793,47 +805,38 @@ export const openBranchConflicts = (
                 });
             const message = element("input");
             if (pr) message.placeholder = `Merge pull request #${pr.number} from ${branch}`;
-            if (direct) {
-                // Every file and conflict was decided one by one, which is the confirmation.
-            } else if (pr) {
+            // A direct merge was already confirmed by deciding every change on the overview.
+            if (!direct) {
                 const body = element("div", "merge-request-confirm");
-                body.append(
-                    element(
-                        "p",
-                        "",
-                        t(
-                            "Merge #{number} from {branch} into {target}, commit and push {target}?",
-                            { number: pr.number, branch, target },
-                        ),
-                    ),
-                );
+                const question = pr
+                    ? t("Merge #{number} from {branch} into {target}, commit and push {target}?", {
+                          number: pr.number,
+                          branch,
+                          target,
+                      })
+                    : t(
+                          "Merge {branch} into {target} and stage all changes, including automatically merged files? You can review them before committing.",
+                          { branch, target },
+                      );
+                body.append(element("p", "", question));
                 if (kept) body.append(element("p", "", kept));
-                message.type = "text";
-                message.maxLength = 256;
-                message.autocomplete = "off";
-                message.placeholder = `Merge pull request #${pr.number} from ${branch}`;
-                message.setAttribute("aria-label", t("Commit message"));
-                body.append(message);
-                const answer = await showDialog(t("Merge pull request"), body, [
-                    { value: "", label: t("Cancel") },
-                    { value: "merge", label: t("Merge and push") },
-                ]);
-                if (answer !== "merge") return;
-            } else if (
-                !(await confirmDialog(
+                if (pr) {
+                    message.type = "text";
+                    message.maxLength = 256;
+                    message.autocomplete = "off";
+                    message.setAttribute("aria-label", t("Commit message"));
+                    body.append(message);
+                }
+                const answer = await showDialog(
+                    t(pr ? "Merge pull request" : "Merge and stage"),
+                    body,
                     [
-                        t(
-                            "Merge {branch} into {target} and stage all changes, including automatically merged files? You can review them before committing.",
-                            { branch, target },
-                        ),
-                        kept,
-                    ]
-                        .filter(Boolean)
-                        .join(" "),
-                    t("Merge and stage"),
-                ))
-            )
-                return;
+                        { value: "", label: t("Cancel") },
+                        { value: "merge", label: t(pr ? "Merge and push" : "Merge and stage") },
+                    ],
+                );
+                if (answer !== "merge") return;
+            }
             progress("Merging…");
             // The merge decides exactly which files change: only those need to be shown again.
             const merged = [
@@ -930,7 +933,7 @@ export const openBranchConflicts = (
                 compare: true,
             });
             const diff = preview.diff;
-            if (diff?.files) {
+            if (diff && (diff.files || !preview.alreadyMerged)) {
                 summary.hidden = false;
                 summary.replaceChildren(
                     element("span", "added", `+${diff.additions}`),
@@ -1025,6 +1028,8 @@ export const openBranchConflicts = (
         incoming.dataset.placeholder = t("Incoming branch");
         submit.title = submit.ariaLabel = t(requested() ? "Merge pull request" : "Merge and stage");
         closeButton.title = closeButton.ariaLabel = t("Remove comparison");
+        history = undefined;
+        if (!overview.hidden) showOverview();
         showDecision();
         if (!selected) fileHeading.textContent = t("No results");
         for (const button of panel.querySelectorAll<HTMLButtonElement>(

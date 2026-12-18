@@ -113,6 +113,35 @@ it("shares native drafts, respects auto-save changes and preserves edits during 
     unsubscribe();
 });
 
+it("refreshes a committed text file's comparison base without saving or replacing later edits", async () => {
+    let gitBase = "original";
+    const request = vi.fn(async (_url: string, init?: RequestInit) => {
+        expect(JSON.parse(String(init?.body)).action).toBe("read");
+        return Response.json({ content: "committed", gitBase });
+    });
+    vi.stubGlobal("__doocConnections", {
+        active: "owned",
+        items: new Map([["owned", { fetch: request }]]),
+    });
+    const files = createTextfileEditors(
+        [],
+        () => {},
+        () => {},
+        "owned",
+        () => false,
+    );
+    const listener = vi.fn();
+    files.subscribe("notes.txt", listener);
+    await vi.waitFor(() => expect(files.content("notes.txt")).toBe("committed"));
+    files.update("notes.txt", "later edit");
+    listener.mockClear();
+    gitBase = "committed";
+    await files.reloadChanged([".git/HEAD"]);
+    expect(listener).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(files.snapshot("notes.txt")).toMatchObject({ content: "later edit", dirty: true });
+});
+
 it("resolves embedded files from their owning manifest and ignores external embeds", () => {
     const body = "![](data/example.txt)\n\n![](image.svg)\n\n![](https://example.com/code.txt)";
     expect(fileReferences(body, undefined, "child/dooc.yaml").map(({ file }) => file)).toEqual([

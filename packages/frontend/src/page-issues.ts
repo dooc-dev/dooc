@@ -15,7 +15,7 @@ export interface PageIssue {
 export function documentIssues(
     entry: { body: string; origin?: string; errors: string[] },
     previews: FilePreviewResults,
-    references: FileReference[],
+    references: readonly FileReference[],
 ): PageIssue[] {
     const { body, origin, errors } = entry;
     const failed = new Set(Object.keys(previews).filter((file) => previews[file]?.length));

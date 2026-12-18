@@ -2,7 +2,7 @@ import type { Image } from "mdast";
 import { visit } from "unist-util-visit";
 import { parseFileEmbed } from "../../engine/src/core/file-embed.js";
 import { manifestDirectory } from "../../engine/src/core/files.js";
-import { contentLinks, embeddedImages, parseMdast } from "../../engine/src/core/markdown.js";
+import { contentLinks, embeddedImages, readMdast } from "../../engine/src/core/markdown.js";
 import type { PreviewSettings } from "../../engine/src/core/previewers.js";
 import { parseTermReference } from "../../engine/src/core/term-reference.js";
 
@@ -12,13 +12,37 @@ export interface FileReference {
     kind: "textfile" | "figure" | "html" | "term";
 }
 
+// One edit asks for the references of the same text several times: for the status marks,
+// the embedded file editors and the preview states. Parsing is the expensive part.
+const recent: {
+    body: string;
+    settings: PreviewSettings | undefined;
+    origin: string | undefined;
+    references: readonly FileReference[];
+}[] = [];
+
 /** Use the compiler's Markdown grammar so examples, escapes and URL encodings agree. */
 export const fileReferences = (
     body: string,
     settings?: PreviewSettings,
     origin?: string,
-): FileReference[] => {
-    const root = parseMdast(body);
+): readonly FileReference[] => {
+    const known = recent.find(
+        (entry) => entry.settings === settings && entry.origin === origin && entry.body === body,
+    );
+    if (known) return known.references;
+    const references = parseFileReferences(body, settings, origin);
+    recent.unshift({ body, settings, origin, references });
+    recent.length = Math.min(recent.length, 4);
+    return references;
+};
+
+const parseFileReferences = (
+    body: string,
+    settings?: PreviewSettings,
+    origin?: string,
+): readonly FileReference[] => {
+    const root = readMdast(body);
     const images = new Set(embeddedImages(root));
     const references: FileReference[] = [];
     for (const node of contentLinks(root)) {

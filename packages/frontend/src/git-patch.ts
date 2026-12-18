@@ -1,4 +1,4 @@
-import { patchLimit } from "../../workspace/src/git-conflicts.js";
+import { type BranchChange, patchLimit } from "../../workspace/src/git-conflicts.js";
 import { element } from "./git-controls.js";
 import { t } from "./i18n.js";
 
@@ -51,4 +51,17 @@ export const showPatch = (
     preview.replaceChildren(pre);
     if (truncated || lines.length > 400 || patch.length > patchLimit)
         preview.append(element("p", "git-hint", t("Showing the beginning of this diff.")));
+};
+
+export const showBranchChange = (preview: HTMLElement, patch: string, change: BranchChange) => {
+    const file = change.start === undefined ? undefined : patch.slice(change.start, change.end);
+    if (change.binary || (file && /^Binary files /m.test(file))) showPatch(preview, "Binary file");
+    else if (file === undefined) showPatch(preview, "File too large to preview");
+    else
+        showPatch(
+            preview,
+            file.includes("\n@@ ") || change.truncated ? file : "",
+            change.truncated,
+            true,
+        );
 };

@@ -1,4 +1,4 @@
-import type { GitState } from "./git-types.js";
+import type { GitBranchCommit, GitState } from "./git-types.js";
 
 export interface BranchChange {
     path: string;
@@ -40,6 +40,33 @@ export interface BranchConflicts {
     dates?: { current: string; incoming: string };
     files: { path: string; text: string | null }[];
 }
+
+export interface MergeHistory {
+    commits: GitBranchCommit[];
+    more: boolean;
+}
+
+/** Resolve the row against the reviewed range before allowing a commit diff. */
+export const mergeHistory = async (
+    input: Record<string, unknown>,
+    incoming: string,
+    list: (offset: number, limit: number) => Promise<(GitBranchCommit & { parent?: string })[]>,
+    compare: (parent: string, oid: string) => Promise<BranchComparison>,
+): Promise<MergeHistory | BranchComparison> => {
+    if (input.incoming !== incoming)
+        throw new Error("Incoming branch changed. Check conflicts again.");
+    const offset = input.offset ?? 0;
+    if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
+        throw new Error("Invalid commit");
+    if (input.commit !== undefined) {
+        const [row] = await list(offset, 1);
+        if (!row || row.oid !== input.commit) throw new Error("Invalid commit");
+        return compare(row.parent ?? "", row.oid);
+    }
+    const size = 30;
+    const rows = await list(offset, size + 1);
+    return { commits: rows.slice(0, size), more: rows.length > size };
+};
 
 export interface ConflictBlock {
     from: number;

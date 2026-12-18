@@ -1,10 +1,12 @@
+import { stateOn } from "./layout-state.js";
+
 export const GIT_CSS = `
-#panel:has(.branch-conflicts:not([hidden])) :is(#cm, #save, #status, #split-preview) { display: none; }
+${stateOn("branch-conflicts", 0, 2)} #panel :is(#cm, #save, #status, #split-preview) { display: none; }
 .branch-conflicts:not([hidden]) { display: flex; flex-direction: column; min-height: 0; color: var(--c-fg); background: var(--c-bg1); font: 12px/1.5 var(--font-sans); }
 .branch-conflicts { flex: 1; }
 .branch-conflicts [hidden], .merge-comparison [hidden] { display: none !important; }
 #phead:has(.merge-comparison:not([hidden])) { grid-template-columns: minmax(90px, 1fr) clamp(190px, calc(100% - 304px), 480px) minmax(max-content, 1fr); }
-#panel:has(.branch-conflicts:not([hidden])) #phead {
+${stateOn("branch-conflicts", 0, 2)} #panel #phead {
     grid-template-columns: 90px minmax(0, 1fr) 90px;
 }
 #editor-header-workspace:has(.merge-comparison:not([hidden])) { grid-column: 2; justify-content: center; --merge-button-width: 22px; }
@@ -21,9 +23,8 @@ export const GIT_CSS = `
 .merge-tools, .merge-pager, .merge-position { display: inline-flex; align-items: center; flex: none; }
 .merge-tools { position: relative; gap: 3px; }
 .merge-diff:not([hidden]) + .merge-tools::before { content: ""; position: absolute; left: -6px; top: 50%; height: 11px; transform: translateY(-50%); border-left: 1px solid var(--c-line); }
-.app-dialog:has(.branch-diff-preview) { width: min(880px, calc(100vw - 32px)); }
-.branch-diff-preview { font: 12px var(--font-sans); color: var(--c-fg-muted); }
-.branch-diff-preview .git-diff { max-height: 60vh; }
+.app-dialog:has(.branch-diff-preview) { box-sizing: border-box; width: min(880px, calc(100vw - 32px)); }
+.branch-diff-preview { max-height: 62dvh; margin-bottom: 18px; overflow: auto; font: 12px/1.5 var(--font-sans); }
 .merge-comparison:not([hidden]) { display: contents; }
 .merge-comparison .git-icon { display: flex; }
 .merge-comparison > .git-icon { color: var(--c-fg-muted); }
@@ -36,7 +37,7 @@ export const GIT_CSS = `
 .merge-close svg { width: 12px; height: 12px; }
 .merge-comparison .merge-close:enabled:is(:hover,:focus-visible) { color: var(--c-danger); }
 #editor-header-workspace:has(.merge-comparison:not([hidden])) .workspace-picker-input { field-sizing: content; width: auto; max-width: 100%; text-align: right; }
-.merge-comparison > .language-select .language-select-input { color: var(--c-accent); }
+.merge-comparison > .language-select .language-select-input { color: var(--c-fg-faint); }
 .merge-count { color: var(--c-ok); font: 600 12px var(--font-sans); }
 .merge-position { position: relative; color: var(--c-fg-muted); font: 500 12px var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: text; }
 .merge-position .language-select { display: contents; }
@@ -55,22 +56,32 @@ export const GIT_CSS = `
 .merge-file-diff { flex: 1; overflow: auto; }
 .merge-overview-open { flex: none; height: 28px; margin-inline-start: auto; padding: 0 10px; border: 1px solid var(--c-line); border-radius: 5px; background: transparent; color: var(--c-fg-muted); font: 500 12px var(--font-sans); white-space: nowrap; cursor: pointer; }
 .merge-overview-open:is(:hover, :focus-visible) { color: var(--c-fg); background: var(--c-bg2); outline: 0; }
-.merge-overview { flex: 1; overflow: auto; padding: 8px 10px 16px; background: var(--c-bg0); }
-.merge-overview-title { padding: 4px 2px 8px; color: var(--c-fg-muted); font: 500 12px var(--font-sans); }
-.merge-overview-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--c-line); border-radius: 6px; overflow: hidden; }
-.merge-overview-list li { display: flex; align-items: stretch; }
-.merge-overview-list li + li { border-top: 1px solid var(--c-line); }
+.merge-overview { flex: 1; overflow: auto; padding: 16px; background: var(--c-bg0); }
+:is(.merge-overview, .branch-diff-preview) .git-group { overflow: hidden; background: var(--c-bg0); }
+:is(.merge-overview, .branch-diff-preview) .git-group + .git-group { margin-top: 16px; }
+:is(.merge-overview, .branch-diff-preview) .git-hint { display: block; margin: 0; padding: 8px 12px; color: var(--c-fg-muted); overflow-wrap: anywhere; }
+.merge-history { container-type: inline-size; }
+.merge-history .git-review-file > summary { min-height: 36px; box-sizing: border-box; padding-inline: 12px; border-top: 1px solid var(--c-line-soft); background: var(--c-bg0); cursor: pointer; }
+.merge-history .git-review-file > summary:is(:hover, :focus-visible), .merge-history .git-review-file[open] > summary { background: var(--c-bg1); }
+.merge-history summary:focus-visible { outline: 1px solid var(--c-fg-muted); outline-offset: -2px; }
+.merge-commit-subject { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
+.merge-commit :is(code, time) { color: var(--c-fg-muted); font: 12px var(--doc-mono); }
+.merge-commit-files .git-review-file > summary { padding-inline-start: 28px; }
+.merge-history .git-more { padding: 5px 10px; border: 1px solid var(--c-line); border-radius: 5px; background: var(--c-bg0); color: var(--c-fg); font: inherit; cursor: pointer; }
+.merge-history .git-more:hover { background: var(--c-raised); }
+@container (max-width: 360px) { .merge-commit time { display: none; } }
+.merge-overview-list { margin: 0; padding: 0; list-style: none; }
+.merge-overview-list li { display: flex; align-items: stretch; border-top: 1px solid var(--c-line-soft); }
 .merge-overview-list li > button:first-child { flex: 1; min-width: 0; }
-.merge-overview-list .merge-overview-undo { flex: none; justify-content: center; width: 34px; padding: 0; color: var(--c-fg-muted); border-inline-start: 1px solid var(--c-line); }
+.merge-overview-list .merge-overview-undo { flex: none; justify-content: center; width: 36px; padding: 0; color: var(--c-fg-muted); }
 .merge-overview-list .merge-overview-undo:is(:hover, :focus-visible) { color: var(--c-fg); }
 .merge-overview-undo svg { width: 15px; height: 15px; }
-.merge-overview-list button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 4px 10px; border: 0; background: transparent; color: var(--c-fg); font: 12px var(--font-sans); text-align: start; cursor: pointer; }
-.merge-overview-list button:is(:hover, :focus-visible) { background: var(--c-bg2); outline: 0; }
-.merge-overview-status { flex: none; box-sizing: border-box; min-width: 76px; padding: 1px 8px; border: 1px solid var(--c-line); border-radius: 999px; font-size: 11px; font-weight: 500; text-align: center; white-space: nowrap; }
-.merge-overview-status.take { border-color: color-mix(in srgb, var(--c-ok) 55%, var(--c-line)); background: color-mix(in srgb, var(--c-ok) 18%, transparent); }
-.merge-overview-status.skip { border-color: color-mix(in srgb, var(--c-danger) 55%, var(--c-line)); background: color-mix(in srgb, var(--c-danger) 16%, transparent); }
-.merge-overview-status.resolved { border-color: color-mix(in srgb, var(--c-accent) 55%, var(--c-line)); background: color-mix(in srgb, var(--c-accent) 14%, transparent); }
-.merge-overview-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--doc-mono); }
+.merge-overview-list button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 4px 12px; border: 0; background: transparent; color: var(--c-fg); font: 12px var(--font-sans); text-align: start; cursor: pointer; }
+.merge-overview-list button:is(:hover, :focus-visible) { background: var(--c-bg1); }
+.merge-overview-status { flex: none; min-width: 6em; color: var(--c-fg-muted); font-weight: 500; }
+.merge-overview-status:is(.take,.resolved) { color: var(--c-ok); }
+.merge-overview-status:is(.skip,.conflict) { color: var(--c-danger); }
+.merge-overview-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/1.4 var(--doc-mono); }
 .merge-overview-list button:has(.skip) .merge-overview-path { color: var(--c-fg-muted); text-decoration: line-through; }
 .merge-file-heading { display: none; }
 .merge-file-diff:not([data-skipped]) > .merge-file-heading { display: block; padding: 6px 10px; color: var(--c-fg-muted); }
@@ -98,7 +109,8 @@ export const GIT_CSS = `
 .merge-decision button[data-take=false] { border-color: color-mix(in srgb, var(--c-danger) 55%, var(--c-line)); }
 .merge-decision button[aria-pressed=true][data-take=true] { background: color-mix(in srgb, var(--c-ok) 24%, transparent); }
 .merge-decision button[aria-pressed=true][data-take=false] { background: color-mix(in srgb, var(--c-danger) 24%, transparent); }
-.merge-decision .merge-finish { border-color: var(--c-ok); background: color-mix(in srgb, var(--c-ok) 26%, transparent); font-weight: 600; }
+.merge-decision .merge-finish { border-color: transparent; color: var(--c-bg0); background: var(--c-fg); font-weight: 600; }
+.merge-decision .merge-finish:enabled:hover { background: var(--c-fg-muted); }
 .merge-decision .merge-finish:disabled { opacity: .55; cursor: default; }
 .merge-spinner { flex: none; width: 13px; height: 13px; margin-inline: 4px 2px; border: 2px solid color-mix(in srgb, var(--c-ok) 30%, transparent); border-top-color: var(--c-ok); border-radius: 50%; animation: merge-spin .8s linear infinite; }
 .merge-progress { color: var(--c-fg); font: 500 12px var(--font-sans); }
@@ -121,9 +133,27 @@ body.git-labels :is(.workspace-select > .pbtn, .merge-comparison .pbtn):has(> .g
 body.git-labels :is(.workspace-select > .pbtn, .merge-comparison .pbtn):has(> .git-label) > .git-icon { display: none; }
 body.git-labels :is(.workspace-select > .pbtn, .merge-comparison .pbtn) > .git-label { display: inline; }
 body.git-labels #editor-header-workspace { gap: 4px; }
+[aria-busy=true] > .git-icon-push { position: relative; width: 16px; height: 16px; }
+[aria-busy=true] > .git-icon-push svg { width: 12px; height: 12px; }
+[aria-busy=true] > .git-icon-push::after { content: ""; position: absolute; inset: -1px; border: 1.5px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; }
+:is(.workspace-select > .pbtn, .git-button)[aria-busy=true] > .git-icon:not(.git-icon-push),
+[aria-busy=true] > .git-icon-push::after { animation: merge-spin .85s linear infinite; }
+body.git-labels .workspace-select > .pbtn[aria-busy=true]:not([hidden]) { display: grid; justify-items: center; }
+body.git-labels .workspace-select > .pbtn[aria-busy=true] > .git-label { visibility: hidden; grid-area: 1 / 1; }
+body.git-labels .workspace-select > .pbtn[aria-busy=true]:has(> .git-label) > .git-icon { display: flex; grid-area: 1 / 1; }
+@media (prefers-reduced-motion: reduce) {
+  :is(.workspace-select > .pbtn, .git-button)[aria-busy=true] > .git-icon:not(.git-icon-push) { animation-duration: 2.4s; }
+  [aria-busy=true] > .git-icon-push::after { animation: none; }
+}
 .merge-request { order: -1; flex: none; padding: 0 4px; color: var(--c-accent); font: 500 11px var(--font-sans); font-variant-numeric: tabular-nums; text-decoration: none; }
 .merge-request[href]:is(:hover,:focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
-.merge-request-confirm input { box-sizing: border-box; width: 100%; margin-bottom: 22px; padding: 7px 9px; color: inherit; background: var(--c-bg0); border: 1px solid var(--c-line); border-radius: 5px; font: inherit; }
+.merge-request-confirm input { width: 100%; margin-bottom: 18px; }
+.branch-commit { display: grid; gap: 8px; margin-bottom: 18px; }
+.branch-commit small { color: var(--c-fg-muted); overflow-wrap: anywhere; font-size: 12px; }
+.app-dialog .branch-commit textarea { min-width: 0; resize: vertical; }
+.app-dialog .branch-commit textarea, .merge-request-confirm input { box-sizing: border-box; padding: 8px 10px; color: var(--c-fg); background: var(--c-bg0); border: 1px solid var(--c-line); border-radius: 5px; font: inherit; }
+.branch-commit textarea:focus, .merge-request-confirm input:focus { outline: 1px solid var(--c-fg-muted); }
+.app-dialog:has(.branch-commit, .merge-request-confirm) .dialog-actions button:last-child { color: var(--c-bg0); background: var(--c-fg); }
 .workspace-select .workspace-requests { width: auto; min-width: 22px; padding: 0 4px; color: var(--c-ok); font: 600 11px var(--font-sans); font-variant-numeric: tabular-nums; }
 .workspace-picker .branch-requests { flex: none; margin-inline-start: 6px; color: var(--c-ok); font: 600 10.5px var(--font-sans); font-variant-numeric: tabular-nums; }
 .workspace-picker :is(.workspace-branch-row, .workspace-branch-header) > .branch-requests { width: 44px; margin: 0; text-align: center; }
@@ -138,10 +168,8 @@ body.git-labels #editor-header-workspace { gap: 4px; }
 .branch-request-number.commit { color: var(--c-fg-muted); font-family: var(--doc-mono); font-size: 11px; }
 .branch-request-target { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .branch-request-title.muted { color: var(--c-fg-muted); font-size: 11px; }
-.workspace-open-request[data-requests]:not([data-requests=""]) { color: var(--c-accent); }
 .branch-request-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .branch-request-head { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-fg-muted); font-size: 11px; }
-.workspace-branch-actions .workspace-request { color: var(--c-accent); }
 .merge-file-patch .git-diff { margin: 0; padding-block: 6px; background: var(--c-bg0); color: var(--c-fg); font: 12px/1.6 var(--doc-mono); white-space: pre; tab-size: 4; }
 .merge-file-patch .git-hint { padding-inline: 10px; color: var(--c-fg-muted); }
 .merge-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 4px; }
@@ -179,7 +207,7 @@ body.git-labels #editor-header-workspace { gap: 4px; }
     .merge-comparison .language-select::after { display: none; }
 }
 @container editor-panel (max-width: 510px) {
-    #phead:has(.merge-comparison:not([hidden])) { grid-template-columns: 36px minmax(0, 1fr) auto; }
+    #panel #phead:has(.merge-comparison:not([hidden])) { grid-template-columns: 36px minmax(0, 1fr) auto; }
     #phead:has(.merge-comparison:not([hidden])) #editor-llm { display: none; }
 }
 @container editor-panel (max-width: 410px) {
@@ -199,7 +227,7 @@ body.git-labels #editor-header-workspace { gap: 4px; }
     .merge-choices { gap: 4px; }
     .merge-choices button { padding-inline: 5px; font-size: 11px; }
 }
-body.edit:has(#preview-panes:not(.split) .preview-pane.active .git-page) #panel { display: none; }
+body.edit${stateOn("git-page", 1, 4)} #panel { display: none; }
 .preview-pane.resources-pane:has(.git-page) { background: var(--c-bg0); }
 .git-page { container: git-console / inline-size; width: 100%; min-width: 0; color: var(--c-fg); font: 14px/1.5 var(--font-sans); }
 .git-page > #git-manager { max-width: 1100px; min-width: 0; margin: 0 auto; padding: 28px 0; }
@@ -267,7 +295,7 @@ body.edit:has(#preview-panes:not(.split) .preview-pane.active .git-page) #panel 
 .git-search input:focus-visible { outline: none; }
 .git-groups { display: grid; gap: 16px; }
 .git-group { border: 1px solid var(--c-line); border-radius: 6px; }
-.git-page .git-group-title { display: flex; align-items: center; gap: 8px; min-height: 36px; padding-inline: 12px; border-radius: 5px 5px 0 0; background: var(--c-bg1); font: 600 13px var(--font-sans); }
+.git-group .git-group-title { display: flex; align-items: center; gap: 8px; min-height: 36px; margin: 0; padding-inline: 12px; border-radius: 5px 5px 0 0; background: var(--c-bg1); color: var(--c-fg); font: 600 13px var(--font-sans); }
 .git-file { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 0 8px; border-top: 1px solid var(--c-line-soft); }
 .git-file:has(.git-file-open[aria-expanded=true]) { background: var(--c-bg1); }
 .git-file-open { display: grid; grid-template-columns: 6px minmax(0,1fr) auto; align-items: center; gap: 10px; min-width: 0; min-height: 40px; padding: 6px 0 6px 12px;
@@ -286,7 +314,8 @@ body.edit:has(#preview-panes:not(.split) .preview-pane.active .git-page) #panel 
 .git-file > .git-button:has(> .git-icon:only-child) { min-width: 32px; padding-inline: 0; }
 .git-file > .git-button svg { width: 15px; height: 15px; }
 .git-patch { grid-column: 1/-1; min-width: 0; padding: 0 8px 8px; }
-:is(.git-page, .branch-diff-preview) .git-diff { max-height: 320px; overflow: auto; padding: 8px 0; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-bg0); color: var(--c-fg); font: 12px/1.6 var(--doc-mono); white-space: pre; tab-size: 4; }
+:is(.git-page, .branch-diff-preview, .merge-overview) .git-diff { max-height: 320px; overflow: auto; padding: 8px 0; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-bg0); color: var(--c-fg); font: 12px/1.6 var(--doc-mono); white-space: pre; tab-size: 4; }
+:is(.merge-overview, .branch-diff-preview) .git-diff { margin: 0; border: none; border-radius: 0; }
 .git-line { display: block; width: max-content; min-width: 100%; box-sizing: border-box; padding: 0 8px; }
 .git-line.meta { color: var(--c-fg-muted); }
 .git-line.hunk { background: color-mix(in srgb,var(--c-info) 10%,var(--c-bg0)); color: var(--c-info); }
@@ -372,7 +401,7 @@ body.edit:has(#preview-panes:not(.split) .preview-pane.active .git-page) #panel 
   .git-review-link { margin-inline-start: 16px; padding-block: 3px 8px; }
 }
 @media (max-width: 820px) {
-  body.edit:has(#preview-panes:not(.split) .preview-pane.active .git-page) { grid-template-rows: minmax(0,1fr) 0; }
+  body.edit${stateOn("git-page", 1, 4)} { grid-template-rows: minmax(0,1fr) 0; }
 }
 @media (pointer: coarse) {
   .git-page :is(.git-button, .git-file-open, .git-pr-open, .git-review-link, summary, select, .git-tabs a) { min-height: 44px; }

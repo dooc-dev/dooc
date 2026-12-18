@@ -42,6 +42,7 @@ export const loggedWorkspaceOps = <Session>(ops: WorkspaceOps<Session>): Workspa
                         "hashes",
                         "icon-preview",
                         "diff",
+                        "mergeHistory",
                         "prFiles",
                         "branches",
                         "contribute",

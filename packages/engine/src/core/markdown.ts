@@ -16,6 +16,21 @@ let inlinePrinter: ReturnType<typeof createInlinePrinter> | undefined;
 
 export const parseMdast = (raw: string): Root => processor.parse(raw);
 
+const recentTrees: { raw: string; tree: Root }[] = [];
+
+/**
+ * The tree of recently parsed text, for callers that only read it. One edit asks several
+ * questions about the same text; each would otherwise parse all of it again.
+ */
+export const readMdast = (raw: string): Root => {
+    const known = recentTrees.find((entry) => entry.raw === raw);
+    if (known) return known.tree;
+    const tree = parseMdast(raw);
+    recentTrees.unshift({ raw, tree });
+    recentTrees.length = Math.min(recentTrees.length, 4);
+    return tree;
+};
+
 /** File previews occupy whole paragraphs; prose, lists and tables keep their inline layout. */
 export const standaloneImages = (node: RootContent): Image[] =>
     node.type === "paragraph" &&
@@ -47,7 +62,7 @@ export function codeBlockAt(body: string, position: number) {
     if (!Number.isInteger(position) || position < 0 || position > body.length) {
         throw new Error("Invalid cursor position");
     }
-    const tree = parseMdast(body);
+    const tree = readMdast(body);
     let block:
         | {
               start: number;

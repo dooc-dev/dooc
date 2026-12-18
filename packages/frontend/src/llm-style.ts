@@ -1,8 +1,10 @@
+import { stateOn } from "./layout-state.js";
+
 export const LLM_CSS = `
 #llm-chat { box-sizing: border-box; width: 320px; min-width: 280px; flex: 0 0 320px; height: 100dvh; position: sticky; top: 0; display: flex; flex-direction: column; border-left: 1px solid var(--c-line); background: var(--c-bg1); color: var(--c-fg); font: 13px/1.5 var(--font-sans); }
 #llm-chat[hidden] { display: none; }
-body:has(#llm-chat:not([hidden]):not(.llm-floating)) #panel { flex-shrink: 1; min-width: 280px; }
-body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min-width: 320px; }
+body${stateOn("llm-docked", 1, 2)} #panel { flex-shrink: 1; min-width: 280px; }
+body${stateOn("llm-docked", 1, 2)} main.editor-workspace { min-width: 320px; }
 .llm-header, .llm-actions, .llm-page-header, .llm-key, .llm-model { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .llm-header { flex: none; min-height: 36px; padding: 2px 8px; }
 .llm-grip { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 28px; font-weight: var(--fw-body); }
@@ -76,7 +78,7 @@ body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min
 }
 @media (max-width: 1400px) {
   #llm-chat { position: fixed; right: 0; top: 0; z-index: 30; width: min(360px, calc(100vw - 36px)); min-width: 0; }
-  body:has(#llm-chat:not([hidden]):not(.llm-floating)) #panel, body:has(#llm-chat:not([hidden]):not(.llm-floating)) main.editor-workspace { min-width: 0; }
+  body${stateOn("llm-docked", 1, 2)} #panel, body${stateOn("llm-docked", 1, 2)} main.editor-workspace { min-width: 0; }
 }
 @media (pointer: coarse) {
   :is(#llm-chat, .llm-page) .pbtn { min-width: 44px; min-height: 44px; }

@@ -5,6 +5,7 @@ import {
     remoteManifestSource,
 } from "../core/remote-manifest.js";
 import { exportEntries } from "./export.js";
+import { createFileCache } from "./file-cache.js";
 import {
     basename,
     createHash,
@@ -12,7 +13,6 @@ import {
     existsSync,
     join,
     mkdirSync,
-    readFileSync,
     realpathSync,
     relative,
     resolve,
@@ -32,6 +32,7 @@ export const isRemoteSourceFile = (file: string): boolean =>
 
 const sources = new Map<string, string>();
 const pending = new Map<string, Promise<void>>();
+const trees = createFileCache<ReturnType<typeof parseManifestText>>();
 
 /** A mirrored page's history belongs to its source repository, never to the parent's Git log. */
 export const manifestSourcePath = (file: string): string => {
@@ -62,7 +63,8 @@ export const prepareRemoteManifests = async (
         if (!existsSync(path)) return;
         active.add(path);
         try {
-            const manifest = parseManifestText(readFileSync(path, "utf8"), file, false);
+            // Every request passes here; the tree is only read, so unchanged text is parsed once.
+            const manifest = trees.get(path, (raw) => parseManifestText(raw, file, false));
             if (manifest.errors.length) return;
             for (const node of flattenTree(manifest.tree)) {
                 if (!node.url || pageUrlKind(node.url) !== "manifest") continue;

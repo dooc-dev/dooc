@@ -424,6 +424,22 @@ export const createTextfileEditors = (
             finish(file, draft);
         }
     };
+    let gitRevision = 0;
+    const refreshGitBases = async () => {
+        const revision = ++gitRevision;
+        await Promise.all(
+            Array.from(drafts, async ([file, draft]) => {
+                if (!draft.state || isRemoteTextfile(file)) return;
+                // HEAD can advance while this editor has new edits or a save in progress.
+                const result = await request(file, { action: "read" }).catch(() => undefined);
+                if (!result || revision !== gitRevision || !draft.state) return;
+                const gitBase = result.gitBase ?? null;
+                if (draft.state.field(gitBaseState) === gitBase) return;
+                draft.state = draft.state.update({ effects: setGitBase.of(gitBase) }).state;
+                for (const listener of draft.listeners) listener();
+            }),
+        );
+    };
     const syncExternal = async (file: string, draft: FileDraft): Promise<void> => {
         if (draft.operation) {
             draft.changedExternally = true;
@@ -695,10 +711,11 @@ export const createTextfileEditors = (
                         : [],
                 ),
             ),
+        refreshGitBases,
         reloadChanged: async (files: string[]): Promise<void> => {
+            if (files.includes(".git/HEAD")) await refreshGitBases();
             for (const [file, draft] of drafts) {
-                if (draft.state && (files.includes(file) || files.includes(".git/HEAD")))
-                    await syncExternal(file, draft);
+                if (draft.state && files.includes(file)) await syncExternal(file, draft);
             }
         },
         extension: StateField.define<DecorationSet>({

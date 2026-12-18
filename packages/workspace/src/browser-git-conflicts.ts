@@ -10,11 +10,16 @@ import {
     checkBranchPair,
     checkResolutions,
     conflictText,
+    mergeHistory,
     skippedPaths,
 } from "./git-conflicts.js";
 import type { GitState } from "./git-types.js";
 
 const objectPath = /^(?:[a-f0-9]{2}\/[a-f0-9]{38}|pack\/pack-[a-f0-9]{40}\.(?:pack|idx))$/;
+
+// Preserve the local wall time at the commit, including seconds.
+const localTime = ({ timestamp, timezoneOffset }: { timestamp: number; timezoneOffset: number }) =>
+    new Date((timestamp - timezoneOffset * 60) * 1000).toISOString().slice(0, 19);
 
 // A saved browser branch has its own object store. Never copy its index, configuration or drafts.
 export const branchObjects = (root: string) =>
@@ -30,7 +35,7 @@ const compareBranches = async (dir: string, target: string, incoming: string) =>
                 else if (entry.type === "blob") files.set(prefix + entry.path, entry);
             }
         };
-        await visit(revision, "");
+        if (revision) await visit(revision, "");
         return files;
     };
     const [before, after] = await Promise.all([tree(target), tree(incoming)]);
@@ -91,6 +96,26 @@ export const browserBranchConflicts = async (
             if (!objects.has(path)) objects.set(path, bytes);
         }
         replaceMemory(`${dir}/.git/objects`, objects);
+        if (input.action === "mergeHistory")
+            return await mergeHistory(
+                input,
+                incoming,
+                async (offset, limit) => {
+                    const target = new Set(
+                        (await git.log({ fs, dir, ref: state.head })).map(({ oid }) => oid),
+                    );
+                    return (await git.log({ fs, dir, ref: incoming }))
+                        .filter(({ oid }) => !target.has(oid))
+                        .slice(offset, offset + limit)
+                        .map(({ oid, commit }) => ({
+                            oid,
+                            parent: commit.parent[0],
+                            date: localTime(commit.committer),
+                            subject: commit.message.split("\n", 1)[0] ?? "",
+                        }));
+                },
+                (parent, oid) => compareBranches(dir, parent, oid),
+            );
         await git.writeRef({ fs, dir, ref: "refs/heads/current", value: state.head });
         await git.writeRef({ fs, dir, ref: "refs/heads/incoming", value: incoming });
         try {
@@ -132,10 +157,7 @@ export const browserBranchConflicts = async (
             if (preview.files.length) {
                 const date = async (oid: string) => {
                     const { committer } = (await git.readCommit({ fs, dir, oid })).commit;
-                    // Preserve the local wall time at the commit, including seconds.
-                    return new Date((committer.timestamp - committer.timezoneOffset * 60) * 1000)
-                        .toISOString()
-                        .slice(0, 19);
+                    return localTime(committer);
                 };
                 const [current, other] = await Promise.all([date(state.head), date(incoming)]);
                 preview.dates = { current, incoming: other };

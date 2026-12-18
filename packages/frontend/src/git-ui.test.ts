@@ -417,10 +417,13 @@ it("keeps an in-flight action and its refresh on the mounted workspace", async (
             version: "revision",
         }),
     );
-
+    expect(host.querySelector(".git-controls")?.disabled).toBe(false);
+    expect(host.querySelector(".git-primary")?.attributes.get("aria-busy")).toBe("true");
+    type(field("Commit message"), "Next commit to A");
     workspaces.active = "b";
     complete();
     await vi.waitFor(() => expect(a.request).toHaveBeenCalledTimes(3));
+    expect(field("Commit message").value).toBe("Next commit to A");
     expect(b.request).not.toHaveBeenCalled();
     expect(workspaces.updateLocation).toHaveBeenCalledTimes(1);
     dispose?.();

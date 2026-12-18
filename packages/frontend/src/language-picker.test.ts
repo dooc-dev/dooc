@@ -152,6 +152,99 @@ it("opens, navigates, selects, and closes the readonly workspace picker from the
     expect(open).toHaveBeenCalledTimes(2);
 });
 
+const searchKey = (text: string): string => text.normalize("NFKC").toLowerCase();
+const catalogScope = (entries: { value: string; text: string }[] = [], lazy = false) => ({
+    CATALOG_PAGE: 100,
+    searchKey,
+    lazy: () => lazy,
+    limit: 100,
+    more: false,
+    active: 0,
+    catalogEntries: () =>
+        entries.map((option) => ({
+            option: { ...option, dataset: { name: option.text, added: "false" } },
+            key: searchKey(option.text),
+        })),
+});
+
+it("draws a long language list in parts and keeps the document's languages first", () => {
+    const element = () => ({
+        dataset: {} as Record<string, string>,
+        children: [] as unknown[],
+        textContent: "",
+        scrollTop: 0,
+        setAttribute() {},
+        append(child: unknown) {
+            this.children.push(child);
+        },
+        prepend() {},
+        replaceChildren(fragment: { children: unknown[] }) {
+            this.children = fragment.children;
+        },
+    });
+    const list = element() as Omit<ReturnType<typeof element>, "children"> & {
+        children: { dataset: Record<string, string> }[];
+    };
+    const select = {
+        id: "fm-lang",
+        disabled: false,
+        dataset: { catalog: "", source: "eng" } as Record<string, string>,
+        options: [
+            { value: "eng", text: "English (eng)", selected: true, dataset: { added: "true" } },
+        ],
+    };
+    const entries = [
+        { value: "eng", text: "English (eng)" },
+        ...Array.from({ length: 250 }, (_, index) => ({
+            value: `l${index}`,
+            text: `Language ${index} (l${index})`,
+        })),
+    ];
+    const highlight = vi.fn();
+    const scope = {
+        workspace: false,
+        versions: false,
+        translations: true,
+        settings: {},
+        isOpen: () => true,
+        query: "",
+        select,
+        list,
+        document: { createElement: element, createDocumentFragment: element },
+        empty: {},
+        actions: undefined,
+        highlight,
+        t: (key: string) => key,
+        ...catalogScope(entries, true),
+    };
+    const context = run(
+        `${extract("const render =", "\n        const sync =")}\nglobalThis.render = render; globalThis.extend = extend; render();`,
+        scope,
+    );
+    expect(list.children).toHaveLength(100);
+    expect(list.children.slice(0, 2).map((item) => item.dataset.value)).toEqual(["eng", "l0"]);
+    expect(context.more).toBe(true);
+    context.active = 99;
+    list.scrollTop = 900;
+    context.extend();
+    expect(list.children).toHaveLength(200);
+    expect(list.scrollTop).toBe(900);
+    expect(highlight).toHaveBeenLastCalledWith(99, false);
+    context.extend();
+    expect(list.children).toHaveLength(251);
+    expect(context.more).toBe(false);
+    context.query = "(l24";
+    context.render();
+    expect(list.children.map((item) => item.dataset.value)).toEqual([
+        "l24",
+        ...Array.from({ length: 10 }, (_, index) => `l24${index}`),
+    ]);
+    context.query = "";
+    select.dataset.readOnly = "true";
+    context.render();
+    expect(list.children.map((item) => item.dataset.value)).toEqual(["eng"]);
+});
+
 it.each([true, false])("shows unavailable options only in workspace pickers (%s)", (workspace) => {
     const element = () => ({
         dataset: {} as Record<string, string>,
@@ -204,6 +297,7 @@ it.each([true, false])("shows unavailable options only in workspace pickers (%s)
         actions: undefined,
         highlight: vi.fn(),
         t: (key: string) => key,
+        ...catalogScope(),
     });
     expect(list.children.map((item) => item.dataset.value)).toEqual(
         workspace ? ["main", "offline"] : ["main", "create"],
@@ -244,6 +338,7 @@ it("rejects disabled or removed workspace rows and dispatches the creation actio
             popup: { hidePopover },
             sync,
             Event,
+            lazy: () => false,
         },
     );
     context.choose({ dataset: { value: "offline" } });

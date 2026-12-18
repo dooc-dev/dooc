@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export async function testGitConsole(page, root, start) {
@@ -159,6 +159,7 @@ export async function testGitConsole(page, root, start) {
         assert.equal(file.suggestedFilename(), "diff.html");
         assert.match(readFileSync(await file.path(), "utf8"), /Unfinished text\./);
         await viewer.getByRole("button", { name: "Close" }).click();
+        await viewer.waitFor({ state: "detached" });
         assert.ok(await generate.evaluate((button) => button === document.activeElement));
         await host.getByRole("combobox", { name: "Diff viewer layout" }).selectOption("all");
         await generate.click();
@@ -562,6 +563,24 @@ export async function testBranchConflicts(page, root, start) {
     const preview = page.locator(".branch-diff-preview");
     assert.match(await preview.innerText(), /Friday release/);
     assert.equal(await preview.locator(".git-line.add").count(), 3);
+    const history = preview.locator(".merge-history");
+    const revisionRow = history.locator(".merge-commit > summary");
+    await revisionRow.waitFor();
+    assert.equal(await revisionRow.locator("bdi").innerText(), "Plan a Friday release.");
+    assert.equal(await revisionRow.locator("time").innerText(), "2026-01-03");
+    assert.equal(await history.locator(".git-diff").count(), 0);
+    await revisionRow.click();
+    const files = history.locator(".merge-commit-files");
+    await files.locator(".git-diff").first().waitFor();
+    assert.deepEqual(await files.locator(".git-filename").allInnerTexts(), [
+        "dates.txt",
+        "guide.md",
+    ]);
+    assert.equal((await files.locator(".git-line.del").innerText()).trim(), "Draft");
+    assert.doesNotMatch(await files.innerText(), /Monday|diff --git|@@/);
+    await files.getByText("guide.md", { exact: true }).click();
+    await files.getByText("Plan a Friday release.", { exact: true }).waitFor();
+    assert.equal(git("status", "--porcelain"), "");
     await page.locator(".app-dialog").getByRole("button", { name: "Close" }).click();
     assert.equal(await panel.locator(".merge-tools").count(), 0);
     assert.equal(await comparison.getByRole("button", { name: "Check conflicts" }).count(), 0);
@@ -639,6 +658,17 @@ export async function testBranchConflicts(page, root, start) {
     const rootIssue = page.locator("#sidebar-head .nav-issues:not(.nav-descendant-issues)");
     const rootChildren = page.locator("#sidebar-head .nav-descendant-issues");
     const sidebar = page.locator("#sidebar");
+    // Returning to the wide viewport reopens the sidebar; measure it once it has settled.
+    await page.waitForFunction(() =>
+        ["sidebar", "sidebar-slot"].every((id) => {
+            const node = document.getElementById(id);
+            return (
+                node.getAnimations().length === 0 &&
+                node.getBoundingClientRect().width ===
+                    document.getElementById("sidebar").getBoundingClientRect().width
+            );
+        }),
+    );
     const toggleSidebar = async () => {
         await page.locator("#sidebar-toggle").click();
         await sidebar.evaluate((node) =>
@@ -1123,6 +1153,195 @@ export async function testBranchMenu(page, root, start) {
     assert.equal(git("rev-parse", "origin/sample/6"), incoming);
 }
 
+export async function testHeaderCommit(page, root, start) {
+    const repo = join(root, "header-commit");
+    mkdirSync(repo);
+    const git = (...args) =>
+        execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: "pipe" }).trim();
+    git("init", "-b", "main");
+    git("config", "user.name", "Editor");
+    git("config", "user.email", "editor@example.invalid");
+    git("config", "commit.gpgSign", "false");
+    git("config", "core.hooksPath", "/dev/null");
+    writeFileSync(join(repo, "dooc.yaml"), "document: {title: Guide, url: guide.md}\n");
+    const guide = join(repo, "guide.md");
+    writeFileSync(guide, "Original text.\n");
+    git("add", ".");
+    git("commit", "-m", "Initial");
+    const remote = join(root, "header-commit.git");
+    git("init", "--bare", "--initial-branch=main", remote);
+    git("remote", "add", "origin", remote);
+    git("push", "-u", "origin", "main");
+    writeFileSync(guide, "Staged text.\n");
+    git("add", "guide.md");
+    writeFileSync(join(repo, "notes.md"), "New notes.\n");
+
+    await page.goto(await start("editor", "node", repo));
+    const url = page.url();
+    const source = page.locator("#cm .cm-content").first();
+    await source.getByText("Staged text.").waitFor();
+    const gutter = page.locator("#cm .cm-lineNumbers").first();
+    const marks = gutter.locator(".cm-gutterElement[class*='cm-git-']");
+    const modified = gutter.locator(".cm-git-modified").first();
+    await modified.waitFor();
+    const changedLine = source.locator(".cm-line.cm-git-modified").first();
+    const background = (line) => getComputedStyle(line).backgroundColor;
+    const tint = await changedLine.evaluate(background);
+    assert.notEqual(tint, "rgba(0, 0, 0, 0)");
+    const shadow = (line) => getComputedStyle(line).boxShadow;
+    assert.match(await modified.evaluate(shadow), /inset/);
+    const toggle = (input) => input.click();
+    await page.locator("#opt-git-diff").evaluate(toggle);
+    assert.equal(await modified.evaluate(shadow), "none");
+    assert.equal(await changedLine.evaluate(background), "rgba(0, 0, 0, 0)");
+    await page.locator("#opt-git-diff").evaluate(toggle);
+    assert.match(await modified.evaluate(shadow), /inset/);
+    assert.equal(await changedLine.evaluate(background), tint);
+    const push = page.locator(".workspace-push");
+    const pushAppearance = () =>
+        push.evaluate((button) => ({
+            title: button.title,
+            text: button.textContent,
+            color: getComputedStyle(button).color,
+        }));
+    const initialPush = await pushAppearance();
+    assert.equal(initialPush.title, "Push");
+    assert.equal(
+        await page
+            .locator(".workspace-picker-input")
+            .evaluate((input) => getComputedStyle(input).color),
+        initialPush.color,
+    );
+    const commit = page.locator(".workspace-commit");
+    const dialog = page.getByRole("dialog", { name: "Commit message" });
+    const message = dialog.getByRole("textbox", { name: "Commit message" });
+    await source.fill("Later text.");
+    await commit.click();
+    await message.waitFor();
+    assert.equal(page.url(), url);
+    assert.match(await dialog.innerText(), /main · Staged changes only \(1\)/);
+    assert.equal(await message.inputValue(), "Update guide.md");
+    assert.ok(await message.evaluate((field) => field === document.activeElement));
+    await message.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(git("log", "-1", "--format=%s"), "Initial");
+    assert.equal(git("show", ":guide.md"), "Staged text.");
+    assert.match(readFileSync(guide, "utf8"), /Later text/);
+
+    await commit.click();
+    await message.fill("Publish staged text");
+    await message.press("Enter");
+    await page.locator('#status[data-i18n="Commit created"]').waitFor();
+    assert.equal(git("log", "-1", "--format=%s"), "Publish staged text");
+    assert.equal(git("show", "HEAD:guide.md"), "Staged text.");
+    assert.equal(git("ls-files", "notes.md"), "");
+    await marks.first().waitFor();
+    await changedLine.waitFor();
+    assert.deepEqual(await pushAppearance(), initialPush);
+
+    // Pause the real local commands after Git has captured the commit or push target.
+    const hooks = join(repo, ".git/hooks");
+    mkdirSync(hooks, { recursive: true });
+    git("config", "core.hooksPath", hooks);
+    const pause = async (name, button, startAction, during) => {
+        writeFileSync(
+            join(hooks, name),
+            `#!/bin/sh
+touch .git/${name}.started
+attempts=0
+while [ ! -f .git/${name}.done ]; do
+    attempts=$((attempts+1))
+    [ "$attempts" -lt 300 ] || exit 1
+    sleep 0.05
+done
+`,
+            { mode: 0o755 },
+        );
+        try {
+            await startAction();
+            const deadline = Date.now() + 8000;
+            while (!existsSync(join(repo, ".git", `${name}.started`))) {
+                assert.ok(Date.now() < deadline, `${name} did not start`);
+                await new Promise((resolve) => setTimeout(resolve, 40));
+            }
+            assert.equal(await button.getAttribute("aria-busy"), "true");
+            assert.ok(await button.isDisabled());
+            assert.notEqual(await button.evaluate((node) => getComputedStyle(node).cursor), "wait");
+            const icon = button.locator(".git-icon");
+            assert.ok(await icon.isVisible());
+            const animation = await icon.evaluate((node) => ({
+                icon: getComputedStyle(node).animationName,
+                arrow: getComputedStyle(node.querySelector("svg")).animationName,
+                ring: getComputedStyle(node, "::after").animationName,
+            }));
+            if (name === "pre-push") {
+                assert.equal(animation.icon, "none");
+                assert.equal(animation.arrow, "none");
+                assert.equal(animation.ring, "merge-spin");
+            } else assert.equal(animation.icon, "merge-spin");
+            const picker = page.locator(".workspace-picker-input");
+            assert.equal(await picker.getAttribute("aria-disabled"), "false");
+            await picker.click();
+            await page.locator(".workspace-picker:popover-open").waitFor();
+            await picker.press("Escape");
+            await during?.();
+        } finally {
+            writeFileSync(join(repo, ".git", `${name}.done`), "");
+        }
+    };
+
+    await commit.click();
+    await message.waitFor();
+    assert.match(await dialog.innerText(), /main · All changes \(2\)/);
+    const suggestion = await message.inputValue();
+    assert.equal(suggestion, "Update guide.md and 1 more");
+    await message.fill("");
+    await pause("pre-commit", commit, () =>
+        dialog.getByRole("button", { name: "Commit", exact: true }).click(),
+    );
+    await page.locator('.workspace-commit[data-pending="false"]:enabled').waitFor();
+    await marks.first().waitFor({ state: "detached" });
+    await changedLine.waitFor({ state: "detached" });
+    assert.deepEqual(await pushAppearance(), initialPush);
+    assert.equal(
+        await source.locator(".cm-activeLine").evaluate(background),
+        await gutter.locator(".cm-activeLineGutter").evaluate(background),
+    );
+    assert.equal(git("log", "-1", "--format=%s"), suggestion);
+    assert.equal(git("status", "--porcelain"), "");
+    assert.equal(git("show", "HEAD:notes.md"), "New notes.");
+    assert.match(git("show", "HEAD:guide.md"), /Later text/);
+    assert.equal(page.url(), url);
+    await source.getByText("Later text.").waitFor();
+    await commit.click();
+    await page.locator('#status[data-i18n="No changes to commit"]').waitFor();
+    assert.equal(await dialog.count(), 0);
+
+    await page.locator(".workspace-push:enabled").waitFor();
+    await page.locator("#opt-git-labels").evaluate(toggle);
+    assert.ok(await push.locator(".git-label").isVisible());
+    await pause(
+        "pre-push",
+        push,
+        () => push.click(),
+        async () => {
+            assert.equal(await push.locator(".git-label").isVisible(), false);
+            await source.fill("Edited during push.");
+            await source.press("Control+s");
+            await page.locator('#save[data-state="saved"]').waitFor({ state: "attached" });
+            assert.match(readFileSync(guide, "utf8"), /Edited during push/);
+            await marks.first().waitFor();
+        },
+    );
+    await page.locator('.workspace-push[aria-busy="false"]:enabled').waitFor();
+    assert.ok(await push.locator(".git-label").isVisible());
+    assert.equal(await push.getAttribute("title"), "Push");
+    await page.locator('.workspace-commit[data-pending="true"]:enabled').waitFor();
+    assert.equal(git("rev-parse", "origin/main"), git("rev-parse", "HEAD"));
+    assert.match(git("show", "HEAD:guide.md"), /Later text/);
+    await marks.first().waitFor();
+}
+
 export async function testHeaderPullRequests(page, root, start) {
     const repo = join(root, "header-requests");
     const remote = join(root, "header-requests.git");
@@ -1206,6 +1425,11 @@ export async function testHeaderPullRequests(page, root, start) {
         await trigger.press("Home");
         const request = popup.getByRole("button", { name: "PR", exact: true });
         assert.equal(await request.getAttribute("title"), "Open a pull request into main");
+        const buttonColor = (button) => getComputedStyle(button).color;
+        assert.equal(
+            await request.evaluate(buttonColor),
+            await popup.locator(".workspace-merge").evaluate(buttonColor),
+        );
         await request.click();
         await page.getByText("Pull request opened: topic → main", { exact: true }).waitFor();
         const head = git("rev-parse", "topic");
@@ -1235,6 +1459,10 @@ export async function testHeaderPullRequests(page, root, start) {
         // request that the open branch already has.
         const again = page.locator("#editor-header-workspace .workspace-open-request");
         assert.equal(await again.getAttribute("title"), "Pull request from topic");
+        assert.equal(
+            await again.evaluate(buttonColor),
+            await page.locator("#editor-open-workspace").evaluate(buttonColor),
+        );
         await again.click();
         const targetMenu = page.getByRole("menu", { name: "Pull request from topic" });
         const targetRows = targetMenu.getByRole("menuitem");
@@ -1344,6 +1572,15 @@ export async function testHeaderPullRequests(page, root, start) {
             "Skip\nextra.md",
             "Take\nguide.md",
         ]);
+        const commitList = overview.locator(".merge-history");
+        const commitRow = commitList.locator(".merge-commit > summary").first();
+        assert.equal(await commitRow.locator("code").innerText(), head.slice(0, 7));
+        await commitRow.click();
+        await commitList.locator(".git-line.add").first().waitFor();
+        assert.match(await commitList.innerText(), /Extra file/);
+        assert.equal(await overview.evaluate((node) => node.scrollWidth <= node.clientWidth), true);
+        assert.equal(git("rev-parse", "HEAD"), base);
+        await commitRow.click();
         // The button at the right of a row takes its decision back without leaving the overview.
         await overview.getByRole("button", { name: "Undo · guide.md" }).click();
         assert.deepEqual(await overview.locator("li").allInnerTexts(), [

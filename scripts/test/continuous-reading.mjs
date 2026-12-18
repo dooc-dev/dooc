@@ -2,6 +2,24 @@ import assert from "node:assert/strict";
 import { primaryArticle } from "./reading-surface.mjs";
 
 async function testLateLayout(article) {
+    // The editor redraws a followed chapter shortly after switching its source; measure the
+    // settled blocks, not ones that are about to be replaced.
+    await article.evaluate(async (current) => {
+        const pane = current.closest(".preview-pane");
+        if (!pane) return;
+        await new Promise((resolve) => {
+            const observer = new MutationObserver(() => {
+                clearTimeout(timer);
+                timer = setTimeout(done, 500);
+            });
+            const done = () => {
+                observer.disconnect();
+                resolve();
+            };
+            let timer = setTimeout(done, 500);
+            observer.observe(pane, { childList: true, subtree: true });
+        });
+    });
     const shifts = await article.evaluate(async (current) => {
         const scroller = current.closest(".preview-pane, main");
         const previous = scroller.querySelector(".reading-before .reading-section article");

@@ -1,6 +1,6 @@
 import { pageWorkspace } from "../../workspace/src/client.js";
 import type { GitBranchCommit, GitPullRequest, GitState } from "../../workspace/src/git-types.js";
-import type { BranchProject } from "./branch-sync.js";
+import type { BranchAction, BranchProject } from "./branch-sync.js";
 import { element, gitIcon, gitLabel } from "./git-controls.js";
 import { t } from "./i18n.js";
 
@@ -58,6 +58,7 @@ export const requestPullRequest = async (
     base: string,
     /** Publish the branch up to this commit instead of its latest one. */
     commit?: string,
+    committed?: (workspace: string) => void,
 ) => {
     const client = pageWorkspace(workspace);
     const found = openRequests(
@@ -72,6 +73,7 @@ export const requestPullRequest = async (
     // The latest state includes pending work. An earlier commit is published as it is.
     if (state.changes.length && !commit) {
         await client.request("git", { action: "commit", version: state.version, all: true });
+        committed?.(workspace);
         state = await current(workspace, project);
     }
     await client.request("git", { action: "push", version: state.version, commit });
@@ -336,16 +338,16 @@ export const mountRequestChip = (
         branch?: string,
         found?: GitPullRequest[],
         into?: { head: string; targets: string[]; outgoing: GitPullRequest[] },
+        running?: BranchAction,
     ) => {
         head = into?.head ?? "";
         targets = into?.targets ?? [];
         outgoing = into?.outgoing ?? [];
         request.hidden = !targets.length;
-        request.disabled = selector.disabled;
+        request.disabled = selector.disabled || !!running;
+        request.setAttribute("aria-busy", String(running === "request"));
         request.title = t("Pull request from {branch}", { branch: head });
         request.setAttribute("aria-label", request.title);
-        // The open branch already has requests: say so on the button.
-        request.dataset.requests = outgoing.length ? String(outgoing.length) : "";
         base = branch ?? "";
         requests = found ?? [];
         chip.hidden = !base || !requests.length;

@@ -70,14 +70,19 @@ it("commits pending work, pushes and opens one request per branch pair", async (
     const request = connect([pr({ base: "release" }), pr({ forkHead: "fork:topic", number: 8 })], {
         changes: [{ path: "a.md", index: " ", worktree: "M" }],
     });
-    expect(await requestPullRequest("id", project, "main")).toEqual({});
+    const committed = vi.fn();
+    expect(await requestPullRequest("id", project, "main", undefined, committed)).toEqual({});
+    expect(committed).toHaveBeenCalledWith("id");
     expect(actions(request)).toEqual([
         { action: "commit", version: "v0", all: true },
         { action: "push", version: "v1" },
         { action: "createPr", version: "v2", title: "topic", body: "", base: "main", draft: false },
     ]);
     const existing = connect([pr()]);
-    expect(await requestPullRequest("id", project, "main")).toEqual({ number: 7 });
+    expect(await requestPullRequest("id", project, "main", undefined, committed)).toEqual({
+        number: 7,
+    });
+    expect(committed).toHaveBeenCalledOnce();
     expect(actions(existing)).toEqual([{ action: "push", version: "v0" }]);
 });
 

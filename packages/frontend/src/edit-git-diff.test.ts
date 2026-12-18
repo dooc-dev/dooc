@@ -1,7 +1,7 @@
 import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorView, lineNumberMarkers } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
-import { gitBaseState, gitDiffState, setGitBase } from "./edit-git-diff.js";
+import { gitBaseState, gitDiffState, pageGitDiffState, setGitBase } from "./edit-git-diff.js";
 
 const create = (base: string | null, doc: string) =>
     EditorState.create({ doc, extensions: [gitBaseState.init(() => base), gitDiffState] });
@@ -14,6 +14,19 @@ const marks = (state: EditorState) => {
 };
 
 describe("Git editor lines", () => {
+    it("clears page markers after a normalized save and commit without rewriting the draft", () => {
+        for (const doc of ["Edited", "Edited\n", "Edited\n\n"]) {
+            const draft = EditorState.create({
+                doc,
+                extensions: [gitBaseState.init(() => "Original\n"), pageGitDiffState],
+            });
+            expect(draft.field(pageGitDiffState).size).toBe(1);
+            const committed = draft.update({ effects: setGitBase.of("Edited\n") }).state;
+            expect(committed.field(pageGitDiffState).size).toBe(0);
+            expect(committed.doc.toString()).toBe(doc);
+        }
+        expect(marks(create("Edited\n", "Edited"))).toEqual([[1, "cm-git-modified"]]);
+    });
     it("marks insertions and replacements without marking unchanged lines", () => {
         expect(marks(create("a\nb\nc\n", "new\na\nchanged\nc\n"))).toEqual([
             [1, "cm-git-added"],
@@ -40,6 +53,7 @@ describe("Git editor lines", () => {
     });
     it("adds background decorations at line starts without changing the document", () => {
         const state = create("a\nb\n", "a\nc\nextra\n");
+        expect(state.facet(lineNumberMarkers)).toContain(state.field(gitDiffState));
         const classes: string[] = [];
         for (const decorations of state.facet(EditorView.decorations)) {
             if (typeof decorations === "function") continue;

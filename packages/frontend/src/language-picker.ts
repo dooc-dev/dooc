@@ -1,4 +1,5 @@
 import { gitIcon } from "./git-controls.js";
+import { type LanguageEntry, languageCatalog, loadLanguageCatalog } from "./language-catalog.js";
 
 const fitWorkspaceLabel = (input: HTMLInputElement, label: string): void => {
     input.title = label;
@@ -151,6 +152,30 @@ const mountBranchActions = (
     };
 };
 
+/** Options drawn at once from a lazily loaded language list; scrolling draws the next ones. */
+const CATALOG_PAGE = 100;
+const searchKey = (text: string): string => text.normalize("NFKC").toLowerCase();
+const catalogOptions = new WeakMap<
+    readonly LanguageEntry[],
+    { option: HTMLOptionElement; key: string }[]
+>();
+/** Detached options for the languages that the select does not hold itself. */
+const catalogEntries = (): { option: HTMLOptionElement; key: string }[] => {
+    const catalog = languageCatalog();
+    if (!catalog) return [];
+    let options = catalogOptions.get(catalog);
+    if (!options) {
+        options = catalog.map(([code, name]) => {
+            const option = new Option(`${name} (${code})`, code);
+            option.dataset.name = name;
+            option.dataset.added = "false";
+            return { option, key: searchKey(option.text) };
+        });
+        catalogOptions.set(catalog, options);
+    }
+    return options;
+};
+
 /** Keep the native select as the value and change-event source. */
 export const mountSelectPickers = (
     t: (key: string) => string,
@@ -229,6 +254,10 @@ export const mountSelectPickers = (
         select.hidden = true;
         let active = 0;
         let query = "";
+        // The select lists this document's languages; the remaining ones come from the list.
+        const lazy = (): boolean => translations && select.dataset.catalog !== undefined;
+        let limit = CATALOG_PAGE;
+        let more = false;
         const isOpen = (): boolean => popup.matches(":popover-open");
         // True while the open list follows a branch switch instead of closing.
         let holding = false;
@@ -284,26 +313,36 @@ export const mountSelectPickers = (
                 if (reveal && isOpen()) option.scrollIntoView({ block: "nearest" });
             } else input.removeAttribute("aria-activedescendant");
         };
-        const render = (): void => {
+        const render = (extend = false): void => {
+            if (!extend) limit = CATALOG_PAGE;
             const highlighted =
                 workspace && isOpen()
                     ? list.querySelector<HTMLButtonElement>('[data-active="true"]')?.dataset.value
                     : undefined;
-            const words = query.normalize("NFKC").toLowerCase().trim().split(/\s+/).filter(Boolean);
+            const words = searchKey(query).trim().split(/\s+/).filter(Boolean);
             const fragment = document.createDocumentFragment();
             let selected = 0;
             let preserved: number | undefined;
             let count = 0;
-            for (const [i, option] of [...select.options].entries()) {
+            const own = [...select.options].map((option) => ({ option, key: "" }));
+            const held = new Set(own.map(({ option }) => option.value));
+            const listed =
+                lazy() && select.dataset.readOnly !== "true"
+                    ? catalogEntries().filter(({ option }) => !held.has(option.value))
+                    : [];
+            more = false;
+            for (const [i, { option, key }] of [...own, ...listed].entries()) {
                 if (
                     (workspace && (option.dataset.create || option.dataset.delete)) ||
                     (!workspace && option.disabled) ||
                     (settings.numbered && !option.value.startsWith(query.trim())) ||
-                    !words.every((word) =>
-                        option.text.normalize("NFKC").toLowerCase().includes(word),
-                    )
+                    !words.every((word) => (key || searchKey(option.text)).includes(word))
                 )
                     continue;
+                if (i >= own.length && count >= limit) {
+                    more = true;
+                    break;
+                }
                 const item = document.createElement("button");
                 item.type = "button";
                 item.tabIndex = -1;
@@ -320,7 +359,6 @@ export const mountSelectPickers = (
                     item.replaceChildren(number, status);
                 }
                 if (workspace) {
-                    item.dataset.change = option.dataset.change ?? "";
                     if (option.dataset.fetch) {
                         item.className = "workspace-fetch";
                         item.append(gitIcon("Refresh"));
@@ -424,7 +462,15 @@ export const mountSelectPickers = (
             actions?.render();
             empty.hidden = count > 0;
             empty.textContent = t("No results");
-            highlight(preserved ?? selected, !workspace);
+            highlight(extend ? active : (preserved ?? selected), !workspace && !extend);
+        };
+        /** Draw the next part of a long list once its end comes near. */
+        const extend = (): void => {
+            if (!more) return;
+            limit += CATALOG_PAGE;
+            const top = list.scrollTop;
+            render(true);
+            list.scrollTop = top;
         };
         const sync = (): void => {
             input.title = settings.numbered
@@ -443,7 +489,6 @@ export const mountSelectPickers = (
                     select.dataset.workspacePane;
                 wrapper.dataset.active = input.dataset.active = select.dataset.active;
                 input.setAttribute("aria-current", String(select.dataset.active === "true"));
-                input.dataset.change = select.selectedOptions[0]?.dataset.change ?? "";
                 input.setAttribute("aria-description", selectedText());
                 if (select.disabled && isOpen() && !holding) popup.hidePopover();
             }
@@ -494,6 +539,13 @@ export const mountSelectPickers = (
                         "auto";
                 render();
                 position();
+                if (lazy() && !languageCatalog())
+                    void loadLanguageCatalog().then(
+                        () => {
+                            if (isOpen()) render();
+                        },
+                        () => {},
+                    );
             } else {
                 holding = false;
                 query = "";
@@ -518,7 +570,12 @@ export const mountSelectPickers = (
                 )
             )
                 return;
-            select.value = item.dataset.value ?? "";
+            const value = item.dataset.value ?? "";
+            if (lazy() && ![...select.options].some((option) => option.value === value)) {
+                const listed = catalogEntries().find(({ option }) => option.value === value);
+                if (listed) select.append(listed.option.cloneNode(true));
+            }
+            select.value = value;
             // Opening another branch keeps the list open so that the next one is a click away.
             const chosen = [...select.options].find(
                 (option) => option.value === select.value,
@@ -587,8 +644,10 @@ export const mountSelectPickers = (
             if (event.isComposing) return;
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
-                if (isOpen()) highlight(active + (event.key === "ArrowDown" ? 1 : -1));
-                else open();
+                if (isOpen()) {
+                    if (event.key === "ArrowDown" && active === list.children.length - 1) extend();
+                    highlight(active + (event.key === "ArrowDown" ? 1 : -1));
+                } else open();
             } else if (workspace && isOpen() && ["Home", "End"].includes(event.key)) {
                 event.preventDefault();
                 highlight(event.key === "Home" ? 0 : list.children.length - 1);
@@ -613,6 +672,13 @@ export const mountSelectPickers = (
             }
         });
         list.addEventListener("pointerdown", (event) => event.preventDefault());
+        list.addEventListener(
+            "scroll",
+            () => {
+                if (list.scrollHeight - list.scrollTop - list.clientHeight < 200) extend();
+            },
+            { passive: true },
+        );
         list.addEventListener("click", (event) => {
             const target = event.target as Element;
             const item = target.closest<HTMLButtonElement>("button");

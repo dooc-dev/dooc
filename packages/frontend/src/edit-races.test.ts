@@ -146,7 +146,7 @@ const optionController = (
     run(
         [
             extract("const workspaceOptions =", "const syncWorkspaceSelectors ="),
-            extract("const refreshWorkspaceOptions =", "\nlet commitQueue ="),
+            extract("const refreshWorkspaceOptions =", "\nconst commitQueues ="),
             "globalThis.refresh = refreshWorkspaceOptions; globalThis.invalidate = invalidateWorkspaceOptions; globalThis.options = workspaceOptions;",
         ].join("\n"),
         {
@@ -289,6 +289,37 @@ it.each([
     }
     expect(first.draft).toBe(dirtyDraft);
     expect(first.workspace).toBe("main");
+});
+
+it("keeps a pending push on its original workspace and ignores duplicate clicks", async () => {
+    const pushed = deferred<boolean>();
+    const pane = { id: 1, workspace: "main" };
+    const context = run(
+        `${extract("const runBranchAction =", "const selectPaneWorkspace =")}
+        globalThis.start = runBranchAction;`,
+        {
+            activePane: pane,
+            branchActions: new Map(),
+            commitQueues: new Map(),
+            syncBranchShortcuts: vi.fn(),
+            activatePane: vi.fn(),
+            projectFor: () => ({ push: true }),
+            pushBranch: vi.fn(() => pushed.promise),
+            invalidateWorkspaceOptions: vi.fn(),
+            setStatus: vi.fn(),
+        },
+    );
+    const pending = context.start(pane, "push");
+    await vi.waitFor(() => expect(context.pushBranch).toHaveBeenCalledOnce());
+    expect(context.branchActions.get("main")).toBe("push");
+    await context.start(pane, "push");
+    expect(context.pushBranch).toHaveBeenCalledOnce();
+    pane.workspace = "topic";
+    pushed.resolve(true);
+    await pending;
+    expect(context.branchActions.size).toBe(0);
+    expect(context.invalidateWorkspaceOptions).toHaveBeenCalledOnce();
+    expect(context.setStatus).not.toHaveBeenCalled();
 });
 
 it("does not switch a removed pane after an asynchronous activation", async () => {

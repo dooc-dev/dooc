@@ -1,8 +1,9 @@
 import { manifestDirectory } from "../../engine/src/core/files.js";
-import { pageWorkspace } from "../../workspace/src/client.js";
-import { canAutoCommit } from "../../workspace/src/git-sync.js";
+import { pageWorkspace, type WorkspaceClient } from "../../workspace/src/client.js";
+import { canAutoCommit, defaultCommitMessage } from "../../workspace/src/git-sync.js";
 import type { GitState } from "../../workspace/src/git-types.js";
 import { showDialog } from "./edit-dialog.js";
+import { groupChanges } from "./git-changes.js";
 import { element, gitIcon, gitLabel } from "./git-controls.js";
 import { t } from "./i18n.js";
 import type { WorkspaceOption } from "./workspace-options.js";
@@ -33,6 +34,7 @@ export const branchPreferences = (project: BranchProject): Preferences => {
 };
 
 export type BranchShortcut = "commit" | "push" | "pull";
+export type BranchAction = BranchShortcut | "request";
 
 export function mountBranchShortcuts(
     selector: HTMLSelectElement,
@@ -52,30 +54,112 @@ export function mountBranchShortcuts(
     const commit = shortcut("commit", "Commit");
     const push = shortcut("push", "Push");
     const pull = shortcut("pull", "Pull");
-    return (project?: BranchProject) => {
+    return (project?: BranchProject, running?: BranchAction) => {
         const auto = project && branchPreferences(project);
         commit.hidden = !project || !!auto?.commit;
         push.hidden = !project?.push || !!auto?.push;
         pull.hidden = !project?.remoteChanged;
         commit.dataset.pending = String(!!selector.dataset.change);
-        push.dataset.pending = String(!!project?.unpublished);
-        commit.disabled = push.disabled = pull.disabled = selector.disabled;
+        commit.disabled = push.disabled = pull.disabled = selector.disabled || !!running;
+        commit.setAttribute("aria-busy", String(running === "commit"));
+        push.setAttribute("aria-busy", String(running === "push"));
+        pull.setAttribute("aria-busy", String(running === "pull"));
     };
 }
+
+const matchesBranch = (state: GitState, project: BranchProject) =>
+    state.branch === project.branch &&
+    state.branchSync?.defaultBranch === project.defaultBranch &&
+    (!state.branchSync.project || state.branchSync.project === project.project);
 
 export async function pushBranch(workspace: string, project: BranchProject) {
     const client = pageWorkspace(workspace);
     const state = await client.request<GitState>("git", { action: "branches" });
-    if (
-        !state.branchSync?.push ||
-        state.branch !== project.branch ||
-        state.branchSync.defaultBranch !== project.defaultBranch ||
-        (state.branchSync.project && state.branchSync.project !== project.project)
-    )
+    if (!state.branchSync?.push || !matchesBranch(state, project))
         throw new Error("Repository changed. Reload before continuing.");
     if (state.branchSync.unpublished === 0) return false;
     await client.request("git", { action: "push", version: state.version });
     return true;
+}
+
+// An intervening commit must never be published by an earlier commit's Auto push.
+const pushCommittedHead = async (client: WorkspaceClient, project: BranchProject, head: string) => {
+    const next = await client.request<GitState>("git", { action: "branches" });
+    if (
+        next.head !== head ||
+        !matchesBranch(next, project) ||
+        !next.branchSync?.push ||
+        next.branchSync.reviewOpen ||
+        !branchPreferences(project).push
+    )
+        return false;
+    await client.request("git", { action: "push", version: next.version, automatic: true });
+    return true;
+};
+
+export async function commitBranch(
+    workspace: string,
+    project: BranchProject,
+    ready: () => boolean,
+    committed?: (workspace: string) => void,
+) {
+    const client = pageWorkspace(workspace);
+    const state = await client.request<GitState>("git", { action: "branches" });
+    if (!ready()) return;
+    if (!matchesBranch(state, project))
+        throw new Error("Repository changed. Reload before continuing.");
+    const { staged, conflicts } = groupChanges(state.changes);
+    if (conflicts.length) throw new Error("Resolve and stage conflicted files before committing.");
+    if (!state.mergeHead && !state.changes.length) return "No changes to commit";
+
+    // Respect a prepared index, including partially staged files and resolved merges.
+    const all = !state.mergeHead && !staged.length;
+    const scope = state.mergeHead
+        ? t("Pending merge · {commit}", { commit: state.mergeHead.slice(0, 7) })
+        : all
+          ? t("All changes ({count})", { count: state.changes.length })
+          : t("Staged changes only ({count})", { count: staged.length });
+    const push = !!state.branchSync?.push && branchPreferences(project).push;
+    const body = element("div", "branch-commit");
+    const message = element("textarea");
+    message.rows = 2;
+    message.maxLength = 65_536;
+    message.value = message.placeholder = defaultCommitMessage(state, all);
+    message.setAttribute("aria-label", t("Commit message"));
+    const description = `${state.branch} · ${scope}`;
+    message.setAttribute("aria-description", description);
+    body.append(element("small", "", description), message);
+    message.onkeydown = (event) => {
+        if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+        event.preventDefault();
+        message.closest("dialog")?.close("commit");
+    };
+    const answer = showDialog(t("Commit message"), body, [
+        { value: "", label: t("Cancel") },
+        { value: "commit", label: t(push ? "Commit and push" : "Commit") },
+    ]);
+    message.focus();
+    message.select();
+    if ((await answer) !== "commit" || !ready()) return;
+    const result = await client.request<{ head?: string }>("git", {
+        action: "commit",
+        version: state.version,
+        all,
+        message: message.value,
+    });
+    committed?.(workspace);
+    if (!push) return "Commit created";
+    try {
+        if (result?.head && (await pushCommittedHead(client, project, result.head)))
+            return "Push complete";
+        return "Committed locally. Check the current branch before pushing.";
+    } catch (error) {
+        throw new Error(
+            t("Committed locally. Push failed: {error}", {
+                error: error instanceof Error ? error.message : String(error),
+            }),
+        );
+    }
 }
 
 export function branchControls(
@@ -174,16 +258,14 @@ export const commitSavedFile = async (
     project: BranchProject,
     file: string,
     content: string,
+    committed?: (workspace: string) => void,
 ) => {
     const client = pageWorkspace(workspace);
     const state = await client.request<GitState>("git", { action: "branches" });
     const path = manifestDirectory(state.branchWorkspaces?.manifest) + file;
     const preferences = branchPreferences(project);
     if (
-        !state.branchSync ||
-        (state.branchSync.project && state.branchSync.project !== project.project) ||
-        state.branchSync.defaultBranch !== project.defaultBranch ||
-        state.branch !== project.branch ||
+        !matchesBranch(state, project) ||
         !canAutoCommit(state, project.defaultBranch, preferences.commit) ||
         !state.changes.some(
             (change) => change.path === path && ["M", "?"].includes(change.worktree),
@@ -199,17 +281,7 @@ export const commitSavedFile = async (
         path,
         content,
     });
-    if (preferences.push && result?.head) {
-        const next = await client.request<GitState>("git", { action: "branches" });
-        if (
-            next.head === result.head &&
-            next.branch === state.branch &&
-            next.branchSync?.defaultBranch === project.defaultBranch &&
-            next.branchSync.push &&
-            !next.branchSync.reviewOpen &&
-            branchPreferences(project).push
-        )
-            await client.request("git", { action: "push", version: next.version, automatic: true });
-    }
+    committed?.(workspace);
+    if (preferences.push && result?.head) await pushCommittedHead(client, project, result.head);
     return true;
 };

@@ -5,6 +5,7 @@ import {
     checkBranchPair,
     checkResolutions,
     conflictText,
+    mergeHistory,
     skippedPaths,
 } from "../../workspace/src/git-conflicts.js";
 import type { GitState } from "../../workspace/src/git-types.js";
@@ -72,6 +73,40 @@ export const branchConflicts = async (
     const incoming = (
         await git(root, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`])
     ).trim();
+    if (input.action === "mergeHistory")
+        return mergeHistory(
+            input,
+            incoming,
+            async (offset, limit) => {
+                const log = await git(root, [
+                    "log",
+                    "--no-show-signature",
+                    "--no-notes",
+                    `--skip=${offset}`,
+                    `--max-count=${limit}`,
+                    "--format=%H%x09%P%x09%cI%x09%s",
+                    `${state.head}..${incoming}`,
+                    "--",
+                ]);
+                return log
+                    .split("\n")
+                    .filter(Boolean)
+                    .map((line) => {
+                        const [oid = "", parents = "", date = "", ...subject] = line.split("\t");
+                        return {
+                            oid,
+                            parent: parents.split(" ")[0],
+                            date,
+                            subject: subject.join("\t"),
+                        };
+                    });
+            },
+            async (parent, oid) => {
+                const before =
+                    parent || (await git(root, ["hash-object", "-t", "tree", "--stdin"])).trim();
+                return compareBranches(git, root, before, oid);
+            },
+        );
     // In stdin mode conflicts are a result (0), distinct from command failure.
     const [clean, tree, ...records] = (
         await git(

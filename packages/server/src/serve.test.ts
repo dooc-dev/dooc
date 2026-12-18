@@ -696,9 +696,11 @@ describe("editorBoot / pageDataResponse (backing `GET /api/page`)", () => {
         });
     });
 
-    it("lists every ISO language and marks translations for this document", () => {
+    it("lists this document's languages and leaves the ISO list to the picker", () => {
         const html = languageFieldHtml("jpn", "deu", ["jpn", "eng"]);
-        expect(html.match(/<option /g)).toHaveLength(contentLanguages.length);
+        expect(html.match(/<option /g)).toHaveLength(3);
+        expect(html).toContain('id="fm-lang" hidden data-catalog');
+        expect(contentLanguages.length).toBeGreaterThan(7000);
         expect(html).toContain('value="eng" data-name="English" data-added="true">English (eng)');
         expect(html).toContain(
             'value="deu" data-name="German" data-added="false" selected>German (deu)',
@@ -715,6 +717,7 @@ describe("editorBoot / pageDataResponse (backing `GET /api/page`)", () => {
     it("offers only declared site languages while keeping missing translations available to create", () => {
         const html = languageFieldHtml("jpn", "jpn", ["jpn"], ["jpn", "eng"]);
         expect(html.match(/<option /g)).toHaveLength(2);
+        expect(html).not.toContain("data-catalog");
         expect(html).toContain('value="eng" data-name="English" data-added="false"');
         expect(html).not.toContain('value="fra"');
     });

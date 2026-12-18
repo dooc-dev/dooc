@@ -1,4 +1,5 @@
 import { workspacePath } from "../../workspace/src/client-path.js";
+import { sentBlock } from "./block-source.js";
 
 /** A missing target is valid graph data even when the surrounding draft has diagnostics. */
 export const refreshLinkGraphs = (preview: ParentNode, draft: ParentNode): void => {
@@ -55,7 +56,7 @@ export const createPreviewUpdater = (root: ParentNode) => {
             const block = blocks[index];
             const initial = originals[index];
             if (block && initial && block.localName === initial.localName)
-                markup.set(block, blockMarkup(initial));
+                markup.set(block, blockMarkup(original ? initial : sentBlock(initial)));
         }
     };
     remember(root);

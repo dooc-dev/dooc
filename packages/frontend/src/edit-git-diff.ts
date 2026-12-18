@@ -1,6 +1,7 @@
 import { type EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, lineNumberMarkers } from "@codemirror/view";
 import { diffLines } from "diff";
+import { assembleDoc } from "../../engine/src/compiler/serialize.js";
 
 export const setGitBase = StateEffect.define<string | null>();
 export const gitBaseState = StateField.define<string | null>({
@@ -22,11 +23,16 @@ class DiffMarker extends GutterMarker {
     }
 }
 
-const decorations = (state: EditorState): RangeSet<GutterMarker> => {
+const decorations = (
+    state: EditorState,
+    serialize: (text: string) => string,
+): RangeSet<GutterMarker> => {
     const base = state.field(gitBaseState);
     if (base === null) return RangeSet.empty;
+    const text = state.doc.toString();
+    if (base === text) return RangeSet.empty;
     // shortcut: skip expensive diffs after 40ms; move to a worker if large documents need them.
-    const changes = diffLines(base, state.doc.toString(), { stripTrailingCr: true, timeout: 40 });
+    const changes = diffLines(base, serialize(text), { stripTrailingCr: true, timeout: 40 });
     const marks: ReturnType<GutterMarker["range"]>[] = [];
     let line = 1;
     for (const [index, change] of (changes ?? []).entries()) {
@@ -51,24 +57,29 @@ const decorations = (state: EditorState): RangeSet<GutterMarker> => {
     return RangeSet.of(marks, true);
 };
 
-export const gitDiffState = StateField.define<RangeSet<GutterMarker>>({
-    create: decorations,
-    update: (value, transaction) =>
-        transaction.docChanged || transaction.effects.some((effect) => effect.is(setGitBase))
-            ? decorations(transaction.state)
-            : value,
-    provide: (field) => [
-        lineNumberMarkers.from(field),
-        EditorView.decorations.compute([field], (state) => {
-            const lines: ReturnType<Decoration["range"]>[] = [];
-            for (const cursor = state.field(field).iter(); cursor.value; cursor.next())
-                lines.push(
-                    Decoration.line({ class: cursor.value.elementClass }).range(cursor.from),
-                );
-            return Decoration.set(lines);
-        }),
-    ],
-});
+const diffState = (serialize: (text: string) => string) =>
+    StateField.define<RangeSet<GutterMarker>>({
+        create: (state) => decorations(state, serialize),
+        update: (value, transaction) =>
+            transaction.docChanged || transaction.effects.some((effect) => effect.is(setGitBase))
+                ? decorations(transaction.state, serialize)
+                : value,
+        provide: (field) => [
+            lineNumberMarkers.from(field),
+            EditorView.decorations.compute([field], (state) => {
+                const lines: ReturnType<Decoration["range"]>[] = [];
+                for (const cursor = state.field(field).iter(); cursor.value; cursor.next())
+                    lines.push(
+                        Decoration.line({ class: cursor.value.elementClass }).range(cursor.from),
+                    );
+                return Decoration.set(lines);
+            }),
+        ],
+    });
+
+// Page saves normalize the final newline. Native text files retain their exact contents.
+export const pageGitDiffState = diffState(assembleDoc);
+export const gitDiffState = diffState((text) => text);
 
 export const gitDiffTheme = EditorView.baseTheme({
     ".cm-git-added": { "--git-diff-color": "var(--c-ok)" },

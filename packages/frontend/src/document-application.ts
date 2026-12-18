@@ -13,7 +13,7 @@ import {
 } from "../../engine/src/compiler/compile.js";
 import { figureName, loadFigures } from "../../engine/src/compiler/figures.js";
 import { createFileCache } from "../../engine/src/compiler/file-cache.js";
-import { filesSnapshot, updateFiles } from "../../engine/src/compiler/files.js";
+import { filesSnapshot, isProjectFile, updateFiles } from "../../engine/src/compiler/files.js";
 import { loadProjectFonts, type ProjectFont } from "../../engine/src/compiler/fonts.js";
 import {
     formatCollectionBlock,
@@ -175,6 +175,7 @@ import { readDownloadFile } from "../../workspace/src/resource-download.js";
 import { siteIconResponse } from "../../workspace/src/site-icon.js";
 import { siteTitleResponse } from "../../workspace/src/site-title.js";
 import { previewTextfiles, textfileResponse } from "../../workspace/src/textfile.js";
+import { captureBlockSources } from "./block-source.js";
 import { mountBundleNetwork } from "./bundle-network.js";
 import { mountContinuousReading } from "./continuous-reading.js";
 import { documentDownloadContent, downloadTree } from "./document-download-content.js";
@@ -187,6 +188,7 @@ import { createFontSettings } from "./font-settings.js";
 import { GIT_CSS } from "./git-style.js";
 import { translate } from "./i18n.js";
 import { jsonSchemaHtml } from "./json-schema.js";
+import { LAYOUT_STATES, mountLayoutStates, stateOn } from "./layout-state.js";
 import { loadPreviewScript } from "./lazy-preview.js";
 import { linkGraphHtml } from "./link-graph.js";
 import { LINK_GRAPH_CSS } from "./link-graph-style.js";
@@ -1702,8 +1704,8 @@ button { font-family: inherit; font-size: inherit; font-weight: var(--fw-body); 
   background: var(--c-bg1); box-shadow: none; backdrop-filter: none; }
 .search-docked #doc-search-results { margin-right: -10px; padding-right: 10px; }
 /* Keep the preview readable; the editor panel gives up width before the search sidebar does. */
-body:has(#doc-search.search-docked[open]) main { min-width: 240px; }
-body:has(#doc-search.search-docked[open]) #panel { flex-shrink: 100; min-width: 320px; }
+body${stateOn("search-docked", 1, 2)} main { min-width: 240px; }
+body${stateOn("search-docked", 1, 2)} #panel { flex-shrink: 100; min-width: 320px; }
 .search-docked :is(.search-grip, .search-resize-x, .search-resize-y, .search-resize-xy),
 #doc-search:not(.search-docked) .search-resize-w { display: none; }
 /* Invisible edges: the right and bottom borders resize the window. */
@@ -2149,8 +2151,8 @@ body[data-download="normal"] a[download], body[data-download="block"] a[download
 .plugin-resize:hover::before, .plugin-resize:focus-visible::before, .plugin-resize.drag::before { background: var(--doc-accent); }
 .plugin-resize:focus-visible { outline: 2px solid var(--doc-accent); outline-offset: -2px; }
 .plugin-resize.drag { outline: none; }
-body:has(.plugin-resize.drag), body:has(.plugin-resize.drag) * { cursor: row-resize !important; user-select: none !important; }
-body:has(.plugin-resize.drag) iframe { pointer-events: none; }
+body${stateOn("plugin-resize", 0, 2)}, body${stateOn("plugin-resize", 0, 2)} * { cursor: row-resize !important; user-select: none !important; }
+body${stateOn("plugin-resize", 0, 2)} iframe { pointer-events: none; }
 
 .plugin { container-type: inline-size; background: var(--doc-bg); color: var(--doc-fg); }
 .plugin .plugin-content { padding: 12px 14px; }
@@ -3029,7 +3031,7 @@ body.sidebar-closed #site-icon-slot .nav-icon-pick { display: none; }
   display: flex; flex-direction: column; font-size: 12.5px; line-height: 1.6;
   border-left: 1px solid var(--c-line); background: var(--c-bg1); }
 body.textfile-open #phead :is(#status, #split-preview) { display: none; }
-body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contenteditable="false"]) #phead #save { display: none; }
+body.textfile-open${stateOn("textfile-locked", 1, 2)} #phead #save { display: none; }
 #file-editor { display: flex; flex-direction: column; flex: 1; min-height: 0; color: var(--doc-fg); background: var(--doc-bg); }
 .file-editor-heading { display: flex; align-items: center; flex: 1; min-width: 0; gap: 6px; margin-left: 6px; color: var(--c-fg-muted); }
 .file-editor-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--doc-mono); }
@@ -3193,9 +3195,11 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
 #editor-header-workspace { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; }
 #editor-header-workspace .workspace-select { display: flex; align-items: center; justify-content: center; flex: 1 1 0; min-width: 0; }
 .workspace-select .pbtn[hidden] { display: none; }
-.workspace-select .pbtn[data-pending=true], .workspace-select .workspace-pull,
+.workspace-select .workspace-commit[data-pending=true], .workspace-select .workspace-pull,
 #phead:has(#save:is([data-state=pending], [data-state=saving], [data-state=error])) .workspace-select .workspace-commit { color: var(--c-accent); }
-.workspace-select .pbtn:disabled { cursor: wait; }
+.workspace-select .pbtn:disabled, .workspace-picker .language-options button:disabled { cursor: default; }
+/* Keep the branch name visible during a workspace switch. */
+.workspace-select .workspace-picker-input[aria-disabled="true"] { opacity: 1; cursor: default; }
 .workspace-select .pbtn:focus-visible { outline: 1px solid currentColor; outline-offset: -2px; }
 .workspace-select .git-icon { display: flex; }
 #editor-header-workspace:not(:has(.merge-comparison:not([hidden]))) .workspace-select:has(.pbtn:not([hidden])) .workspace-picker-input { max-width: max(32px, var(--workspace-label-width, 100%)); }
@@ -3213,7 +3217,7 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
 }
 #editor-header-context .file-editor-heading { margin-left: 0; }
 .workspace-select::after { display: none; }
-.workspace-select .workspace-picker-input { display: block; width: 100%; min-width: 0; height: 28px; padding: 4px; color: var(--c-fg); background: transparent; border: 0; border-radius: 0; outline: 0; font: 12px var(--font-sans); text-align: center; text-decoration: none; text-underline-offset: 3px; caret-color: transparent; cursor: pointer; }
+.workspace-select .workspace-picker-input { display: block; width: 100%; min-width: 0; height: 28px; padding: 4px; color: var(--c-fg-faint); background: transparent; border: 0; border-radius: 0; outline: 0; font: 12px var(--font-sans); text-align: center; text-decoration: none; text-underline-offset: 3px; caret-color: transparent; cursor: pointer; }
 #editor-header-workspace[data-split="true"] .workspace-picker-input { padding-inline: 0; }
 .workspace-select[data-active="true"] .workspace-picker-input { text-decoration-line: underline; }
 .workspace-select .workspace-picker-input:is(:hover, :focus-visible) { background: transparent; outline: 0; text-decoration-thickness: 2px; }
@@ -3259,9 +3263,6 @@ body.textfile-open:has(#file-editor:is(form), #file-editor .cm-content[contented
 .workspace-branch-actions button:disabled { opacity: .45; cursor: default; }
 .workspace-branch-actions button:enabled:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
 .workspace-picker .language-options button { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
-.workspace-select .workspace-picker-input[data-change="added"], .workspace-picker .language-options button[data-change="added"] { color: var(--c-ok); }
-.workspace-select .workspace-picker-input[data-change="modified"], .workspace-picker .language-options button[data-change="modified"] { color: var(--c-accent); }
-.workspace-select .workspace-picker-input[data-change="deleted"], .workspace-picker .language-options button[data-change="deleted"] { color: var(--c-danger); }
 .workspace-picker .language-options button[data-unavailable] { display: flex; align-items: center; gap: 8px; color: light-dark(var(--c-danger), var(--doc-danger-2)); cursor: not-allowed; }
 .workspace-picker .language-options button[data-unavailable] > :first-child { flex: 1; min-width: 0; }
 .workspace-unavailable-icon { display: flex; flex: none; }
@@ -3393,15 +3394,15 @@ body[data-editor-page="read"] .preview-pane:not([data-continuous]) .document-web
 #preview-panes:not(.split) > .preview-pane:focus-visible { outline:none; }
 #preview-panes.split .preview-pane:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
 @media (max-width: 820px) {
-  body.edit:has(#panel) { --editor-head-height: 52px; display: grid; grid-template-columns: 52px minmax(0, 1fr);
+  body.edit${stateOn("panel", 1)} { --editor-head-height: 52px; display: grid; grid-template-columns: 52px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) clamp(var(--editor-head-height), var(--editor-height, 50%), 100%); height: 100dvh; min-height: 0; overflow: hidden; }
-  body.edit:has(#panel) #sidebar-slot { grid-column: 1; grid-row: 1 / -1; width: 52px; }
-  body.edit:has(#panel) main.editor-workspace { grid-column: 2; grid-row: 1; height: 100%; min-height: 0; min-width: 0; }
-  body.edit:has(#panel) #panel { grid-column: 2; grid-row: 2; width: auto; height: 100%; min-width: 0; min-height: 0; border-left: 0; }
-  body.edit:has(#panel) #sidebar-resize { display: none; }
+  body.edit${stateOn("panel", 1)} #sidebar-slot { grid-column: 1; grid-row: 1 / -1; width: 52px; }
+  body.edit${stateOn("panel", 1)} main.editor-workspace { grid-column: 2; grid-row: 1; height: 100%; min-height: 0; min-width: 0; }
+  body.edit${stateOn("panel", 1)} #panel { grid-column: 2; grid-row: 2; width: auto; height: 100%; min-width: 0; min-height: 0; border-left: 0; }
+  body.edit${stateOn("panel", 1)} #sidebar-resize { display: none; }
   #editor-layout-setting { display: grid; }
-  body.edit[data-editor-page]:has(#panel) { grid-template-rows: minmax(0, 1fr); overscroll-behavior-x: contain; }
-  body.edit[data-editor-page]:has(#panel) #panel { grid-row: 1; }
+  body.edit[data-editor-page]${stateOn("panel", 1)} { grid-template-rows: minmax(0, 1fr); overscroll-behavior-x: contain; }
+  body.edit[data-editor-page]${stateOn("panel", 1)} #panel { grid-row: 1; }
   body[data-editor-page] #editor-page-actions { display: inline-flex; flex: none; align-items: center; gap: 2px; pointer-events: auto; }
   body[data-editor-page] .pane-actions:has(> #editor-page-actions) { padding-inline: 6px; }
   body[data-editor-page="edit"] #phead { height: 38px; }
@@ -3411,10 +3412,10 @@ body[data-editor-page="read"] .preview-pane:not([data-continuous]) .document-web
   body.edit:not([data-editor-page]) #resize::before { inset: 14px auto auto 50%; width: 38px; height: 4px; border-radius: 4px;
     transform: translateX(-50%); background: var(--c-fg-faint); }
   body.edit:not([data-editor-page]) #resize:is(:hover,:focus-visible,.drag)::before { background: var(--c-accent); }
-  body.resizing:has(#resize.drag), body.resizing:has(#resize.drag) * { cursor: row-resize !important; }
+  body.resizing${stateOn("panel-drag", 1, 1)}, body.resizing${stateOn("panel-drag", 1, 1)} * { cursor: row-resize !important; }
   body.edit:not([data-editor-page])[data-editor-height="full"] main.editor-workspace,
   body.edit:not([data-editor-page])[data-editor-height="collapsed"] #panel > :not(#phead, #resize, .link-graph-details) { visibility: hidden; }
-  body.edit:has(#panel) #cm { min-height: 0; }
+  body.edit${stateOn("panel", 1)} #cm { min-height: 0; }
   #gearmenu { max-height: var(--gear-room, 50dvh); overflow-y: auto; }
   #gear.opens-up #gearmenu { top: auto; bottom: calc(100% + 6px); }
   #preview-panes.split { overflow-x: auto; scroll-snap-type: x mandatory; }
@@ -3985,7 +3986,10 @@ body.edit .nav-row { cursor: grab; }
     /** Hidden skill entries are readable only through the validated project skill list. */
     const readProjectFile = (file: string, projectRoot = root): Buffer | undefined => {
         try {
-            return filesSnapshot(projectRoot).files.some((item) => item.path === file)
+            // One embedded file is checked on its own path: a page asks for many of them.
+            const manifest = readManifest(projectRoot);
+            if (manifest.errors.length) return undefined;
+            return isProjectFile(projectRoot, file)
                 ? readFileSync(textfilePath(projectRoot, file))
                 : isSkillFile(file)
                   ? readProjectSkills(projectRoot)
@@ -4474,7 +4478,7 @@ ${fontCss(Boolean(opts.publish))}${CSS}${mode === "edit" ? EDIT_CSS : ""}`;
         const main =
             opts.boot != null || (opts.client && mode === "edit")
                 ? `<main class="editor-workspace">
-<div id="preview-panes"${opts.currentRes !== undefined ? " hidden" : ""}><section class="preview-pane active" aria-label="Active pane" data-i18n-aria-label="Active pane"><div class="pane-actions"></div><div class="preview-content">${opts.main}</div></section></div></main>`
+<div id="preview-panes"${opts.currentRes !== undefined ? " hidden" : ""}><section class="preview-pane active" aria-label="Active pane" data-i18n-aria-label="Active pane"><div class="pane-actions"></div><div class="preview-content">${opts.main}</div></section></div></main>${script(`(${captureBlockSources.toString()})(document.currentScript.previousElementSibling);`)}`
                 : mode === "edit" && opts.currentRes !== undefined
                   ? `<main class="resources-pane">${opts.main}</main>`
                   : `<main tabindex="-1"${pageTitle("preview", "", site) ? "" : " data-use-page-title"}><div class="page-actions"></div>${opts.main}</main>`;
@@ -4500,6 +4504,7 @@ ${script(`(${mountFigureFrames.toString()})(document);
 (${mountThemeVariants.toString()})(document);`)}
 ${stylesheet}</head>
 <body${opts.webMcp ? " data-web-mcp" : ""}${opts.client === "loading" ? " data-client-loading" : emptyEditor ? " data-empty-editor" : ""}${!opts.publish && mode === "preview" ? " data-viewer-read-only" : ""}${opts.publish ? "" : ` data-viewer-scope="${viewerProject}" data-viewer-records="${escapeHtml((site.subformats ?? []).map(({ ext }) => ext).join(","))}"`}${site.previews?.viewers === "minimum" ? " data-minimum" : ""}${mode === "edit" ? ` data-draft-project="${escapeHtml(root)}"` : ""} data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : mode === "edit" ? "/" : "")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><div id="sidebar-slot"><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}"${emptyEditor ? "" : ' href="/"'}${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" && !emptyEditor ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a>${rootEdit}<button class="nav-tree-toggle" type="button"${emptyEditor ? " disabled" : ""} data-nav-root-toggle aria-controls="nav-docs" aria-expanded="true" aria-label="Toggle ${siteTitle}">${DISCLOSURE_ICON}</button><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div>${editorButtons}<div id="nav-status" role="status" aria-live="polite"></div></div></nav></div>${languageMenu}${readingLayoutMenu}${main}${opts.aside ?? ""}
+${script(`(${mountLayoutStates.toString()})(${JSON.stringify(Object.entries(LAYOUT_STATES))});`)}
 `;
         const toolsSpace =
             mode === "edit" && !emptyEditor
@@ -5522,15 +5527,21 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
         declaredLanguages?: readonly string[],
     ): string => {
         const existing = new Set(translatedLanguages);
+        // The complete ISO list is thousands of entries. The page only carries the languages
+        // of this document; the picker reads the rest from `/api/languages` when it opens.
         const options = [...contentLanguages]
-            .filter(({ code }) => !declaredLanguages || declaredLanguages.includes(code))
+            .filter(({ code }) =>
+                declaredLanguages
+                    ? declaredLanguages.includes(code)
+                    : existing.has(code) || code === language,
+            )
             .sort((a, b) => Number(existing.has(b.code)) - Number(existing.has(a.code)))
             .map(
                 ({ code, name }) =>
                     `<option value="${code}" data-name="${escapeHtml(name)}" data-added="${existing.has(code)}"${code === language ? " selected" : ""}>${escapeHtml(name)} (${code})</option>`,
             )
             .join("");
-        return `<select id="fm-lang" hidden data-source="${contentLanguageCode(defaultLang)}" aria-label="Change language" data-i18n-aria-label="Change language">${options}</select>`;
+        return `<select id="fm-lang" hidden${declaredLanguages ? "" : " data-catalog"} data-source="${contentLanguageCode(defaultLang)}" aria-label="Change language" data-i18n-aria-label="Change language">${options}</select>`;
     };
 
     // The same thing is passed for the initial render (editorAside) and doc switch (`/api/page`)
@@ -6747,6 +6758,17 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                     { editor: mode === "edit", empty: params.has("route") },
                 ),
             });
+            return;
+        }
+        if (mode === "edit" && req.method === "GET" && path === "/api/languages") {
+            const declared = readManifest(root).languages;
+            sendJson(
+                res,
+                200,
+                contentLanguages
+                    .filter(({ code }) => !declared || declared.includes(code))
+                    .map(({ code, name }) => [code, name]),
+            );
             return;
         }
         if (mode === "edit" && req.method === "GET" && path === "/api/formats") {

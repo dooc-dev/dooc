@@ -47,9 +47,10 @@ it("keeps read operations quiet and forwards failures unchanged", async () => {
     const failure = new Error("private server detail");
     const ops = loggedWorkspaceOps({
         files: vi.fn().mockResolvedValue({ files: [] }),
-        git: vi.fn().mockRejectedValue(failure),
+        git: vi.fn().mockResolvedValueOnce({ commits: [] }).mockRejectedValue(failure),
     });
     await ops.files?.({ action: "read" }, {});
+    await ops.git?.({ action: "mergeHistory" }, {});
     expect(terminal.operation).not.toHaveBeenCalled();
     await expect(ops.git?.({ action: "push", token: "secret" }, {})).rejects.toBe(failure);
     expect(terminal.warn).toHaveBeenCalledOnce();

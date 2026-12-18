@@ -4,6 +4,7 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
     rmSync,
     statSync,
@@ -21,6 +22,7 @@ import { exportEntries } from "./export.js";
 import {
     completeFilePaths,
     filesSnapshot,
+    isProjectFile,
     rewriteFileLinks,
     updateFiles,
     uploadFile,
@@ -375,6 +377,72 @@ it("hides Git-ignored files while keeping tracked files and explicit re-inclusio
         expect(visible).not.toContain(file);
     writeFileSync(join(root, "files/.gitignore"), "");
     expect(paths()).toContain("files/private.txt");
+});
+
+it.each([
+    "git",
+    "nested",
+    "configured",
+])("answers for one path what the whole listing says (%s rules)", (rules) => {
+    const root = fixture();
+    if (rules === "git") {
+        const git = (...args: string[]) =>
+            execFileSync("git", ["-C", root, ...args], { stdio: "pipe" });
+        git("init");
+        writeFileSync(join(root, "tracked.log"), "tracked");
+        git("add", "tracked.log");
+    }
+    if (rules === "configured") {
+        writeFileSync(
+            join(root, "dooc.yaml"),
+            "system: { gitignore: rules.txt }\ndocument: { url: guide.md }\n",
+        );
+        writeFileSync(join(root, "guide.md"), "Guide\n");
+        writeFileSync(join(root, "rules.txt"), "*.log\ncache/\n!keep.log\nfiles/private.txt\n");
+    } else writeFileSync(join(root, ".gitignore"), "*.log\ncache/\n!keep.log\n");
+    for (const directory of ["cache", "files/deep", "node_modules/pkg", "linked-source"])
+        mkdirSync(join(root, directory), { recursive: true });
+    if (rules !== "configured") writeFileSync(join(root, "files/.gitignore"), "private.txt\n");
+    for (const file of [
+        "debug.log",
+        "keep.log",
+        "cache/generated.txt",
+        "files/private.txt",
+        "files/deep/note.txt",
+        "files/日本語 note.txt",
+        "node_modules/pkg/index.js",
+        "linked-source/target.txt",
+        "visible.txt",
+    ])
+        writeFileSync(join(root, file), file);
+    symlinkSync(join(root, "linked-source"), join(root, "files/linked"));
+    symlinkSync(join(root, "visible.txt"), join(root, "files/alias.txt"));
+    const listed = new Set(filesSnapshot(root).files.map((file) => file.path));
+    expect(listed.has("visible.txt") && listed.has("files/deep/note.txt")).toBe(true);
+    const every: string[] = [];
+    const walk = (directory: string) => {
+        for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
+            if (entry.name === ".git") continue;
+            const path = directory ? `${directory}/${entry.name}` : entry.name;
+            every.push(path);
+            if (entry.isDirectory()) walk(path);
+        }
+    };
+    walk("");
+    expect(every.length).toBeGreaterThan(listed.size);
+    for (const path of [
+        ...every,
+        "files/linked/target.txt",
+        "missing.txt",
+        "files/missing/note.txt",
+        "./visible.txt",
+        "files//deep/note.txt",
+        "files/deep/note.txt/",
+        "files/../visible.txt",
+        "VISIBLE.txt",
+        "",
+    ])
+        expect([path, isProjectFile(root, path)]).toEqual([path, listed.has(path)]);
 });
 
 it("uses repository ignore rules when the document root is a subdirectory", () => {
