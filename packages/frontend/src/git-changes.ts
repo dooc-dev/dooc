@@ -36,13 +36,70 @@ const statusNames: Record<string, string> = {
     U: "Conflict",
 };
 
+// Keep just the expanded patch for this mounted console. A filter or toolbar redraw
+// can move the same node, including an in-flight read, without flashing a placeholder.
+export const createPatchPreview = () => {
+    let last: { key: string; version: string; node: HTMLElement; diff?: string } | undefined;
+    return (
+        container: HTMLElement,
+        key: string,
+        version: string,
+        read: () => Promise<{ diff: string }>,
+        combined: boolean,
+    ) => {
+        const previous = last?.key === key ? last : undefined;
+        const node = previous?.node ?? element("div");
+        container.replaceChildren(node);
+        if (previous?.version === version) return;
+        const current = { key, version, node, diff: previous?.diff };
+        last = current;
+        const load = () => {
+            node.setAttribute("aria-busy", "true");
+            if (current.diff === undefined)
+                node.replaceChildren(element("p", "git-hint", t("Loading diff…")));
+            void read().then(
+                ({ diff }) => {
+                    if (last !== current) return;
+                    node.removeAttribute("aria-busy");
+                    if (diff === current.diff) return;
+                    current.diff = diff;
+                    showPatch(node, diff);
+                    if (combined)
+                        node.prepend(
+                            element(
+                                "p",
+                                "git-hint",
+                                t("This workspace returns staged and unstaged changes together."),
+                            ),
+                        );
+                },
+                (error) => {
+                    if (last !== current) return;
+                    node.removeAttribute("aria-busy");
+                    current.diff = undefined;
+                    node.replaceChildren(
+                        element(
+                            "p",
+                            "git-error",
+                            error instanceof Error ? error.message : String(error),
+                        ),
+                        button("Retry", load),
+                    );
+                },
+            );
+        };
+        load();
+    };
+};
+
 export const gitFiles = (
     groups: FileGroups,
     view: GitFileView,
     viewId: string,
     readDiff: (path: string, side: GitDiffSide) => Promise<{ diff: string }>,
     stage: (action: "stage" | "unstage", path: string) => void,
-    active: boolean,
+    showPreview: ReturnType<typeof createPatchPreview>,
+    version: string,
     scopedDiff: boolean,
     toolbar: HTMLElement,
 ) => {
@@ -62,7 +119,7 @@ export const gitFiles = (
     filter.dataset.gitFocus = "Filter by path";
     filter.value = view.filter;
     search.append(gitIcon("Search files"), filter);
-    if (active) toolbar.append(search);
+    toolbar.append(search);
     const list = element("div", "git-groups");
     files.append(list);
     const names = new Map<string, string>();
@@ -165,40 +222,18 @@ export const gitFiles = (
                     label.hidden = false;
                     open.setAttribute("aria-expanded", "true");
                     preview.hidden = false;
-                    const load = () => {
-                        preview.replaceChildren(element("p", "git-hint", t("Loading diff…")));
-                        void readDiff(file.path, side).then(
-                            ({ diff }) => {
-                                showPatch(preview, diff);
-                                if (
-                                    !scopedDiff &&
-                                    file.index !== " " &&
-                                    file.index !== "?" &&
-                                    file.worktree !== " "
-                                )
-                                    preview.prepend(
-                                        element(
-                                            "p",
-                                            "git-hint",
-                                            t(
-                                                "This workspace returns staged and unstaged changes together.",
-                                            ),
-                                        ),
-                                    );
-                            },
-                            (error) => {
-                                preview.replaceChildren(
-                                    element(
-                                        "p",
-                                        "git-error",
-                                        error instanceof Error ? error.message : String(error),
-                                    ),
-                                    button("Retry", load),
-                                );
-                            },
-                        );
-                    };
-                    load();
+                    const combined =
+                        !scopedDiff &&
+                        file.index !== " " &&
+                        file.index !== "?" &&
+                        file.worktree !== " ";
+                    showPreview(
+                        preview,
+                        JSON.stringify([key, combined]),
+                        version,
+                        () => readDiff(file.path, side),
+                        combined,
+                    );
                     closePreview = () => {
                         open.setAttribute("aria-expanded", "false");
                         preview.hidden = true;
@@ -212,7 +247,7 @@ export const gitFiles = (
                 open.onclick = () => (preview.hidden ? expand() : closePreview?.());
                 row.append(open, change, preview);
                 section.append(row);
-                if (view.expanded === key && active) expand();
+                if (view.expanded === key) expand();
                 if (restoreMore === group && index === limit - 50) open.focus();
             }
             if (found.length > limit) {

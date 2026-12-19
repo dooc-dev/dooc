@@ -2,26 +2,10 @@ import type { RequestListener } from "node:http";
 import { extname } from "node:path";
 import { presenceServerUrl } from "../../workspace/src/editor-presence.js";
 import { validateRelayUrl } from "../../workspace/src/mcp-relay.js";
+import { validateServerUrl } from "../../workspace/src/protocol.js";
 import { prebuilt, readReaderAsset } from "./assets.js";
 import { scalarJs } from "./scalar.js";
 import { bundleClient, bundledViewerAssets, bundleWorkspace, clientShell } from "./serve.js";
-
-export const validateServerUrl = (value: string): string => {
-    const url = new URL(value);
-    if (url.protocol === "http:") url.protocol = "ws:";
-    if (url.protocol === "https:") url.protocol = "wss:";
-    if (
-        !["ws:", "wss:"].includes(url.protocol) ||
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash
-    )
-        throw new Error(
-            "Server must be a ws:// or wss:// URL without credentials, query or fragment",
-        );
-    return url.href;
-};
 
 export interface ClientOptions {
     versions?: string;

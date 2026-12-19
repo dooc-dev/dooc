@@ -25,13 +25,17 @@ export async function testViewerStartup(page, url, product, choice) {
         };
         requestAnimationFrame(sample);
     }, saved);
+    const reload = choice === "dark-only";
+    if (reload) {
+        await page.goto(url);
+        await page.locator(primaryArticle).filter({ hasText: "Home body." }).waitFor();
+    }
     const outline = Promise.withResolvers();
-    const layout = Promise.withResolvers();
     const icons = Promise.withResolvers();
     const fullPage = Promise.withResolvers();
-    const requested = [];
+    const requested = new Set();
     const editor = product === "editor";
-    const expectedBody = fail ? /Home body\./ : /Other body\./;
+    const expectedBody = choice === "dark" ? /Other body\./ : /Home body\./;
     const mcp = page.locator("#sidebar-display #continuous-reading + #open-mcp");
     const checkMcp = async () => {
         assert.equal(await mcp.isVisible(), editor);
@@ -49,7 +53,7 @@ export async function testViewerStartup(page, url, product, choice) {
             const request = JSON.parse(String(message));
             const path = request.op === "http" ? request.args.url : "";
             const stage = path === "/" ? "page" : new URL(path, url).searchParams.get("startup");
-            const gate = { outline, layout, icons, page: fullPage }[stage];
+            const gate = { outline, icons, page: fullPage }[stage];
             const unavailable = () =>
                 socket.send(
                     JSON.stringify({
@@ -58,16 +62,17 @@ export async function testViewerStartup(page, url, product, choice) {
                     }),
                 );
             const send = () => (stage === "page" && fail ? unavailable() : server.send(message));
-            if (gate && !requested.includes(stage)) {
-                requested.push(stage);
-                gate.resolve(send);
-            } else if (stage === "icons" || stage === "layout") {
-                // A retry or another selection must work without either preview.
-                unavailable();
-            } else send();
+            if (stage && !requested.has(stage)) {
+                requested.add(stage);
+                if (gate) return gate.resolve(send);
+            }
+            // A retry or another selection must work without sidebar artwork.
+            if (stage === "icons") unavailable();
+            else send();
         });
     });
-    await page.goto(url);
+    if (reload) await page.reload();
+    else await page.goto(url);
     const status = page.locator("#client-loading");
     await page.locator('#nav-groups[aria-busy="true"]').waitFor({ state: "attached" });
     assert.equal(await status.textContent(), "");
@@ -77,18 +82,19 @@ export async function testViewerStartup(page, url, product, choice) {
         status.evaluate((status) => {
             const style = getComputedStyle(status, "::after");
             return (
+                !status.hidden &&
                 style.content !== "none" &&
                 style.display === "block" &&
                 parseFloat(style.height) >= 80
             );
         });
     assert.equal(await loadingCard(), true);
-    const wave = (card) =>
-        card.evaluate((el) => {
+    const wave = () =>
+        status.evaluate((el) => {
             const style = getComputedStyle(el, "::after");
             return [style.animationName, style.animationTimingFunction];
         });
-    assert.deepEqual(await wave(status), ["reading-shell-wave", "linear"]);
+    assert.deepEqual(await wave(), ["reading-shell-wave", "linear"]);
     assert.equal(await page.locator("#sidebar").isVisible(), true);
     assert.equal(await page.locator("main article").count(), 0);
     const background = await page
@@ -101,45 +107,34 @@ export async function testViewerStartup(page, url, product, choice) {
     assert.notEqual(background, theme === "dark" ? "rgb(255, 255, 255)" : "rgb(16, 19, 22)");
     assert.equal(await page.locator("#nav-docs a").count(), 0);
     const releaseNavigation = await outline.promise;
-    assert.deepEqual(requested, ["outline"]);
+    assert.deepEqual(requested, new Set(["outline"]));
     releaseNavigation();
-    const [releaseLayout, releaseIcons, releasePage] = await Promise.all([
-        layout.promise,
-        icons.promise,
-        fullPage.promise,
-    ]);
+    const [releaseIcons, releasePage] = await Promise.all([icons.promise, fullPage.promise]);
     await page.locator('#nav-groups a[title="Other"]').waitFor({ state: "attached" });
     assert.equal(await page.locator("#site-title").textContent(), "Guide");
-    const preview = page.locator("#client-preview");
-    assert.equal(await preview.getByRole("heading").innerText(), "Guide");
-    assert.equal(await status.textContent(), "");
+    assert.equal(await page.locator("main").innerText(), "");
     assert.equal(await status.getAttribute("aria-label"), "Loading page…");
     assert.equal(await loadingCard(), true);
     assert.equal(await page.locator("#site-icon").isVisible(), false);
     const icon = page.locator('#nav-docs a[title="Other"] img.doc-icon');
     assert.equal(await icon.count(), 0);
-    assert.equal(await preview.locator("p").count(), 0);
-    const heading = await preview.getByRole("heading").boundingBox();
-    releaseLayout();
-    await preview.getByText("Home body.").waitFor();
-    assert.equal(await preview.getByRole("heading").count(), 1);
-    assert.deepEqual(await preview.getByRole("heading").boundingBox(), heading);
-    const card = preview.locator(".reading-placeholder");
-    assert.deepEqual(await wave(card), ["reading-wave", "linear"]);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    assert.equal((await wave(card))[0], "none");
+    assert.equal((await wave())[0], "none");
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    assert.equal(await icon.count(), 0);
     releaseIcons();
     await icon.waitFor({ state: "attached" });
     await page.locator("#site-icon").waitFor();
-    assert.equal(await preview.getByText("Home body.").isVisible(), true);
+    assert.deepEqual(requested, new Set(["outline", "icons", "page"]));
+    assert.equal(await loadingCard(), true);
+    assert.equal(await page.locator("main").innerText(), "");
     assert.equal(await page.locator("main article").count(), 0);
     await checkMcp();
-    if (fail) {
+    if (reload) {
+        releasePage();
+        await page.locator(primaryArticle).filter({ hasText: "Home body." }).waitFor();
+    } else if (fail) {
         releasePage();
         await page.locator("#retry-document").waitFor();
-        assert.equal(await preview.count(), 0);
         assert.equal(await loadingCard(), false);
         assert.equal(await status.getAttribute("aria-label"), null);
         assert.equal(await status.innerText(), "Could not load the document. Retry.");
@@ -167,6 +162,5 @@ export async function testViewerStartup(page, url, product, choice) {
     assert.equal(await page.evaluate(() => localStorage.getItem("docs-preview:theme")), saved);
     assert.match(await page.locator(primaryArticle).textContent(), expectedBody);
     assert.equal(await status.count(), 0);
-    assert.equal(await preview.count(), 0);
     assert.equal(await page.locator(".workspace-dialog").count(), 0);
 }

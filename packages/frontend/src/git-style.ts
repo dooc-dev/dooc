@@ -1,3 +1,4 @@
+import { MERGE_ARROW } from "../../engine/src/core/icons.js";
 import { stateOn } from "./layout-state.js";
 
 export const GIT_CSS = `
@@ -136,14 +137,28 @@ body.git-labels #editor-header-workspace { gap: 4px; }
 [aria-busy=true] > .git-icon-push { position: relative; width: 16px; height: 16px; }
 [aria-busy=true] > .git-icon-push svg { width: 12px; height: 12px; }
 [aria-busy=true] > .git-icon-push::after { content: ""; position: absolute; inset: -1px; border: 1.5px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; }
-:is(.workspace-select > .pbtn, .git-button)[aria-busy=true] > .git-icon:not(.git-icon-push),
+:is(.workspace-select > .pbtn:not(.workspace-open-request), .git-button)[aria-busy=true] > .git-icon:not(.git-icon-push),
 [aria-busy=true] > .git-icon-push::after { animation: merge-spin .85s linear infinite; }
 body.git-labels .workspace-select > .pbtn[aria-busy=true]:not([hidden]) { display: grid; justify-items: center; }
 body.git-labels .workspace-select > .pbtn[aria-busy=true] > .git-label { visibility: hidden; grid-area: 1 / 1; }
 body.git-labels .workspace-select > .pbtn[aria-busy=true]:has(> .git-label) > .git-icon { display: flex; grid-area: 1 / 1; }
+body.git-labels .workspace-open-request > .git-label { min-width: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-open-request[aria-busy=true] path { animation: git-request-twist 1.2s steps(2) infinite; }
+}
+@keyframes git-request-twist {
+  8% { d: path("${MERGE_ARROW.untwist}"); }
+  16% { d: path("${MERGE_ARROW.rising}"); }
+  25%, 50% { d: path("${MERGE_ARROW.parallel}"); }
+  59% { d: path("${MERGE_ARROW.falling}"); }
+  67% { d: path("${MERGE_ARROW.twist}"); animation-timing-function: step-end; }
+  71% { d: path("${MERGE_ARROW.crossing}"); animation-timing-function: step-end; }
+  75%, 100% { d: path("${MERGE_ARROW.rest}"); }
+}
 @media (prefers-reduced-motion: reduce) {
-  :is(.workspace-select > .pbtn, .git-button)[aria-busy=true] > .git-icon:not(.git-icon-push) { animation-duration: 2.4s; }
+  :is(.workspace-select > .pbtn:not(.workspace-open-request), .git-button)[aria-busy=true] > .git-icon:not(.git-icon-push) { animation-duration: 2.4s; }
   [aria-busy=true] > .git-icon-push::after { animation: none; }
+  .workspace-open-request[aria-busy=true] .git-icon { color: var(--c-accent); }
 }
 .merge-request { order: -1; flex: none; padding: 0 4px; color: var(--c-accent); font: 500 11px var(--font-sans); font-variant-numeric: tabular-nums; text-decoration: none; }
 .merge-request[href]:is(:hover,:focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
@@ -189,7 +204,7 @@ body.git-labels .workspace-select > .pbtn[aria-busy=true]:has(> .git-label) > .g
 .merge-choices > button:enabled:active { box-shadow: inset 0 1px 3px var(--c-shadow); }
 .branch-conflicts :is(button,select):focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
 .merge-unsupported { padding: 8px 12px; overflow-wrap: anywhere; color: var(--c-danger); }
-.merge-count > .pbtn { color: inherit; font: inherit; font-size: 15px; }
+.merge-count > .pbtn { color: inherit; }
 .merge-editor { flex: 1; min-height: 0; overflow: hidden; background: var(--doc-bg); }
 .merge-editor .cm-editor { height: 100%; }
 .merge-editor .cm-scroller { overflow: auto; }
@@ -230,7 +245,7 @@ body.git-labels .workspace-select > .pbtn[aria-busy=true]:has(> .git-label) > .g
 body.edit${stateOn("git-page", 1, 4)} #panel { display: none; }
 .preview-pane.resources-pane:has(.git-page) { background: var(--c-bg0); }
 .git-page { container: git-console / inline-size; width: 100%; min-width: 0; color: var(--c-fg); font: 14px/1.5 var(--font-sans); }
-.git-page > #git-manager { max-width: 1100px; min-width: 0; margin: 0 auto; padding: 28px 0; }
+.git-page > #git-manager { max-width: 1100px; min-width: 0; margin: 0 auto; padding: 4px 0 28px; }
 .git-page [hidden] { display: none !important; }
 .git-page details > summary { opacity: 1; }
 .git-controls { min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -376,12 +391,13 @@ body.edit${stateOn("git-page", 1, 4)} #panel { display: none; }
 .git-merge { border-top: 1px solid var(--c-line-soft); padding-top: 10px; }
 .git-review-link { grid-area: link; display: inline-flex; align-items: center; justify-self: start; padding: 10px 0 2px; color: var(--c-info); font-size: 13px; text-underline-offset: 3px; overflow-wrap: anywhere; }
 .git-prs .git-checkbox { color: var(--c-fg-muted); font-size: 13px; }
-.git-feedback { position: sticky; top: 4px; z-index: 2; display: flex; align-items: center; gap: 8px; margin-bottom: 12px; padding: 8px 10px; border: 1px solid var(--c-line); border-radius: 5px; background: var(--c-bg1); }
+.git-page #git-manager > .git-feedback[hidden] { display: flex !important; visibility: hidden; }
+.git-feedback { position: sticky; top: 4px; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 32px; box-sizing: content-box; margin-bottom: 8px; padding: 2px 8px; border: 1px solid var(--c-line); border-radius: 5px; background: var(--c-bg1); }
 .git-notice, .git-error { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 .git-feedback[data-kind=error], .git-error { color: var(--c-danger); }
 .git-feedback[data-kind=success] { color: var(--c-ok); }
 @container git-console (max-width: 680px) {
-  .git-page > #git-manager { padding-block: 16px; }
+  .git-page > #git-manager { padding-bottom: 16px; }
   .git-workspace { grid-template-columns: minmax(0,1fr); gap: 18px; }
   .git-tabs { margin-block: 13px 16px; }
   .git-page .git-commit-jump { display: inline-flex; margin-inline-start: auto; align-self: center; border-color: transparent; }

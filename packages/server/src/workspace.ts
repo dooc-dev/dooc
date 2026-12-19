@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
 import type { WorkspaceSource } from "../../engine/src/core/workspace.js";
 
 /** Git worktrees use a .git file pointing at their own metadata directory. */
@@ -86,7 +87,7 @@ export const readWorkspaceSource = (root: string): WorkspaceSource => {
 };
 
 /** Resolve source links locally; published HTML must not depend on Git or the build directory. */
-export const sourceFileBase = (root: string, sourceUrl?: string): string => {
+export const sourceFileBase = async (root: string, sourceUrl?: string): Promise<string> => {
     if (sourceUrl !== undefined) {
         const url = new URL(sourceUrl);
         if (
@@ -111,9 +112,10 @@ export const sourceFileBase = (root: string, sourceUrl?: string): string => {
     return value;
 };
 
-let sourceBase: { key: string; value: string } | undefined;
+let sourceBase: { key: string; value: Promise<string> } | undefined;
 
-const readSourceFileBase = (directory: string): string => {
+const runGit = promisify(execFile);
+const readSourceFileBase = async (directory: string): Promise<string> => {
     const metadata = gitMetadata(directory);
     const workspace = readWorkspaceSource(directory);
     const prefix = metadata ? relative(metadata.directory, directory).split(sep).join("/") : "";
@@ -125,21 +127,22 @@ const readSourceFileBase = (directory: string): string => {
         .join("/")}/`;
     if (!metadata) return fallback;
     try {
-        const git = (...args: string[]) =>
-            execFileSync("git", ["-C", directory, ...args], {
-                encoding: "utf8",
-                stdio: ["ignore", "pipe", "ignore"],
-                timeout: 2_000,
-            }).trim();
+        const git = async (...args: string[]) =>
+            (
+                await runGit("git", ["-C", directory, ...args], {
+                    encoding: "utf8",
+                    timeout: 2_000,
+                })
+            ).stdout.trim();
         const remote = new URL(
-            git("config", "--get", "remote.origin.url").replace(
+            (await git("config", "--get", "remote.origin.url")).replace(
                 /^git@github\.com:/,
                 "https://github.com/",
             ),
         );
         const repository = /^\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(remote.pathname);
         if (remote.hostname !== "github.com" || !repository) return fallback;
-        const head = git("rev-parse", "HEAD");
+        const head = await git("rev-parse", "HEAD");
         if (!/^(?:[a-f\d]{40}|[a-f\d]{64})$/i.test(head)) return fallback;
         return `https://github.com/${repository[1]}/${repository[2]}/blob/${head}/${prefix ? `${prefix.split("/").map(encodeURIComponent).join("/")}/` : ""}`;
     } catch {

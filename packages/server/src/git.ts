@@ -101,6 +101,44 @@ export const hasGitManifest = (root: string, manifest: string, ref?: string): Pr
               () => false,
           );
 
+const branchWorkspaces = async (
+    root: string,
+    manifest: string,
+    branches: string[],
+    worktrees: Map<string, string>,
+) => {
+    // Checked-out branches may have an uncommitted manifest. Query all other trees
+    // in one Git process, including HEAD for the new branch command.
+    const committed = branches.filter((branch) => !worktrees.has(branch));
+    const refs = ["HEAD", ...committed.map((branch) => `refs/heads/${branch}`)];
+    const available = new Set<string>();
+    // A newline in a directory name cannot be sent through the line-based protocol.
+    const present = manifest.includes("\n")
+        ? await Promise.all(refs.map((ref) => hasGitManifest(root, manifest, ref)))
+        : (
+              await git(
+                  root,
+                  ["cat-file", "--batch-check=%(objecttype)"],
+                  refs.map((ref) => `${ref}:${manifest}\n`).join(""),
+              )
+          )
+              .split("\n")
+              .map((type) => type === "blob");
+    committed.forEach((branch, index) => {
+        if (present[index + 1]) available.add(branch);
+    });
+    await Promise.all(
+        [...worktrees].map(async ([branch, path]) => {
+            if (await hasGitManifest(path, manifest)) available.add(branch);
+        }),
+    );
+    return {
+        manifest,
+        unavailable: branches.filter((branch) => !available.has(branch)),
+        canCreate: present[0] === true,
+    };
+};
+
 const text = (value: unknown, limit: number, empty = false): string => {
     if (
         typeof value !== "string" ||
@@ -197,16 +235,21 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 mergeHead,
             ]),
         );
-        for (const change of changes) {
+        const fingerprint = async (change: GitChange) => {
             const path = join(root, change.path);
             try {
                 const stat = await lstat(path);
                 // Index object IDs cover staged content; timestamps also cover untracked and binary files.
-                hash.update(JSON.stringify([change.path, stat.size, stat.mtimeMs, stat.ctimeMs]));
+                return JSON.stringify([change.path, stat.size, stat.mtimeMs, stat.ctimeMs]);
             } catch (error) {
                 if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-                hash.update(`deleted:${change.path}`);
+                return `deleted:${change.path}`;
             }
+        };
+        // Bound outstanding filesystem work and hash in Git's original order.
+        for (let i = 0; i < changes.length; i += 64) {
+            const batch = await Promise.all(changes.slice(i, i + 64).map(fingerprint));
+            for (const value of batch) hash.update(value);
         }
         const tracking =
             upstream ||
@@ -267,7 +310,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
     };
     return async (
         input: Record<string, unknown> | undefined,
-        indexReady?: () => void,
+        snapshotReady?: () => void,
     ): Promise<unknown> => {
         if (!input || typeof input.action !== "string") throw new Error("Invalid Git action");
         while (pending) await pending;
@@ -277,6 +320,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
         if (
             [
                 "read",
+                "prFiles",
                 "branches",
                 "mergeHistory",
                 "fetch",
@@ -390,27 +434,19 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                     return { ok: true };
                 }
                 const manifest = gitManifestPath(documentRoot, context.root);
-                const available = await Promise.all(
-                    state.branches.map((branch) => {
-                        const path = worktrees.get(branch);
-                        return hasGitManifest(
-                            path ?? context.root,
-                            manifest,
-                            path ? undefined : `refs/heads/${branch}`,
-                        );
-                    }),
-                );
-                state.branchWorkspaces = {
+                state.branchWorkspaces = await branchWorkspaces(
+                    context.root,
                     manifest,
-                    unavailable: state.branches.filter((_, index) => !available[index]),
-                    canCreate: await hasGitManifest(context.root, manifest, "HEAD"),
-                };
+                    state.branches,
+                    worktrees,
+                );
                 return state;
             }
             if (input.action === "read") {
                 // The provider lookup uses the network and no repository state. Let saves,
                 // commits and branch reads continue while it runs.
                 release();
+                snapshotReady?.();
                 if (origin)
                     await readGitOrigin(
                         state,
@@ -438,6 +474,10 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
             if (input.action === "prFiles" || input.action === "reviewPr") {
                 if (getOrigin() !== configuredOrigin)
                     throw new Error("Origin changed. Reload before continuing.");
+                if (input.action === "prFiles") {
+                    release();
+                    snapshotReady?.();
+                }
                 return await runGitReview(origin, context, input);
             }
             const stashChanges = async () => {
@@ -546,7 +586,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 )
                     throw new Error("No staged changes");
                 // Commit uses the prepared index. Later saves stay in the working tree.
-                indexReady?.();
+                snapshotReady?.();
                 await git(context.root, ["commit", "--file=-"], message);
                 return {
                     ok: true,

@@ -610,41 +610,36 @@ const mountSubformatMenu = (
     });
 };
 
-const addSubformat = (root: HTMLElement, state: State, select: HTMLSelectElement): void => {
-    if (state.registrationForm) {
-        document.dispatchEvent(
-            new CustomEvent("docs:subformat-add", { detail: state.registrationForm }),
-        );
-        return;
-    }
-    const form = document.createElement("form");
-    state.registrationForm = form;
+const bindCreateForm = (
+    form: HTMLFormElement,
+    state: State,
+    slot: "registrationForm" | "recordForm",
+    extension: string,
+    restoreFocus: () => void,
+) => {
+    state[slot] = form;
     forms.add(form);
     form.dataset.workspace = state.workspace;
     form.className = "subformat-create-form";
-    form.dataset.subformatRegister = "";
-    form.dataset.i18nAriaLabel = "Add subformat";
-    form.setAttribute("aria-label", t("Add subformat"));
-    form.innerHTML = `<fieldset class="subformat-register-fields"><input name="ext" required placeholder="ext." aria-label="${t("Extension")}" data-i18n-aria-label="Extension" autocomplete="off" spellcheck="false"><label class="subformat-control"><span class="subformat-control-label">format</span><select id="subformat-format" name="format" data-placeholder="format" aria-label="${t("Storage format")}" data-i18n-aria-label="Storage format"><option value="json">json</option><option value="yaml">yaml</option><option value="toml">toml</option></select></label><input name="schema" placeholder="path" aria-label="${t("Schema file (optional)")}" data-i18n-aria-label="Schema file (optional)" autocomplete="off" spellcheck="false"></fieldset><fieldset><label class="subformat-register-icon"><span data-i18n="SVG icon path (optional)">${t("SVG icon path (optional)")}</span><input name="icon" placeholder="icons/example.svg" autocomplete="off" spellcheck="false"></label><textarea name="content" hidden></textarea><div data-subformat-schema-editor></div><div class="subformat-create-actions"><button type="button" data-cancel data-i18n="Cancel">${t("Cancel")}</button><button type="submit" data-i18n="Add subformat">${t("Add subformat")}</button></div></fieldset>`;
-    (form.elements.namedItem("content") as HTMLTextAreaElement).value = SUBFORMAT_SCHEMA_TEMPLATE;
-    const extension = form.elements.namedItem("ext") as HTMLInputElement;
-    const path = form.elements.namedItem("schema") as HTMLInputElement;
-    extension.addEventListener("input", () => {
-        if (extension.value.trim()) path.placeholder = `${extension.value.trim()}.schema.json`;
-        else path.placeholder = "path";
-    });
     const dismiss = () => {
-        state.registrationForm = undefined;
+        state[slot] = undefined;
         forms.delete(form);
         document.dispatchEvent(new CustomEvent("docs:subformat-editor-close", { detail: form }));
         form.remove();
     };
-    const clearDraft = bindSubformatDraft(form, subformatDraftKey(state.workspace, "+"), dismiss);
-    const close = () => {
-        if (state.busy) return;
+    const clearDraft = bindSubformatDraft(
+        form,
+        subformatDraftKey(state.workspace, extension),
+        dismiss,
+    );
+    const finish = () => {
         clearDraft();
         dismiss();
-        (root.querySelector<HTMLElement>("[data-subformat-trigger]") ?? select).focus();
+    };
+    const close = () => {
+        if (state.busy) return;
+        finish();
+        restoreFocus();
     };
     form.querySelector("[data-cancel]")?.addEventListener("click", close);
     const keydown = (event: KeyboardEvent) => {
@@ -657,6 +652,31 @@ const addSubformat = (root: HTMLElement, state: State, select: HTMLSelectElement
     form.addEventListener("keydown", keydown);
     form.querySelector(".subformat-register-fields")?.addEventListener("keydown", (event) =>
         keydown(event as KeyboardEvent),
+    );
+    return finish;
+};
+
+const addSubformat = (root: HTMLElement, state: State, select: HTMLSelectElement): void => {
+    if (state.registrationForm) {
+        document.dispatchEvent(
+            new CustomEvent("docs:subformat-add", { detail: state.registrationForm }),
+        );
+        return;
+    }
+    const form = document.createElement("form");
+    form.dataset.subformatRegister = "";
+    form.dataset.i18nAriaLabel = "Add subformat";
+    form.setAttribute("aria-label", t("Add subformat"));
+    form.innerHTML = `<fieldset class="subformat-register-fields"><input name="ext" required placeholder="ext." aria-label="${t("Extension")}" data-i18n-aria-label="Extension" autocomplete="off" spellcheck="false"><label class="subformat-control"><span class="subformat-control-label">format</span><select id="subformat-format" name="format" data-placeholder="format" aria-label="${t("Storage format")}" data-i18n-aria-label="Storage format"><option value="json">json</option><option value="yaml">yaml</option><option value="toml">toml</option></select></label><input name="schema" placeholder="path" aria-label="${t("Schema file (optional)")}" data-i18n-aria-label="Schema file (optional)" autocomplete="off" spellcheck="false"></fieldset><fieldset><label class="subformat-register-icon"><span data-i18n="SVG icon path (optional)">${t("SVG icon path (optional)")}</span><input name="icon" placeholder="icons/example.svg" autocomplete="off" spellcheck="false"></label><textarea name="content" hidden></textarea><div data-subformat-schema-editor></div><div class="subformat-create-actions"><button type="button" data-cancel data-i18n="Cancel">${t("Cancel")}</button><button type="submit" data-i18n="Add subformat">${t("Add subformat")}</button></div></fieldset>`;
+    (form.elements.namedItem("content") as HTMLTextAreaElement).value = SUBFORMAT_SCHEMA_TEMPLATE;
+    const extension = form.elements.namedItem("ext") as HTMLInputElement;
+    const path = form.elements.namedItem("schema") as HTMLInputElement;
+    extension.addEventListener("input", () => {
+        if (extension.value.trim()) path.placeholder = `${extension.value.trim()}.schema.json`;
+        else path.placeholder = "path";
+    });
+    const finish = bindCreateForm(form, state, "registrationForm", "+", () =>
+        (root.querySelector<HTMLElement>("[data-subformat-trigger]") ?? select).focus(),
     );
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
@@ -690,8 +710,7 @@ const addSubformat = (root: HTMLElement, state: State, select: HTMLSelectElement
             state.collections.push(collection);
             select.add(new Option(collection.ext, collection.ext), select.options.length - 1);
             select.value = collection.ext;
-            clearDraft();
-            dismiss();
+            finish();
             state.busy = false;
             select.dispatchEvent(new Event("change", { bubbles: true }));
             state.openSource?.(collection.schema, 1);
@@ -1595,10 +1614,6 @@ const render = (
                 return;
             }
             const form = document.createElement("form");
-            state.recordForm = form;
-            forms.add(form);
-            form.dataset.workspace = state.workspace;
-            form.className = "subformat-create-form";
             form.dataset.subformatRecord = collection.format;
             form.dataset.recordType = collection.ext;
             form.dataset.i18nAriaLabel = "Create";
@@ -1621,36 +1636,8 @@ const render = (
                 name = `new-${index}`;
             file.value = `${directory}${name}.${collection.ext}`;
             content.value = collection.template ?? (collection.format === "json" ? "{}\n" : "");
-            const dismiss = () => {
-                state.recordForm = undefined;
-                forms.delete(form);
-                document.dispatchEvent(
-                    new CustomEvent("docs:subformat-editor-close", { detail: form }),
-                );
-                form.remove();
-            };
-            const clearDraft = bindSubformatDraft(
-                form,
-                subformatDraftKey(state.workspace, collection.ext),
-                dismiss,
-            );
-            const close = () => {
-                if (state.busy) return;
-                clearDraft();
-                dismiss();
-                root.querySelector<HTMLElement>("[data-subformat-create]")?.focus();
-            };
-            form.querySelector("[data-cancel]")?.addEventListener("click", close);
-            const keydown = (event: KeyboardEvent) => {
-                if (event.key === "Escape" && !event.defaultPrevented) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    close();
-                }
-            };
-            form.addEventListener("keydown", keydown);
-            form.querySelector(".subformat-register-fields")?.addEventListener("keydown", (event) =>
-                keydown(event as KeyboardEvent),
+            const finish = bindCreateForm(form, state, "recordForm", collection.ext, () =>
+                root.querySelector<HTMLElement>("[data-subformat-create]")?.focus(),
             );
             form.addEventListener("submit", async (event) => {
                 event.preventDefault();
@@ -1696,8 +1683,7 @@ const render = (
                         }),
                     );
                     state.busy = false;
-                    clearDraft();
-                    dismiss();
+                    finish();
                     filterSubformats(root, words);
                     state.openSource?.(path, 1);
                 } catch (error) {
@@ -1753,10 +1739,7 @@ const render = (
             query.normalize("NFKC").toLowerCase().trim().split(/\s+/).filter(Boolean),
         );
     };
-    /** Save one pulldown value; unlike `move`, the card stays in its column. */
-    const setField = async (record: SubformatRecord, field: string, value: unknown) => {
-        if (state.busy || !editable || record.data[field] === value) return;
-        state.busy = true;
+    const saveField = async (record: SubformatRecord, field: string, value: unknown) => {
         try {
             const response = await state.fetch("/api/subformat", {
                 method: "POST",
@@ -1775,10 +1758,14 @@ const render = (
             );
         } catch (error) {
             showSubformatError(error);
-        } finally {
-            state.busy = false;
-            refresh();
         }
+    };
+    const setField = async (record: SubformatRecord, field: string, value: unknown) => {
+        if (state.busy || !editable || record.data[field] === value) return;
+        state.busy = true;
+        await saveField(record, field, value);
+        state.busy = false;
+        refresh();
     };
     const dropAreas = new Map<unknown, HTMLElement>();
     const move = async (record: SubformatRecord, value: unknown): Promise<void> => {
@@ -1813,57 +1800,27 @@ const render = (
             next ? target.querySelector(`[data-record-file="${CSS.escape(next.file)}"]`) : null,
         );
         const settling = settleCards(positions);
-        try {
-            const response = await state.fetch("/api/subformat", {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({
-                    file: record.file,
-                    base: record.content,
-                    field: grouping.name,
-                    value,
-                }),
-            });
-            const result = await response.json();
-            if (!response.ok) throw new Error(t(result.error ?? "Save failed"));
-            record.content = result.content;
-            record.data = result.data;
-            record.change = record.change === "added" ? "added" : "modified";
-            document.dispatchEvent(
-                new CustomEvent("docs:subformat-saved", {
-                    detail: { file: record.file, workspace: state.workspace },
-                }),
-            );
-        } catch (error) {
-            showSubformatError(error);
-        } finally {
-            await settling;
-            const before = new Map(
-                [...cardPositions(board)].map(([card, rect]) => [card.dataset.recordFile, rect]),
-            );
-            state.busy = false;
-            const query =
-                root.querySelector<HTMLInputElement>("[data-resource-search]")?.value ?? "";
-            filterSubformats(
-                root,
-                query.normalize("NFKC").toLowerCase().trim().split(/\s+/).filter(Boolean),
-            );
-            void settleCards(
-                new Map(
-                    [...cardPositions(board)].map(([card, rect]) => [
-                        card,
-                        before.get(card.dataset.recordFile) ?? rect,
-                    ]),
-                ),
-            );
-            if (document.activeElement === document.body) {
-                const card = board.querySelector(`[data-record-file="${CSS.escape(record.file)}"]`);
-                (
-                    card?.querySelector<HTMLElement>(
-                        ".subformat-card-details:not([hidden]) select",
-                    ) ?? card?.querySelector<HTMLElement>(".subformat-card-open")
-                )?.focus({ preventScroll: true });
-            }
+        await saveField(record, grouping.name, value);
+        await settling;
+        const before = new Map(
+            [...cardPositions(board)].map(([card, rect]) => [card.dataset.recordFile, rect]),
+        );
+        state.busy = false;
+        refresh();
+        void settleCards(
+            new Map(
+                [...cardPositions(board)].map(([card, rect]) => [
+                    card,
+                    before.get(card.dataset.recordFile) ?? rect,
+                ]),
+            ),
+        );
+        if (document.activeElement === document.body) {
+            const card = board.querySelector(`[data-record-file="${CSS.escape(record.file)}"]`);
+            (
+                card?.querySelector<HTMLElement>(".subformat-card-details:not([hidden]) select") ??
+                card?.querySelector<HTMLElement>(".subformat-card-open")
+            )?.focus({ preventScroll: true });
         }
     };
     const groups = grouping ? [...(grouping.enum ?? []), undefined] : [undefined];

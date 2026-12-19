@@ -207,6 +207,84 @@ export async function testPanelResizeFocus(page, root, start, open) {
     assert.equal(panelMax, 1100 - 240 - 200);
 }
 
+export async function testEditorResizeRange(page, root, start, open) {
+    const dir = project(
+        root,
+        "editor-resize-range",
+        { document: { title: "Guide", url: "guide.md" } },
+        { "guide.md": "# Guide\n" },
+    );
+    await page.setViewportSize({ width: 1920, height: 800 });
+    await page.addInitScript(() => {
+        if (!localStorage.getItem("docs-edit:panelw"))
+            localStorage.setItem("docs-edit:panelw", "950");
+    });
+    const url = await start("editor", "node", dir);
+    await open(page, url);
+    const handle = page.locator("#resize");
+    const panel = page.locator("#panel");
+    const drag = async (offsets, expected = offsets) => {
+        const box = await handle.boundingBox();
+        const x = box.x + box.width / 2;
+        await page.mouse.move(x, 120);
+        await page.mouse.down();
+        for (const [index, offset] of offsets.entries()) {
+            await page.mouse.move(x + offset, 120);
+            const actual = (await handle.boundingBox()).x - box.x;
+            assert.ok(
+                Math.abs(actual - expected[index]) <= 1,
+                `Editor moved ${actual}px at pointer offset ${offset}px, expected ${expected[index]}px`,
+            );
+        }
+        await page.mouse.up();
+    };
+
+    // A restored editor can grow past the old fixed cap and reverse in one gesture.
+    assert.equal((await panel.boundingBox()).width, 950);
+    await drag([-6, -120, -80]);
+    await page.reload();
+    await page.locator("#cm .cm-content").waitFor();
+    assert.equal((await panel.boundingBox()).width, 1030);
+    await handle.dblclick();
+
+    // The initial layout must leave room to drag in both directions on a small desktop.
+    await page.setViewportSize({ width: 935, height: 800 });
+    await page.waitForFunction(() => document.getElementById("panel").offsetWidth < 500);
+    await drag([-40, 40]);
+    await page.locator("#sidebar-resize").dblclick();
+    await handle.dblclick();
+
+    // Docked search has already consumed the space beside the preview.
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await page.keyboard.press("Control+f");
+    await page.locator(".search-dock").click();
+    await page.locator("#doc-search.search-docked").waitFor();
+    await drag([-40, 60]);
+    assert.ok((await page.locator("main").boundingBox()).width >= 240);
+    await page.locator(".search-close").click();
+
+    // At this width, reserving 480px for two previews would lock the divider.
+    await page.setViewportSize({ width: 904, height: 800 });
+    await toggleSplitView(page);
+    await page.locator("#preview-panes.split").waitFor();
+    await drag([40, 0, -60, -100, -20]);
+
+    // Reverse by just four pixels while the pointer is still beyond each limit.
+    for (const [direction, limit] of [
+        [1, 320],
+        [-1, 904 - 240 - 200],
+    ]) {
+        const edge = (await panel.boundingBox()).width - limit;
+        await drag([direction * 200, direction * 196], [edge, edge - direction * 4]);
+        const width = limit + direction * 4;
+        assert.equal((await panel.boundingBox()).width, width);
+        assert.equal(
+            await page.evaluate(() => Number(localStorage.getItem("docs-edit:panelw"))),
+            width,
+        );
+    }
+}
+
 export async function testSidebarEditing(page, root, start, open) {
     const dir = project(
         root,

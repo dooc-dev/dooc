@@ -5,7 +5,15 @@ import { schemaObject } from "../core/schema-fields.js";
 import { type SchemaContext, visitSchema } from "../core/schema-refs.js";
 import { SUBFORMAT_SCHEMA_VERSION } from "../core/subformats.js";
 import { fileURLToPath, pathToFileURL, realpathSync, relative } from "./host.js";
+import { withinRead } from "./ignored-files.js";
+import { manifestFile } from "./manifest.js";
 import { readTextfile, textfilePath } from "./textfile.js";
+
+/** A file can be a schema, a dependency and an embed during the same compilation. */
+export const subformatText = (root: string, file: string) =>
+    withinRead(`subformat\0${root}\0${manifestFile(root)}\0${file}`, () =>
+        readTextfile(root, file),
+    );
 
 interface SchemaSource {
     root: string;
@@ -34,7 +42,7 @@ export const compileSubformatSchema = (content: string, source?: SchemaSource) =
             const url = new URL(uri);
             if (url.protocol === "file:") {
                 if (url.search) throw new Error("Local schema references cannot contain a query");
-                return readTextfile(
+                return subformatText(
                     source.root,
                     relative(realpathSync(source.root), fileURLToPath(url)).replaceAll("\\", "/"),
                 );

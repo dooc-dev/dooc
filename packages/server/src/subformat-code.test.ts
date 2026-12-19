@@ -7,7 +7,7 @@ import { afterEach, expect, it } from "vitest";
 import { loadCodeGrammars } from "../../engine/src/compiler/code-languages.js";
 import { compileSite } from "../../engine/src/compiler/compile.js";
 import { codeFileName } from "../../engine/src/core/code-file.js";
-import { codeFileResponse } from "./code-file.js";
+import { codeFileResponse } from "../../workspace/src/code-file.js";
 import { resourceIndex } from "./resource-library.js";
 import { editorBoot, publishHtml, siteFrom } from "./serve.js";
 

@@ -1,18 +1,5 @@
-// HMR for the dev server (shared by preview / edit). Classifies and watches changes; serve.ts
-// broadcasts them as workspace "change" events and hmr-client.ts applies them. By source:
-//   data side (content/*.md, dooc.yaml, figures/*) = picked up by this module's watcher;
-//           preview swaps only the main body + nav (keeping scroll). edit likewise does a partial
-//           update of just the body + nav (no reload; keeps CodeMirror cursor/scroll/undo and
-//           unsaved content) — only on pages where edit-client.ts registered `onContent`
-//           (unregistered, e.g. the new page, reloads).
-//   client bundle side (packages/frontend/src/* = bundle sources of the schema
-//           graph interaction layer `/assets/graph.js`) = not imported by the server (esbuild
-//           bundles them on demand), so tsx watch doesn't react → the data-side watcher picks
-//           them up as "client" and triggers a reload.
-//   server side (all other src/*.ts) = tsx watch restarts the whole process, so not watched.
-//           The client notices the swap from the bootId difference in `hello` on reconnect and
-//           reloads.
-// All content events reach the editor, which compares disk contents with its saved base.
+// Watch project content for in-place reader and editor updates.
+// Development tasks restart the server for application changes.
 import {
     existsSync,
     lstatSync,
@@ -30,41 +17,7 @@ import { textfilePath } from "../../engine/src/compiler/textfile.js";
 import { isManifestFile } from "../../engine/src/core/content-metadata.js";
 import { isDependencyDirectory } from "../../engine/src/core/files.js";
 import { isRemoteTextfile } from "../../engine/src/core/textfile.js";
-import { prebuilt } from "./assets.js";
 import { gitHeadFile } from "./workspace.js";
-
-/** Kind of change — content = main data, client = edit's client bundle (needs a reload). */
-export type HmrKind = "content" | "client";
-
-/**
- * Changed path (repo-root relative) → HMR kind. undefined for out-of-scope files
- * (dist output, temp files etc.).
- */
-export const classifyChange = (rel: string): HmrKind | undefined => {
-    const p = rel.replace(/\\/g, "/");
-    // Browser-only sources are bundled per request, not imported by the server, so `tsx watch`
-    // never restarts for them; classify them as "client" to trigger a reload. Everything else
-    // under packages/ is server-side: the restart changes the boot id and the page reloads.
-    if (
-        /^packages\/frontend\/src\/.+\.(tsx?|json)$/.test(p) ||
-        p === "packages/workspace/src/client.ts"
-    ) {
-        return "client";
-    }
-    // content = body text (.md) and dooc.yaml (= SoT for hierarchy and ordering).
-    if (isManifestFile(p) || (p.startsWith("content/") && p.endsWith(".md"))) {
-        return "content";
-    }
-    if (p.startsWith("locales/") && p.endsWith(".md")) return "content";
-    if (p.startsWith("figures/") && /\.(svg|html|png|webp|jpe?g)$/.test(p)) {
-        return "content";
-    }
-    // icons/<id>.svg (doc icons) is data side too = partial update.
-    if (p.startsWith("icons/") && p.endsWith(".svg")) {
-        return "content";
-    }
-    return undefined;
-};
 
 /**
  * Notification hooks the client script puts on `window.__docsHmr` (contract with edit-client.ts).
@@ -125,54 +78,28 @@ const watchFolders = (
     return () => remove("");
 };
 
-/**
- * Notifies data-side changes batched by kind. An editor save fires multiple events
- * (rename + change), so debounce collapses them into one. Referenced text files can be added
- * as drafts are compiled; close() releases all watchers.
- */
+/** Coalesce atomic saves and repeated events for the same file. */
 export const watchProject = (
     docsRoot: string,
-    pkgRoot: string,
-    onChange: (kind: HmrKind, files: string[]) => void,
+    onChange: (files: string[]) => void,
     debounceMs = 60,
 ): { close: () => void; watchTextfiles: (files: Iterable<string>) => void } => {
-    const pending = new Map<string, HmrKind>();
+    const pending = new Set<string>();
     let timer: NodeJS.Timeout | undefined;
     let closed = false;
-    const flush = (): void => {
-        timer = undefined;
-        const byKind = new Map<HmrKind, string[]>();
-        for (const [file, kind] of pending) {
-            const files = byKind.get(kind);
-            if (files) files.push(file);
-            else byKind.set(kind, [file]);
-        }
-        pending.clear();
-        for (const [kind, files] of byKind) {
-            onChange(kind, files);
-        }
+    const note = (rel: string): void => {
+        if (closed) return;
+        pending.add(rel);
+        if (timer) return;
+        timer = setTimeout(() => {
+            timer = undefined;
+            const files = [...pending];
+            pending.clear();
+            onChange(files);
+        }, debounceMs);
+        timer.unref();
     };
-    const note = (rel: string, kind = classifyChange(rel)): void => {
-        if (closed || !kind) {
-            return;
-        }
-        pending.set(rel, kind);
-        if (!timer) {
-            timer = setTimeout(flush, debounceMs);
-            timer.unref();
-        }
-    };
-    // Skip missing folders (checkouts / test fixtures without optional asset folders) to avoid ENOENT.
-    const dirs: [string, string][] = pkgRoot ? [["packages", join(pkgRoot, "packages")]] : [];
-    const watchers = dirs
-        .filter(([, abs]) => !prebuilt && existsSync(abs))
-        .map(([dir, abs]) =>
-            watch(abs, { recursive: true }, (_event, name) => {
-                if (name) {
-                    note(`${dir}/${String(name)}`);
-                }
-            }),
-        );
+    const watchers: ReturnType<typeof watch>[] = [];
     // Watch the directory so atomic replacements of the manifest are detected too.
     const readIgnorePath = () => {
         try {
@@ -192,13 +119,13 @@ export const watchProject = (
         if (path === manifestFile(docsRoot)) ignorePath = readIgnorePath();
         // Moving a directory can replace the active rules without an event for the file.
         if (ignorePath && (path === ignorePath || ignorePath.startsWith(`${path}/`)))
-            note(ignorePath, "content");
+            note(ignorePath);
         // The handbook shares its workspace root with the application source.
         if (!watchSource && /^(packages|plugins|scripts)\/.+\.[cm]?tsx?$/.test(path)) return;
         if (isManifestFile(path) || path.startsWith("locales/") || /(^|\/)\.gitignore$/.test(path))
-            note(path, "content");
+            note(path);
         else if (managedFile(path) && !path.startsWith("src/") && !/\.(tmp|swp)$/.test(path))
-            note(path, "content");
+            note(path);
     });
     const textfiles = new Map<string, () => void>();
     const stopWatchingGit: (() => void)[] = [];
@@ -210,7 +137,7 @@ export const watchProject = (
             parent = next;
             watchers.push(
                 watch(parent, (_event, name) => {
-                    if (String(name) === ".gitignore") note(".gitignore", "content");
+                    if (String(name) === ".gitignore") note(".gitignore");
                     if (name === ".git") reconnectGit(parent);
                 }),
             );
@@ -238,10 +165,9 @@ export const watchProject = (
                 file === "reftable/tables.list" ||
                 refs(file)
             )
-                note(".git/HEAD", "content");
-            else if (file === "info" || file === "info/exclude")
-                note(".git/info/exclude", "content");
-            else if (file === "index" || file === "config") note(`.git/${file}`, "content");
+                note(".git/HEAD");
+            else if (file === "info" || file === "info/exclude") note(".git/info/exclude");
+            else if (file === "index" || file === "config") note(`.git/${file}`);
         };
         for (const path of directories) {
             if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) continue;
@@ -261,7 +187,7 @@ export const watchProject = (
         } catch (error) {
             watchError(error as NodeJS.ErrnoException);
         }
-        note(".git/HEAD", "content");
+        note(".git/HEAD");
     };
     watchMetadata(headFile, docsRoot);
     for (const watcher of watchers) watcher.on("error", watchError);
@@ -277,7 +203,7 @@ export const watchProject = (
             }
             const path = resolve(docsRoot, file);
             if (textfiles.has(path)) continue;
-            const changed = () => note(file.replace(/^(\.\/)+/, ""), "content");
+            const changed = () => note(file.replace(/^(\.\/)+/, ""));
             // Poll referenced paths so atomic saves, deletion and creation are all detected.
             watchFile(path, { persistent: false, interval: 200 }, changed);
             textfiles.set(path, changed);

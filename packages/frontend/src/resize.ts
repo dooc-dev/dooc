@@ -3,27 +3,64 @@ export const mountPanelResize = (): void => {
     const sidebar = document.getElementById("sidebar");
     const slot = document.getElementById("sidebar-slot");
     const editor = document.getElementById("panel");
+    const preview = document.querySelector("main");
     const header = document.getElementById("phead");
     const compact = matchMedia("(max-width: 820px)");
     const singlePage = (): boolean => !!document.body.dataset.editorPage;
     const closed = (): boolean => document.body.classList.contains("sidebar-closed");
     const split = (): boolean => !!document.querySelector("#preview-panes.split");
-    const contentWidth = (): number =>
-        Math.min(
-            split() ? 480 : 240,
-            Math.max(0, window.innerWidth - (closed() ? 52 : 200) - (editor ? 320 : 0)),
-        );
+    const sidebarDefault = 260;
+    const sidebarMin = 200;
+    const editorMin = 320;
+    const previewMin = 240;
+    const splitTravel = 40;
+    const minimumNavigationWidth = (): number => (closed() ? 52 : sidebarMin);
+    const panelSpace = (interactive = false): number => {
+        if (interactive && editor && slot && preview) {
+            // Use the space these three columns actually share. Docked search and chat
+            // can take part of the viewport and impose a larger minimum on the preview.
+            const minimum = Math.max(
+                previewMin,
+                Number.parseFloat(getComputedStyle(preview).minWidth) || 0,
+            );
+            return Math.floor(
+                slot.getBoundingClientRect().width +
+                    preview.getBoundingClientRect().width +
+                    editor.getBoundingClientRect().width -
+                    minimum,
+            );
+        }
+        const minimum = minimumNavigationWidth() + (editor ? editorMin : 0);
+        const available = Math.max(minimum, window.innerWidth - previewMin);
+        if (!split()) return available;
+        // Prefer two full previews, but leave room to move the divider either way
+        // instead of pinning the editor to its minimum in a narrow split.
+        const travel = Math.min(splitTravel, Math.floor((available - minimum) / 2));
+        return Math.max(minimum + travel, available - previewMin);
+    };
+    const defaultEditorWidth = (): number => {
+        if (split())
+            return Math.max(editorMin + splitTravel, Math.min(480, window.innerWidth * 0.34));
+        const width = Math.min(760, window.innerWidth * 0.52);
+        if (closed()) return width;
+        // Keep the default sidebar when it fits. In very tight windows share the
+        // spare pixels so the divider starts with room to move in both directions.
+        const space = panelSpace();
+        const midpoint = editorMin + (space - sidebarMin - editorMin) / 2;
+        return Math.min(width, Math.max(space - sidebarDefault, midpoint));
+    };
     // Each panel by its direction, so that one can make room for the other while it is dragged.
     const peers: Record<
         number,
-        { apply: (width: number) => number; persist: () => void; min: number } | undefined
+        | { setWidth: (width: number, limit: number) => number; persist: () => void; min: number }
+        | undefined
     > = {};
     const panels = [
         {
             element: sidebar,
             handle: "sidebar-resize",
             key: "docs:sidebar-width",
-            min: 200,
+            min: sidebarMin,
             max: 480,
             direction: 1,
         },
@@ -31,8 +68,8 @@ export const mountPanelResize = (): void => {
             element: editor,
             handle: "resize",
             key: "docs-edit:panelw",
-            min: 320,
-            max: 960,
+            min: editorMin,
+            max: Number.POSITIVE_INFINITY,
             direction: -1,
         },
     ].flatMap((options) => {
@@ -57,10 +94,7 @@ export const mountPanelResize = (): void => {
         const property = options.direction === 1 ? "--sidebar-width" : "--panel-width";
         const sizing = element === sidebar && slot ? slot : element;
         const requested = (): number =>
-            preferred ??
-            (options.direction === 1
-                ? 260
-                : Math.min(split() ? 480 : 760, window.innerWidth * (split() ? 0.34 : 0.52)));
+            preferred ?? (options.direction === 1 ? sidebarDefault : defaultEditorWidth());
         if (options.direction === 1 && closed())
             sizing.style.setProperty(property, `${requested()}px`);
         const setRange = (min: number, max: number, value: number): void => {
@@ -80,38 +114,30 @@ export const mountPanelResize = (): void => {
                 value === min ? "collapsed" : value === max ? "full" : "split";
             setRange(min, max, value);
         };
-        // Whether this drag made the other panel narrower, which is then remembered as well.
-        let pushed = false;
-        const apply = (width: number, otherWidth?: number, push = false): number => {
-            const other = options.direction === 1 ? editor : sidebar;
-            if (push) {
-                // A panel that is dragged wider takes its room from the other panel, down to
-                // that panel's minimum, instead of stopping where the other one happens to be.
-                const peer = peers[-options.direction];
-                const current = other?.getBoundingClientRect().width ?? 0;
-                const wanted = Math.max(options.min, Math.min(width, options.max));
-                const excess = wanted + current + contentWidth() - window.innerWidth;
-                const closedSidebar = options.direction === -1 && closed();
-                if (peer && !closedSidebar && excess > 0 && current > peer.min) {
-                    // Its new width is used directly: a sliding sidebar reports a stale one.
-                    otherWidth = peer.apply(Math.max(peer.min, current - excess));
-                    pushed = true;
-                }
-            }
-            const max = Math.max(
-                0,
-                Math.min(
-                    options.max,
-                    window.innerWidth -
-                        (otherWidth ?? other?.getBoundingClientRect().width ?? 0) -
-                        contentWidth(),
-                ),
-            );
+        const setWidth = (width: number, limit: number): number => {
+            const max = Math.max(0, Math.min(options.max, limit));
             const min = Math.min(options.min, max);
             const value = Math.round(Math.max(min, Math.min(width, max)));
             sizing.style.setProperty(property, `${value}px`);
             setRange(min, max, value);
             return value;
+        };
+        // Whether this drag made the other panel narrower, which is then remembered as well.
+        let pushed = false;
+        const apply = (width: number, otherWidth?: number, push = false): number => {
+            const other = options.direction === 1 ? editor : sidebar;
+            const space = panelSpace(push);
+            let current = otherWidth ?? other?.getBoundingClientRect().width ?? 0;
+            const peer = peers[-options.direction];
+            if (push && peer && !(other === sidebar && closed())) {
+                const wanted = Math.max(options.min, Math.min(width, options.max));
+                const room = Math.max(peer.min, space - wanted);
+                if (room < current) {
+                    current = peer.setWidth(current, room);
+                    pushed = true;
+                }
+            }
+            return setWidth(width, space - current);
         };
         const persist = (height = false): void => {
             try {
@@ -179,13 +205,14 @@ export const mountPanelResize = (): void => {
         handle.addEventListener("pointermove", (event) => {
             if (drag?.id !== event.pointerId) return;
             if (event.pointerType === "mouse" && !(event.buttons & 1)) return stop(event);
-            if (drag.height) applyHeight(drag.size - (event.clientY - drag.start));
-            else
-                apply(
-                    drag.size + options.direction * (event.clientX - drag.start),
-                    undefined,
-                    true,
-                );
+            if (drag.height) return applyHeight(drag.size - (event.clientY - drag.start));
+            const width = drag.size + options.direction * (event.clientX - drag.start);
+            const applied = apply(width, undefined, true);
+            if (applied !== Math.round(width)) {
+                // Discard overshoot so reversing direction moves the divider immediately.
+                drag.size = applied;
+                drag.start = event.clientX;
+            }
         });
         window.addEventListener("pointerup", stop, true);
         handle.addEventListener("pointercancel", stop);
@@ -263,7 +290,7 @@ export const mountPanelResize = (): void => {
                 applyHeight(heightRatio * document.body.clientHeight, false);
         };
         peers[options.direction] = {
-            apply: (width) => apply(width),
+            setWidth,
             persist: () => persist(),
             min: options.min,
         };
@@ -282,10 +309,10 @@ export const mountPanelResize = (): void => {
             return;
         }
         // Size against the final layout, without forcing a read of the sliding sidebar.
-        const available = Math.max(0, window.innerWidth - (closed() ? 52 : 200) - contentWidth());
+        const available = panelSpace() - minimumNavigationWidth();
         const editorWidth =
             right && document.body.dataset.editorPage !== "read"
-                ? Math.min(right.requested(), available)
+                ? Math.max(right.min, Math.min(right.requested(), available))
                 : 0;
         const navWidth = left && !closed() ? left.apply(left.requested(), editorWidth) : 52;
         right?.apply(right.requested(), navWidth);

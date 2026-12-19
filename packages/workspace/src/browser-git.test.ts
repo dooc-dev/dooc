@@ -9,6 +9,21 @@ import type { GitState } from "./git-types.js";
 const root = "/browser-git-test";
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
+it("defers only provider reads beyond the browser storage transaction", async () => {
+    await git.init({ fs, dir: root, defaultBranch: "main" });
+    const driver = createBrowserGit(root, { url: "https://github.com/owner/repo.git" });
+    const { version } = await driver.state();
+    const read = await driver.prepare({ action: "read", includePullRequests: false });
+    expect(typeof read).toBe("function");
+    expect(typeof (await driver.prepare({ action: "prFiles", version }))).toBe("function");
+    await expect(driver.prepare({ action: "reviewPr", version })).rejects.toThrow(
+        "Invalid pull request revision",
+    );
+    fs.writeFileSync(`${root}/later.md`, "Edit");
+    expect((await driver.state()).changes).toHaveLength(1);
+    if (typeof read === "function") expect(await read()).toMatchObject({ changes: [] });
+});
+
 it("keeps omitted dependency folders out of the local directory deletion list", async () => {
     const repo = { fs, dir: root };
     const dependency = "files/app/node_modules/pkg/index.js";

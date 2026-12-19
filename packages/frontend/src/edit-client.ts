@@ -31,9 +31,7 @@ import { Decoration, type DecorationSet, EditorView, keymap } from "@codemirror/
 import type { SyntaxNode } from "@lezer/common";
 import { tags } from "@lezer/highlight";
 import type { RemovalResult } from "../../engine/src/compiler/sidebar-removal.js";
-import type { TocEntry } from "../../engine/src/core/blocks.js";
 import { isManifestFile, subformatPageId } from "../../engine/src/core/content-metadata.js";
-import type { TermEntry } from "../../engine/src/core/content-types.js";
 import {
     fileDocumentId,
     isDocumentFileName,
@@ -41,7 +39,7 @@ import {
 } from "../../engine/src/core/files.js";
 import { formatJson } from "../../engine/src/core/json-tools.js";
 import type { PreviewSettings } from "../../engine/src/core/previewers.js";
-import { CODE_LANGS, CODE_TEMPLATES } from "../../engine/src/core/taxonomy.js";
+import { CODE_TEMPLATES } from "../../engine/src/core/taxonomy.js";
 import { isTermFile, termFileUrl } from "../../engine/src/core/term-reference.js";
 import type { HmrBridge } from "../../server/src/hmr.js";
 import { pageWorkspace } from "../../workspace/src/client.js";
@@ -84,6 +82,7 @@ import {
     pushBranch,
 } from "./branch-sync.js";
 import type { ReadingFollow } from "./continuous-reading.js";
+import type { EditorBoot } from "./document-application.js";
 import { mountDocumentVersions } from "./document-versions-ui.js";
 import {
     hasConflictDraft,
@@ -106,7 +105,7 @@ import {
     setPreviewSettings,
 } from "./edit-file-preview.js";
 import { inlineFoldButtons } from "./edit-fold.js";
-import { gitBaseState, gitDiffTheme, pageGitDiffState, setGitBase } from "./edit-git-diff.js";
+import { gitBaseState, pageGitDiffState, setGitBase } from "./edit-git-diff.js";
 import { pageIssues, toolIssues } from "./edit-issue-lines.js";
 import { jsonEditor } from "./edit-json.js";
 import { filePathCompletion } from "./edit-path-completion.js";
@@ -169,48 +168,10 @@ import {
     type WorkspaceOption,
 } from "./workspace-options.js";
 
-interface Boot {
-    issues?: PageIssue[];
-    readOnly?: boolean;
-    gitBase: string | null;
+interface Boot extends EditorBoot {
     resource?: ResourcePage;
-    previews?: PreviewSettings;
-    filePreviews: FilePreviewResults;
-    siteTitle?: string;
-    siteIcon?: string;
-    rootJump?: string;
-    workspaceLabel?: string;
-    contentLanguage?: string;
-    sourceLanguage?: string;
-    docLanguage?: string;
-    translatedLanguages?: string[];
-    file: string;
-    sourceFile?: string;
-    origin?: string;
-    /** Stable resolution key for URLs / file links. */
-    docId: string;
-    title: string;
-    /** Title before an explicit rename; ordinary body saves never rename the document. */
+    /** Title before an explicit rename. Ordinary body saves never rename the document. */
     baseTitle?: string;
-    path: string;
-    body: string;
-    figures: string[];
-    codeLanguages?: string[];
-    docs: { ref: string; title: string }[];
-    terms: TermEntry[];
-    /**
-     * Start line of each block relative to the body (for the correspondence view; same index as
-     * the main-content elements).
-     */
-    blockLines: number[];
-    /** Full source on disk (including front matter). Base for detecting external changes. */
-    baseRaw: string;
-    /** Data URI of the sidebar icon (null if none). */
-    icon: string | null;
-    /** Site default language (lint uses it when the `lang` field is empty). */
-    defaultLang: string;
-    /** Language of the CM content's browser spellcheck (the doc language's adapter). */
-    spellcheckLang: string;
 }
 
 /** Response of /api/rename. */
@@ -242,8 +203,6 @@ interface RenderSnapshot {
     html: string;
     errors: string[];
     blockLines: number[];
-    /** Heading TOC (reflected live right under the current doc-link in the nav). */
-    toc: TocEntry[];
 }
 
 interface DraftResponse extends RenderSnapshot {
@@ -283,10 +242,10 @@ interface NavResponse {
  * Response of GET /api/page?route=<path> (only the parts swapped on doc switch; 404 for non-doc
  * routes).
  */
-interface PageResponse extends Omit<RenderSnapshot, "blockLines"> {
-    /** Browser tab title (final form assembled by the server). */
+interface PageResponse {
     title: string;
-    file: string;
+    html: string;
+    errors: string[];
     boot: Boot;
 }
 
@@ -642,56 +601,39 @@ const corrField = StateField.define<DecorationSet>({
 // debounced and turn the offsets directly into mark decorations (body string = CM doc, so no
 // coordinate conversion).
 const setLintFindings = StateEffect.define<LintFinding[]>();
-const lintField = StateField.define<DecorationSet>({
-    create: () => Decoration.none,
-    update(deco, tr) {
-        let next = deco.map(tr.changes);
-        for (const e of tr.effects) {
-            if (!e.is(setLintFindings)) {
-                continue;
-            }
-            const { doc } = tr.state;
-            const marks = e.value
-                .filter((t) => t.range[0] < t.range[1] && t.range[1] <= doc.length)
-                .map((t) =>
-                    Decoration.mark({
-                        class: "cm-lint",
-                        attributes: { title: `${t.message} (${t.ruleId})` },
-                    }).range(t.range[0], t.range[1]),
-                )
-                .sort((a, b) => a.from - b.from);
-            next = Decoration.set(marks);
-        }
-        return next;
-    },
-    provide: (f) => EditorView.decorations.from(f),
-});
-
 const setCodeFindings = StateEffect.define<LintFinding[]>();
-const codeLintField = StateField.define<DecorationSet>({
-    create: () => Decoration.none,
-    update(deco, tr) {
-        let next = tr.docChanged ? Decoration.none : deco;
-        for (const e of tr.effects) {
-            if (!e.is(setCodeFindings)) {
-                continue;
+const lintDecorations = (
+    effect: typeof setLintFindings,
+    className: string,
+    clearOnChange: boolean,
+) =>
+    StateField.define<DecorationSet>({
+        create: () => Decoration.none,
+        update(deco, tr) {
+            let next = clearOnChange && tr.docChanged ? Decoration.none : deco.map(tr.changes);
+            for (const e of tr.effects) {
+                if (!e.is(effect)) {
+                    continue;
+                }
+                const { doc } = tr.state;
+                const marks = e.value
+                    .filter((t) => t.range[0] < t.range[1] && t.range[1] <= doc.length)
+                    .map((t) =>
+                        Decoration.mark({
+                            class: className,
+                            attributes: { title: `${t.message} (${t.ruleId})` },
+                        }).range(t.range[0], t.range[1]),
+                    )
+                    .sort((a, b) => a.from - b.from);
+                next = Decoration.set(marks);
             }
-            const { doc } = tr.state;
-            const marks = e.value
-                .filter((t) => t.range[0] < t.range[1] && t.range[1] <= doc.length)
-                .map((t) =>
-                    Decoration.mark({
-                        class: "cm-code-diagnostic",
-                        attributes: { title: `${t.message} (${t.ruleId})` },
-                    }).range(t.range[0], t.range[1]),
-                )
-                .sort((a, b) => a.from - b.from);
-            next = Decoration.set(marks);
-        }
-        return next;
-    },
-    provide: (f) => EditorView.decorations.from(f),
-});
+            return next;
+        },
+        provide: (f) => EditorView.decorations.from(f),
+    });
+
+const lintField = lintDecorations(setLintFindings, "cm-lint", false);
+const codeLintField = lintDecorations(setCodeFindings, "cm-code-diagnostic", true);
 
 // ── Code fence background ────────────────────────────────────────────────
 // Paint fenced/indented code blocks with line decorations in a background color matching the
@@ -769,7 +711,7 @@ const buildSlash = (): Completion[] => {
             section: t("Templates"),
         }),
     ];
-    for (const l of boot.codeLanguages ?? CODE_LANGS) {
+    for (const l of boot.codeLanguages) {
         o.push(
             snippetCompletion(
                 `\n${toSnippet(CODE_TEMPLATES[l] ?? `\`\`\`${l}\n<code>\n\`\`\``)}\n`,
@@ -1038,7 +980,6 @@ const editorExtensions = (): Extension[] => [
     editorSetup,
     gitBaseState.init(() => boot.gitBase),
     pageGitDiffState,
-    gitDiffTheme,
     pageIssues.field,
     toolIssues.field,
     inlineFoldButtons,
@@ -1231,16 +1172,16 @@ const applySpellcheckLang = (): void => {
 applySpellcheckLang();
 
 // ── Render / save ─────────────────────────────────────────────────────────
-const post = async (url: string): Promise<DraftResponse> => {
+const post = async (url: "/api/render" | "/api/save"): Promise<DraftResponse> => {
     const res = await localeFetch(url, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
             file: boot.file,
-            frontmatter: readFm(),
-            baseTitle: boot.baseTitle,
             body: view.state.doc.toString(),
-            baseRaw,
+            ...(url === "/api/save"
+                ? { frontmatter: readFm(), baseTitle: boot.baseTitle, baseRaw }
+                : {}),
             textfiles: textfiles.previewFiles(),
         }),
     });
@@ -1651,6 +1592,11 @@ document.addEventListener("docs:resize-end", () => {
 (window as unknown as { __docsHmr?: HmrBridge }).__docsHmr = {
     ...(hmr() ?? ({} as HmrBridge)),
     onContent: (files: string[]) => {
+        invalidateWorkspaceOptions();
+        // Staging and updates to another ref leave the live document untouched.
+        // The status read below refreshes comparisons when this workspace's HEAD moves.
+        if (files.length && files.every((file) => file === ".git/index" || file === ".git/HEAD"))
+            return;
         contentRevision++;
         renderRevision++;
         setPreviewState(
@@ -1663,7 +1609,6 @@ document.addEventListener("docs:resize-end", () => {
         );
         pendingContentFiles.push(...files);
         flushContent();
-        invalidateWorkspaceOptions();
     },
 };
 mountHmr("edit");
@@ -2278,9 +2223,6 @@ bindToggle("opt-corr", CORR_KEY, false, (v) => {
         view.dispatch({ effects: setCorr.of(null) });
     }
 });
-bindToggle("opt-git-diff", "docs-edit:git-diff", true, (visible) => {
-    document.body.classList.toggle("git-diff-hidden", !visible);
-});
 // Header Git buttons show their name instead of an icon.
 bindToggle("opt-git-labels", "docs-edit:git-labels", false, (enabled) => {
     document.body.classList.toggle("git-labels", enabled);
@@ -2462,7 +2404,7 @@ const projectFor = (workspace: string) =>
     workspaceOptions.get(workspace)?.find((option) => option.id === workspace)?.sync;
 const workspaceOptionsTasks = new Map<string, Promise<void>>();
 const workspaceOptionsInvalidated = new Set<string>();
-let workspaceOptionsQueue = Promise.resolve();
+const workspaceScans = new Map<string, symbol>();
 let openingWorkspaceBranch = false;
 const branchActions = new Map<string, BranchAction>();
 // Workspaces with a fetch from origin in progress.
@@ -2471,6 +2413,7 @@ const workspacePickers = new Map<
     number,
     {
         selector: HTMLSelectElement;
+        rows?: string;
         dispose: () => void;
         shortcuts: ReturnType<typeof mountBranchShortcuts>;
         requests: ReturnType<typeof mountRequestChip>;
@@ -2478,6 +2421,7 @@ const workspacePickers = new Map<
 >();
 // Open pull requests per repository, read after its branch list.
 const pullRequests = new Map<string, OpenRequests>();
+const requestReads = new Map<string, Promise<OpenRequests | undefined>>();
 const pullRequestsFor = (workspace: string) =>
     pullRequests.get(projectFor(workspace)?.project ?? "");
 // What each selector last showed. A branch switch keeps it on screen until the options of the
@@ -2499,7 +2443,10 @@ const keptOptions = (pane: { id: number; workspace: string }) => {
 const loadPullRequests = async (workspace: string) => {
     const project = projectFor(workspace)?.project;
     if (!project) return;
-    const found = await readPullRequests(workspace, project);
+    const read = readPullRequests(workspace, project);
+    requestReads.set(project, read);
+    const found = await read;
+    if (projectFor(workspace)?.project !== project || read !== requestReads.get(project)) return;
     if (found === pullRequests.get(project)) return;
     if (found) pullRequests.set(project, found);
     else pullRequests.delete(project);
@@ -2525,6 +2472,7 @@ const requestTargets = (
     return { head, targets, outgoing };
 };
 const syncBranchShortcuts = () => {
+    syncGitDiff();
     const canCompare = panes.length === 1 && !resourceView && !fileEditor;
     for (const pane of panes) {
         const picker = workspacePickers.get(pane.id);
@@ -2688,6 +2636,42 @@ const syncWorkspaceSelectors = (): void => {
             });
         const open = projectFor(pane.workspace) ?? kept?.project;
         const found = pullRequests.get(open?.project ?? "");
+        // The picker observes the select's entire subtree. Even assigning the same
+        // attribute rebuilds the open menu and drops focus from its checkboxes.
+        const counts = new Map<string, number>();
+        for (const { base } of found?.requests ?? []) counts.set(base, (counts.get(base) ?? 0) + 1);
+        const rows = JSON.stringify([
+            options.map(({ change, head, conflicts, incoming, sync, ...row }) => row),
+            index,
+            canCompare,
+            pane === activePane,
+            !!boot.readOnly,
+            open?.branch,
+            open?.push,
+            !!open,
+            !!found?.canCreate,
+            [...counts],
+            document.documentElement?.lang,
+        ]);
+        const selected = kept && chosenOptions.get(pane.id);
+        const value =
+            selected && !options.some((item) => item.id === pane.workspace)
+                ? selected
+                : pane.workspace;
+        const disabled = paneBusy || openingWorkspaceBranch;
+        const change = options.find((item) => item.id === value)?.change ?? "";
+        if (selector.dataset.change !== change) selector.dataset.change = change;
+        if (picker.rows === rows && selector.value === value) {
+            for (const [index, item] of options.entries()) {
+                const row = selector.children[index] as HTMLOptionElement;
+                if (row.dataset.change === item.change) continue;
+                if (item.change) row.dataset.change = item.change;
+                else delete row.dataset.change;
+            }
+            if (selector.disabled !== disabled) selector.disabled = disabled;
+            continue;
+        }
+        picker.rows = rows;
         selector.replaceChildren(
             ...options.map((item) => {
                 const {
@@ -2695,7 +2679,6 @@ const syncWorkspaceSelectors = (): void => {
                     label,
                     branch,
                     workspace,
-                    change,
                     missingManifest,
                     create,
                     mergeTarget,
@@ -2709,10 +2692,10 @@ const syncWorkspaceSelectors = (): void => {
                 option.setAttribute("aria-label", option.textContent);
                 if (branch !== undefined) option.dataset.branch = branch;
                 if (workspace !== undefined) option.dataset.workspace = workspace;
-                if (change) option.dataset.change = change;
                 if (item.syncBranch) option.dataset.syncBranch = item.syncBranch;
+                if (item.change) option.dataset.change = item.change;
                 const base = item.syncBranch ?? branch;
-                const waiting = requestsInto(found, base).length;
+                const waiting = counts.get(base ?? "");
                 if (waiting) {
                     option.dataset.requests = String(waiting);
                     option.dataset.requestsTitle = t("{count} pull requests into {branch}", {
@@ -2746,15 +2729,12 @@ const syncWorkspaceSelectors = (): void => {
                 return option;
             }),
         );
-        selector.value = pane.workspace;
-        const chosen = chosenOptions.get(pane.id);
-        if (kept && chosen && selector.selectedIndex < 0) selector.value = chosen;
+        selector.value = value;
         selector.dataset.branchSettings = open && !boot.readOnly ? "true" : "";
         selector.dataset.active = String(pane === activePane);
         selector.setAttribute("aria-label", `${t("Workspace and branch")} (${index + 1})`);
-        selector.disabled = paneBusy || openingWorkspaceBranch;
+        selector.disabled = disabled;
         selector.title = selector.selectedOptions[0]?.title ?? "";
-        selector.dataset.change = selector.selectedOptions[0]?.dataset.change ?? "";
     }
     syncBranchShortcuts();
 };
@@ -2763,17 +2743,31 @@ const refreshWorkspaceOptions = (pane = activePane): Promise<void> => {
     const id = pane.workspace;
     const pending = workspaceOptionsTasks.get(id);
     if (pending) return pending;
-    const task = workspaceOptionsQueue
+    const scan = Symbol();
+    workspaceScans.set(id, scan);
+    const current = () =>
+        workspaceScans.get(id) === scan &&
+        panes.some((pane) => pane.workspace === id) &&
+        !workspaceOptionsInvalidated.has(id);
+    const publish = (options: WorkspaceOption[]) => {
+        if (!current()) return;
+        const previous = workspaceOptions.get(id);
+        if (JSON.stringify(previous) === JSON.stringify(options)) return;
+        workspaceOptions.set(id, options);
+        const active = options.find((option) => option.id === id);
+        if (active?.incoming)
+            syncIncomingBranches(id, active.incoming, projectFor(id)?.defaultBranch);
+        syncWorkspaceSelectors();
+        if (previous && previous.find((option) => option.id === id)?.head !== active?.head)
+            refreshGitHead(id);
+    };
+    const task = Promise.resolve()
         .then(async () => {
-            if (!panes.some((pane) => pane.workspace === id)) return;
             workspaceOptionsInvalidated.delete(id);
-            const options = await readWorkspaceOptions(id, localWorkspaceLabel);
-            if (!panes.some((pane) => pane.workspace === id)) return;
-            workspaceOptions.set(id, options);
-            const incoming = options.find((option) => option.id === id)?.incoming;
-            if (incoming) syncIncomingBranches(id, incoming, projectFor(id)?.defaultBranch);
-            syncWorkspaceSelectors();
-            void loadPullRequests(id);
+            if (!current()) return;
+            const options = await readWorkspaceOptions(id, localWorkspaceLabel, publish);
+            publish(options);
+            if (current()) void loadPullRequests(id);
         })
         .catch(() => {})
         .finally(() => {
@@ -2783,7 +2777,6 @@ const refreshWorkspaceOptions = (pane = activePane): Promise<void> => {
             if (owner) void refreshWorkspaceOptions(owner);
         });
     workspaceOptionsTasks.set(id, task);
-    workspaceOptionsQueue = task;
     return task;
 };
 const invalidateWorkspaceOptions = (): void => {
@@ -2793,17 +2786,44 @@ const invalidateWorkspaceOptions = (): void => {
     }
 };
 const commitQueues = new Map<string, Promise<void>>();
-const committed = (workspace: string) => {
-    // Read the new HEAD before a possible push. Later edits still belong in the diff.
-    invalidateWorkspaceOptions();
+const autoCommitProject = (workspace: string) => {
+    const project = projectFor(workspace);
+    return project?.defaultBranch && branchPreferences(project).commit ? project : undefined;
+};
+const gitDiffToggle = $<HTMLInputElement>("opt-git-diff");
+let showGitChanges = true;
+const syncGitDiff = () => {
+    const workspace = activePane.workspace;
+    const automatic = !!autoCommitProject(workspace);
+    gitDiffToggle.disabled = automatic;
+    gitDiffToggle.checked = showGitChanges && !automatic;
+    const label = gitDiffToggle.labels?.[0];
+    if (label) label.title = automatic ? t("Turn off Auto commit to show Git changes.") : "";
+    // Wait for the branch preferences before painting the first diff.
+    document.body.classList.toggle(
+        "git-diff-visible",
+        workspaceOptions.has(workspace) && gitDiffToggle.checked,
+    );
+};
+bindToggle(gitDiffToggle.id, "docs-edit:git-diff", true, (visible) => {
+    showGitChanges = visible;
+    syncGitDiff();
+});
+const refreshGitHead = (workspace: string) => {
     void textfileWorkspaces.get(workspace)?.refreshGitBases();
     if (workspace !== workspaceId()) return;
     if (boot.file) void render();
     void refreshNav();
 };
+const committed = (workspace: string) => {
+    // Start the HEAD read before a possible push. An inactive workspace can still
+    // own open text drafts even when it no longer has a visible branch selector.
+    invalidateWorkspaceOptions();
+    if (!panes.some((pane) => pane.workspace === workspace)) refreshGitHead(workspace);
+};
 const autoCommit = (workspace: string, file: string, content: string) => {
-    const project = projectFor(workspace);
-    if (!project?.defaultBranch || !branchPreferences(project).commit) return;
+    const project = autoCommitProject(workspace);
+    if (!project) return;
     const task = Promise.resolve(commitQueues.get(workspace))
         .then(async () => {
             if (reviewConflicts(workspace)) return;
@@ -3565,14 +3585,9 @@ const changeWorkspace = async (
             const next = JSON.parse(data.textContent ?? "{}") as Boot;
             page = {
                 title: document.title,
-                file: next.file,
                 boot: next,
-                gitBase: next.gitBase,
                 html: preview.innerHTML,
                 errors: [],
-                toc: [],
-                filePreviews: next.filePreviews,
-                previews: next.previews,
             };
             nav = navigation.innerHTML;
         }
@@ -4240,7 +4255,6 @@ const swapDoc = (data: PageResponse, remember = true, following = false, inPlace
             gitBase: boot.gitBase,
             errors: data.errors,
             issues: boot.issues,
-            toc: data.toc,
             blockLines: draft?.blockLines ?? boot.blockLines,
             filePreviews: boot.filePreviews,
             previews: boot.previews,

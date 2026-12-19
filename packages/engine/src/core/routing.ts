@@ -62,113 +62,144 @@ export const parseDocLink = (url: string): { file: string; fragment: string } | 
 export const childrenOf = <D extends DocRef>(docs: readonly D[], parent?: string): D[] =>
     docs.filter((d) => d.parent === parent);
 
-/** Ancestors (ordered top level → parent, excluding self). For breadcrumbs. */
-export const ancestorsOf = <D extends DocRef>(docs: readonly D[], id: string): D[] => {
-    const byId = new Map(docs.map((d) => [d.id, d]));
-    const out: D[] = [];
-    const seen = new Set<string>([id]);
-    for (let p = byId.get(id)?.parent; p != null && !seen.has(p); p = byId.get(p)?.parent) {
-        seen.add(p);
-        const d = byId.get(p);
-        if (!d) {
-            break;
-        }
-        out.unshift(d);
-    }
-    return out;
-};
-
 /** DOM anchor id for a heading — namespaced by doc id. */
 export const headingAnchor = (docId: string, slug: string): string => `${docId}__${slug}`;
 
-/** File stems and declared views form the URL segments; legacy IDs keep their authored names. */
-export const docPath = (docs: readonly DocRef[], id: string): string => {
-    const doc = docs.find((item) => item.id === id);
-    return `/${[...ancestorsOf(docs, id), doc ?? { id }]
-        .filter((item) => !item.root)
-        .map((item) => {
-            const file = item.sourceFile ?? item.file;
-            const name =
-                item.name ??
-                item.library ??
-                item.format ??
-                (typeof item.subformat === "string" ? item.subformat : item.subformat?.ext) ??
-                (file && fileDocumentId(file) === item.id
-                    ? file.slice(file.lastIndexOf("/") + 1, -3)
-                    : item.id);
-            return encodeURIComponent(name);
-        })
-        .join("/")}`;
-};
+/** Share lookups while rendering or validating one snapshot of the manifest. */
+export const documentRoutes = <D extends DocRef>(docs: readonly D[]) => {
+    const byId = new Map<string, D>();
+    const children = new Map<string | undefined, D[]>();
+    for (const doc of docs) {
+        byId.set(doc.id, doc);
+        const siblings = children.get(doc.parent) ?? [];
+        siblings.push(doc);
+        children.set(doc.parent, siblings);
+    }
 
-/** Navigation targets share routing in the server, editor and standalone reader. */
-const resolveDocHref = (docs: readonly DocRef[], id: string, inline = false): string => {
-    const seen = new Set<string>();
-    const parameters = new URLSearchParams();
-    let fragment = "";
-    const destination = (path: string): string =>
-        `${path}${parameters.size ? `?${parameters}` : ""}${fragment}`;
-    let target = id;
-    for (;;) {
-        if (seen.has(target))
-            throw new Error(`Circular document redirect: ${docPath(docs, target)}`);
-        seen.add(target);
-        const doc = docs.find((item) => item.id === target);
-        if (doc?.url === "redirect:first") {
-            const child = childrenOf(docs, target)[0];
-            if (!child)
-                throw new Error(`redirect:first requires a child: ${docPath(docs, target)}`);
-            target = child.id;
-            continue;
-        }
-        if (doc?.url && pageUrlKind(doc.url) === "link") {
-            if (doc.url.startsWith("/")) {
-                const url = new URL(doc.url, "https://dooc.invalid");
-                for (const [key, value] of url.searchParams)
-                    if (!parameters.has(key)) parameters.set(key, value);
-                fragment ||= url.hash;
-                const next = resolveDocPath(docs, url.pathname);
-                if (next) {
-                    target = next;
-                    continue;
-                }
-                return destination(url.pathname);
+    /** Ancestors (ordered top level → parent, excluding self). For breadcrumbs. */
+    const ancestors = (id: string): D[] => {
+        const out: D[] = [];
+        const seen = new Set<string>([id]);
+        for (let p = byId.get(id)?.parent; p != null && !seen.has(p); p = byId.get(p)?.parent) {
+            seen.add(p);
+            const d = byId.get(p);
+            if (!d) {
+                break;
             }
-            return inline ? destination(docPath(docs, target)) : doc.url;
+            out.unshift(d);
         }
-        return destination(docPath(docs, target));
-    }
+        return out;
+    };
+
+    /** File stems and declared views form the URL segments; legacy IDs keep their authored names. */
+    const path = (id: string): string => {
+        const doc: DocRef = byId.get(id) ?? { id };
+        return `/${[...ancestors(id), doc]
+            .filter((item) => !item.root)
+            .map((item) => {
+                const file = item.sourceFile ?? item.file;
+                const name =
+                    item.name ??
+                    item.library ??
+                    item.format ??
+                    (typeof item.subformat === "string" ? item.subformat : item.subformat?.ext) ??
+                    (file && fileDocumentId(file) === item.id
+                        ? file.slice(file.lastIndexOf("/") + 1, -3)
+                        : item.id);
+                return encodeURIComponent(name);
+            })
+            .join("/")}`;
+    };
+
+    /** Only unambiguous hierarchy paths resolve, including local redirect targets. */
+    let byPath: Map<string, string | undefined> | undefined;
+    const resolve = (value: string): string | undefined => {
+        if (!byPath) {
+            byPath = new Map();
+            for (const { id } of docs) {
+                const route = path(id);
+                byPath.set(route, byPath.has(route) ? undefined : id);
+            }
+        }
+        return byPath.get(value);
+    };
+
+    /** Navigation targets share routing in the server, editor and standalone reader. */
+    const resolveHref = (id: string, inline = false): string => {
+        const seen = new Set<string>();
+        const parameters = new URLSearchParams();
+        let fragment = "";
+        const destination = (path: string): string =>
+            `${path}${parameters.size ? `?${parameters}` : ""}${fragment}`;
+        let target = id;
+        for (;;) {
+            if (seen.has(target)) throw new Error(`Circular document redirect: ${path(target)}`);
+            seen.add(target);
+            const doc = byId.get(target);
+            if (doc?.url === "redirect:first") {
+                const child = children.get(target)?.[0];
+                if (!child) throw new Error(`redirect:first requires a child: ${path(target)}`);
+                target = child.id;
+                continue;
+            }
+            if (doc?.url && pageUrlKind(doc.url) === "link") {
+                if (doc.url.startsWith("/")) {
+                    const url = new URL(doc.url, "https://dooc.invalid");
+                    for (const [key, value] of url.searchParams)
+                        if (!parameters.has(key)) parameters.set(key, value);
+                    fragment ||= url.hash;
+                    const next = resolve(url.pathname);
+                    if (next) {
+                        target = next;
+                        continue;
+                    }
+                    return destination(url.pathname);
+                }
+                return inline ? destination(path(target)) : doc.url;
+            }
+            return destination(path(target));
+        }
+    };
+
+    const href = (id: string, inline = false): string => {
+        try {
+            return resolveHref(id, inline);
+        } catch {
+            return path(id);
+        }
+    };
+
+    return { byId, children, ancestors, path, resolve, href, resolveHref };
 };
 
-export const docHref = (docs: readonly DocRef[], id: string, inline = false): string => {
-    try {
-        return resolveDocHref(docs, id, inline);
-    } catch {
-        return docPath(docs, id);
-    }
-};
+export const ancestorsOf = <D extends DocRef>(docs: readonly D[], id: string): D[] =>
+    documentRoutes(docs).ancestors(id);
+
+export const docPath = (docs: readonly DocRef[], id: string): string =>
+    documentRoutes(docs).path(id);
+
+export const docHref = (docs: readonly DocRef[], id: string, inline = false): string =>
+    documentRoutes(docs).href(id, inline);
+
+export const resolveDocPath = (docs: readonly DocRef[], path: string): string | undefined =>
+    documentRoutes(docs).resolve(path);
 
 /** Reject ambiguous page URLs and roots used by the application's own routes. */
 export const documentPathErrors = (docs: readonly DocRef[]): string[] => {
+    const routes = documentRoutes(docs);
     const paths = new Set<string>();
     const errors: string[] = [];
     for (const doc of docs) {
-        const path = docPath(docs, doc.id);
+        const path = routes.path(doc.id);
         if (/^\/(?:_|(?:api|assets)(?:\/|$))/.test(path))
             errors.push(`Reserved page path: ${path}. Rename the page or place it under a parent.`);
         if (paths.has(path)) errors.push(`Duplicate page path: ${path}`);
         paths.add(path);
         try {
-            resolveDocHref(docs, doc.id);
+            routes.resolveHref(doc.id);
         } catch (error) {
             errors.push(error instanceof Error ? error.message : String(error));
         }
     }
     return errors;
-};
-
-/** Resolve only an unambiguous, complete hierarchy path. */
-export const resolveDocPath = (docs: readonly DocRef[], path: string): string | undefined => {
-    const matches = docs.filter((doc) => docPath(docs, doc.id) === path);
-    return matches.length === 1 ? matches[0]?.id : undefined;
 };

@@ -18,10 +18,7 @@ import { assembleDoc } from "../../engine/src/compiler/ops.js";
 import { MAX_EXTENSION_BYTES } from "../../engine/src/core/extension-package.js";
 import { parsePreviewSettings } from "../../engine/src/core/previewers.js";
 import { parseWorkspaceSource, type WorkspaceSource } from "../../engine/src/core/workspace.js";
-import {
-    createDocumentApplication,
-    type ServeMode,
-} from "../../frontend/src/document-application.js";
+import type { ServeMode } from "../../frontend/src/document-application.js";
 import { createHistoryOp, type Person, parsePerson } from "../../workspace/src/history.js";
 import { WORKSPACE_PATH } from "../../workspace/src/protocol.js";
 import { createWorkspaceServer, type WorkspaceOps } from "../../workspace/src/server.js";
@@ -31,19 +28,11 @@ import {
     readReaderAsset,
     prebuilt as usePrebuiltAssets,
 } from "./assets.js";
-import {
-    isLocalHost,
-    isLocalToolRequest,
-    runCodeTool,
-    validateCodeTools,
-    validateTextfileCode,
-} from "./editor-tools.js";
+import { isLocalHost, isLocalToolRequest } from "./editor-tools.js";
 import { createExtensionManager } from "./extensions.js";
 import { packFileViewer } from "./file-viewer-package.js";
-import { fontCss, readFont } from "./fonts.js";
-import { frameBlocked } from "./frame-policy.js";
+import { readFont } from "./fonts.js";
 import { createGitHandler, validateGitOrigin } from "./git.js";
-import { changedTrackedFiles, gitBaseBody, gitBaseText, setSubformatChanges } from "./git-diff.js";
 import { workspaceHistory } from "./history.js";
 import { watchProject } from "./hmr.js";
 import { loadSiteLanguages } from "./languages.js";
@@ -51,11 +40,10 @@ import { loggedWorkspaceOps, logHttpOperation } from "./operation-log.js";
 import { loadReaderPlugins, type ReaderRuntime } from "./plugin-config.js";
 import { createLocalPluginStorage } from "./plugins/local-storage.js";
 import { createPluginHandler } from "./plugins.js";
-import { prepareDocumentSources } from "./remote-manifests.js";
 import { scalarJs } from "./scalar.js";
 import { terminal } from "./terminal.js";
-import { readWorkspaceSource, sourceFileBase } from "./workspace.js";
-import { nodeWorkspaceOperations } from "./workspace-server.js";
+import { readWorkspaceSource } from "./workspace.js";
+import { createNodeDocumentApplication, nodeWorkspaceOperations } from "./workspace-server.js";
 
 export type {
     EditorBoot,
@@ -74,21 +62,7 @@ const pkgRoot = join(
 const frontendRoot = join(pkgRoot, "packages/frontend/src");
 const root = resolve(process.env.DOCS_ROOT ?? process.cwd());
 
-const application = createDocumentApplication(root, {
-    scalarJs,
-    prepareSources: prepareDocumentSources,
-    frameBlocked,
-    fontCss,
-    readWorkspaceSource,
-    sourceFileBase,
-    gitBaseBody,
-    gitBaseText,
-    changedTrackedFiles,
-    setSubformatChanges,
-    runCodeTool,
-    validateCodeTools,
-    validateTextfileCode,
-});
+const application = createNodeDocumentApplication(root);
 export const {
     clientShell,
     siteFrom,
@@ -114,27 +88,29 @@ const SHARED_LEAVE_MS = 30_000;
 const HEARTBEAT_MS = 30_000;
 let workspaceSource: WorkspaceSource | undefined;
 let sharedBranch: string | undefined;
-/** Cache of entry name → { js, etag }. clear() is called on HMR "client" notifications
- * (changes to edit-client.ts / the schema graph interaction layer) (= invalidation is
- * startServer's job; this is just the container). */
+/** One in-flight or completed build per entry. */
 export interface BundleCache {
     get: (entry: string, build: () => Promise<string>) => Promise<{ js: string; etag: string }>;
     clear: () => void;
 }
 
 export const createBundleCache = (): BundleCache => {
-    const store = new Map<string, { js: string; etag: string }>();
+    const store = new Map<string, Promise<{ js: string; etag: string }>>();
     return {
-        get: async (entry, build) => {
+        get: (entry, build) => {
             const hit = store.get(entry);
-            if (hit) {
-                return hit;
-            }
-            const js = await build();
-            const etag = `"${createHash("sha256").update(js).digest("hex")}"`;
-            const value = { js, etag };
-            store.set(entry, value);
-            return value;
+            if (hit) return hit;
+            const pending = Promise.resolve()
+                .then(build)
+                .then((js) => ({
+                    js,
+                    etag: `"${createHash("sha256").update(js).digest("hex")}"`,
+                }));
+            store.set(entry, pending);
+            void pending.catch(() => {
+                if (store.get(entry) === pending) store.delete(entry);
+            });
+            return pending;
         },
         clear: () => store.clear(),
     };
@@ -341,14 +317,7 @@ export const startServer = async (
     const handleExtensions = createExtensionManager(root, handlePlugins, readerPlugins, personal);
     let loginPlugins = startup?.login ? [startup.login] : [];
     process.once("exit", handleExtensions.dispose);
-    // Client bundles (bundleClient) = edit's editing UI and the schema graph interaction layer
-    // shared by preview/edit. React Flow's stylesheet isn't mixed into the bundle — the mount
-    // layer (flow-css.ts) injects it into a <style> at runtime, so the page needs no CSS delivery
-    // path (same conditions as the published output).
-    // Cache the bundle result + etag per entry (graph.js / edit.js) — this path isn't hit by the
-    // per-keystroke /api/render / /api/save, but tsx watch doesn't restart for these, so
-    // invalidate explicitly on the watcher's "client" notification (changes to edit-client.ts /
-    // the schema graph interaction layer's src/*.tsx).
+    // Development tasks restart the server when the client sources change.
     const bundleCache = createBundleCache();
     let viewerAssets: Promise<Map<string, Buffer>> | undefined;
     let graphChunks: Promise<Map<string, Buffer>> | undefined;
@@ -411,14 +380,9 @@ export const startServer = async (
 
     // DOCS_HMR=0 = no hot reload (nothing is watched = changes need a manual reload).
     if (process.env.DOCS_HMR !== "0") {
-        const watcher = watchProject(root, "", (kind, files) => {
-            terminal.operation(kind === "client" ? "Reloaded client" : "Changed", files.join(", "));
-            if (kind === "client") {
-                bundleCache.clear();
-                graphChunks = undefined;
-                viewerAssets = undefined;
-            }
-            workspaceServer.broadcast("change", { kind, files });
+        const watcher = watchProject(root, (files) => {
+            terminal.operation("Changed", files.join(", "));
+            workspaceServer.broadcast("change", { kind: "content", files });
         });
         application.configure({
             languages: siteLanguages,

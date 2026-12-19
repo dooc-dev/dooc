@@ -1,5 +1,5 @@
 import { manifestDirectory } from "../../engine/src/core/files.js";
-import { pageWorkspace } from "../../workspace/src/client.js";
+import { pageWorkspace, type WorkspaceClient } from "../../workspace/src/client.js";
 import { workspaceConnections } from "../../workspace/src/connection.js";
 import type { GitBranchTip, GitState } from "../../workspace/src/git-types.js";
 import { groupChanges } from "./git-changes.js";
@@ -33,6 +33,7 @@ export interface WorkspaceOption {
     label: string;
     branch?: string;
     workspace?: string;
+    head?: string;
     change?: "added" | "modified" | "deleted";
     missingManifest?: string;
     create?: boolean;
@@ -44,27 +45,89 @@ export interface WorkspaceOption {
     conflicts?: string[];
 }
 
+// Only selector reads share work. A command always gets a fresh preflight snapshot.
+const pending = new WeakMap<WorkspaceClient, Promise<GitState | undefined>>();
+const last = new WeakMap<WorkspaceClient, GitState>();
+const readBranches = (client: WorkspaceClient) => {
+    const running = pending.get(client);
+    if (running) return running;
+    const task = client
+        .request<GitState>("git", { action: "branches" })
+        .then(
+            (state) => {
+                last.set(client, state);
+                return state;
+            },
+            (error) => {
+                if (error instanceof Error && /not a git repository/i.test(error.message))
+                    last.delete(client);
+                return last.get(client);
+            },
+        )
+        .finally(() => pending.delete(client));
+    pending.set(client, task);
+    return task;
+};
+
 export const readWorkspaceOptions = async (
     workspace: string,
     localLabel?: string,
+    onPeer?: (options: WorkspaceOption[]) => void,
 ): Promise<WorkspaceOption[]> => {
     const connections = workspaceConnections();
+    const ids = new Set([workspace, ...connections.map(({ id }) => id)]);
+    if (localLabel !== undefined) ids.add("local");
+    const states = new Map<string, GitState>();
+    const options = () => workspaceRows(workspace, localLabel, connections, states);
+    let ready = false;
+    let queued = false;
+    const reads = new Map<string, Promise<void>>();
+    for (const id of ids) {
+        let client: WorkspaceClient;
+        try {
+            client = pageWorkspace(id);
+        } catch {
+            continue;
+        }
+        const cached = last.get(client);
+        if (cached) states.set(id, cached);
+        reads.set(
+            id,
+            readBranches(client).then((state) => {
+                if (state) states.set(id, state);
+                else states.delete(id);
+                if (!ready || !onPeer || queued || cached === state) return;
+                // Publish after the caller receives its initial rows, once per group of replies.
+                queued = true;
+                queueMicrotask(() => {
+                    queued = false;
+                    onPeer(options());
+                });
+            }),
+        );
+    }
+    // A disconnected or busy sibling must not hold up the active branch controls.
+    if (onPeer) await reads.get(workspace);
+    else await Promise.all(reads.values());
+    ready = true;
+    return options();
+};
+
+const workspaceRows = (
+    workspace: string,
+    localLabel: string | undefined,
+    connections: ReturnType<typeof workspaceConnections>,
+    states: Map<string, GitState>,
+): WorkspaceOption[] => {
     const options: WorkspaceOption[] = connections.map(({ id, label }) => ({ id, label }));
     if (localLabel !== undefined && !options.some(({ id }) => id === "local"))
         options.unshift({ id: "local", label: localLabel });
     if (!options.some(({ id }) => id === workspace))
         options.unshift({ id: workspace, label: workspace });
-    const reads = await Promise.allSettled(
-        options.map(async ({ id }) =>
-            pageWorkspace(id).request<GitState>("git", { action: "branches" }),
-        ),
-    );
-    const states = new Map<string, GitState>();
-    for (const [index, result] of reads.entries()) {
-        const option = options[index];
-        if (!option || result.status !== "fulfilled") continue;
-        const state = result.value;
-        states.set(option.id, state);
+    for (const option of options) {
+        const state = states.get(option.id);
+        if (!state) continue;
+        if (option.id === workspace && state.branchSync) option.head = state.head;
         const conflicts = groupChanges(state.changes).conflicts;
         if (conflicts.length) {
             const prefix = manifestDirectory(state.branchWorkspaces?.manifest);

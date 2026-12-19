@@ -5,15 +5,23 @@
 export const WORKSPACE_PROTOCOL = 1;
 export const WORKSPACE_PATH = "/api/workspace";
 
-export interface WorkspaceRequest {
-    id: number;
-    op: string;
-    args?: Record<string, unknown>;
-}
-
-export interface WorkspaceCancel {
-    cancel: number;
-}
+export const validateServerUrl = (
+    value: string,
+    message = "Server must be a ws:// or wss:// URL without credentials, query or fragment",
+): string => {
+    const url = new URL(value);
+    if (url.protocol === "http:") url.protocol = "ws:";
+    if (url.protocol === "https:") url.protocol = "wss:";
+    if (
+        !["ws:", "wss:"].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash
+    )
+        throw new Error(message);
+    return url.href;
+};
 
 export type WorkspaceResponse = { id: number; value: unknown } | { id: number; error: string };
 

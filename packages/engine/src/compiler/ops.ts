@@ -25,13 +25,8 @@ import {
 } from "../core/files.js";
 import { isFormatSelector } from "../core/format-collections.js";
 import { isReferenceLibrary } from "../core/formats.js";
-import {
-    documentPathErrors,
-    docPath as pagePath,
-    parseDocLink,
-    resolveDocPath,
-} from "../core/routing.js";
-import { collectDocLinks, compileSite } from "./compile.js";
+import { documentPathErrors, docPath as pagePath, resolveDocPath } from "../core/routing.js";
+import { compileSite } from "./compile.js";
 import { figureName, figureUploadName } from "./figures.js";
 import {
     filesSnapshot,
@@ -111,23 +106,6 @@ export const createDocOps = (root: string) => {
         [...projectFiles(root).map((file) => file.path), ...translationFiles(root)].filter((file) =>
             /\.(md|callouth)$/.test(file),
         );
-    const referencingFiles = (id: string, removed: readonly string[]): string[] => {
-        const manifest = readManifest(root);
-        const target = docFile(id, manifest.files);
-        return referenceFiles()
-            .filter(
-                (file) =>
-                    !removed.includes(file) &&
-                    collectDocLinks(
-                        rebaseFileLinks(
-                            readFileSync(textfilePath(root, file), "utf8"),
-                            sourceOrigin(manifest, file),
-                        ),
-                    ).some((url) => parseDocLink(url)?.file === target),
-            )
-            .map((file) => file.replace(/^content\//, ""));
-    };
-
     /** Creates a document at the requested position under its parent. */
     const add = (
         id: string,
@@ -598,7 +576,6 @@ export const createDocOps = (root: string) => {
         contentDir: join(root, "content"),
         figuresDir,
         loadTree,
-        referencingFiles,
         figureFiles,
         add,
         addFile,
@@ -615,5 +592,3 @@ export const createDocOps = (root: string) => {
         removeFigure,
     };
 };
-
-export type DocOps = ReturnType<typeof createDocOps>;

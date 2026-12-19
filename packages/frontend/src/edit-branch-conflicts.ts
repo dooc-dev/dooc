@@ -701,7 +701,7 @@ export const openBranchConflicts = (
     };
     const submit = control(t("Merge and stage"), () => apply(), "");
     submit.className = "pbtn";
-    submit.append(element("span", "git-icon", "✓"), gitLabel("Merge"));
+    submit.append(gitIcon("Merge"), gitLabel("Merge"));
     const syncPosition = () => pager.sync(selected, states.get(selected)?.selection.main.head ?? 0);
     const update = () => {
         const diff = preview?.diff;

@@ -1,6 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { isDeepStrictEqual } from "node:util";
-import { parseDoc } from "../../engine/src/compiler/dialect.js";
+import { execFile } from "node:child_process";
+import { isDeepStrictEqual, promisify } from "node:util";
 import { manifestFile, parseManifestText } from "../../engine/src/compiler/manifest.js";
 import { textfilePath } from "../../engine/src/compiler/textfile.js";
 import type { SubformatCollection } from "../../engine/src/core/subformats.js";
@@ -27,13 +26,13 @@ export async function changedTrackedFiles(root: string): Promise<Set<string>> {
 }
 
 // Git answers are reused until the metadata they were read from changes (see gitSignature).
-const memo = new Map<string, { signature: string; values: Map<string, unknown> }>();
+const memo = new Map<string, { signature: string; values: Map<string, Promise<unknown>> }>();
 const remember = <T>(
     scope: string,
     signature: string | undefined,
     key: string,
-    read: () => T,
-): T => {
+    read: () => Promise<T>,
+): Promise<T> => {
     if (signature === undefined) return read();
     let entry = memo.get(scope);
     // Base texts of visited files accumulate under one HEAD; start over past a generous bound.
@@ -41,10 +40,18 @@ const remember = <T>(
         entry = { signature, values: new Map() };
         memo.set(scope, entry);
     }
-    if (entry.values.has(key)) return entry.values.get(key) as T;
+    const values = entry.values;
+    const cached = values.get(key);
+    if (cached) return cached as Promise<T>;
     const value = read();
-    // Failures (null) stay uncached so a transient Git error does not stick.
-    if (value !== null) entry.values.set(key, value);
+    values.set(key, value);
+    // Share ongoing work but allow a later request to retry failed lookups.
+    const discard = () => {
+        if (values.get(key) === value) values.delete(key);
+    };
+    void value.then((result) => {
+        if (result === null) discard();
+    }, discard);
     return value;
 };
 
@@ -55,7 +62,7 @@ const remember = <T>(
 export const gitFileChanges = (
     root: string,
     revision?: string,
-): Map<string, "added" | "modified"> => {
+): Promise<Map<string, "added" | "modified">> => {
     const signature = revision === undefined ? undefined : gitSignature(root, true);
     return remember(
         `status|${root}`,
@@ -65,26 +72,26 @@ export const gitFileChanges = (
     );
 };
 
-const readGitFileChanges = (root: string): Map<string, "added" | "modified"> => {
+const runGit = promisify(execFile);
+const readOptions = { encoding: "utf8", timeout: 2_000, maxBuffer: 5_000_000 } as const;
+const readGitFileChanges = async (root: string) => {
     const changes = new Map<string, "added" | "modified">();
-    const git = (...args: string[]) =>
-        execFileSync("git", ["--no-optional-locks", "-C", root, ...args], {
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-            timeout: 2_000,
-            maxBuffer: 5_000_000,
-        });
+    const read = async (...args: string[]) =>
+        (await runGit("git", ["--no-optional-locks", "-C", root, ...args], readOptions)).stdout;
     try {
-        const prefix = git("rev-parse", "--show-prefix").trim();
-        const status = git(
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--no-renames",
-            "--",
-            ".",
-        );
+        const [directory, status] = await Promise.all([
+            read("rev-parse", "--show-prefix"),
+            read(
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--no-renames",
+                "--",
+                ".",
+            ),
+        ]);
+        const prefix = directory.trimEnd();
         for (const change of parseGitChanges(status)) {
             if (!change.path.startsWith(prefix)) continue;
             changes.set(
@@ -98,65 +105,55 @@ const readGitFileChanges = (root: string): Map<string, "added" | "modified"> => 
     return changes;
 };
 
+// cat-file returns a header followed by the original blob and one record separator.
+// A missing object also covers a new file and the first commit of an unborn branch.
+const blobText = (output: string): string | null => {
+    const end = output.indexOf("\n");
+    const header = output.slice(0, end);
+    if (header.endsWith(" missing")) return "";
+    return /^[a-f\d]+ blob \d+$/.test(header) ? output.slice(end + 1, -1) : null;
+};
 /** Compare against HEAD so saving or staging does not clear the editor's changes. */
-export const gitBaseText = (root: string, file: string): string | null => {
+export const gitBaseText = async (root: string, file: string): Promise<string | null> => {
     try {
         textfilePath(root, file);
     } catch {
         return null;
     }
-    return remember(`head|${root}`, gitSignature(root), file, () => readGitBaseText(root, file));
-};
-
-const readGitBaseText = (root: string, file: string): string | null => {
-    const git = (...args: string[]) =>
-        execFileSync("git", ["-C", root, ...args], {
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-            timeout: 2_000,
-            maxBuffer: 5_000_000,
-        });
-    try {
-        let head: string;
+    return remember(`head|${root}`, gitSignature(root), file, async () => {
         try {
-            head = git("rev-parse", "--verify", "--quiet", "HEAD").trim();
-        } catch (error) {
-            return (error as { status?: number }).status === 1 ? "" : null;
+            const read = runGit("git", ["-C", root, "cat-file", "--batch"], readOptions);
+            read.child.stdin?.on("error", () => {});
+            read.child.stdin?.end(`HEAD:./${file}\n`);
+            return blobText((await read).stdout);
+        } catch {
+            return null;
         }
-        if (!git("ls-tree", "-z", head, "--", `:(literal)${file}`)) return "";
-        return git("show", `${head}:./${file}`);
-    } catch {
-        // Missing Git or unreadable history must leave the editor usable.
-        return null;
-    }
+    });
 };
 
-export const gitBaseBody = (root: string, file: string): string | null => {
-    const raw = gitBaseText(root, file);
-    return raw === null ? null : parseDoc(raw).body;
-};
-
-export const setSubformatChanges = (
-    root: string,
-    collections: SubformatCollection[],
-    revision?: string,
-): void => {
-    const changes = gitFileChanges(root, revision);
-    const raw = gitBaseText(root, manifestFile(root));
-    const base = raw === null ? undefined : parseManifestText(raw, manifestFile(root));
-    for (const collection of collections) {
-        const previous = base?.subformats?.find((item) => item.ext === collection.ext);
-        collection.baseLayouts =
-            base && !base.errors.length ? (previous?.layouts ?? {}) : undefined;
-        collection.change =
-            base && !base.errors.length && !previous
-                ? "added"
-                : previous &&
-                    (previous.format !== collection.format ||
-                        previous.schema !== collection.schema ||
-                        !isDeepStrictEqual(previous.layouts ?? {}, collection.layouts ?? {}))
-                  ? "modified"
-                  : changes.get(collection.schema);
-        for (const record of collection.records) record.change = changes.get(record.file);
-    }
+export const readSubformatChanges = async (root: string, revision?: string) => {
+    const file = manifestFile(root);
+    const [changes, raw] = await Promise.all([
+        gitFileChanges(root, revision),
+        gitBaseText(root, file),
+    ]);
+    const base = raw === null ? undefined : parseManifestText(raw, file);
+    return (collections: SubformatCollection[]) => {
+        for (const collection of collections) {
+            const previous = base?.subformats?.find((item) => item.ext === collection.ext);
+            collection.baseLayouts =
+                base && !base.errors.length ? (previous?.layouts ?? {}) : undefined;
+            collection.change =
+                base && !base.errors.length && !previous
+                    ? "added"
+                    : previous &&
+                        (previous.format !== collection.format ||
+                            previous.schema !== collection.schema ||
+                            !isDeepStrictEqual(previous.layouts ?? {}, collection.layouts ?? {}))
+                      ? "modified"
+                      : changes.get(collection.schema);
+            for (const record of collection.records) record.change = changes.get(record.file);
+        }
+    };
 };

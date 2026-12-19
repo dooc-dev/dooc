@@ -13,8 +13,8 @@ import { afterEach, expect, it } from "vitest";
 import { parse } from "yaml";
 import { compileSite } from "../../engine/src/compiler/compile.js";
 import { exportEntries } from "../../engine/src/compiler/export.js";
+import { siteIconResponse } from "../../workspace/src/site-icon.js";
 import { publishHtml, siteFrom } from "./serve.js";
-import { siteIconResponse } from "./site-icon.js";
 
 const roots: string[] = [];
 const fixture = (manifest = "- one\n"): string => {

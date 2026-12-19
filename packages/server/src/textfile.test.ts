@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { previewTextfiles, textfileResponse } from "./textfile.js";
+import { previewTextfiles, textfileResponse } from "../../workspace/src/textfile.js";
 
 const roots: string[] = [];
 const fixture = (): string => {

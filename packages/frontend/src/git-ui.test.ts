@@ -569,3 +569,88 @@ it("uses Commit by default on main and retains an explicit combined action", asy
     expect(a.request.mock.calls.some(([, input]) => input.action === "push")).toBe(false);
     dispose?.();
 });
+
+it("reuses an expanded patch during filtering and waits for the next version before replacing it", async () => {
+    const a = provider("a");
+    const dispose = await mount();
+    let finish!: (value: { diff: string }) => void;
+    const diff = vi
+        .fn()
+        .mockResolvedValueOnce({ diff: "First" })
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                finish = resolve;
+            }),
+        );
+    a.request.mockImplementation(async (_op, input) =>
+        input.action === "diff" ? diff() : { ...a.state, version: "next" },
+    );
+    host.querySelector(".git-file-open")?.onclick?.(new Event("click"));
+    const first = () => host.querySelector(".git-diff");
+    await vi.waitFor(() => expect(first()).toBeDefined());
+    const previous = first();
+    type(button("Filter by path"), "g");
+    type(button("Filter by path"), "gu");
+    type(button("Filter by path"), "");
+    expect(first()).toBe(previous);
+    expect(diff).toHaveBeenCalledOnce();
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(diff).toHaveBeenCalledTimes(2));
+    expect(first()).toBe(previous);
+    finish({ diff: "Updated" });
+    await vi.waitFor(() => expect(first()?.children[0]?.textContent).toBe("Updated\n"));
+    dispose?.();
+});
+
+it("lets a stage action overtake a slow PR listing and ignores the older snapshot", async () => {
+    const a = provider("a");
+    const dispose = await mount();
+    let finish!: (value: GitState) => void;
+    const listing = new Promise<GitState>((resolve) => {
+        finish = resolve;
+    });
+    let staged!: () => void;
+    const write = new Promise<void>((resolve) => {
+        staged = resolve;
+    });
+    a.request.mockImplementation(async (_op, input) => {
+        if (input.action === "unstage") {
+            await write;
+            return { ok: true };
+        }
+        if (input.includePullRequests) return listing;
+        return {
+            ...a.state,
+            version: "after",
+            changes: [{ path: "guide.md", index: " ", worktree: "M" }],
+        };
+    });
+    const tab = (name: string) =>
+        host
+            .all()
+            .find((node) => node.dataset.gitView === name)
+            ?.onclick?.(new Event("click"));
+    tab("pull-requests");
+    tab("changes");
+    const message = field("Commit message");
+    host.all()
+        .find((node) => node.dataset.gitFocus === "stage:guide.md")
+        ?.onclick?.(new Event("click"));
+    await vi.waitFor(() =>
+        expect(a.request).toHaveBeenCalledWith(
+            "git",
+            expect.objectContaining({ action: "unstage" }),
+        ),
+    );
+    expect(host.querySelector(".git-controls")?.disabled).toBe(false);
+    type(message, "Draft while staging");
+    staged();
+    const group = () => host.querySelector(".git-group")?.dataset.group;
+    await vi.waitFor(() => expect(group()).toBe("unstaged"));
+    finish(a.state);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(group()).toBe("unstaged");
+    expect(field("Commit message")).toBe(message);
+    expect(message.value).toBe("Draft while staging");
+    dispose?.();
+});

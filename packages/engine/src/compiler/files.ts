@@ -27,7 +27,7 @@ import { formatReference } from "../core/format-collections.js";
 import { fileFormat } from "../core/formats.js";
 import { libraryReference, libraryUrl } from "../core/library-reference.js";
 import { codeBlockAt, contentLinks, embeddedImages, parseMdast } from "../core/markdown.js";
-import { docPath } from "../core/routing.js";
+import { documentRoutes } from "../core/routing.js";
 import { termFileUrl } from "../core/term-reference.js";
 import { isRemoteTextfile, parseFileReference } from "../core/textfile.js";
 import { themeVariantFile } from "../core/theme-variants.js";
@@ -215,12 +215,13 @@ export const filesSnapshot = (root: string) => {
     for (const file of translationFiles(root))
         hash.update(file).update(fileSig(textfilePath(root, file)));
     const docs = flattenTree(manifest.tree);
+    const routes = documentRoutes(docs);
     return {
         files,
         layout,
         revision: hash.digest("hex"),
         documents: Object.fromEntries(
-            docs.filter(isContentPage).map(({ id }) => [docFile(id, layout), docPath(docs, id)]),
+            docs.filter(isContentPage).map(({ id }) => [docFile(id, layout), routes.path(id)]),
         ),
     };
 };

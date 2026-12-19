@@ -79,8 +79,8 @@ it("draws authored links in the Library, sidebar page, Markdown embed and offlin
     expect(library).toContain("![](book.dooc.yaml?library=link-graph)");
     for (const html of [
         library,
-        renderEntryHtml(site, pageByTitle(site, "Page map")).html,
-        renderEntryHtml(site, pageByTitle(site, "Home")).html,
+        renderEntryHtml(site, pageByTitle(site, "Page map")),
+        renderEntryHtml(site, pageByTitle(site, "Home")),
     ]) {
         expect(html).toContain("4 nodes, 3 edges");
         expect(html).not.toContain("Fit to width");
@@ -90,9 +90,7 @@ it("draws authored links in the Library, sidebar page, Markdown embed and offlin
         expect(html).toContain("<title>Next → Guide</title>");
         expect(html).toContain('href="/sub/next%20step" title="sub/next step.md">Next</a>');
     }
-    expect(renderEntryHtml(site, pageByTitle(site, "Section map")).html).toContain(
-        "2 nodes, 2 edges",
-    );
+    expect(renderEntryHtml(site, pageByTitle(site, "Section map"))).toContain("2 nodes, 2 edges");
     const html = publishHtml(site, "");
     expect(html).toContain('href="#/sub/next%20step" title="sub/next step.md">Next</a>');
     expect(exportEntries(root).map((entry) => entry.name)).toContain("sub/next step.md");
@@ -108,7 +106,7 @@ it("keeps one missing node per path and resolves it again when the file returns"
     const compiler = createCompiler(root);
     const graph = () => {
         const site = { ...siteFrom(compiler.compile()), root };
-        return renderEntryHtml(site, pageByTitle(site, "Page map")).html;
+        return renderEntryHtml(site, pageByTitle(site, "Page map"));
     };
     const missing = graph();
     expect(missing.match(/data-file="sub\/next step\.md" data-missing/g)).toHaveLength(1);
@@ -133,7 +131,7 @@ it("includes incoming links in a selective preview and substitutes unsaved links
     const read = () => ({ ...siteFrom(compiler.compile(new Set([id]))), root });
     const site = read();
     const entry = pageByTitle(site, "Alone");
-    const preview = renderEntryHtml(site, entry).html;
+    const preview = renderEntryHtml(site, entry);
     expect(preview).toContain("3 nodes, 3 edges");
     expect(preview).not.toContain('title="alone.md"');
     const draft = renderDocFile(site, entry.file, `${focused}\n\n[Guide](sub/intro.md)`);
@@ -141,9 +139,7 @@ it("includes incoming links in a selective preview and substitutes unsaved links
     expect(draft.html).toContain("<title>Alone → Guide</title>");
     writeFileSync(join(root, "home.md"), "No outgoing links.");
     const updated = read();
-    expect(renderEntryHtml(updated, pageByTitle(updated, "Alone")).html).toContain(
-        "2 nodes, 2 edges",
-    );
+    expect(renderEntryHtml(updated, pageByTitle(updated, "Alone"))).toContain("2 nodes, 2 edges");
 });
 
 it("reports invalid sources and shows an empty state for a document with no Markdown pages", () => {
@@ -160,7 +156,7 @@ it("reports invalid sources and shows an empty state for a document with no Mark
     expect(() => exportEntries(root)).toThrow("Link graph source");
     writeFileSync(join(root, "book.dooc.yaml"), "document: {library: link-graph, title: Map}");
     const site = { ...siteFrom(createCompiler(root).compile()), root };
-    expect(renderEntryHtml(site, pageByTitle(site, "Map")).html).toContain("No Markdown pages");
+    expect(renderEntryHtml(site, pageByTitle(site, "Map"))).toContain("No Markdown pages");
 });
 
 it("follows links in the selected translation when only the graph page is compiled", () => {
@@ -172,7 +168,7 @@ it("follows links in the selected translation when only the graph page is compil
     );
     expect(compiled.errors).toEqual([]);
     const site = { ...siteFrom(compiled), root };
-    const html = renderEntryHtml(site, pageByTitle(site, "Alone")).html;
+    const html = renderEntryHtml(site, pageByTitle(site, "Alone"));
     expect(html).toContain("<title>Home → Alone</title>");
     expect(html).not.toContain("<title>Home → Guide</title>");
 });

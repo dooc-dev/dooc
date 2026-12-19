@@ -77,9 +77,13 @@ export const createBrowserGit = (
             return null;
         }
     };
-    const state = async (): Promise<GitState> => {
+    const identity = async () => {
         const branch = (await git.currentBranch({ fs, dir: root, fullname: false })) ?? "";
         const head = await git.resolveRef({ fs, dir: root, ref: "HEAD" }).catch(() => "");
+        return { branch, head };
+    };
+    const state = async (): Promise<GitState> => {
+        const { branch, head } = await identity();
         const matrix = await git.statusMatrix({ fs, dir: root, refresh: false });
         const changes = matrix.flatMap(([path, h, w, s]) => {
             // Local directory imports omit dependencies. Only report their index changes.
@@ -146,7 +150,8 @@ export const createBrowserGit = (
             behind,
         };
     };
-    const execute = async (input: Record<string, unknown>) => {
+    // Only reads which no longer touch the filesystem can leave the storage lock.
+    const prepare = async (input: Record<string, unknown>) => {
         const current = await state();
         const primary = () => browserDefaultBranch(root, current.branches);
         const url = await remote();
@@ -264,14 +269,17 @@ export const createBrowserGit = (
         if (input.action === "read" || input.action === "branches") {
             current.branchSync = { defaultBranch: primary(), pull: !!remoteUrl, push: !!remoteUrl };
             if (origin && input.action === "read")
-                await readGitOrigin(
-                    current,
-                    origin,
-                    { root, branch: current.branch, head: current.head },
-                    input.includePullRequests !== false,
-                    input.openPullRequestsOnly === true,
-                );
-            else if (url)
+                return async () => {
+                    await readGitOrigin(
+                        current,
+                        origin,
+                        { root, branch: current.branch, head: current.head },
+                        input.includePullRequests !== false,
+                        input.openPullRequestsOnly === true,
+                    );
+                    return current;
+                };
+            if (url)
                 current.origin = {
                     url,
                     defaultBranch: "",
@@ -288,12 +296,11 @@ export const createBrowserGit = (
         )
             return browserBranchConflicts(root, current, input);
         if (input.action === "diffReport" && renderDiff) return renderDiff(current.head, input);
-        if (input.action === "prFiles" || input.action === "reviewPr")
-            return runGitReview(
-                origin,
-                { root, branch: current.branch, head: current.head },
-                input,
-            );
+        if (input.action === "prFiles" || input.action === "reviewPr") {
+            const review = () =>
+                runGitReview(origin, { root, branch: current.branch, head: current.head }, input);
+            return input.action === "prFiles" ? review : review();
+        }
         const path = typeof input.path === "string" ? input.path : "";
         if (["diff", "stage", "unstage"].includes(String(input.action))) {
             if (!current.changes.some((c) => c.path === path))
@@ -458,5 +465,9 @@ export const createBrowserGit = (
                 .map(([path]) => path.slice(prefix.length)),
         );
     };
-    return { state, base, execute, changedTrackedFiles };
+    const execute = async (input: Record<string, unknown>) => {
+        const result = await prepare(input);
+        return typeof result === "function" ? result() : result;
+    };
+    return { identity, state, base, prepare, execute, changedTrackedFiles };
 };

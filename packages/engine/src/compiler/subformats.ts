@@ -20,7 +20,7 @@ import {
     type SubformatCollection,
     type SubformatField,
 } from "../core/subformats.js";
-import { filesSnapshot, managedFile, projectFilePath } from "./files.js";
+import { filesSnapshot, managedFile, projectFilePath, projectFiles } from "./files.js";
 import {
     existsSync,
     fileURLToPath,
@@ -31,8 +31,9 @@ import {
     unlinkSync,
 } from "./host.js";
 import { squareSvg } from "./icons.js";
+import { withinRead } from "./ignored-files.js";
 import { manifestFile, parseManifestText, readManifest } from "./manifest.js";
-import { compileSubformatSchema } from "./subformat-schema.js";
+import { compileSubformatSchema, subformatText } from "./subformat-schema.js";
 import { readTextfile, textfilePath, writeTextfile } from "./textfile.js";
 
 export { compileSubformatSchema } from "./subformat-schema.js";
@@ -54,6 +55,11 @@ export const subformatIconSvg = (root: string, config: Subformat): string | unde
 const schemaPath = (manifest: ParsedManifest, file: string): boolean =>
     /\.schema\.json$/i.test(file) || !!manifest.subformats?.some((type) => type.schema === file);
 
+const readSchema = (root: string, file: string, domains: readonly string[]) =>
+    withinRead(JSON.stringify(["schema", root, manifestFile(root), file, domains]), () =>
+        compileSubformatSchema(subformatText(root, file), { root, file, domains }),
+    );
+
 const schemaDependencies = new WeakMap<ParsedManifest, Map<string, Set<string>>>();
 const schemaFiles = (root: string, manifest: ParsedManifest, domains: readonly string[]) => {
     let scopes = schemaDependencies.get(manifest);
@@ -68,11 +74,7 @@ const schemaFiles = (root: string, manifest: ParsedManifest, domains: readonly s
     const dir = realpathSync(root);
     for (const { schema } of manifest.subformats ?? []) {
         try {
-            const { dependencies } = compileSubformatSchema(readTextfile(root, schema), {
-                root,
-                file: schema,
-                domains,
-            });
+            const { dependencies } = readSchema(root, schema, domains);
             for (const uri of dependencies.keys())
                 if (uri.startsWith("file:"))
                     files.add(relative(dir, fileURLToPath(uri)).replaceAll("\\", "/"));
@@ -129,29 +131,30 @@ export const recordSubformat = (
     return type;
 };
 
+export const recordFiles = (
+    root: string,
+    manifest: ParsedManifest,
+    ext: string,
+    domains: readonly string[] = [],
+): string[] =>
+    withinRead(JSON.stringify(["records", root, manifestFile(root), ext, domains]), () =>
+        projectFiles(root).flatMap(({ path, extension }) =>
+            extension === ext && recordSubformat(root, manifest, path, domains) ? [path] : [],
+        ),
+    );
+
 export const loadSubformat = (
     root: string,
     config: Subformat,
     domains: readonly string[] = [],
+    manifest?: ParsedManifest,
 ): LoadedSubformat => {
-    const content = readTextfile(root, config.schema);
-    const { schema, validate, context } = compileSubformatSchema(content, {
-        root,
-        file: config.schema,
-        domains,
-    });
+    const { schema, validate, context } = readSchema(root, config.schema, domains);
     const resolve = schemaResolver(schema, context) as (value: unknown) => AnySchemaObject;
-    // shortcut: controls use top-level properties and refs; extend extraction for composed schemas.
-    const recordFiles = (ext: string): string[] => {
+    const options = (ext: string): string[] => {
         try {
-            const manifest = readManifest(root);
-            return filesSnapshot(root)
-                .files.map((file) => file.path)
-                .filter(
-                    (file) =>
-                        fileExtension(file) === ext &&
-                        recordSubformat(root, manifest, file, domains)?.ext === ext,
-                );
+            manifest ??= readManifest(root);
+            return manifest.errors.length ? [] : recordFiles(root, manifest, ext, domains);
         } catch {
             // Without a readable workspace the field stays a plain value.
             return [];
@@ -185,7 +188,7 @@ export const loadSubformat = (
                         ? { format: property.format }
                         : {}),
                     ...(property.readOnly === true ? { readOnly: true } : {}),
-                    ...(reference ? { options: recordFiles(reference) } : {}),
+                    ...(reference ? { options: options(reference) } : {}),
                 },
             ];
         },
@@ -252,8 +255,8 @@ export const isSubformatSchemaFile = (
     root: string,
     file: string,
     domains: readonly string[] = [],
+    manifest = readManifest(root),
 ): boolean => {
-    const manifest = readManifest(root);
     const path = file.replace(/^(\.\/)+/, "");
     return schemaPath(manifest, path) || schemaFiles(root, manifest, domains).has(path);
 };
@@ -264,17 +267,18 @@ export const validateSubformatFile = (
     content: string,
     domains: readonly string[] = [],
 ): void => {
-    if (isSubformatSchemaFile(root, file, domains)) {
+    const manifest = readManifest(root);
+    if (isSubformatSchemaFile(root, file, domains, manifest)) {
         compileSubformatSchema(content, { root, file, domains });
         return;
     }
-    const config = recordSubformat(root, readManifest(root), file, domains);
+    const config = recordSubformat(root, manifest, file, domains);
     if (!config) return;
     if (!filesSnapshot(root).files.some((file) => file.path === config.schema))
         throw new Error("Subformat schema is not available in the workspace");
     try {
         validateSubformatRecord(
-            loadSubformat(root, config, domains),
+            loadSubformat(root, config, domains, manifest),
             parseSubformatRecord(content, config.format),
         );
     } catch (error) {
@@ -613,11 +617,7 @@ export const subformatRelations = (
 ): SchemaModel => {
     const loaded = configs.flatMap((config) => {
         try {
-            const compiled = compileSubformatSchema(readTextfile(root, config.schema), {
-                root,
-                file: config.schema,
-                domains,
-            });
+            const compiled = readSchema(root, config.schema, domains);
             return [{ ext: config.ext, ...compiled }];
         } catch {
             // Broken schemas are reported by the resource index.

@@ -107,8 +107,17 @@ const prepareHandbookDrafts = (root: string) => {
         if (!intro) return [];
         const rest = main.slice(intro.length);
         const example = `Use the ${page} page for a short walkthrough.\n\nStart with a question, demonstrate one task, then ask the reader to repeat it.`;
+        const notes = `Try the ${page} instructions on your own.\n\nNote where you paused and suggest one change that would make the next step clearer.`;
         return [
-            { file, main, test: test + rest, review: review + rest, example: example + rest, rest },
+            {
+                file,
+                main,
+                test: test + rest,
+                review: review + rest,
+                "no-pr": notes + rest,
+                example: example + rest,
+                rest,
+            },
         ];
     });
     const pages = [];
@@ -127,6 +136,7 @@ const handbookTasks = {
     main: ["Publish the handbook", "Read the published pages and verify their links."],
     test: ["Try the exercises", "Complete each exercise in a fresh workspace."],
     review: ["Review the instructions", "Check the steps against the editor controls."],
+    "no-pr": ["Collect reader notes", "Suggest a clearer next step for each page."],
     example: ["Record a walkthrough", "Repeat the demonstration with a new reader."],
 };
 
@@ -187,7 +197,8 @@ export const copyDocsWorkspace = (source: string, root: string): string[] => {
     const origin = join(root, ".git", "demo-origin.git");
     git("init", "--bare", "--initial-branch=main", origin);
     git("remote", "add", "origin", origin);
-    for (const branch of ["test", "review", "example", "main"] as const) {
+    const syncedBranches = ["review", "no-pr"] as const;
+    for (const branch of ["test", ...syncedBranches, "example", "main"] as const) {
         if (branch === "main") git("switch", "main");
         else if (branch === "example") git("switch", "--detach", "main");
         else git("switch", "-c", branch, "main");
@@ -215,10 +226,10 @@ export const copyDocsWorkspace = (source: string, root: string): string[] => {
         `${example.test.trimEnd()}\n\n## Final check\n\nOpen the reader and verify the saved example.\n`,
     );
     git("commit", "-m", "Add a reader check to the exercise", "--", example.file);
-    git("push", "origin", "main", "review", "HEAD:refs/heads/test");
+    git("push", "origin", "main", ...syncedBranches, "HEAD:refs/heads/test");
     git("remote", "set-head", "origin", "main");
     git("switch", "main");
-    for (const branch of ["main", "test", "review"])
+    for (const branch of ["main", "test", ...syncedBranches])
         git("branch", `--set-upstream-to=origin/${branch}`, branch);
     return pages;
 };

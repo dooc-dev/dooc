@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import * as dialect from "../../engine/src/compiler/dialect.js";
 import { createWorkspaceClient } from "../../workspace/src/client.js";
 import { git } from "./git.js";
 import {
@@ -68,7 +69,13 @@ it.each([
             frontmatter: { title },
             body: "Edited body.\n",
         };
-        expect((await request("/api/render", input)).frontmatter.title).toBe(external);
+        const preview = await request("/api/render", {
+            file: boot.file,
+            body: input.body,
+            textfiles: {},
+        });
+        expect(preview.frontmatter.title).toBe(external);
+        expect(await request("/api/render", input)).toEqual(preview);
         const result = await request("/api/save", input);
         const expected = baseTitle !== undefined && !conflict ? title : external;
         expect(result).toMatchObject({
@@ -81,6 +88,144 @@ it.each([
     } finally {
         manager.close();
     }
+});
+
+it("opens tools and previews standalone files without parsing unrelated Markdown", async () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-preview-"));
+    roots.push(root);
+    const manifest = join(root, "dooc.yaml");
+    writeFileSync(manifest, "document: { title: Guide, url: guide.md }\n");
+    writeFileSync(join(root, "guide.md"), "Unrelated body.\n");
+    writeFileSync(join(root, "example.ts"), "const before = 1;\n");
+    const manager = await nodeWorkspaceOperations(manifest);
+    const parse = vi.spyOn(dialect, "parseDoc");
+    const request = async (url: string, input?: unknown) => {
+        const response = (await manager.ops.http?.(
+            {
+                url,
+                headers: {},
+                method: input ? "POST" : "GET",
+                body: JSON.stringify(input ?? {}),
+            },
+            { local: true },
+        )) as { status: number; body: string };
+        expect(response.status).toBe(200);
+        return JSON.parse(response.body);
+    };
+    try {
+        expect((await request("/api/page?route=/_files")).html).toContain('id="files-manager"');
+        const preview = await request("/api/textfile", {
+            action: "preview",
+            file: "example.ts",
+            content: "const after = 2;",
+        });
+        expect(preview.html).toContain("const after = 2;");
+        expect(preview.html).toContain("/api/download?file=example.ts");
+        const invalid = await request("/api/textfile", {
+            action: "validate",
+            file: "data.csv",
+            content: 'a,b\n"broken',
+        });
+        expect(invalid.findings).toContainEqual(
+            expect.objectContaining({ message: "Unclosed quoted field" }),
+        );
+        expect(parse).not.toHaveBeenCalled();
+        await request("/api/textfile", { action: "preview", file: "guide.md", content: "Draft" });
+        expect(parse).toHaveBeenCalled();
+    } finally {
+        parse.mockRestore();
+        manager.close();
+    }
+});
+
+it("refreshes subformat library markers after an external commit", async () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-library-git-"));
+    roots.push(root);
+    const manifest = join(root, "dooc.yaml");
+    writeFileSync(
+        manifest,
+        "docs: [guide]\nsubformats: [{ext: issue, format: json, schema: issue.schema.json}]\n",
+    );
+    mkdirSync(join(root, "content"));
+    writeFileSync(join(root, "content/guide.md"), "Guide\n");
+    writeFileSync(join(root, "issue.schema.json"), '{"type":"object"}');
+    await git(root, ["init", "-b", "main"]);
+    const commit = async () => {
+        await git(root, ["add", "."]);
+        await git(root, [
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "-m",
+            "Snapshot",
+        ]);
+    };
+    await commit();
+    const manager = await nodeWorkspaceOperations(manifest);
+    const library = async () => {
+        const response = (await manager.ops.http?.(
+            { url: "/api/page?route=/_subformats", method: "GET", headers: {}, body: "" },
+            { local: true },
+        )) as { status: number; body: string };
+        expect(response.status).toBe(200);
+        return JSON.parse(response.body).html as string;
+    };
+    try {
+        writeFileSync(join(root, "example.issue"), "{}");
+        expect(await library()).toContain('data-subformat-change="added"');
+        await commit();
+        expect(await library()).not.toContain('data-subformat-change="added"');
+    } finally {
+        manager.close();
+    }
+});
+
+it.each([
+    "read",
+    "prFiles",
+])("keeps local Git responsive during a slow provider %s", async (action) => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-provider-"));
+    roots.push(root);
+    const manifest = join(root, "dooc.yaml");
+    const plugin = join(root, "provider.mjs");
+    writeFileSync(manifest, "document: {title: Guide, url: guide.md}\n");
+    writeFileSync(join(root, "guide.md"), "Local change.\n");
+    await git(root, ["init", "-b", "main"]);
+    writeFileSync(
+        plugin,
+        `
+        import { existsSync, writeFileSync } from "node:fs";
+        import { join } from "node:path";
+        import { setTimeout } from "node:timers/promises";
+        const wait = async ({ root }) => {
+            writeFileSync(join(root, ".git/started"), "");
+            for (let i = 0; i < 100; i++) {
+                if (existsSync(join(root, ".git/done"))) return { pullRequests: [], files: [] };
+                await setTimeout(30);
+            }
+            throw new Error("The local operation waited for the provider");
+        };
+        export default { plugins: [], gitOrigin: {
+            name: "Slow provider", capabilities: [], read: wait, readFiles: wait, execute() {}
+        }};
+    `,
+    );
+    const manager = await nodeWorkspaceOperations(manifest, plugin);
+    const request = (input: Record<string, unknown>) => manager.ops.git?.(input, { local: true });
+    let pending: unknown;
+    try {
+        const { version } = (await request({ action: "branches" })) as { version: string };
+        pending = request({ action, version, number: 1, headCommit: "a".repeat(40), base: "main" });
+        await vi.waitFor(() => expect(existsSync(join(root, ".git/started"))).toBe(true));
+        expect(await request({ action: "stage", version, path: "guide.md" })).toEqual({ ok: true });
+        expect((await git(root, ["show", ":guide.md"])).trim()).toBe("Local change.");
+    } finally {
+        writeFileSync(join(root, ".git/done"), "");
+        await Promise.resolve(pending).finally(() => manager.close());
+    }
+    expect(await pending).not.toHaveProperty("originError");
 });
 
 it.each(["commit", "push"])("allows edits while Git finishes a %s", async (action) => {
@@ -231,6 +376,22 @@ it("exposes a read-only reader over the socket and closes active connections on 
         expect(response.status).toBe(200);
         expect(response.body).toContain("Reader content.");
         expect(response.body).not.toContain('src="/assets/edit.js"');
+        const update = await client.request<{ status: number; body: string }>("http", {
+            method: "GET",
+            url: "/guide",
+            headers: { "x-dooc-reader-update": "1" },
+            body: "",
+        });
+        expect(update.status).toBe(200);
+        expect(update.body).not.toContain("<style");
+        expect(update.body).not.toContain("<script");
+        expect(update.body).toContain('id="nav-groups"');
+        expect(update.body).toContain('data-document-path="/guide"');
+        expect(update.body).toContain("Reader content.");
+        expect(response.body).toContain(
+            update.body.slice(update.body.indexOf("<body"), update.body.indexOf("</body>")),
+        );
+        expect(response.body).toContain('<script src="/assets/ui.js">');
         for (const [op, args] of [
             ["http", { method: "POST", url: "/api/save", body: "{}", headers: {} }],
             ["files", { action: "upload", name: "test.txt", data: "eA==" }],

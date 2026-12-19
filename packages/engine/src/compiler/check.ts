@@ -461,23 +461,23 @@ const checkSources = (root: string, options: CheckOptions): CheckReport => {
                 const prose = markdownProse(doc.root);
                 for (const finding of checkProse(prose, language))
                     report.diagnostics.push({ ...context, ...finding, file, check: "languages" });
-            }
-            if (has("languages") && file !== sourceFile) {
-                const sourceData = read(sourceFile, context);
-                const source = sourceData && text(sourceFile, sourceData, context);
-                if (
-                    source !== undefined &&
-                    markdownProse(doc.root).some((segment) => /\p{L}/u.test(segment.text)) &&
-                    parseDoc(source).body.trim() === doc.body.trim()
-                )
-                    add(
-                        "TRANSLATION_IDENTICAL",
-                        "warning",
-                        file,
-                        "Translation body is identical to the source.",
-                        context,
-                        { relatedFile: sourceFile },
-                    );
+                if (file !== sourceFile) {
+                    const sourceData = read(sourceFile, context);
+                    const source = sourceData && text(sourceFile, sourceData, context);
+                    if (
+                        source !== undefined &&
+                        prose.some((segment) => /\p{L}/u.test(segment.text)) &&
+                        source.trim() === raw.trim()
+                    )
+                        add(
+                            "TRANSLATION_IDENTICAL",
+                            "warning",
+                            file,
+                            "Translation body is identical to the source.",
+                            context,
+                            { relatedFile: sourceFile },
+                        );
+                }
             }
             checkRefs(raw, context, file);
         };

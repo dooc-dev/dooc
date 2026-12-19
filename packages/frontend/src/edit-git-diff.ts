@@ -31,8 +31,23 @@ const decorations = (
     if (base === null) return RangeSet.empty;
     const text = state.doc.toString();
     if (base === text) return RangeSet.empty;
+    const saved = serialize(text);
+    if (base === saved) return RangeSet.empty;
+    // A common edit replaces just the line under the cursor. Compare the two
+    // unchanged spans before tokenizing every line on every keystroke.
+    const { from, to } = state.doc.lineAt(state.selection.main.head);
+    const end = base.length - (saved.length - to);
+    if (
+        to > from &&
+        to <= saved.length &&
+        end > from &&
+        base.startsWith(saved.slice(0, from)) &&
+        base.endsWith(saved.slice(to)) &&
+        !/[\r\n]/.test(base.slice(from, end))
+    )
+        return RangeSet.of([new DiffMarker("modified").range(from)]);
     // shortcut: skip expensive diffs after 40ms; move to a worker if large documents need them.
-    const changes = diffLines(base, serialize(text), { stripTrailingCr: true, timeout: 40 });
+    const changes = diffLines(base, saved, { stripTrailingCr: true, timeout: 40 });
     const marks: ReturnType<GutterMarker["range"]>[] = [];
     let line = 1;
     for (const [index, change] of (changes ?? []).entries()) {
@@ -61,7 +76,8 @@ const diffState = (serialize: (text: string) => string) =>
     StateField.define<RangeSet<GutterMarker>>({
         create: (state) => decorations(state, serialize),
         update: (value, transaction) =>
-            transaction.docChanged || transaction.effects.some((effect) => effect.is(setGitBase))
+            transaction.docChanged ||
+            transaction.state.field(gitBaseState) !== transaction.startState.field(gitBaseState)
                 ? decorations(transaction.state, serialize)
                 : value,
         provide: (field) => [
@@ -80,18 +96,3 @@ const diffState = (serialize: (text: string) => string) =>
 // Page saves normalize the final newline. Native text files retain their exact contents.
 export const pageGitDiffState = diffState(assembleDoc);
 export const gitDiffState = diffState((text) => text);
-
-export const gitDiffTheme = EditorView.baseTheme({
-    ".cm-git-added": { "--git-diff-color": "var(--c-ok)" },
-    ".cm-git-modified": { "--git-diff-color": "var(--c-accent)" },
-    ".cm-git-deleted-start, .cm-git-deleted-end": { "--git-diff-color": "var(--c-danger)" },
-    // CodeMirror also scopes commas inside :is(), which would override the hidden-diff styles.
-    ".cm-lineNumbers .cm-git-added, .cm-lineNumbers .cm-git-modified, .cm-lineNumbers .cm-git-deleted-start, .cm-lineNumbers .cm-git-deleted-end":
-        {
-            boxShadow: "inset -1.5px 0 var(--git-diff-color)",
-        },
-    ".cm-line.cm-git-added, .cm-line.cm-git-modified, .cm-line.cm-git-deleted-start, .cm-line.cm-git-deleted-end":
-        {
-            backgroundColor: "color-mix(in srgb, var(--git-diff-color) 8%, transparent)",
-        },
-});

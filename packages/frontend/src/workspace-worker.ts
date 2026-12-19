@@ -1,5 +1,4 @@
 import git from "isomorphic-git";
-import { parseDoc } from "../../engine/src/compiler/dialect.js";
 import { projectRoot, readManifest, sectionManifest } from "../../engine/src/compiler/manifest.js";
 import {
     flattenTree,
@@ -43,7 +42,7 @@ import type { GitState } from "../../workspace/src/git-types.js";
 import { callBrowserMcpTool } from "../../workspace/src/mcp-tools.js";
 import { assertReadOnlyOperation } from "../../workspace/src/read-only.js";
 import { createWorkspaceServer } from "../../workspace/src/server.js";
-import { type ApplicationRequest, applicationRequest } from "./application-request.js";
+import { applicationRequest } from "./application-request.js";
 import { createDocumentApplication } from "./document-application.js";
 import { gitDiffHtml } from "./document-diff-report.js";
 import { defaultFontFile, readerFontFace } from "./font-settings.js";
@@ -60,7 +59,7 @@ let root: string;
 let app: ReturnType<typeof createDocumentApplication>;
 let driver: ReturnType<typeof createBrowserGit> | undefined;
 let source: WorkspaceSource;
-let base = new Map<string, string | null>();
+const base = new Map<string, string | null>();
 let options: BrowserGitOptions = {};
 let queue: Promise<unknown> = Promise.resolve();
 let manifest = "dooc.yaml";
@@ -74,6 +73,14 @@ const historicalApps = new Map<string, ReturnType<typeof createDocumentApplicati
 const sectionCatalogs = new Map<string, ReturnType<typeof createBrowserVersions>>();
 
 const makeApp = (path: string) => {
+    const gitBaseText = async (_root: string, file: string) => {
+        if (!driver || !baseHead || (path !== repository && !path.startsWith(`${repository}/`)))
+            return null;
+        const prefix = path.slice(repository.length + 1);
+        const key = prefix ? `${prefix}/${file}` : file;
+        if (!base.has(key)) base.set(key, await driver.base(key, baseHead));
+        return base.get(key) ?? null;
+    };
     const documentApp = createDocumentApplication(path, {
         prepareSources: (root) => prepareBrowserSources(root, options.corsProxy),
         scalarJs: async () => {
@@ -100,18 +107,7 @@ const makeApp = (path: string) => {
         },
         readWorkspaceSource: () => source,
         sourceFileBase: () => undefined,
-        gitBaseText: (_root, file) =>
-            path.startsWith(`${repository}/`) || path === repository
-                ? (base.get(file) ?? null)
-                : null,
-        gitBaseBody: (_root, file) => {
-            const raw =
-                path.startsWith(`${repository}/`) || path === repository
-                    ? base.get(file)
-                    : undefined;
-            return raw == null ? null : parseDoc(raw).body;
-        },
-        setSubformatChanges: () => {},
+        gitBaseText,
         changedTrackedFiles: async (root) =>
             driver ? driver.changedTrackedFiles(root.slice(repository.length + 1)) : new Set(),
         runCodeTool,
@@ -173,17 +169,13 @@ const manifestAt = async (ref: string): Promise<boolean> => {
 };
 
 const configure = async () => {
-    const state = await driver?.state();
+    const state = await driver?.identity();
     source = state
         ? { protocol: "git", repo: label, branch: state.branch || "Detached HEAD" }
         : { protocol: "storage", folder: label, service: "Browser" };
     if (driver && state?.head !== baseHead) {
         baseHead = state?.head;
-        base = new Map();
-        const prefix = root.slice(repository.length + 1);
-        const files = [...memoryFiles(root).keys()].filter((file) => !file.startsWith(".git/"));
-        for (const file of files)
-            base.set(file, await driver.base(prefix ? `${prefix}/${file}` : file));
+        base.clear();
     }
     app.configure({ workspace: source, downloads: !readOnly });
 };
@@ -363,21 +355,12 @@ const operations = {
                   ),
           }
         : {}),
-    http: async (input: Record<string, unknown>) => {
-        const result = await applicationRequest(
-            app,
-            readOnly ? "preview" : "edit",
-            input as unknown as ApplicationRequest,
-        );
-        return {
-            ...result,
-            body: typeof result.body === "string" ? result.body : Array.from(result.body),
-        };
-    },
+    http: (input: Record<string, unknown>) =>
+        applicationRequest(app, readOnly ? "preview" : "edit", input),
     files: (input: Record<string, unknown>) => fileOperation(root, input),
     git: async (input: Record<string, unknown>) => {
         if (!driver) throw new Error("This directory is not a Git repository");
-        const result = await driver.execute(input);
+        const result = await driver.prepare(input);
         // The next draft preview can run without another storage read.
         if (["commit", "autoCommit", "pull"].includes(String(input.action))) await configure();
         if (input.action === "branches") {
@@ -401,12 +384,12 @@ const operations = {
     },
     workspaces: async (input: Record<string, unknown>) => {
         if (input.action === "mergeSource" && driver) {
-            const { branch, head } = await driver.state();
+            const { branch, head } = await driver.identity();
             return { branch, head, objects: branchObjects(repository) };
         }
         if (input.action !== "branch" || !driver)
             throw new Error("Open a Git repository to switch branches");
-        const state = await driver.state();
+        const state = await driver.identity();
         if (!state.head) throw new Error("Create the first commit before opening another branch");
         // A branch opens from committed files; drafts and working changes stay in their original pane.
         return {
@@ -470,17 +453,14 @@ const server = createWorkspaceServer(
                             app = previousApp;
                         }
                     };
-                    // Startup previews share the snapshot just opened by initialize.
+                    // Startup navigation shares the snapshot just opened by initialize.
                     if (
                         name === "http" &&
                         input.method === "GET" &&
                         typeof input.url === "string"
                     ) {
                         const url = new URL(input.url, "http://workspace");
-                        if (
-                            url.searchParams.has("startup") &&
-                            (url.pathname === "/api/nav" || url.pathname === "/api/reading-layout")
-                        ) {
+                        if (url.pathname === "/api/nav" && url.searchParams.has("startup")) {
                             // Published versions may depend on included remote manifests.
                             if (readOnly || input.revision !== undefined)
                                 await prepareBrowserSources(root, options.corsProxy);
@@ -523,6 +503,25 @@ const server = createWorkspaceServer(
                         const changed = changedFiles(known, after)
                             .filter((file) => !file.startsWith(".git/") && file.startsWith(prefix))
                             .map((file) => file.slice(prefix.length));
+                        // Match the native watcher's metadata events. An empty list would
+                        // invalidate every preview even when only the index changed.
+                        if (name === "git" && !changed.length) {
+                            const action = String(input.action);
+                            if (action === "stage" || action === "unstage")
+                                changed.push(".git/index");
+                            else if (
+                                [
+                                    "commit",
+                                    "autoCommit",
+                                    "fetch",
+                                    "push",
+                                    "pull",
+                                    "trackBranch",
+                                    "deleteBranch",
+                                ].includes(action)
+                            )
+                                changed.push(".git/HEAD");
+                        }
                         if (
                             changed.length > 0 ||
                             (name === "git" &&
@@ -562,7 +561,13 @@ const server = createWorkspaceServer(
                         : run();
                 const pending = queue.then(locked, locked);
                 queue = pending.catch(() => {});
-                return pending;
+                // Run the provider lookup only after the local snapshot has been persisted.
+                if (name !== "git") return pending;
+                return pending.then((result) => {
+                    if (typeof result !== "function") return result;
+                    signal?.throwIfAborted();
+                    return result();
+                });
             },
         ]),
     ),

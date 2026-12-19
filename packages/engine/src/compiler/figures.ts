@@ -31,6 +31,9 @@ import { basename, createHash, dirname, readdirSync, readFileSync } from "./host
 import { assertNotIgnored, ignoredFiles } from "./ignored-files.js";
 import { textfilePath } from "./textfile.js";
 
+export const isProjectFigure = (file: string): boolean =>
+    /\.(svg|html|png|webp|gif|mp4|webm|jpe?g|pdf|dxf)$/i.test(file);
+
 const EXT_RE = /\.(drawio\.svg|svg|html?|png|webp|gif|mp4|webm|ogg|jpe?g|pdf|dxf)$/i;
 const FILE_RE =
     /^[a-z0-9][a-z0-9_-]*\.(drawio\.svg|svg|html?|png|webp|gif|mp4|webm|ogg|jpe?g|pdf|dxf)$/;
@@ -80,10 +83,11 @@ export const loadFigures = (
             errors.push(`figures/: ${error instanceof Error ? error.message : error}`);
     }
     files = [...new Set([...files.map((file) => `figures/${file}`), ...extraFiles])];
-    const ignored = ignoredFiles(dirname(figuresDir), files);
+    if (selectedFiles) files = files.filter((file) => selectedFiles.has(file));
+    const ignored = ignoredFiles(root, files);
     const keyframeOwner = new Map<string, { file: string; body: string }>();
     for (const file of files) {
-        if (ignored.has(file) || (selectedFiles && !selectedFiles.has(file))) continue;
+        if (ignored.has(file)) continue;
         if (
             file.startsWith("figures/") &&
             !file.slice(8).includes("/") &&

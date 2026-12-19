@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { compileSite } from "../../engine/src/compiler/compile.js";
 import { codeFilePlan } from "../../engine/src/core/code-file.js";
-import { codeFileResponse } from "./code-file.js";
+import { codeFileResponse } from "../../workspace/src/code-file.js";
 
 const roots: string[] = [];
 const fixture = () => {

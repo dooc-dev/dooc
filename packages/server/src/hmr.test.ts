@@ -3,55 +3,11 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { classifyChange, watchProject } from "./hmr.js";
+import { watchProject } from "./hmr.js";
 
-const assets = vi.hoisted(() => ({ prebuilt: false }));
-vi.mock("./assets.js", () => assets);
 vi.mock("node:fs", async (importOriginal) => {
     const actual = await importOriginal<typeof import("node:fs")>();
     return { ...actual, watch: vi.fn(actual.watch) };
-});
-
-describe("classifyChange", () => {
-    it("content bodies / manifest and figures count as content", () => {
-        expect(classifyChange("content/setup.md")).toBe("content");
-        expect(classifyChange("dooc.yaml")).toBe("content");
-        expect(classifyChange("team.dooc.yaml")).toBe("content");
-        expect(classifyChange("locales/eng/content/setup.md")).toBe("content");
-        expect(classifyChange("figures/shot.png")).toBe("content");
-        expect(classifyChange("figures/system-overview.svg")).toBe("content");
-        expect(classifyChange("figures/anim.html")).toBe("content");
-    });
-
-    it("the edit client bundle (edit-client.ts) and *.tsx (schema graph bundle sources) count as client (re-fetching the bundle needs a reload)", () => {
-        expect(classifyChange("packages/frontend/src/edit-client.ts")).toBe("client");
-        expect(classifyChange("packages/frontend/src/nav-focus.ts")).toBe("client");
-        expect(classifyChange("packages/frontend/src/nav-update.ts")).toBe("client");
-        expect(classifyChange("packages/frontend/src/language-picker.ts")).toBe("client");
-        expect(classifyChange("packages/frontend/src/edit-schema-completion.ts")).toBe("client");
-        expect(classifyChange("packages/frontend/src/edit-git-diff.ts")).toBe("client");
-        expect(classifyChange("packages/frontend/src/preview-update.ts")).toBe("client");
-        expect(classifyChange("packages/frontend/src/plugin-resize.ts")).toBe("client");
-        expect(classifyChange("packages/frontend/src/code-worker.ts")).toBe("client");
-        expect(classifyChange("packages/frontend/src/subformats-ui.ts")).toBe("client");
-        expect(classifyChange("packages/frontend/src/schema-graph-global.tsx")).toBe("client");
-        expect(classifyChange("packages/frontend/src/schema-graph-flow.tsx")).toBe("client");
-        expect(classifyChange("packages/frontend/src/schema-graph-mount.tsx")).toBe("client");
-    });
-
-    it("ignores server sources (picked up by tsx watch restarting) and out-of-scope files", () => {
-        // src/*.ts is imported = tsx watch restarts → the client picks it up via the bootId diff.
-        expect(classifyChange("packages/server/src/serve.ts")).toBeUndefined();
-        expect(classifyChange("packages/engine/src/core/html.ts")).toBeUndefined();
-        expect(classifyChange("packages/engine/src/core/schema-graph.ts")).toBeUndefined();
-        // Editor temp files / generated output.
-        expect(classifyChange("content/guide/setup.md.swp")).toBeUndefined();
-        expect(classifyChange("dist/index.js")).toBeUndefined();
-    });
-
-    it("resolves Windows separators too", () => {
-        expect(classifyChange("content\\guide\\setup.md")).toBe("content");
-    });
 });
 
 describe("watchProject", () => {
@@ -61,7 +17,7 @@ describe("watchProject", () => {
         mkdirSync(join(root, "packages/frontend/src"), { recursive: true });
         mkdirSync(join(root, "dooc-docs/contents/ts"), { recursive: true });
         vi.stubEnv("DOOC_WATCH_SOURCE", "0");
-        const project = watchProject(root, "", (_kind, files) => seen.push(...files), 10);
+        const project = watchProject(root, (files) => seen.push(...files), 10);
         try {
             writeFileSync(join(root, "packages/frontend/src/editor.ts"), "export {};");
             writeFileSync(join(root, "packages/frontend/src/view.tsx"), "export {};");
@@ -82,7 +38,7 @@ describe("watchProject", () => {
         const root = mkdtempSync(join(tmpdir(), "dooc-watch-staging-"));
         mkdirSync(join(root, "content"));
         const seen: string[] = [];
-        const project = watchProject(root, root, (_kind, files) => seen.push(...files), 10);
+        const project = watchProject(root, (files) => seen.push(...files), 10);
         const watcher = vi.mocked(fs.watch).mock.results.at(-1)?.value as fs.FSWatcher;
         try {
             expect(() =>
@@ -113,7 +69,7 @@ describe("watchProject", () => {
         const head = join(root, ".git/HEAD");
         writeFileSync(head, "ref: refs/heads/main\n");
         const seen: string[] = [];
-        const watcher = watchProject(docs, docs, (_kind, files) => seen.push(...files), 10);
+        const watcher = watchProject(docs, (files) => seen.push(...files), 10);
         const changed = async (change: () => void, expected = ".git/HEAD") => {
             seen.length = 0;
             change();
@@ -150,7 +106,7 @@ describe("watchProject", () => {
         const root = mkdtempSync(join(tmpdir(), "dooc-hmr-init-"));
         const git = join(root, ".git");
         const seen: string[] = [];
-        const project = watchProject(root, "", (_kind, files) => seen.push(...files), 10);
+        const project = watchProject(root, (files) => seen.push(...files), 10);
         try {
             // Git can create the directory before writing HEAD.
             mkdirSync(git);
@@ -201,7 +157,7 @@ describe("watchProject", () => {
         const seen: string[] = [];
         const watch = vi.mocked(fs.watch);
         watch.mockClear();
-        const project = watchProject(docs, "", (_kind, files) => seen.push(...files), 10);
+        const project = watchProject(docs, (files) => seen.push(...files), 10);
         try {
             expect(watch.mock.calls.map(([path]) => path).sort()).toEqual(
                 [
@@ -238,7 +194,7 @@ describe("watchProject", () => {
     it("batches each changed path once in first-seen order", async () => {
         const root = mkdtempSync(join(tmpdir(), "dooc-hmr-batch-"));
         const seen: string[][] = [];
-        const project = watchProject(root, "", (_kind, files) => seen.push(files), 10);
+        const project = watchProject(root, (files) => seen.push(files), 10);
         try {
             const watcher = vi.mocked(fs.watch).mock.results.at(-1)?.value as fs.FSWatcher;
             const paths = Array.from({ length: 500 }, (_, index) => `guide-${index}.md`);
@@ -250,36 +206,13 @@ describe("watchProject", () => {
         }
     });
 
-    it.each([
-        true,
-        false,
-    ])("watches application sources only in development (prebuilt=%s)", (prebuilt) => {
-        const root = mkdtempSync(join(tmpdir(), "dooc-watch-mode-"));
-        const docs = join(root, "docs");
-        mkdirSync(docs);
-        mkdirSync(join(root, "packages"));
-        assets.prebuilt = prebuilt;
-        const watch = vi.mocked(fs.watch);
-        watch.mockClear();
-        const watcher = watchProject(docs, root, () => {});
-        try {
-            const paths = watch.mock.calls.map(([path]) => path);
-            expect(paths).toContain(docs);
-            expect(paths.includes(join(root, "packages"))).toBe(!prebuilt);
-        } finally {
-            watcher.close();
-            assets.prebuilt = false;
-            rmSync(root, { recursive: true, force: true });
-        }
-    });
-
     it("watches new code directories without subscribing to dependencies", async () => {
         const root = mkdtempSync(join(tmpdir(), "docs-code-hmr-"));
         const modules = join(root, "files/app/node_modules");
         mkdirSync(join(modules, "pkg"), { recursive: true });
         const seen: string[] = [];
         const watched = () => vi.mocked(fs.watch).mock.calls.map(([path]) => path);
-        const watcher = watchProject(root, "", (_kind, files) => seen.push(...files), 10);
+        const watcher = watchProject(root, (files) => seen.push(...files), 10);
         try {
             expect(watched()).not.toContain(modules);
             writeFileSync(join(modules, "pkg/index.js"), "dependency");
@@ -301,7 +234,7 @@ describe("watchProject", () => {
         mkdirSync(join(root, "src"));
         const path = join(root, "src/hello.rs");
         const seen: string[] = [];
-        const watcher = watchProject(root, root, (_kind, files) => seen.push(...files), 10);
+        const watcher = watchProject(root, (files) => seen.push(...files), 10);
         watcher.watchTextfiles(["src/hello.rs", "../outside", "https://example.com/x"]);
         const changed = async (change: () => void) => {
             seen.length = 0;
@@ -335,7 +268,7 @@ describe("watchProject", () => {
         configure(".doocignore");
         mkdirSync(join(root, "src/rules"), { recursive: true });
         const seen: string[] = [];
-        const watcher = watchProject(root, "", (_kind, files) => seen.push(...files), 20);
+        const watcher = watchProject(root, (files) => seen.push(...files), 20);
         try {
             writeFileSync(join(root, ".doocignore"), "private/\n");
             await expect.poll(() => seen).toContain(".doocignore");
@@ -364,12 +297,7 @@ describe("watchProject", () => {
         writeFileSync(join(root, ".git/HEAD"), "ref: refs/heads/main\n");
         writeFileSync(join(root, ".gitignore"), "");
         const seen: string[] = [];
-        const watcher = watchProject(
-            join(root, "docs"),
-            root,
-            (_kind, files) => seen.push(...files),
-            20,
-        );
+        const watcher = watchProject(join(root, "docs"), (files) => seen.push(...files), 20);
         try {
             const ignore = join(root, ".gitignore");
             const changed = async (change: () => void) => {
@@ -390,13 +318,13 @@ describe("watchProject", () => {
         }
     });
 
-    it("notifies batched per kind (out-of-scope files are not notified)", async () => {
+    it("batches content changes and omits out-of-scope files", async () => {
         const root = mkdtempSync(join(tmpdir(), "docs-hmr-"));
         for (const dir of ["content/dev", "figures", "src"]) {
             mkdirSync(join(root, dir), { recursive: true });
         }
-        const seen: { kind: string; files: string[] }[] = [];
-        const stop = watchProject(root, root, (kind, files) => seen.push({ kind, files }), 20);
+        const seen: string[][] = [];
+        const stop = watchProject(root, (files) => seen.push(files), 20);
         try {
             writeFileSync(join(root, "content/dev/10-a.md"), "");
             writeFileSync(join(root, "figures/x.svg"), "<svg/>");
@@ -408,7 +336,7 @@ describe("watchProject", () => {
             writeFileSync(join(root, "manifest.tmp"), "docs: []\n");
             renameSync(join(root, "manifest.tmp"), join(root, "team.dooc.yaml"));
             await new Promise((r) => setTimeout(r, 400));
-            const content = seen.filter((e) => e.kind === "content").flatMap((e) => e.files);
+            const content = seen.flat();
             expect(new Set(content)).toEqual(
                 new Set([
                     "content/dev/10-a.md",
@@ -419,7 +347,7 @@ describe("watchProject", () => {
                     "figures/.gitignore",
                 ]),
             );
-            expect(seen.some((e) => e.files.some((f) => f.endsWith("serve.ts")))).toBe(false);
+            expect(content.some((f) => f.endsWith("serve.ts"))).toBe(false);
         } finally {
             stop.close();
             rmSync(root, { recursive: true, force: true });

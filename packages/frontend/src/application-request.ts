@@ -1,29 +1,23 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { createDocumentApplication, ServeMode } from "./document-application.js";
 
-export interface ApplicationRequest {
-    url: string;
-    method: string;
-    headers: Record<string, string>;
-    body: string;
-}
 export interface ApplicationResponse {
     status: number;
     headers: Record<string, string>;
-    body: string | Uint8Array;
+    body: string | number[];
 }
 
 /** The document application uses the same bounded request/response contract in both hosts. */
 export const applicationRequest = async (
     app: ReturnType<typeof createDocumentApplication>,
     mode: ServeMode,
-    request: ApplicationRequest,
+    request: Record<string, unknown>,
 ): Promise<ApplicationResponse> => {
     if (
         typeof request.url !== "string" ||
         !request.url.startsWith("/") ||
         request.url.startsWith("//") ||
-        !["GET", "POST"].includes(request.method) ||
+        (request.method !== "GET" && request.method !== "POST") ||
         typeof request.body !== "string"
     )
         throw new Error("Invalid document request");
@@ -37,8 +31,10 @@ export const applicationRequest = async (
         )
     )
         throw new Error("Invalid request headers");
-    request = {
-        ...request,
+    const incoming = {
+        url: request.url,
+        method: request.method,
+        body: request.body,
         headers: Object.fromEntries(
             Object.entries(request.headers).map(([key, value]) => [key.toLowerCase(), value]),
         ),
@@ -50,7 +46,7 @@ export const applicationRequest = async (
     let body: string | Uint8Array = "";
     await app.handle(
         mode,
-        request as unknown as IncomingMessage,
+        incoming as unknown as IncomingMessage,
         {
             setHeader(name: string, value: string) {
                 headers[name] = value;
@@ -64,5 +60,5 @@ export const applicationRequest = async (
             },
         } as unknown as ServerResponse,
     );
-    return { status, headers, body };
+    return { status, headers, body: typeof body === "string" ? body : Array.from(body) };
 };

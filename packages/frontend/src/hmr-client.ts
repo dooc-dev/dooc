@@ -8,10 +8,13 @@ import { workspaceFetch, workspaceId } from "../../workspace/src/connection.js";
 //   a new boot id on reconnect = the server process was replaced, reload.
 // A reload never discards unsaved text: while the editor is dirty it becomes a badge.
 
-import type { HmrBridge, HmrKind } from "../../server/src/hmr.js";
+import type { HmrBridge } from "../../server/src/hmr.js";
 import { pageWorkspace } from "../../workspace/src/client.js";
 import type { WorkspaceHello } from "../../workspace/src/protocol.js";
+import { mountClientDocument } from "./client-mount.js";
 import { updateNav } from "./nav-update.js";
+
+export const readerUpdateHeaders = { "x-dooc-reader-update": "1" };
 
 /** Keep the reader chrome, open branches and event handlers when only the page changes. */
 export const updateReaderPage = (next: Document): boolean => {
@@ -107,7 +110,7 @@ export const mountHmr = (mode: "preview" | "edit"): void => {
             const response = await workspaceFetch(
                 requestedUrl,
                 {
-                    headers: { "cache-control": "no-cache" },
+                    headers: { ...readerUpdateHeaders, "cache-control": "no-cache" },
                 },
                 requestedWorkspace,
             );
@@ -121,7 +124,7 @@ export const mountHmr = (mode: "preview" | "edit"): void => {
                 reload();
                 return;
             }
-            next = new DOMParser().parseFromString(await response.text(), "text/html");
+            next = mountClientDocument(await response.text());
         } catch {
             // The server is restarting; the boot id on reconnect takes over.
             return;
@@ -164,7 +167,7 @@ export const mountHmr = (mode: "preview" | "edit"): void => {
         });
         workspace.on("change", (data) => {
             if (workspaceId() !== id) return;
-            const { kind, files } = data as { kind: HmrKind; files: string[] };
+            const { kind, files } = data as { kind: string; files: string[] };
             if (kind === "content")
                 document.dispatchEvent(
                     new CustomEvent("dooc:content-changed", { detail: { workspace: id, files } }),

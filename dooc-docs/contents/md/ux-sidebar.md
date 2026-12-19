@@ -6,13 +6,13 @@ In editors with WebMCP enabled, open the **MCP connection** menu next to **Page 
 
 When the sidebar is collapsed, hover over the language icon to reveal the other controls in a row. On pages without a language selector, hover over the theme icon. You can also focus the first control with the keyboard or tap it on a touch screen. The row stays open while you use a menu. Tap outside the row to close it.
 
-Select **Page layout** beside **Aa** to see the three reading modes. The button keeps the same icon. **Joined pages** shows neighboring pages in tree order, with a line and space between chapters. **Joined pages (compact)** reduces the gap and marks each boundary with a short inward stroke at either edge of the text. **Single page** shows the selected page on its own. The menu marks the active mode and the browser remembers your choice. Joined pages is the default. If a neighboring page fails to load, its title stays available as a link. Loading resumes automatically while the page is in view.
+Select **Page layout** beside **Aa** to see the three reading modes. The button keeps the same icon and stays highlighted while its menu is open. **Joined pages** shows neighboring pages in tree order, with a line and space between chapters. **Joined pages (compact)** reduces the gap and marks each boundary with a short inward stroke at either edge of the text. **Single page** shows the selected page on its own. The menu marks the active mode and the browser remembers your choice. Joined pages is the default. If a neighboring page fails to load, its title stays available as a link. Loading resumes automatically while the page is in view.
 
-A card first reserves space below the chapter title. As soon as the Markdown is available, headings, paragraphs, lists and tables appear. Embedded files and diagrams keep their own space, with a soft white shimmer moving from the upper right to the lower left until the preview is ready. When a card or embedded file above you finishes loading, the paragraph you are reading stays in place. The cards stay still when reduced motion is enabled.
+When you open or reload a document, the sidebar becomes available while a loading card stays in the reading pane. The chapter title and formatted text replace the card together. Embedded files and diagrams keep their own space, with a soft white shimmer moving from the upper right to the lower left until the preview is ready. When a card or embedded file above you finishes loading, the paragraph you are reading stays in place. The cards stay still when reduced motion is enabled.
 
 Scrolling into another chapter turns the page. During a fast scroll, unloaded chapters keep their cards and the sidebar selection follows the chapter passing through the reading pane. When you slow down, the chapter in view loads first. Its address, page controls and editor follow. If the chapter is inside a closed branch, the sidebar selects its nearest visible parent until you open the branch. Closing the entire tree moves the selection to the site title. Reloading or switching to Single page keeps the current chapter. The editor brings the corresponding source line into view, and scrolling back restores an unsaved draft with its undo history.
 
-A symbol to the left of a page icon flags an issue on that page. A small Git tree marks a merge conflict, a broken chain marks a reference error, and an exclamation mark indicates a validation error. A solid dot (●) means several kinds of issues are present. On nested pages the symbol sits on the line from the parent.
+A symbol to the left of a page icon flags an issue on that page. Two crossed red lines ending in an arrow and a hollow circle mark a merge conflict. A broken chain marks a reference error, and an exclamation mark indicates a validation error. A solid dot (●) means several kinds of issues are present. On nested pages the symbol sits on the line from the parent.
 
 The symbol to the right of the branch arrow summarizes issues in all subpages, even when the branch is open. The summary beside the document title covers the whole tree below it. Hover over the symbol or focus the control with the keyboard to see counts by kind. Clicking the symbol or the arrow expands or collapses the branch. In the collapsed sidebar, the page's own symbol stays on the left and its subpage summary appears on the right.
 
@@ -100,11 +100,12 @@ Return to [Screen layout](dooc-docs/contents/md/ux-layout.md) for the whole scre
 
 ## Document tree disclosure
 
-The arrow beside each document title cycles through its expansion levels. A
-right chevron means closed; one down chevron shows immediate children. When the
-branch has deeper descendants, the next activation expands all of them and
-shows two down chevrons. The following activation closes the branch. Branches
-whose children are all leaves use only the closed and open states.
+The arrow beside a document title changes in place as you open the branch.
+A right arrow means the branch is closed. Select it once to show the immediate
+children and a single down arrow. If the branch has deeper levels, select the
+arrow again to open them all. Two down arrows show that every level is open.
+Select the arrow once more to close the branch. A branch with only one level
+of children switches directly between open and closed.
 
 The same control beside the root document title operates on the entire document
 tree. Workspace tools remain visible when that tree is collapsed. Enter or Space

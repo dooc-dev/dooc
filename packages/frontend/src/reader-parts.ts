@@ -11,6 +11,12 @@ export const DOC_FROM_C = `
 
 export const readerIcon = (paths: string, size = 18): string =>
     `<svg class="nav-icon" viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+export const DISCLOSURE_ICON = readerIcon(
+    '<path class="nav-chevron-right" d="M8 5.5 12.5 10 8 14.5"/>' +
+        '<path class="nav-chevron-down" d="M5.5 8 10 12.5 14.5 8"/>' +
+        '<path class="nav-chevron-double" d="M5.5 5 10 9.5 14.5 5M5.5 10.5 10 15 14.5 10.5"/>',
+    14,
+);
 export const DOCS_ICON = readerIcon(
     '<g class="nav-book-pages"><path d="M10 5.2c-1.2-1-2.9-1.5-4.7-1.5-.7 0-1.3.6-1.3 1.3v9c0 .7.6 1.3 1.3 1.3 1.8 0 3.5.5 4.7 1.5"/><path d="M10 5.2c1.2-1 2.9-1.5 4.7-1.5.7 0 1.3.6 1.3 1.3v9c0 .7-.6 1.3-1.3 1.3-1.8 0-3.5.5-4.7 1.5Z"/></g><path d="M10 5.2v11.6"/>',
 );
@@ -65,10 +71,13 @@ export const READER_NAV_CSS = `
 .nav-tree-toggle, [data-root-source] { flex: none; display: flex; align-items: center; justify-content: center;
   width: 28px; height: 28px; margin-right: 6px; padding: 0; background: transparent; border: none;
   border-radius: 4px; color: var(--c-fg-faint); cursor: pointer; }
-.nav-tree-toggle:hover, [data-root-source]:hover { color: var(--c-fg); }
-.nav-tree-toggle svg { transition: transform var(--nav-motion); }
-.nav-tree-toggle[aria-expanded="true"]:not([data-expansion="all"]) svg { transform: rotate(90deg); }
-.nav-tree-toggle .nav-chevron-double, .nav-tree-toggle[data-expansion="all"] .nav-chevron-single, .nav-tree-toggle[hidden], #nav-docs[hidden] { display: none; }
+.nav-tree-toggle:is(:hover, :focus-visible), [data-root-source]:hover { color: var(--c-fg); }
+.nav-tree-toggle[hidden], #nav-docs[hidden] { display: none; }
+/* Swap strokes in place, including when a descendant changes the parent indicator. */
+.nav-chevron-down, .nav-chevron-double { display: none; }
+:where(.nav-tree-toggle[aria-expanded="true"], details[open] > summary) .nav-chevron-right { display: none; }
+:where(.nav-tree-toggle[aria-expanded="true"], details[open] > summary) .nav-chevron-down { display: block; }
+.nav-tree-toggle[data-expansion="all"] .nav-chevron-down { display: none; }
 .nav-tree-toggle[data-expansion="all"] .nav-chevron-double { display: block; }
 body.sidebar-closed [data-nav-root-toggle] { display: none; }
 #nav-groups { --nav-motion: 260ms cubic-bezier(.2, .8, .2, 1); }
@@ -95,7 +104,6 @@ body.sidebar-closed [data-nav-root-toggle] { display: none; }
 #nav-docs .nav-item.nav-in-view {
   transition: grid-template-rows var(--nav-motion), --nav-icon-x var(--sidebar-motion); }
 #nav-docs .nav-item:not(.nav-in-view),
-#nav-docs .nav-item:not(.nav-in-view) > .nav-row .nav-tree-toggle svg,
 #nav-docs .nav-item:not(.nav-in-view) > .nav-list { transition: none; }
 #nav-docs .nav-item:not(.nav-in-view, .open) > .nav-list[inert] { display: none; }
 /* Skip offscreen rows as a unit, keeping the visible row and its guide in one paint layer. */

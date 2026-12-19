@@ -1,3 +1,15 @@
 version: 0.0.48
 status: Unreleased
-summary: Changes since 0.0.47.
+summary: The reader and editor keep the loading card visible until the formatted page is ready. Page changes and live previews use less data.
+changes:
+  - Opening or reloading a document shows the heading and formatted body together. You can select another chapter while the first one loads.
+  - Moving between pages in the same reader keeps the sidebar and reuses the loaded styles and scripts.
+  - Live Markdown previews send the edited text once. Saving still checks for changes made outside the editor.
+  - Previewing a diagram, table or code file and opening the Files panel skip unrelated Markdown pages.
+  - Document checks and record collections reuse schema and record reads during each compilation. The next check picks up changes to referenced files.
+  - The editor divider uses the available window width and accounts for split previews, docked search and chat.
+  - Sidebar arrows distinguish closed branches, visible children and fully expanded branches without moving adjacent controls.
+  - The editor stays responsive while Git reads branch status, loads pull requests and compares files. Open patches stay expanded when you filter changes.
+  - Auto commit hides line change markers on the active branch and restores your saved preference when you switch back to manual commits.
+  - The merge arrow identifies an available merge action. The pull request button shows progress and respects reduced motion settings.
+  - The temporary handbook includes a no-pr branch for trying a new pull request against the local demo provider.

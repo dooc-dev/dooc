@@ -39,6 +39,7 @@ export async function testGitConsole(page, root, start) {
     let offline = true,
         rejectPush = true,
         fetches = 0,
+        fileReads = 0,
         reads = 0,
         review;
     globalThis.__doocConsoleOrigin = {
@@ -50,6 +51,7 @@ export async function testGitConsole(page, root, start) {
             return { url: "", defaultBranch: "main", pullRequests: prs };
         },
         async readFiles(_context, target, page) {
+            fileReads++;
             assert.equal(target.headCommit, prs[0].headCommit);
             const path = page === 1 ? "checklist.md" : "guide.md";
             return {
@@ -159,7 +161,8 @@ export async function testGitConsole(page, root, start) {
         assert.equal(file.suggestedFilename(), "diff.html");
         assert.match(readFileSync(await file.path(), "utf8"), /Unfinished text\./);
         await viewer.getByRole("button", { name: "Close" }).click();
-        await viewer.waitFor({ state: "detached" });
+        // The dialog loses its accessible role before the close handler restores focus.
+        await page.locator(".git-report-preview").waitFor({ state: "detached" });
         assert.ok(await generate.evaluate((button) => button === document.activeElement));
         await host.getByRole("combobox", { name: "Diff viewer layout" }).selectOption("all");
         await generate.click();
@@ -194,7 +197,15 @@ export async function testGitConsole(page, root, start) {
         await page.getByText("+Unfinished text.", { exact: true }).waitFor();
         assert.match(await patch.innerText(), /-Reviewed text\./);
         assert.doesNotMatch(await patch.innerText(), /-Original/);
+        const visiblePatch = await patch.elementHandle();
+        await host.getByLabel("Filter by path").fill("guide");
+        await host.getByLabel("Filter by path").fill("");
+        assert.ok(await visiblePatch.evaluate((node) => node.isConnected));
+        const headerTop = () => host.locator(".git-header").evaluate((node) => node.offsetTop);
+        const top = await headerTop();
         await unstaged.getByRole("button", { name: "Stage · notes.md", exact: true }).click();
+        await staged.getByRole("button", { name: "Unstage · notes.md", exact: true }).waitFor();
+        assert.equal(await headerTop(), top);
         await staged.getByRole("button", { name: "Unstage · notes.md", exact: true }).click();
         await unstaged.getByRole("button", { name: "Stage · notes.md", exact: true }).waitFor();
         await host.getByLabel("Filter by path").fill("notes");
@@ -253,11 +264,13 @@ export async function testGitConsole(page, root, start) {
         await guideDiff.click();
         await row.getByText("+Reviewed text.", { exact: true }).waitFor();
         const previousPatch = await row.locator(".git-diff").elementHandle();
+        const beforeEdit = fileReads;
         writeFileSync(join(repo, "notes.md"), "Updated notes outside the editor\n");
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         await previousPatch.waitForElementState("hidden");
         await row.getByText("Page 2", { exact: true }).waitFor();
         await row.getByText("+Reviewed text.", { exact: true }).waitFor();
+        assert.equal(fileReads, beforeEdit);
 
         const original = prs[0].headCommit;
         const updated = git(
@@ -526,7 +539,10 @@ export async function testBranchConflicts(page, root, start) {
     const arrow = toolsCard.locator(".workspace-location > .nav-icon").last();
     await arrow.click();
     assert.equal(await toolsCard.evaluate((card) => card.open), false);
+    assert(await arrow.locator(".nav-chevron-right").isVisible());
     await arrow.click();
+    assert(await arrow.locator(".nav-chevron-down").isVisible());
+    assert.equal(await arrow.evaluate((icon) => getComputedStyle(icon).transform), "none");
     await page.locator(".workspace-picker-input").click();
     await page.getByRole("button", { name: "Merge", exact: true }).click();
     const panel = page.locator(".branch-conflicts");
@@ -739,7 +755,8 @@ export async function testBranchConflicts(page, root, start) {
     };
     await checkPosition(rootIssue);
     await rootIssue.hover();
-    await rootIssue.locator('[data-issue="conflict"]').waitFor();
+    const conflictArrow = await rootIssue.locator('[data-issue="conflict"] path').getAttribute("d");
+    assert.ok(conflictArrow);
     await page.locator("#sidebar-tooltip").getByText("Conflicts · 2").waitFor();
     assert.equal(await page.locator("#nav-files .nav-issues").count(), 0);
     const parent = page.locator('[data-source-file="list.md"] > .nav-row');
@@ -761,9 +778,8 @@ export async function testBranchConflicts(page, root, start) {
                           row.getBoundingClientRect().right,
                           document.querySelector("#sidebar-resize").getBoundingClientRect().left,
                       );
-            // The SVG viewport grows during rotation. Measure the visible chevron instead.
-            const arrow = toggle.querySelector(
-                toggle.dataset.expansion === "all" ? ".nav-chevron-double" : ".nav-chevron-single",
+            const arrow = [...toggle.querySelectorAll("path")].find(
+                (path) => path.getBoundingClientRect().width > 0,
             );
             return (
                 bounds.left >= row.querySelector("a").getBoundingClientRect().right &&
@@ -853,7 +869,8 @@ export async function testBranchConflicts(page, root, start) {
     await page.keyboard.press("Escape");
     await action("Next change").click();
     assert.equal(await body.innerText(), "A custom resolution");
-    await tools.getByText("✓", { exact: true }).waitFor();
+    const merge = tools.getByRole("button", { name: "Merge and stage" });
+    assert.equal(await merge.locator("svg path").getAttribute("d"), conflictArrow);
     assert.equal(await tools.getAttribute("aria-label"), "Resolved");
     assert.equal(await position.inputValue(), "2");
     await action("Previous change").click();
@@ -994,6 +1011,7 @@ export async function testBranchMenu(page, root, start) {
     assert.equal(await popup.locator(".branch-default, .workspace-pull").count(), 0);
     const preference = (name, setting) =>
         popup.getByRole("checkbox", { name: `${name} · ${setting}`, exact: true });
+    const gitDiff = page.locator("#opt-git-diff");
     assert.equal(await preference("main", "Auto commit").isChecked(), false);
     assert.equal(await preference("main", "Auto push").isChecked(), false);
     const shortcuts = page.locator("#editor-header-workspace .workspace-select > button:visible");
@@ -1004,6 +1022,8 @@ export async function testBranchMenu(page, root, start) {
     assert.deepEqual(await shortcuts.allInnerTexts(), ["", ""]);
     const beforeToggle = await popup.boundingBox();
     await preference("main", "Auto commit").check();
+    assert.equal(await gitDiff.isDisabled(), true);
+    assert.equal(await gitDiff.isChecked(), false);
     assert.deepEqual(await names(), ["Push"]);
     await preference("main", "Auto push").check();
     assert.deepEqual(await names(), []);
@@ -1012,10 +1032,13 @@ export async function testBranchMenu(page, root, start) {
     );
     assert.deepEqual(await popup.boundingBox(), beforeToggle);
     await preference("main", "Auto commit").uncheck();
+    assert.equal(await gitDiff.isEnabled(), true);
+    assert.equal(await gitDiff.isChecked(), true);
     assert.deepEqual(await names(), ["Commit"]);
     await preference("main", "Auto push").uncheck();
     assert.deepEqual(await names(), ["Commit", "Push"]);
     await preference("review", "Auto commit").check();
+    assert.equal(await gitDiff.isChecked(), true);
     assert.equal(await preference("main", "Auto commit").isChecked(), false);
     assert.equal(await preference("review", "Auto push").isChecked(), false);
     await trigger.press("Escape");
@@ -1046,6 +1069,7 @@ export async function testBranchMenu(page, root, start) {
     await autoPull.check();
     await dialog.getByLabel("Auto commit").check();
     await dialog.getByRole("button", { name: "Save" }).click();
+    assert.equal(await gitDiff.isDisabled(), true);
     await trigger.click();
     await footer.getByRole("button", { name: "Branch settings" }).click();
     assert.equal(await autoPull.isChecked(), true);
@@ -1087,9 +1111,10 @@ export async function testBranchMenu(page, root, start) {
     await merge.click();
     await comparison.locator(".merge-diff").waitFor();
     assert.equal(await trigger.getAttribute("title"), "review");
+    assert.equal(await gitDiff.isChecked(), true);
     const stage = comparison.getByRole("button", { name: "Merge and stage" });
     await stage.waitFor();
-    assert.equal(await stage.innerText(), "✓");
+    assert(await stage.locator('.git-icon[aria-hidden="true"] svg').isVisible());
     const branchInput = comparison.getByRole("combobox", { name: "Incoming branch" });
     assert.equal(await branchInput.inputValue(), "main");
     await branchInput.click();
@@ -1143,8 +1168,18 @@ export async function testBranchMenu(page, root, start) {
     assert.equal(git("rev-parse", "sample/6"), incoming);
     await editor.click();
     await editor.press("Control+End");
+    const background = (line) => getComputedStyle(line).backgroundColor;
+    const cursorColor = await editor.locator(".cm-activeLine").evaluate(background);
     await editor.press("Enter");
     await page.keyboard.insertText("Local note.");
+    assert.equal(await editor.locator(".cm-activeLine").evaluate(background), cursorColor);
+    assert.equal(
+        await page
+            .locator("#cm .cm-lineNumbers .cm-git-added")
+            .last()
+            .evaluate((line) => getComputedStyle(line).boxShadow),
+        "none",
+    );
     await editor.press("Control+s");
     const deadline = Date.now() + 10_000;
     while (git("rev-parse", "sample/6") === incoming && Date.now() < deadline)
@@ -1184,17 +1219,35 @@ export async function testHeaderCommit(page, root, start) {
     const marks = gutter.locator(".cm-gutterElement[class*='cm-git-']");
     const modified = gutter.locator(".cm-git-modified").first();
     await modified.waitFor();
+    const commit = page.locator(".workspace-commit");
+    await commit.waitFor();
     const changedLine = source.locator(".cm-line.cm-git-modified").first();
     const background = (line) => getComputedStyle(line).backgroundColor;
     const tint = await changedLine.evaluate(background);
     assert.notEqual(tint, "rgba(0, 0, 0, 0)");
     const shadow = (line) => getComputedStyle(line).boxShadow;
     assert.match(await modified.evaluate(shadow), /inset/);
-    const toggle = (input) => input.click();
-    await page.locator("#opt-git-diff").evaluate(toggle);
+    const gitDiff = page.locator("#opt-git-diff");
+    const picker = page.locator(".workspace-picker-input");
+    const autoCommit = page.getByRole("checkbox", { name: "main · Auto commit", exact: true });
+    await picker.click();
+    await autoCommit.check();
     assert.equal(await modified.evaluate(shadow), "none");
-    assert.equal(await changedLine.evaluate(background), "rgba(0, 0, 0, 0)");
-    await page.locator("#opt-git-diff").evaluate(toggle);
+    assert.equal(await changedLine.evaluate(background), await modified.evaluate(background));
+    await autoCommit.uncheck();
+    await picker.press("Escape");
+    assert.match(await modified.evaluate(shadow), /inset/);
+    assert.equal(await changedLine.evaluate(background), tint);
+    const toggle = (input) => input.click();
+    await gitDiff.evaluate(toggle);
+    await picker.click();
+    await autoCommit.check();
+    await autoCommit.uncheck();
+    await picker.press("Escape");
+    assert.equal(await gitDiff.isChecked(), false);
+    assert.equal(await modified.evaluate(shadow), "none");
+    assert.equal(await changedLine.evaluate(background), await modified.evaluate(background));
+    await gitDiff.evaluate(toggle);
     assert.match(await modified.evaluate(shadow), /inset/);
     assert.equal(await changedLine.evaluate(background), tint);
     const push = page.locator(".workspace-push");
@@ -1212,7 +1265,6 @@ export async function testHeaderCommit(page, root, start) {
             .evaluate((input) => getComputedStyle(input).color),
         initialPush.color,
     );
-    const commit = page.locator(".workspace-commit");
     const dialog = page.getByRole("dialog", { name: "Commit message" });
     const message = dialog.getByRole("textbox", { name: "Commit message" });
     await source.fill("Later text.");
@@ -1364,6 +1416,7 @@ export async function testHeaderPullRequests(page, root, start) {
     git("push", "origin", "main");
 
     const prs = [];
+    const publish = Promise.withResolvers();
     globalThis.__doocHeaderOrigin = {
         name: "Test origin",
         capabilities: ["fetch", "push", "createPr"],
@@ -1374,7 +1427,8 @@ export async function testHeaderPullRequests(page, root, start) {
             if (input.action === "fetch") run("fetch", "origin");
             else if (input.action === "push")
                 run("push", "origin", `${context.head}:refs/heads/${context.branch}`);
-            else if (input.action === "createPr")
+            else if (input.action === "createPr") {
+                await publish.promise;
                 prs.push({
                     number: 3,
                     title: input.title,
@@ -1387,7 +1441,7 @@ export async function testHeaderPullRequests(page, root, start) {
                     status: "Open",
                     state: "open",
                 });
-            else throw new Error("Unexpected provider operation");
+            } else throw new Error("Unexpected provider operation");
         },
     };
     const plugin = join(root, "header-requests-origin.mjs");
@@ -1430,8 +1484,51 @@ export async function testHeaderPullRequests(page, root, start) {
             await request.evaluate(buttonColor),
             await popup.locator(".workspace-merge").evaluate(buttonColor),
         );
+        const outgoing = page.locator("#editor-header-workspace .workspace-open-request");
+        const path = outgoing.locator("svg path");
+        const arrow = await path.getAttribute("d");
+        const shape = (line) => {
+            const on = (x, y) => line.isPointInStroke(new DOMPoint(x, y));
+            return {
+                crossed: on(10, 10),
+                parallel: on(10, 5) && on(10, 15),
+                arrow: on(18.5, 5),
+                circle: on(18.5, 15) && !on(16.25, 15),
+            };
+        };
+        const idle = { crossed: true, parallel: false, arrow: true, circle: true };
+        assert.deepEqual(await path.evaluate(shape), idle);
         await request.click();
+        await page.locator('.workspace-open-request[aria-busy="true"]').waitFor();
+        assert.ok(await outgoing.isDisabled());
+        const animations = () =>
+            outgoing
+                .locator(".git-icon")
+                .evaluate((icon) =>
+                    icon
+                        .getAnimations({ subtree: true })
+                        .map((animation) => animation.animationName),
+                );
+        assert.deepEqual(await animations(), ["git-request-twist"]);
+        for (const phase of [0.125, 0.25, 0.5, 0.625, 0.75, 0.95]) {
+            await path.evaluate((line, progress) => {
+                const [motion] = line.getAnimations();
+                motion.pause();
+                motion.currentTime = motion.effect.getComputedTiming().duration * progress;
+            }, phase);
+            const frame = await path.evaluate(shape);
+            assert.ok(frame.arrow && frame.circle);
+            if (phase === 0.25 || phase === 0.5) assert.ok(frame.parallel && !frame.crossed);
+            if (phase >= 0.75) assert.deepEqual(frame, idle);
+        }
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        assert.deepEqual(await animations(), []);
+        assert.deepEqual(await path.evaluate(shape), idle);
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        publish.resolve();
         await page.getByText("Pull request opened: topic → main", { exact: true }).waitFor();
+        assert.deepEqual(await path.evaluate(shape), idle);
+        assert.equal(await outgoing.getAttribute("aria-busy"), "false");
         const head = git("rev-parse", "topic");
         assert.equal(git("log", "-1", "--format=%s", "topic"), "Update guide.md and 1 more");
         assert.equal(git("-C", checkout, "status", "--porcelain"), "");
@@ -1457,13 +1554,12 @@ export async function testHeaderPullRequests(page, root, start) {
         // The button beside the branch name repeats the request for the default branch.
         // It lists the branches to request into, the default branch first, and shows the
         // request that the open branch already has.
-        const again = page.locator("#editor-header-workspace .workspace-open-request");
-        assert.equal(await again.getAttribute("title"), "Pull request from topic");
+        assert.equal(await outgoing.getAttribute("title"), "Pull request from topic");
         assert.equal(
-            await again.evaluate(buttonColor),
+            await outgoing.evaluate(buttonColor),
             await page.locator("#editor-open-workspace").evaluate(buttonColor),
         );
-        await again.click();
+        await outgoing.click();
         const targetMenu = page.getByRole("menu", { name: "Pull request from topic" });
         const targetRows = targetMenu.getByRole("menuitem");
         assert.match(await targetRows.first().innerText(), /#3\s*→ main\s*topic/);
@@ -1520,7 +1616,7 @@ export async function testHeaderPullRequests(page, root, start) {
             .getByText("Requested text.")
             .waitFor({ state: "detached" });
         assert.equal(await page.evaluate(() => window.__heading.isConnected), true);
-        assert.equal(await again.isVisible(), false);
+        assert.equal(await outgoing.isVisible(), false);
         await popup.waitFor();
         await trigger.press("Escape");
         const chip = page.locator(".workspace-requests");
@@ -1536,6 +1632,9 @@ export async function testHeaderPullRequests(page, root, start) {
         );
 
         // Skip one file, accept the rest, and let dooc merge, commit and push.
+        const headerMerge = comparison.getByRole("button", { name: "Merge pull request" });
+        await headerMerge.locator(".git-icon svg").waitFor();
+        assert.equal(await headerMerge.locator("svg path").getAttribute("d"), arrow);
         const panel = page.locator(".branch-conflicts");
         const choice = (name, path) =>
             panel.getByRole("button", { name: `${name} this change · ${path}`, exact: true });
@@ -1642,6 +1741,7 @@ export async function testHeaderPullRequests(page, root, start) {
         assert.equal(git("status", "--porcelain"), "");
         assert.equal(git("--git-dir", remote, "rev-parse", "main"), git("rev-parse", "HEAD"));
     } finally {
+        publish.resolve();
         delete globalThis.__doocHeaderOrigin;
     }
 }

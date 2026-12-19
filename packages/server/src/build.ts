@@ -79,7 +79,8 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
         throw new Error("Download modes apply to HTML builds only");
     if (options.sourceUrl !== undefined && format !== "html")
         throw new Error("Source URL applies to HTML builds only");
-    const sourceBase = format === "html" ? sourceFileBase(root, options.sourceUrl) : undefined;
+    const sourceBase =
+        format === "html" ? await sourceFileBase(root, options.sourceUrl) : undefined;
     const urlPreview = options.urlPreview ?? (options.mode === "live" ? "network" : "embed");
     if (options.mode !== undefined && !["static", "live"].includes(options.mode))
         throw new Error("build mode must be static | live");

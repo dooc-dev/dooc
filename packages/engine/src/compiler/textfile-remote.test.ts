@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { textfileResponse } from "../../../server/src/textfile.js";
+import { textfileResponse } from "../../../workspace/src/textfile.js";
 import { blocksHtml } from "../core/html.js";
 import { textfileName } from "../core/textfile.js";
 import { compileSite } from "./compile.js";

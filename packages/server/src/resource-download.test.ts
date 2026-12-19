@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { readDownloadFile } from "./resource-download.js";
+import { readDownloadFile } from "../../workspace/src/resource-download.js";
 
 const roots: string[] = [];
 afterEach(() => {

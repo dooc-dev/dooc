@@ -49,6 +49,7 @@ import {
     testSidebarProjection,
 } from "./sidebar-disclosure.mjs";
 import {
+    testEditorResizeRange,
     testPanelResizeFocus,
     testRemovalFileTree,
     testRootContents,
@@ -989,23 +990,35 @@ browserTest("Save messages appear only on failure and clear after retry", async 
     await save.waitFor();
     assert.equal(await auto.isChecked(), false);
     const editor = page.locator("#cm .cm-content");
-    await editor.focus();
-    await page.keyboard.press("Control+End");
-    await page.keyboard.insertText("\nEdited body.");
-    assert.equal(await page.locator("#status").textContent(), "");
     await page.evaluate(() => {
         const connection = window.__doocConnections.items.get(window.__doocConnections.active);
         const fetch = connection.fetch;
-        connection.fetch = (input, init) =>
-            new URL(input, location.href).pathname.endsWith("/api/save")
-                ? Promise.resolve(Response.json({ error: "Disk full" }, { status: 503 }))
-                : fetch(input, init);
+        connection.fetch = (input, init) => {
+            const path = new URL(input, location.href).pathname;
+            if (path.endsWith("/api/render")) window.previewRequest = JSON.parse(init.body);
+            if (path.endsWith("/api/save")) {
+                window.saveRequest = JSON.parse(init.body);
+                return Promise.resolve(Response.json({ error: "Disk full" }, { status: 503 }));
+            }
+            return fetch(input, init);
+        };
         window.restoreSaveFetch = () => {
             connection.fetch = fetch;
         };
     });
+    await editor.focus();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.insertText("\nEdited body.");
+    await page.waitForFunction(() => window.previewRequest?.body.includes("Edited body."));
+    assert.deepEqual(await page.evaluate(() => Object.keys(window.previewRequest).sort()), [
+        "body",
+        "file",
+        "textfiles",
+    ]);
+    assert.equal(await page.locator("#status").textContent(), "");
     await page.locator("#save").click();
     await page.locator("#status.err").filter({ hasText: "Disk full" }).waitFor();
+    assert.equal(await page.evaluate(() => window.saveRequest.baseRaw), "Original body.\n");
     assert.equal(readFileSync(join(project, "guide.md"), "utf8"), "Original body.\n");
     await editor.focus();
     await page.keyboard.press("Control+End");
@@ -2793,7 +2806,10 @@ browserTest("Sidebar stays responsive while document content loads", async (page
                 const response = await fetch(...args);
                 const url = new URL(args[0], location.href);
                 if (url.searchParams.get("route") === "/slow" || url.pathname.endsWith("/slow")) {
-                    const bytes = new TextEncoder().encode(await response.text());
+                    const html = await response.text();
+                    window.loadedReaderAssets =
+                        html.includes('src="/assets/ui.js"') || html.includes("data-initial-theme");
+                    const bytes = new TextEncoder().encode(html);
                     if (Number(response.headers.get("content-length")) !== bytes.length)
                         throw new Error("Page length must match its serialized UTF-8 body");
                     await new Promise((resolve) => {
@@ -2826,6 +2842,8 @@ browserTest("Sidebar stays responsive while document content loads", async (page
         const slow = page.locator("#nav-groups a").filter({ hasText: /^Slow$/ });
         await slow.click();
         await page.waitForFunction(() => !!window.releaseSlowHeaders);
+        if (product === "reader")
+            assert.equal(await page.evaluate(() => window.loadedReaderAssets), false);
         ui.resolve();
         assert.equal(await slow.getAttribute("aria-current"), "page");
         assert.equal(await slow.getAttribute("aria-busy"), "true");
@@ -3625,6 +3643,7 @@ document: {title: Formats, url: guide.md}
 for (const scenario of [
     testRootContents,
     testPanelResizeFocus,
+    testEditorResizeRange,
     testSidebarEditing,
     testSubformatDrafts,
     testRemovalFileTree,

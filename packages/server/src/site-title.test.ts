@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { parse } from "yaml";
-import { siteTitleResponse } from "./site-title.js";
+import { siteTitleResponse } from "../../workspace/src/site-title.js";
 
 const roots: string[] = [];
 const fixture = (raw = "# Keep this\ntitle: Original\ndefaultLang: eng\ndocs: []\n") => {

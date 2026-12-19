@@ -15,9 +15,9 @@ afterEach(() => {
 });
 
 describe("local workspace identity", () => {
-    it("uses the document root rather than the server's own repository", () => {
+    it("uses the document root rather than the server's own repository", async () => {
         const root = temporary();
-        expect(sourceFileBase(root)).toBe(`${basename(root)}/`);
+        expect(await sourceFileBase(root)).toBe(`${basename(root)}/`);
         expect(readWorkspaceSource(root)).toEqual({
             protocol: "storage",
             folder: basename(root),
@@ -27,7 +27,7 @@ describe("local workspace identity", () => {
         mkdirSync(join(root, "docs"));
         const head = join(root, ".git/HEAD");
         writeFileSync(head, "ref: refs/heads/docs/first\n");
-        expect(sourceFileBase(join(root, "docs"))).toBe(`${basename(root)}/docs/`);
+        expect(await sourceFileBase(join(root, "docs"))).toBe(`${basename(root)}/docs/`);
         expect(readWorkspaceSource(join(root, "docs"))).toEqual({
             protocol: "git",
             repo: basename(root),
@@ -41,7 +41,7 @@ describe("local workspace identity", () => {
         });
     });
 
-    it("reads a linked worktree's own HEAD, including detached HEAD", () => {
+    it("reads a linked worktree's own HEAD, including detached HEAD", async () => {
         const root = temporary();
         const metadata = join(root, "metadata");
         const worktree = join(root, "worktree");
@@ -64,7 +64,7 @@ describe("local workspace identity", () => {
         mkdirSync(join(root, "repository/.git"), { recursive: true });
         writeFileSync(join(metadata, "commondir"), "../repository/.git\n");
         mkdirSync(join(worktree, "docs"));
-        expect(sourceFileBase(join(worktree, "docs"))).toBe("repository/docs/");
+        expect(await sourceFileBase(join(worktree, "docs"))).toBe("repository/docs/");
         expect(readWorkspaceSource(worktree)).toMatchObject({
             protocol: "git",
             repo: "repository",
@@ -78,7 +78,7 @@ describe("local workspace identity", () => {
 
 import { execFileSync } from "node:child_process";
 
-it("resolves GitHub SSH and HTTPS remotes to commit links without credentials", () => {
+it("resolves GitHub SSH and HTTPS remotes to commit links without credentials", async () => {
     const root = temporary();
     const git = (...args: string[]) =>
         execFileSync("git", ["-C", root, ...args], {
@@ -104,17 +104,17 @@ it("resolves GitHub SSH and HTTPS remotes to commit links without credentials", 
         "https://token:secret@github.com/team/repository.git",
     ]) {
         git("config", "remote.origin.url", remote);
-        expect(sourceFileBase(join(root, "doc space"))).toBe(
+        expect(await sourceFileBase(join(root, "doc space"))).toBe(
             `https://github.com/team/repository/blob/${head}/doc%20space/`,
         );
     }
     git("config", "remote.origin.url", "https://example.com/team/repository.git");
-    expect(sourceFileBase(root)).toBe(`${basename(root)}/`);
+    expect(await sourceFileBase(root)).toBe(`${basename(root)}/`);
 });
 
-it("accepts an explicit deployed source directory and rejects unsafe or ambiguous URLs", () => {
+it("accepts an explicit deployed source directory and rejects unsafe or ambiguous URLs", async () => {
     const root = temporary();
-    expect(sourceFileBase(root, "https://example.com/project/source")).toBe(
+    expect(await sourceFileBase(root, "https://example.com/project/source")).toBe(
         "https://example.com/project/source/",
     );
     for (const url of [
@@ -124,5 +124,5 @@ it("accepts an explicit deployed source directory and rejects unsafe or ambiguou
         "https://example.com/#fragment",
         "../source/",
     ])
-        expect(() => sourceFileBase(root, url)).toThrow();
+        await expect(sourceFileBase(root, url)).rejects.toThrow();
 });

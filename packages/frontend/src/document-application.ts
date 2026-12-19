@@ -11,9 +11,13 @@ import {
     type DocumentDraft,
     type DraftContext,
 } from "../../engine/src/compiler/compile.js";
-import { figureName, loadFigures } from "../../engine/src/compiler/figures.js";
-import { createFileCache } from "../../engine/src/compiler/file-cache.js";
-import { filesSnapshot, isProjectFile, updateFiles } from "../../engine/src/compiler/files.js";
+import { figureName, isProjectFigure, loadFigures } from "../../engine/src/compiler/figures.js";
+import {
+    filesSnapshot,
+    isProjectFile,
+    projectFiles,
+    updateFiles,
+} from "../../engine/src/compiler/files.js";
 import { loadProjectFonts, type ProjectFont } from "../../engine/src/compiler/fonts.js";
 import {
     formatCollectionBlock,
@@ -38,11 +42,7 @@ import {
     siteIconAssets,
     squareSvg,
 } from "../../engine/src/compiler/icons.js";
-import {
-    assertNotIgnored,
-    ignoredFiles,
-    withIgnoredFilesCache,
-} from "../../engine/src/compiler/ignored-files.js";
+import { ignoredFiles, withIgnoredFilesCache } from "../../engine/src/compiler/ignored-files.js";
 import {
     contentLanguageCode,
     contentLanguages,
@@ -152,10 +152,10 @@ import {
     type PreviewSettings,
 } from "../../engine/src/core/previewers.js";
 import {
-    ancestorsOf,
     childrenOf,
     docHref,
     docPath,
+    documentRoutes,
     resolveDocPath,
     subformatSchemaPath,
 } from "../../engine/src/core/routing.js";
@@ -202,6 +202,7 @@ import { documentIssues, type PageIssue } from "./page-issues.js";
 import { mountPageJump } from "./page-jump.js";
 import { PLUGIN_BLOCK_CSS } from "./plugin-style.js";
 import {
+    DISCLOSURE_ICON,
     DOC_FROM_C,
     DOCS_ICON,
     readerIcon as icon,
@@ -212,7 +213,6 @@ import {
     READER_TABLE_CSS,
     readerNavLink,
 } from "./reader-parts.js";
-import { readingLayout } from "./reading-layout.js";
 import { mountPanelResize } from "./resize.js";
 import {
     mountDownloadBlock,
@@ -306,6 +306,7 @@ export interface Site {
     root?: string;
     manifestFile?: string;
     sourceBase?: string;
+    applySubformatChanges?: Awaited<ReturnType<typeof GitDiff.readSubformatChanges>>;
     subformats?: Compiled["subformats"];
     fonts?: readonly ProjectFont[];
     workspace?: WorkspaceSource;
@@ -414,10 +415,7 @@ interface Resource {
 }
 
 /**
- * Boot data for the client (edit-client.ts) — the same shape is passed for the initial render and
- * on doc switch. Insertion happens via the client's in-editor autocomplete (`/` palette), so the
- * candidate data (figures / docs / terms) is passed here, plus blockLines for the correspondence
- * display.
+ * The initial editor and subsequent page switches use the same payload.
  */
 export interface EditorBoot {
     issues?: PageIssue[];
@@ -463,11 +461,10 @@ export interface ApplicationHost {
     fontCss(inline: boolean): string;
     downloadFontCss?(): Promise<string>;
     readWorkspaceSource(root: string): WorkspaceSource;
-    sourceFileBase(root: string): string | undefined;
-    gitBaseBody: typeof GitDiff.gitBaseBody;
-    gitBaseText: typeof GitDiff.gitBaseText;
+    sourceFileBase(root: string): string | undefined | Promise<string>;
+    gitBaseText(root: string, file: string): string | null | Promise<string | null>;
     changedTrackedFiles: typeof GitDiff.changedTrackedFiles;
-    setSubformatChanges: typeof GitDiff.setSubformatChanges;
+    readSubformatChanges?: typeof GitDiff.readSubformatChanges;
     runCodeTool: typeof Tools.runCodeTool;
     validateCodeTools: typeof Tools.validateCodeTools;
     validateTextfileCode: typeof Tools.validateTextfileCode;
@@ -479,9 +476,8 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
         fontCss,
         readWorkspaceSource,
         sourceFileBase,
-        gitBaseBody,
         gitBaseText,
-        setSubformatChanges,
+        readSubformatChanges,
         runCodeTool,
         validateCodeTools,
         validateTextfileCode,
@@ -526,10 +522,17 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
     const liveCompiler = (previews?: PreviewSettings, locale?: string) =>
         createCompiler(root, { previews, locale, inlineFigureLimit: INLINE_FIGURE_LIMIT });
     let compiler = liveCompiler();
-    const layoutCache = createFileCache<string>();
     const ops = createDocOps(root);
 
     /** Compile result → reader Site (shared by the server's per-request path and one-off publish). */
+    const emptySite = (): Site => ({
+        entries: [],
+        ctx: { figures: new Map(), terms: [] },
+        errors: [],
+        languages: DEFAULT_SITE_LANGUAGES.languages,
+        defaultLang: DEFAULT_LANG,
+    });
+
     const siteFrom = (
         {
             title,
@@ -551,6 +554,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
         languages: readonly LanguageAdapter[] = DEFAULT_SITE_LANGUAGES.languages,
         code: Pick<SiteLanguages, "codeLanguages" | "codeGrammars"> = {},
     ): Site => {
+        const routes = documentRoutes(docs);
         const entries = docs.flatMap((doc) => {
             const source = sources.get(doc.file);
             return source ? [toEntry(doc, source)] : [];
@@ -594,7 +598,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             entries,
             ctx: {
                 docLinks: new Map(
-                    docs.filter(isContentPage).map((doc) => [doc.file, docHref(docs, doc.id)]),
+                    docs.filter(isContentPage).map((doc) => [doc.file, routes.href(doc.id)]),
                 ),
                 figures: new Map(figures.map((f) => [f.name, f])),
                 minimumViewers: previews?.viewers === "minimum",
@@ -716,12 +720,9 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                 ),
             );
             const workspace = workspaceSource ?? readWorkspaceSource(root);
-            const subformats = site.entries.flatMap((entry) =>
-                entry.subformat ? [entry.subformat] : [],
-            );
-            const snapshot = manifest.errors.length ? undefined : filesSnapshot(root);
-            if (!documentIds && workspace?.protocol === "git" && subformats.length)
-                setSubformatChanges(root, subformats, snapshot?.revision);
+            const filePaths = manifest.errors.length
+                ? undefined
+                : projectFiles(root).map(({ path }) => path);
             const loaded: Site = {
                 ...site,
                 ctx: {
@@ -730,7 +731,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                     ...(editDownloads
                         ? {
                               downloads: new Map(
-                                  (snapshot?.files ?? []).map(({ path }) => [
+                                  (filePaths ?? []).map((path) => [
                                       path,
                                       `/api/download?file=${encodeURIComponent(path)}`,
                                   ]),
@@ -740,9 +741,8 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                 },
                 fonts: loadProjectFonts(root),
                 workspace,
-                sourceBase: sourceFileBase(root),
                 uploadDirectory: manifest.files?.uploadDirectory,
-                filePaths: snapshot?.files.map((file) => file.path),
+                filePaths,
                 contentLanguage: locale,
             };
             loaded.ctx.fileView = fileViews(loaded, true);
@@ -871,12 +871,19 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
         !!entry.included || !!(entry.url && ["link", "redirect"].includes(pageUrlKind(entry.url)));
     const readingAttributes = (path: string, entry: NavigationEntry): string =>
         `data-reading-path="${escapeHtml(path)}"${entry.origin ? ` data-document-manifest="${escapeHtml(entry.origin)}"` : ""}${entry.url && ["link", "redirect"].includes(pageUrlKind(entry.url)) ? " data-reading-link" : ""}`;
-    const docLinks = (site: NavigationSite, html: string): string =>
+    const docLinks = (
+        site: NavigationSite,
+        html: string,
+        routes?: ReturnType<typeof documentRoutes<NavigationEntry>>,
+    ): string =>
         html.replace(/href="\/([a-z0-9][a-z0-9-]*)(?=["?#])/g, (whole, id: string) => {
-            const entry = site.entries.find((entry) => entry.id === id);
+            routes ??= documentRoutes(site.entries);
+            const entry = routes.byId.get(id);
             if (!entry) return whole;
-            const jump = docHref(site.entries, id);
-            return `${isLinkedEntry(entry) ? "data-document-link " : ""}${/^https?:\/\//i.test(jump) ? `data-jump-url="${escapeHtml(jump)}" ` : ""}href="${escapeHtml(docHref(site.entries, id, true))}`;
+            const jump = routes.href(id);
+            const external = /^https?:\/\//i.test(jump);
+            const href = external ? routes.href(id, true) : jump;
+            return `${isLinkedEntry(entry) ? "data-document-link " : ""}${external ? `data-jump-url="${escapeHtml(jump)}" ` : ""}href="${escapeHtml(href)}`;
         });
 
     const siteManifest = (site: Site): string =>
@@ -1178,14 +1185,10 @@ ${beforePaint ? `<script>var __name = (f) => f; ${inlineScript(beforePaint)}</sc
 
     const editorChecks = (entry: Entry, site: Site) => {
         const results = new Map<string, string[]>();
-        const bodyOffset =
-            entry.raw.slice(0, entry.raw.length - entry.body.length).split("\n").length - 1;
         const references = fileReferences(entry.body, site.previews, entry.origin);
         for (const { line, file, kind } of references) {
             const errors = results.get(file) ?? [];
-            errors.push(
-                ...entry.errors.filter((error) => error.startsWith(`L${bodyOffset + line}:`)),
-            );
+            errors.push(...entry.errors.filter((error) => error.startsWith(`L${line}:`)));
             if (kind === "term") {
                 errors.push(...entry.errors.filter((error) => error.startsWith(`${file}:`)));
             } else if (kind === "textfile") {
@@ -1216,14 +1219,18 @@ ${beforePaint ? `<script>var __name = (f) => f; ${inlineScript(beforePaint)}</sc
         return { filePreviews, issues: documentIssues(entry, filePreviews, references) };
     };
 
-    // Render the raw being edited (unsaved draft) to body html — shared by the save / render APIs.
-    const entryGitBase = (entry: Entry, site: Site): string | null =>
-        site.workspace?.protocol === "git"
-            ? gitBaseBody(root, entry.sourceFile ?? CONTENT_PREFIX + entry.file)
-            : null;
+    // Resolve only the requested editor's comparison text, after building the response.
+    const loadGitBase = async (
+        site: Site,
+        data: { gitBase: string | null; sourceFile?: string },
+        file: string,
+    ) => {
+        if (site.workspace?.protocol === "git")
+            data.gitBase = await gitBaseText(root, data.sourceFile ?? CONTENT_PREFIX + file);
+    };
 
     const renderDraft = (site: Site, entry: Entry) => ({
-        gitBase: entryGitBase(entry, site),
+        gitBase: null,
         frontmatter: entry.frontmatter,
         sourceFile: entry.sourceFile,
         origin: entry.origin,
@@ -1235,48 +1242,8 @@ ${beforePaint ? `<script>var __name = (f) => f; ${inlineScript(beforePaint)}</sc
         previews: site.previews,
     });
 
-    // Render result cache — opening the same doc repeatedly (page GET / nav switch) doesn't re-render.
-    // The compiler's cache returns the same blocks reference while disk is unchanged, so check that,
-    // plus that the id list (affects document file link resolution) / terms / figures / errors haven't
-    // changed. Rebuild if any of them did.
-    const renderSignature = (site: Site, entry: Entry): string =>
-        JSON.stringify([
-            site.ctx.terms,
-            site.errors,
-            entry.errors,
-            entry.frontmatter,
-            entry.lang,
-            walkBlocks(entry.blocks).some((block) => block.type === "linkGraph")
-                ? [
-                      site.entries.map((page) => page.documentRefs),
-                      site.filePaths?.filter((file) => /\.md$/i.test(file)),
-                  ]
-                : undefined,
-        ]) +
-        site.entries
-            .map((e) => [
-                e.sourceFile ?? CONTENT_PREFIX + e.file,
-                docPath(site.entries, e.id),
-                e.frontmatter?.title,
-                e.url,
-                e.icon,
-            ])
-            .join("\n");
-
-    const entryHtmlCache = new Map<
-        string,
-        {
-            blocks: Block[];
-            sig: string;
-            figures: RenderCtx["figures"];
-            figurePreview: RenderCtx["figurePreview"];
-            downloads: RenderCtx["downloads"];
-            value: { html: string; errors: string[] };
-        }
-    >();
-
     /** Renders only the requested doc, not every doc in site.entries. */
-    const renderEntryHtml = (site: Site, entry: Entry): { html: string; errors: string[] } => {
+    const renderEntryHtml = (site: Site, entry: Entry): string => {
         const reference = entry.url ? libraryReference(entry.url) : undefined;
         const view = reference?.view ?? entry.library;
         if (view === "toc" || view === "link-graph") {
@@ -1292,68 +1259,32 @@ ${beforePaint ? `<script>var __name = (f) => f; ${inlineScript(beforePaint)}</sc
                           reference?.view === "toc" ? reference.recursive : true,
                           title,
                       );
-            return {
-                html: `<article class="resource-library${view === "link-graph" ? " link-graph-page" : ""}">${body}</article>`,
-                errors: [...site.errors, ...entry.errors],
-            };
+            return `<article class="resource-library${view === "link-graph" ? " link-graph-page" : ""}">${body}</article>`;
         }
         if (entry.format)
-            return {
-                html: `<article class="res-page resource-library">${renderFormatCollection(site, entry.format, "", docDisplayName(entry.frontmatter, entry.id))}</article>`,
-                errors: [...site.errors, ...entry.errors],
-            };
+            return `<article class="res-page resource-library">${renderFormatCollection(site, entry.format, "", docDisplayName(entry.frontmatter, entry.id))}</article>`;
         if (entry.library) {
             const index = resourceIndex(
                 site.root ?? root,
                 site.filePaths ?? filesSnapshot(site.root ?? root).files.map((item) => item.path),
                 site.previews?.domains,
             );
-            return {
-                html: `<article class="res-page resource-library subformat-page">${libraryPageHtml(index, entry.library, docDisplayName(entry.frontmatter, entry.id))}</article>`,
-                errors: [...site.errors, ...entry.errors],
-            };
+            return `<article class="res-page resource-library subformat-page">${libraryPageHtml(index, entry.library, docDisplayName(entry.frontmatter, entry.id))}</article>`;
         }
         if (entry.subformat)
-            return {
-                html: `<article class="res-page resource-library subformat-page">${resourceLibraryHtml(
-                    {
-                        codeblocks: [],
-                        urls: [],
-                        urlPreviews: [],
-                        skills: [],
-                        subformats: [entry.subformat],
-                        errors: [...site.errors, ...entry.errors],
-                    },
-                    "subformats",
-                    docDisplayName(entry.frontmatter, entry.id),
-                )}</article>`,
-                errors: [...site.errors, ...entry.errors],
-            };
-        const sig = renderSignature(site, entry);
-        const cached = entryHtmlCache.get(entry.file);
-        if (
-            cached &&
-            cached.blocks === entry.blocks &&
-            cached.sig === sig &&
-            cached.figures === site.ctx.figures &&
-            cached.figurePreview === site.ctx.figurePreview &&
-            cached.downloads === site.ctx.downloads
-        ) {
-            return cached.value;
-        }
-        const value = {
-            html: renderEntry(site, entry, entry.id),
-            errors: [...site.errors, ...entry.errors],
-        };
-        entryHtmlCache.set(entry.file, {
-            blocks: entry.blocks,
-            sig,
-            figures: site.ctx.figures,
-            figurePreview: site.ctx.figurePreview,
-            downloads: site.ctx.downloads,
-            value,
-        });
-        return value;
+            return `<article class="res-page resource-library subformat-page">${resourceLibraryHtml(
+                {
+                    codeblocks: [],
+                    urls: [],
+                    urlPreviews: [],
+                    skills: [],
+                    subformats: [entry.subformat],
+                    errors: [...site.errors, ...entry.errors],
+                },
+                "subformats",
+                docDisplayName(entry.frontmatter, entry.id),
+            )}</article>`;
+        return renderEntry(site, entry, entry.id);
     };
 
     /** Compiles + renders one source (its current content on disk) (implements `/api/doc`). */
@@ -1383,7 +1314,7 @@ ${beforePaint ? `<script>var __name = (f) => f; ${inlineScript(beforePaint)}</sc
     };
 
     /** Response for `GET /api/doc?file=<id>.md` (status + body). mode === "edit" only. */
-    const docQueryResponse = (site: Site, file: unknown): { status: number; body: unknown } => {
+    const docQueryResponse = (site: Site, file: unknown) => {
         const target = resolveContentFile(file);
         if (!target) {
             return { status: 400, body: { error: "file must be <id>.md" } };
@@ -1454,10 +1385,6 @@ ${beforePaint ? `<script>var __name = (f) => f; ${inlineScript(beforePaint)}</sc
         '<rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M8 4v12"/>',
     );
     const CHEVRON_ICON = icon('<path d="M8 5.5 12.5 10 8 14.5"/>', 14);
-    const DISCLOSURE_ICON = icon(
-        '<path class="nav-chevron-single" d="M8 5.5 12.5 10 8 14.5"/><path class="nav-chevron-double" d="m5.5 4.5 4.5 4.5 4.5-4.5m-9 6 4.5 4.5 4.5-4.5"/>',
-        14,
-    );
     const GLOBE_ICON = icon(
         '<circle cx="10" cy="10" r="7"/><ellipse cx="10" cy="10" rx="3" ry="7"/><path d="M3 10h14"/>',
     );
@@ -1749,7 +1676,6 @@ body.sidebar-closed #sidebar :is(#sidebar-head, .nav-row, .workspace-location, .
 .nav-issues:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; border-radius: 3px; }
 .nav-issues .git-icon { display: flex; }
 .nav-issues svg { width: var(--issue-size); height: var(--issue-size); stroke-width: 2; }
-.nav-issues [data-issue="conflict"] svg { stroke-width: 2.4; }
 .nav-issues [data-issue="mixed"] svg { fill: currentColor; stroke: none; }
 .nav-row.renaming .nav-issues { display: none; }
 #nav-docs .nav-issues { top: var(--nav-junction); }
@@ -1833,18 +1759,21 @@ body.sidebar-closed #nav-docs { width: 51px; transition: width 0s var(--sidebar-
 .sidebar-display-slot { flex: none; margin: 4px 12px 0; }
 #sidebar-display { display: flex; align-items: center; gap: 4px; }
 #sidebar-display .pbtn { width: 30px; height: 30px; }
+#sidebar-display .pbtn[aria-expanded="true"] {
+  color: var(--c-accent); background: color-mix(in srgb, var(--c-accent) 10%, transparent); }
+#sidebar-display :is(.pbtn:focus-visible, .reader-language:focus-within) {
+  outline: 2px solid var(--c-accent); outline-offset: -2px; }
 #sidebar-display .pbtn[hidden], body:not([data-web-mcp]) #open-mcp { display: none; }
 #open-mcp:disabled { cursor: default; }
 .reader-language { position: relative; }
 .reader-language select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.reader-language:focus-within, #continuous-reading:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
 /* Keep one slot in the rail. The fixed row opens over the page without moving the tree. */
 body.sidebar-closed .sidebar-display-slot { --display-size: 36px; align-self: center; margin-inline: 0;
   width: var(--display-size); height: var(--display-size); }
 body.sidebar-closed #sidebar-display { position: fixed; z-index: 7; padding: 2px; border-radius: 8px;
   box-sizing: border-box; width: max-content; max-width: var(--display-size); overflow: clip;
   border: 1px solid var(--c-line); background: var(--c-surface); box-shadow: 0 1px 3px var(--c-shadow); }
-body.sidebar-closed #sidebar-display .pbtn:not(:hover, :focus-visible) { color: var(--c-fg-muted); }
+body.sidebar-closed #sidebar-display .pbtn:not(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--c-fg-muted); }
 body.sidebar-closed #sidebar-display > .pane-language:disabled { display: none; }
 /* Keep the buttons focusable when a menu returns focus to its trigger. */
 body.sidebar-closed #sidebar-display:is([data-open], :has(:focus-visible, [aria-expanded="true"])) {
@@ -1905,7 +1834,7 @@ body.sidebar-closed #document-versions { padding: 8px 4px 12px; }
 body.sidebar-closed #document-versions :is(.subformat-control-label, .version-select > .version-status) { display: none; }
 body.sidebar-closed #document-versions .version-select .language-select-input { display: block; height: 36px; padding: 3px 2px 13px; font-size: 11px; text-align: center; }
 body.sidebar-closed .version-select::after { top: 26px; right: calc(50% - 2px); width: 4px; height: 4px; }
-body[data-version-read-only="true"] :is(.nav-doc-actions, .nav-icon-clear, #site-icon-slot .nav-icon-pick, #save) { display: none; }
+body[data-version-read-only="true"] :is(.nav-icon-clear, #site-icon-slot .nav-icon-pick, #save) { display: none; }
 ${READER_NAV_CSS}
 body.sidebar-closed :is(#sidebar-content, #nav-groups > .nav-root) { scrollbar-width: none; scrollbar-gutter: auto; }
 body.sidebar-closed #nav-groups .nav-label, body.sidebar-closed #nav-status { opacity: 0; pointer-events: none; }
@@ -1926,8 +1855,7 @@ body.sidebar-closed #nav-groups .nav-doc-icon { pointer-events: none; }
 .workspace-location::-webkit-details-marker { display: none; }
 .workspace-location:hover { color: var(--c-fg); }
 .workspace-location > .nav-icon { flex: none; width: 14px; height: 14px; background: var(--c-bg1); }
-.workspace-location > .nav-icon:nth-last-child(2) { margin-left: auto; }
-#nav-tools[open] > .workspace-location > .nav-icon:nth-last-child(2) { transform: rotate(90deg); }
+.workspace-location > .workspace-address + .nav-icon { margin-left: auto; }
 .workspace-address { min-width: 0; padding: 0 2px; background: var(--c-bg1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.workspace-address { display: flex; font: inherit; color: inherit; border: 0; cursor: pointer; }
 /* The repository name gives way first, so the branch stays readable in a narrow sidebar. */
@@ -1976,7 +1904,7 @@ main:has(> .page-actions:not(:empty)):not(:has(> .subformat-page [data-subformat
 /* Empty pages reserve a visible card while their text is loading. */
 .reading-placeholder, main[aria-busy="true"]:not(:has(> :not(.page-actions, noscript)))::after,
 body[data-client-loading] main #client-loading:not(:has(~ #client-start:not([hidden])))::after,
-body[data-empty-editor] main[aria-busy="true"] .preview-content:not(:has(.reading-layout))::after {
+body[data-empty-editor] main[aria-busy="true"] .preview-content::after {
   content: ""; display: block; box-sizing: border-box; max-width: 860px; height: clamp(90px, 16vh, 144px);
   margin: 0 auto; border: 1px solid var(--doc-border); border-radius: 8px; color: var(--doc-border-2);
   --reading-card-lines: linear-gradient(currentColor 0 0) 20px 28% / 35% 8px no-repeat,
@@ -1985,10 +1913,6 @@ body[data-empty-editor] main[aria-busy="true"] .preview-content:not(:has(.readin
   background: var(--reading-card-lines);
 }
 .reading-section:not([aria-busy="true"]) > .reading-placeholder { display: none; }
-.reading-layout .reading-placeholder { margin-block: 14px; height: clamp(96px, calc(var(--reading-rows, 12) * 1lh), 52vh); content-visibility: auto; }
-.reading-layout h1, #client-preview > h1 { border-left: 3px solid var(--doc-accent); padding-left: 12px; margin: 40px 0 12px; }
-.reading-layout > :is(h1,h2,h3,h4,h5,h6):first-child, #client-preview > h1:first-child { margin-top: 0; }
-.reading-layout li > p:only-child { margin: 0; }
 .reading-placeholder, .figure-placeholder, .fig:has(> iframe[data-doc-figure-frame]:not([data-theme-ready])) { overflow: hidden; position: relative; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   /* Each double-size layer moves by one card diagonal, exactly one gradient period. */
@@ -2006,7 +1930,7 @@ body[data-empty-editor] main[aria-busy="true"] .preview-content:not(:has(.readin
   }
   main[aria-busy="true"]:not(:has(> :not(.page-actions, noscript)))::after,
   body[data-client-loading] main #client-loading:not(:has(~ #client-start:not([hidden])))::after,
-  body[data-empty-editor] main[aria-busy="true"] .preview-content:not(:has(.reading-layout))::after {
+  body[data-empty-editor] main[aria-busy="true"] .preview-content::after {
     background: var(--reading-wave-band) 0% 100% / 200% 200% no-repeat, var(--reading-card-lines);
     animation: reading-shell-wave 1.65s linear infinite;
   }
@@ -2044,7 +1968,6 @@ body[data-client-loading].edit #sidebar-display .pbtn { visibility: visible; }
 body[data-empty-editor] .pbtn:disabled { opacity: .45; cursor: default; }
 #client-loading { color: var(--c-fg-muted); font: 13px/1.5 var(--font-sans); }
 main #client-loading { max-width: 860px; margin: 0 auto; }
-#client-preview { padding-block: 0; font-family: var(--reader-font, system-ui, sans-serif); }
 #client-start { max-width: 600px; margin: 24px auto; }
 #client-start[hidden] { display: none; }
 #client-start button { font: inherit; padding: 8px 12px; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-bg1); color: var(--c-fg); cursor: pointer; }
@@ -3018,8 +2941,11 @@ a.file-editor-title { color: inherit; text-decoration: none; }
 a.file-editor-title:hover { color: var(--c-accent); text-decoration: underline; }
 #cm .cm-lineNumbers .cm-gutterElement:hover { color: var(--c-accent); text-decoration: underline; cursor: pointer; }
 #panel .cm-lineNumbers .cm-gutterElement.cm-issue { color: var(--c-danger); font-weight: 650; background-color: color-mix(in srgb, var(--c-danger) 10%, transparent); }
-body.git-diff-hidden .cm-lineNumbers :is(.cm-git-added, .cm-git-modified, .cm-git-deleted-start, .cm-git-deleted-end) { box-shadow: none; }
-body.git-diff-hidden .cm-line:is(.cm-git-added, .cm-git-modified, .cm-git-deleted-start, .cm-git-deleted-end) { background-color: transparent; }
+.cm-git-added { --git-diff-color: var(--c-ok); }
+.cm-git-modified { --git-diff-color: var(--c-accent); }
+.cm-git-deleted-start, .cm-git-deleted-end { --git-diff-color: var(--c-danger); }
+body.git-diff-visible .cm-lineNumbers :is(.cm-git-added, .cm-git-modified, .cm-git-deleted-start, .cm-git-deleted-end) { box-shadow: inset -1.5px 0 var(--git-diff-color); }
+body.git-diff-visible .cm-line:is(.cm-git-added, .cm-git-modified, .cm-git-deleted-start, .cm-git-deleted-end) { background-color: color-mix(in srgb, var(--git-diff-color) 8%, transparent); }
 #site-title .nav-rename-form { inset: 0; padding: 0; }
 #site-icon-slot .nav-icon-pick { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 #site-icon-slot:hover, #site-icon-slot:focus-within, #sidebar-head.over #site-icon-slot { background: var(--c-line); border-radius: 3px; }
@@ -3343,6 +3269,7 @@ body.edit #nav-docs { --nav-pad: 21px; --nav-tree-start: 56px; }
 #gearmenu label { display: flex; gap: 10px; align-items: center; cursor: pointer;
   padding: 7px 10px; border-radius: 4px; }
 #gearmenu label:hover { background: var(--c-raised); }
+#gearmenu label:has(> input:disabled) { color: var(--c-fg-muted); cursor: default; }
 #gearmenu input { accent-color: var(--c-accent); margin: 0; }
 .editor-setting { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 8px; padding: 8px 8px 4px; }
 .editor-setting > .nav-icon, .editor-setting-icon { color: var(--c-fg-muted); }
@@ -3650,30 +3577,25 @@ body.edit .nav-row { cursor: grab; }
         site: NavigationSite,
         currentId?: string,
         currentRes?: string,
-        { editor = mode === "edit", published = false, empty = false } = {},
+        {
+            editor = mode === "edit",
+            published = false,
+            empty = false,
+            routes = documentRoutes(site.entries),
+        } = {},
     ): string => {
         if (historicalReadOnly) mode = "preview";
         const rootPage = site.entries.find((entry) => entry.root);
         const open = new Set(
-            currentId == null
-                ? []
-                : [...ancestorsOf(site.entries, currentId).map((e) => e.id), currentId],
+            currentId == null ? [] : [...routes.ancestors(currentId).map((e) => e.id), currentId],
         );
         const list = (parent: string | undefined, depth: number): string => {
-            const items = childrenOf(site.entries, parent)
+            const items = (routes.children.get(parent) ?? [])
                 .map((e) => {
-                    const label = escapeHtml(docDisplayName(e.frontmatter, e.id));
+                    const name = docDisplayName(e.frontmatter, e.id);
+                    const label = escapeHtml(name);
                     const cur = e.id === currentId ? " cur" : "";
-                    // Top level = nav-link with an icon, descendants = nav-tree-link with guide lines.
-                    // A doc-specific icon (icons/<id>.svg), if any, replaces the book icon at top
-                    // level and goes before the label below that.
-                    let link = readerNavLink(
-                        docDisplayName(e.frontmatter, e.id),
-                        `/${e.id}`,
-                        entryIcon(e, depth === 0 ? "nav-icon doc-icon" : "doc-icon"),
-                        depth,
-                        e.id === currentId,
-                    );
+                    let link: string;
                     let actions = "";
                     let editableIcon = "";
                     // shortcut: Edit included tree structure in its manifest until cross-manifest transactions are supported.
@@ -3681,21 +3603,29 @@ body.edit .nav-row { cursor: grab; }
                         link = `<a class="${depth === 0 ? "nav-link" : "nav-tree-link"}${cur}" href="/${e.id}" title="${label}" aria-keyshortcuts="F2"><span class="nav-doc-name"><span class="nav-label">${label}</span></span></a>`;
                         editableIcon = `<span class="nav-doc-icon" title="icon" data-i18n-title="icon">${entryIcon(e, "doc-icon")}<button class="nav-icon-pick" type="button" aria-label="Choose an icon" data-i18n-aria-label="Choose an icon" aria-haspopup="dialog"></button>${e.icon ? '<button class="nav-icon-clear" type="button" title="Remove icon" data-i18n-title="Remove icon" aria-label="Remove icon" data-i18n-aria-label="Remove icon">×</button>' : ""}</span>`;
                         actions = `<button class="nav-delete" type="button" data-doc-action="delete" title="Delete doc" data-i18n-title="Delete doc" aria-label="Delete doc" data-i18n-aria-label="Delete doc">${DELETE_ICON}</button><button class="new" type="button" data-parent="${escapeHtml(e.id)}" popovertarget="nav-page-menu" aria-haspopup="menu" title="Add doc" data-i18n-title="Add doc" aria-label="Add doc" data-i18n-aria-label="Add doc">${PLUS_ICON}</button>`;
+                    } else {
+                        link = readerNavLink(
+                            name,
+                            `/${e.id}`,
+                            entryIcon(e, depth === 0 ? "nav-icon doc-icon" : "doc-icon"),
+                            depth,
+                            e.id === currentId,
+                        );
                     }
                     if (
                         mode === "edit" &&
                         e.included &&
-                        !site.entries.find((parent) => parent.id === e.parent)?.origin &&
+                        !(e.parent && routes.byId.get(e.parent)?.origin) &&
                         !actions
                     )
                         actions = `<button class="nav-delete" type="button" data-doc-action="delete" title="Delete doc" data-i18n-title="Delete doc" aria-label="Delete doc" data-i18n-aria-label="Delete doc">${DELETE_ICON}</button>`;
-                    const branch = childrenOf(site.entries, e.id).length > 0;
+                    const branch = routes.children.has(e.id);
                     const toggle = branch
                         ? `<button class="nav-tree-toggle" type="button" aria-expanded="${open.has(e.id)}" aria-label="Toggle ${label}">${DISCLOSURE_ICON}</button>`
                         : mode === "edit"
                           ? '<span class="nav-tree-spacer" aria-hidden="true"></span>'
                           : "";
-                    return `<div class="nav-item${open.has(e.id) ? " open" : ""}" data-doc-id="${escapeHtml(e.id)}" ${readingAttributes(docPath(site.entries, e.id), e)}${mode === "edit" && isContentPage(e) ? ` data-source-file="${escapeHtml(e.sourceFile ?? CONTENT_PREFIX + e.file)}"` : ""}${!isContentPage(e) ? " data-subformat-nav" : ""}><div class="nav-row${mode === "edit" && !e.origin ? " nav-doc-row" : ""}"${mode === "edit" && !e.origin ? ' draggable="true"' : ""}>${editableIcon}${link}${actions}${toggle}</div>${list(e.id, depth + 1)}</div>`;
+                    return `<div class="nav-item${open.has(e.id) ? " open" : ""}" data-doc-id="${escapeHtml(e.id)}" ${readingAttributes(routes.path(e.id), e)}${mode === "edit" && isContentPage(e) ? ` data-source-file="${escapeHtml(e.sourceFile ?? CONTENT_PREFIX + e.file)}"` : ""}${!isContentPage(e) ? " data-subformat-nav" : ""}><div class="nav-row${mode === "edit" && !e.origin ? " nav-doc-row" : ""}"${mode === "edit" && !e.origin ? ' draggable="true"' : ""}>${editableIcon}${link}${actions}${toggle}</div>${list(e.id, depth + 1)}</div>`;
                 })
                 .join("");
             const placeholder =
@@ -3706,8 +3636,7 @@ body.edit .nav-row { cursor: grab; }
                 ? `<div class="nav-list nav-root" id="nav-docs" data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}"${rootPage ? ` ${readingAttributes("/", rootPage)}` : ""}${mode === "edit" && rootPage && isContentPage(rootPage) ? ` data-source-file="${escapeHtml(rootPage.sourceFile ?? CONTENT_PREFIX + rootPage.file)}"` : ""}${rootPage && !isContentPage(rootPage) ? " data-root-resource" : ""}${rootPage && isLinkedEntry(rootPage) ? " data-document-link" : ""}>${items}${placeholder}</div>`
                 : `<div class="nav-list nav-tree" data-parent="${escapeHtml(parent ?? "")}" style="--nav-depth:${depth + 1}">${items}${placeholder}</div>`;
         };
-        const languages =
-            site.entries.find((entry) => entry.id === currentId)?.translatedLanguages ?? [];
+        const languages = (currentId && routes.byId.get(currentId)?.translatedLanguages) || [];
         const languageControl = editor
             ? `<button class="pbtn pane-language" id="sidebar-language" type="button"${empty ? " disabled" : ""} aria-haspopup="listbox" aria-expanded="false" aria-controls="fm-lang-options" aria-label="Change language" data-i18n-aria-label="Change language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}</button>`
             : !published && languages.length > 1
@@ -3729,7 +3658,7 @@ body.edit .nav-row { cursor: grab; }
             (mode === "edit"
                 ? `<template data-page-libraries>${escapeHtml(JSON.stringify([...REFERENCE_LIBRARIES].filter((view) => !site.entries.some((entry) => entry.library === view))))}</template><template data-page-subformats>${escapeHtml(JSON.stringify((site.subformats ?? []).map((format) => ({ ext: format.ext, added: site.entries.some((entry) => entry.subformat?.ext === format.ext) }))))}</template>${managerTemplates(site)}${navFilesHtml(site, currentRes)}`
                 : "");
-        const links = docLinks(site, html);
+        const links = docLinks(site, html, routes);
         return site.contentLanguage ? languageLinks(links, site.contentLanguage) : links;
     };
 
@@ -3782,8 +3711,8 @@ body.edit .nav-row { cursor: grab; }
         const hint = `<span class="files-drop-hint" aria-hidden="true">${UPLOAD_ICON}<strong data-i18n="Drop files here">Drop files here</strong><span data-i18n="Choose where to place them">Choose where to place them</span></span>`;
         const location =
             source?.protocol === "git"
-                ? `<summary class="workspace-location" aria-label="Workspace tools" data-i18n-aria-label="Workspace tools" data-workspace-protocol="git" title="${escapeHtml(`${source.repo ?? "repo"}[${source.branch}]`)}">${GIT_ICON}<button class="workspace-address" type="button" aria-haspopup="dialog" title="Open project" data-i18n-title="Open project"><span class="git-repo-name">${escapeHtml(source.repo ?? "repo")}</span><span class="git-branch-caption">[${escapeHtml(source.branch)}]</span></button>${CHEVRON_ICON}${hint}</summary>`
-                : `<summary class="workspace-location" aria-label="Workspace tools" data-i18n-aria-label="Workspace tools" id="nav-storage" data-workspace-protocol="storage" title="${escapeHtml(workspaceName(site))}">${workspaceIcon(site)}<span class="workspace-address">${escapeHtml(source?.folder ?? "Files")} / ${escapeHtml(source?.service ?? "Local")}</span>${CHEVRON_ICON}${hint}</summary>`;
+                ? `<summary class="workspace-location" aria-label="Workspace tools" data-i18n-aria-label="Workspace tools" data-workspace-protocol="git" title="${escapeHtml(`${source.repo ?? "repo"}[${source.branch}]`)}">${GIT_ICON}<button class="workspace-address" type="button" aria-haspopup="dialog" title="Open project" data-i18n-title="Open project"><span class="git-repo-name">${escapeHtml(source.repo ?? "repo")}</span><span class="git-branch-caption">[${escapeHtml(source.branch)}]</span></button>${DISCLOSURE_ICON}${hint}</summary>`
+                : `<summary class="workspace-location" aria-label="Workspace tools" data-i18n-aria-label="Workspace tools" id="nav-storage" data-workspace-protocol="storage" title="${escapeHtml(workspaceName(site))}">${workspaceIcon(site)}<span class="workspace-address">${escapeHtml(source?.folder ?? "Files")} / ${escapeHtml(source?.service ?? "Local")}</span>${DISCLOSURE_ICON}${hint}</summary>`;
         const git =
             source?.protocol === "git" && sharedBranch === undefined
                 ? `<div class="nav-resources" id="nav-git"><div class="nav-item" data-node-id="_git"><div class="nav-row"><a class="nav-link${currentRes === "_git" ? " cur" : ""}" href="/_git" title="Git controls" data-i18n-title="Git controls">${GIT_ICON}<span class="nav-label">Git</span></a></div></div></div>`
@@ -3856,11 +3785,11 @@ body.edit .nav-row { cursor: grab; }
                   })
                   .join("")}</div>`;
 
-    /** Path after `/_files` → main content (unknown → undefined = 404). */
     const textfilePreview = (
         site: Site,
         file: string,
         source: string,
+        validateOnly = false,
     ): { html: string; errors: string[] } => {
         const language = (file.split(".").at(-1) ?? "text").toLowerCase();
         const parsed = parseContentSource(language, source, file);
@@ -3869,6 +3798,7 @@ body.edit .nav-row { cursor: grab; }
         try {
             if (language === "md" || language === "markdown") {
                 const { doc, source: parsed } = compileDraft(draftContext(site), file, source);
+                if (validateOnly) return { html: "", errors: parsed.errors };
                 return {
                     html: blocksHtml(doc.blocks, {
                         ...site.ctx,
@@ -3880,6 +3810,7 @@ body.edit .nav-row { cursor: grab; }
                     errors: parsed.errors,
                 };
             }
+            if (validateOnly) return { html: "", errors };
             return {
                 html: blocksHtml(
                     parsed?.blocks ?? [
@@ -3974,7 +3905,7 @@ body.edit .nav-row { cursor: grab; }
         };
     };
     const textfilePreviewErrors = (site: Site, file: string, source: string): string[] => {
-        const errors = textfilePreview(site, file, source).errors;
+        const errors = textfilePreview(site, file, source, true).errors;
         try {
             validateSubformatFile(root, file, source, site.previews?.domains);
         } catch (error) {
@@ -4148,6 +4079,11 @@ body.edit .nav-row { cursor: grab; }
             })
             .join("");
 
+    const toolResourcePath = (path: string, encodedPath = path): string =>
+        path.startsWith("/_files")
+            ? encodedPath.slice("/_files".length).replace(/^\/|\/$/g, "")
+            : path.slice(1);
+
     const resourcesMain = (
         site: Site,
         rest: string,
@@ -4256,8 +4192,7 @@ body.edit .nav-row { cursor: grab; }
                 site.filePaths ?? filesSnapshot(site.root ?? root).files.map((item) => item.path),
                 site.previews?.domains,
             );
-            if (site.workspace?.protocol === "git" && index.subformats.length)
-                setSubformatChanges(root, index.subformats);
+            site.applySubformatChanges?.(index.subformats);
             return {
                 title:
                     kind === "_subformats"
@@ -4405,7 +4340,7 @@ body.edit .nav-row { cursor: grab; }
             : iconImg;
     };
 
-    const page = (mode: ServeMode, site: Site, opts: PageOpts): string => {
+    const page = (mode: ServeMode, site: Site, opts: PageOpts, readerUpdate = false): string => {
         const emptyEditor = opts.client === "empty-editor";
         const currentDocument = site.entries.find((entry) => entry.id === opts.currentId);
         const rootPage = site.entries.find((entry) => entry.root);
@@ -4437,11 +4372,32 @@ body.edit .nav-row { cursor: grab; }
                 : "";
         const editableIcon = mode === "edit" && !emptyEditor;
         const siteIcon = `<span id="site-icon-slot"${editableIcon ? ' title="Change site icon" data-i18n-title="Change site icon"' : ""}>${siteIconImages(site)}${DOCS_ICON}${editableIcon ? '<button class="nav-icon-pick" type="button" aria-label="Change site icon" data-i18n-aria-label="Change site icon" aria-haspopup="dialog"></button>' : ""}</span>`;
+        const languageMenu = opts.boot
+            ? languageFieldHtml(
+                  site.defaultLang,
+                  site.contentLanguage,
+                  currentDocument?.translatedLanguages,
+                  site.contentLanguages,
+              )
+            : "";
         const output = opts.publish?.output;
         const script = (js: string): string =>
             output
                 ? `<script src="${escapeHtml(output.asset(js, "js"))}"></script>`
                 : `<script>${inlineScript(js)}</script>`;
+        const main =
+            opts.boot != null || (opts.client && mode === "edit")
+                ? `<main class="editor-workspace">
+<div id="preview-panes"${opts.currentRes !== undefined ? " hidden" : ""}><section class="preview-pane active" aria-label="Active pane" data-i18n-aria-label="Active pane"><div class="pane-actions"></div><div class="preview-content">${opts.main}</div></section></div></main>${script(`(${captureBlockSources.toString()})(document.currentScript.previousElementSibling);`)}`
+                : mode === "edit" && opts.currentRes !== undefined
+                  ? `<main class="resources-pane">${opts.main}</main>`
+                  : `<main tabindex="-1"${pageTitle("preview", "", site) ? "" : " data-use-page-title"}><div class="page-actions"></div>${opts.main}</main>`;
+        const head = `<!doctype html><html lang="en"${site.accentColor ? ` style="--project-accent:${escapeHtml(site.accentColor)}"` : ""}><head>`;
+        const title = `<title>${escapeHtml(pageTitle(mode, opts.title, site))}</title>
+${favicons}`;
+        const body = `<body${opts.webMcp ? " data-web-mcp" : ""}${opts.client === "loading" ? " data-client-loading" : emptyEditor ? " data-empty-editor" : ""}${!opts.publish && mode === "preview" ? " data-viewer-read-only" : ""}${opts.publish ? "" : ` data-viewer-scope="${viewerProject}" data-viewer-records="${escapeHtml((site.subformats ?? []).map(({ ext }) => ext).join(","))}"`}${site.previews?.viewers === "minimum" ? " data-minimum" : ""}${mode === "edit" ? ` data-draft-project="${escapeHtml(root)}"` : ""} data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : mode === "edit" ? "/" : "")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><div id="sidebar-slot"><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}"${emptyEditor ? "" : ' href="/"'}${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" && !emptyEditor ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a>${rootEdit}<button class="nav-tree-toggle" type="button"${emptyEditor ? " disabled" : ""} data-nav-root-toggle aria-controls="nav-docs" aria-expanded="true" aria-label="Toggle ${siteTitle}">${DISCLOSURE_ICON}</button><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div>${editorButtons}<div id="nav-status" role="status" aria-live="polite"></div></div></nav></div>${languageMenu}${readingLayoutMenu}${main}${opts.aside ?? ""}`;
+        // In-place navigation keeps the live reader's styles, scripts and listeners.
+        if (readerUpdate) return `${head}${title}</head>${body}</body></html>`;
         const selectionSearch = opts.publish?.selectionSearch;
         const css = selectionSearch
             ? ""
@@ -4467,21 +4423,6 @@ ${fontCss(Boolean(opts.publish))}${CSS}${mode === "edit" ? EDIT_CSS : ""}`;
         // Interaction layer of the schema graph (zoom / pan / box drag / enlarged view). Shared by
         // preview / edit. Figures are readable without JS, so defer is enough (= progressive
         // enhancement).
-        const languageMenu = opts.boot
-            ? languageFieldHtml(
-                  site.defaultLang,
-                  site.contentLanguage,
-                  currentDocument?.translatedLanguages,
-                  site.contentLanguages,
-              )
-            : "";
-        const main =
-            opts.boot != null || (opts.client && mode === "edit")
-                ? `<main class="editor-workspace">
-<div id="preview-panes"${opts.currentRes !== undefined ? " hidden" : ""}><section class="preview-pane active" aria-label="Active pane" data-i18n-aria-label="Active pane"><div class="pane-actions"></div><div class="preview-content">${opts.main}</div></section></div></main>${script(`(${captureBlockSources.toString()})(document.currentScript.previousElementSibling);`)}`
-                : mode === "edit" && opts.currentRes !== undefined
-                  ? `<main class="resources-pane">${opts.main}</main>`
-                  : `<main tabindex="-1"${pageTitle("preview", "", site) ? "" : " data-use-page-title"}><div class="page-actions"></div>${opts.main}</main>`;
         const graphScript = output?.graph
             ? `<script type="module" src="${escapeHtml(output.graph)}"></script>`
             : opts.publish
@@ -4493,17 +4434,16 @@ ${fontCss(Boolean(opts.publish))}${CSS}${mode === "edit" ? EDIT_CSS : ""}`;
                 : String(mode === "edit" && opts.currentRes !== undefined);
         const initialTheme = `var __name = (f) => f;
 ${selectionSearch ? "if (!document.documentElement.dataset.theme) " : ""}(${initializeThemes.toString()})(${JSON.stringify(site.themes)}, ${resource});`;
-        const frame = `<!doctype html><html lang="en"${site.accentColor ? ` style="--project-accent:${escapeHtml(site.accentColor)}"` : ""}><head><meta charset="utf-8">
+        const frame = `${head}<meta charset="utf-8">
 ${opts.publish ? `<meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off">${opts.publish.network ? "" : offlinePolicy(Boolean(output))}` : ""}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script>${inlineScript(initialTheme)}</script>
 <style data-initial-theme>${INITIAL_THEME_CSS}</style>
-<title>${escapeHtml(pageTitle(mode, opts.title, site))}</title>
-${favicons}
+${title}
 ${script(`(${mountFigureFrames.toString()})(document);
 (${mountThemeVariants.toString()})(document);`)}
 ${stylesheet}</head>
-<body${opts.webMcp ? " data-web-mcp" : ""}${opts.client === "loading" ? " data-client-loading" : emptyEditor ? " data-empty-editor" : ""}${!opts.publish && mode === "preview" ? " data-viewer-read-only" : ""}${opts.publish ? "" : ` data-viewer-scope="${viewerProject}" data-viewer-records="${escapeHtml((site.subformats ?? []).map(({ ext }) => ext).join(","))}"`}${site.previews?.viewers === "minimum" ? " data-minimum" : ""}${mode === "edit" ? ` data-draft-project="${escapeHtml(root)}"` : ""} data-content-language="${escapeHtml(site.contentLanguage ?? site.defaultLang)}" data-document-manifest="${escapeHtml(currentDocument?.origin ?? "")}" data-document-path="${escapeHtml(currentDocument ? docPath(site.entries, currentDocument.id) : mode === "edit" ? "/" : "")}"${mode === "edit" ? ' class="edit"' : ""}${site.download ? ` data-download="${site.download}"` : ""}${site.sourceBase ? ` data-source-base="${escapeHtml(site.sourceBase)}"` : ""}><div id="sidebar-slot"><nav id="sidebar"><div id="sidebar-resize" class="panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Resize sidebar" data-i18n-aria-label="Resize sidebar" title="Resize sidebar" data-i18n-title="Resize sidebar"></div><div id="sidebar-head">${siteIcon}<a id="site-title" class="site-title${rootCurrent ? " cur" : ""}"${emptyEditor ? "" : ' href="/"'}${/^https?:\/\//i.test(rootJump) ? ` data-jump-url="${escapeHtml(rootJump)}"` : ""} title="${siteTitle}"${rootCurrent ? ' aria-current="page"' : ""}${mode === "edit" && !emptyEditor ? ` data-title="${escapeHtml(site.title ?? "")}" aria-keyshortcuts="F2"` : ""}>${siteTitle}</a>${rootEdit}<button class="nav-tree-toggle" type="button"${emptyEditor ? " disabled" : ""} data-nav-root-toggle aria-controls="nav-docs" aria-expanded="true" aria-label="Toggle ${siteTitle}">${DISCLOSURE_ICON}</button><button id="sidebar-toggle" type="button" aria-controls="sidebar-content" aria-expanded="true" title="Close sidebar" data-i18n-title="Close sidebar">${SIDEBAR_ICON}</button></div><div id="sidebar-content"><div id="nav-groups">${nav}</div>${editorButtons}<div id="nav-status" role="status" aria-live="polite"></div></div></nav></div>${languageMenu}${readingLayoutMenu}${main}${opts.aside ?? ""}
+${body}
 ${script(`(${mountLayoutStates.toString()})(${JSON.stringify(Object.entries(LAYOUT_STATES))});`)}
 `;
         const toolsSpace =
@@ -5311,20 +5251,22 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
         site = { ...site, ctx: { ...site.ctx } };
         site.ctx.fileView = fileViews(site, false);
         const publishedSite = { ...site, title };
+        const routes = documentRoutes(site.entries);
         const pages: {
             route: string;
             title: string;
             main: string;
             redirect?: string;
-        }[] = site.entries.map((e) => ({
-            route: docPath(site.entries, e.id).slice(1),
-            title: docDisplayName(e.frontmatter, e.id),
-            main: entryMain(site, e),
-            redirect:
-                docHref(site.entries, e.id, true) !== docPath(site.entries, e.id)
-                    ? docHref(site.entries, e.id, true)
-                    : undefined,
-        }));
+        }[] = site.entries.map((e) => {
+            const path = routes.path(e.id);
+            const href = routes.href(e.id, true);
+            return {
+                route: path.slice(1),
+                title: docDisplayName(e.frontmatter, e.id),
+                main: entryMain(site, e),
+                redirect: href !== path ? href : undefined,
+            };
+        });
         const first = pages[0]?.route ?? "";
         for (const config of site.subformats ?? []) {
             const route = subformatSchemaPath(config.ext).slice(1);
@@ -5344,10 +5286,10 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
         }
         // Linked files get their previewer page too.
         // shortcut: file names containing HTML-escaped characters (& < > " ') get no page, decode entities if needed
-        const routes = new Set(pages.map((p) => p.route));
+        const publishedRoutes = new Set(pages.map((p) => p.route));
         const addFileRoute = (route: string): void => {
-            if (routes.has(route)) return;
-            routes.add(route);
+            if (publishedRoutes.has(route)) return;
+            publishedRoutes.add(route);
             const linked = linkedFilePage(
                 site,
                 decodeURIComponent(route.slice("_files/file/".length)),
@@ -5469,7 +5411,7 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
                 linkedFilePage(site, e.url)?.main ??
                 `<article><p role="alert">File not found: ${escapeHtml(e.url)}</p></article>`
             );
-        const html = renderEntryHtml(site, e).html;
+        const html = renderEntryHtml(site, e);
         const kids = childrenOf(site.entries, e.id);
         if (
             e.subformat ||
@@ -5486,12 +5428,8 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
     };
 
     function contentsTree(site: Site, parent: Entry, recursive: boolean): string {
-        const children = new Map<string | undefined, Entry[]>();
-        for (const entry of site.entries) {
-            const group = children.get(entry.parent) ?? [];
-            group.push(entry);
-            children.set(entry.parent, group);
-        }
+        const routes = documentRoutes(site.entries);
+        const { children } = routes;
         const items = (id: string): string =>
             (children.get(id) ?? [])
                 .map((entry) => {
@@ -5501,7 +5439,7 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
                 })
                 .join("");
         return children.has(parent.id)
-            ? docLinks(site, `<ul class="idx" data-library="toc">${items(parent.id)}</ul>`)
+            ? docLinks(site, `<ul class="idx" data-library="toc">${items(parent.id)}</ul>`, routes)
             : '<p data-library="toc" data-i18n="No child pages">No child pages</p>';
     }
 
@@ -5577,7 +5515,7 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
             ...(historicalReadOnly || (entry.origin && isRemoteSourceFile(entry.origin))
                 ? { readOnly: true }
                 : {}),
-            gitBase: entryGitBase(entry, site),
+            gitBase: null,
             ...(site.title === undefined ? {} : { siteTitle: site.title }),
             ...(site.icon === undefined ? {} : { siteIcon: svgDataUri(site.icon) }),
             rootJump: docHref(site.entries, site.entries.find((entry) => entry.root)?.id ?? ""),
@@ -5659,65 +5597,54 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
 </aside>`;
     };
 
-    const editorAside = (entry: Entry, site: Site): { aside: string; boot: EditorBoot } => ({
-        aside: editorPanel(entry),
-        boot: editorBoot(entry, site),
+    const editorAside = async (entry: Entry, site: Site) => {
+        const boot = editorBoot(entry, site);
+        await loadGitBase(site, boot, boot.file);
+        return { aside: editorPanel(entry), boot };
+    };
+
+    const resolvePage = (site: Site, path: string) => {
+        const routes = documentRoutes(site.entries);
+        const id = routes.resolve(path);
+        const doc = id ? routes.byId.get(id) : undefined;
+        if (!doc) return {};
+        const href = routes.href(doc.id, true);
+        return { doc, redirect: href === path ? undefined : href };
+    };
+
+    const resourceResponse = (
+        site: NavigationSite,
+        path: string,
+        resource: NonNullable<ReturnType<typeof managerPage>>,
+    ) => ({
+        resource: true,
+        path,
+        title: pageTitle("edit", resource.title, site),
+        html: docLinks(site, resource.main),
+        sourceFile: resource.sourceFile,
     });
 
-    /**
-     * Response for `GET /api/page?route=/<ancestor/.../docId>` (status + body). mode === "edit" only.
-     * The diff for doing edit's doc switch via client-side navigation (= keep scroll position /
-     * search term / open state without rebuilding the sidebar DOM); it returns only what the client
-     * replaces: main html + the panel's variable parts (file name / front-matter fields) + the new
-     * doc's boot.
-     * File views replace the central workspace while retaining the current editor.
-     */
-    const pageDataResponse = (site: Site, path: unknown): { status: number; body: unknown } => {
+    /** Page switches preserve the sidebar and keep the current editor for file views. */
+    const pageDataResponse = (site: Site, path: unknown) => {
         if (typeof path !== "string" || !path.startsWith("/")) {
             return { status: 400, body: { error: "route must be /<docId>" } };
         }
         if (isToolPath(path)) {
             try {
-                const resource = resourcesMain(
-                    site,
-                    path.startsWith("/_library") || /^\/_format(?:[/?]|$)/.test(path)
-                        ? path.slice(1)
-                        : [
-                                "/_manifest",
-                                "/_git",
-                                "/_extensions",
-                                "/_llm",
-                                "/_subformats",
-                                "/_format",
-                            ].includes(path)
-                          ? path.slice(1)
-                          : path.slice("/_files".length).replace(/^\/|\/$/g, ""),
-                );
+                const resource = resourcesMain(site, toolResourcePath(path));
                 return resource
-                    ? {
-                          status: 200,
-                          body: {
-                              resource: true,
-                              path,
-                              title: pageTitle("edit", resource.title, site),
-                              html: docLinks(site, resource.main),
-                              sourceFile: resource.sourceFile,
-                          },
-                      }
+                    ? { status: 200, body: resourceResponse(site, path, resource) }
                     : { status: 404, body: { error: `${path} is not a file route` } };
             } catch {
                 return { status: 400, body: { error: "Invalid file route" } };
             }
         }
-        const id = resolveDocPath(site.entries, path);
-        const doc = site.entries.find((e) => e.id === id);
+        const { doc, redirect } = resolvePage(site, path);
         if (!doc) {
             return { status: 404, body: { error: `${path} is not a doc route` } };
         }
+        if (redirect) return { status: 200, body: { redirect } };
         const html = entryMain(site, doc);
-        const href = docHref(site.entries, doc.id, true);
-        if (href !== docPath(site.entries, doc.id))
-            return { status: 200, body: { redirect: href } };
         if (!isContentPage(doc))
             return {
                 status: 200,
@@ -5735,12 +5662,9 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             status: 200,
             body: {
                 title: pageTitle("edit", docDisplayName(doc.frontmatter, doc.id), site),
-                file: doc.file,
                 html,
                 errors,
-                toc: doc.toc,
                 boot,
-                filePreviews: boot.filePreviews,
             },
         };
     };
@@ -5786,12 +5710,20 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             (_match, path, hash = "") => `href="${path}?lang=${encodeURIComponent(locale)}${hash}"`,
         );
 
-    const sendPage = (res: ServerResponse, mode: ServeMode, site: Site, opts: PageOpts): void => {
-        let html = docLinks(site, page(mode, site, opts));
+    const sendPage = (
+        req: IncomingMessage,
+        res: ServerResponse,
+        mode: ServeMode,
+        site: Site,
+        opts: PageOpts,
+    ): void => {
+        const readerUpdate = mode === "preview" && req.headers["x-dooc-reader-update"] === "1";
+        let html = docLinks(site, page(mode, site, opts, readerUpdate));
         if (site.contentLanguage) html = languageLinks(html, site.contentLanguage);
         res.writeHead(200, {
             "content-type": "text/html; charset=utf-8",
             "content-length": String(Buffer.byteLength(html)),
+            vary: "x-dooc-reader-update",
         });
         res.end(html);
     };
@@ -5829,16 +5761,16 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             return;
         }
         // A preview only reads, so its Git ignore checks are shared; a save writes in between.
-        if (save) respondDraft(res, parsedBody, save, locale);
-        else withIgnoredFilesCache(() => respondDraft(res, parsedBody, save, locale));
+        if (save) await respondDraft(res, parsedBody, save, locale);
+        else await withIgnoredFilesCache(() => respondDraft(res, parsedBody, save, locale));
     };
 
-    const respondDraft = (
+    const respondDraft = async (
         res: ServerResponse,
         parsedBody: unknown,
         save: boolean,
         locale: string,
-    ): void => {
+    ): Promise<void> => {
         const { file, frontmatter, body, baseRaw, baseTitle, textfiles } = (parsedBody ?? {}) as {
             file?: unknown;
             frontmatter?: unknown;
@@ -5883,6 +5815,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                 (rename && baseTitle !== currentTitle)
             ) {
                 const doc = renderDocFile(disk, target.name, currentRaw);
+                await loadGitBase(disk, doc, target.name);
                 sendJson(res, 200, { ...doc, saved: false, conflict: true });
                 return;
             }
@@ -5909,8 +5842,10 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
         const entry =
             site.entries.find((item) => item.id === target.id) ??
             draftEntry(site, target.name, raw, fileDrafts);
+        const draft = renderDraft(site, entry);
+        await loadGitBase(site, draft, entry.file);
         sendJson(res, 200, {
-            ...renderDraft(site, entry),
+            ...draft,
             saved: save,
             savedFile: save ? savedFile : undefined,
             conflict: false,
@@ -5978,7 +5913,13 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             res,
             isOpError(result)
                 ? result
-                : { ...result, path: docPath(loadSite().entries, result.id) },
+                : {
+                      ...result,
+                      path: docPath(
+                          loadNavigation(DEFAULT_LANG, null, readManifest(root), true).entries,
+                          result.id,
+                      ),
+                  },
         );
     };
 
@@ -6217,17 +6158,14 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
         res: ServerResponse,
     ): Promise<void> => {
         const requestUrl = new URL(req.url ?? "/", "http://localhost");
-        const startup = requestUrl.searchParams.get("startup");
-        const layout = requestUrl.pathname === "/api/reading-layout";
         const navigation = requestUrl.pathname === "/api/nav";
-        if (!navigation && !(layout && startup === "layout")) await host.prepareSources?.(root);
-        const previewManifest = navigation || layout ? readManifest(root) : undefined;
+        if (!navigation) await host.prepareSources?.(root);
+        let manifest: ReturnType<typeof readManifest> | undefined;
+        const requestManifest = () => (manifest ??= readManifest(root));
         const requestedLanguage =
             req.headers["x-docs-language"] ??
             requestUrl.searchParams.get("lang") ??
-            contentLanguageCode(
-                (previewManifest ?? readManifest(root)).defaultLang ?? DEFAULT_LANG,
-            );
+            contentLanguageCode(requestManifest().defaultLang ?? DEFAULT_LANG);
         if (typeof requestedLanguage !== "string" || !isContentLanguage(requestedLanguage)) {
             sendJson(res, 400, { error: "Expected an ISO 639-3 language code" });
             return;
@@ -6401,6 +6339,26 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             }
             if (path === "/api/textfile") {
                 const input = await readJson(req);
+                const previewSite = (file: string, validateOnly = false): Site => {
+                    // Markdown and callout links resolve against the project's documents and terms.
+                    if (
+                        /(?:^|\.)(?:md|markdown)$/i.test(file) ||
+                        (!validateOnly && /(?:^|\.)callouth$/i.test(file))
+                    )
+                        return loadSite(locale);
+                    const site = emptySite();
+                    site.previews = applicationPreviews;
+                    if (validateOnly) return site;
+                    const manifest = requestManifest();
+                    site.subformats = manifest.subformats;
+                    site.ctx.minimumViewers = applicationPreviews.viewers === "minimum";
+                    site.ctx.fileView = fileViews(site, true);
+                    if (editDownloads && !manifest.errors.length && isProjectFile(root, file))
+                        site.ctx.downloads = new Map([
+                            [file, `/api/download?file=${encodeURIComponent(file)}`],
+                        ]);
+                    return site;
+                };
                 if (input?.action === "preview") {
                     try {
                         if (typeof input.file !== "string") throw new Error("Expected a file path");
@@ -6409,7 +6367,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                         });
                         const [file, content] = [...files][0] as [string, string];
                         sendJson(res, 200, {
-                            html: textfilePreviewHtml(loadSite(locale), file, content),
+                            html: textfilePreviewHtml(previewSite(file), file, content),
                         });
                     } catch (error) {
                         sendJson(res, 400, { error: String(error) });
@@ -6444,11 +6402,11 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                               grammar?.name ??
                               extension);
                         const result = await validateTextfileCode(root, language, input.content);
-                        for (const message of textfilePreviewErrors(
-                            loadSite(locale),
-                            input.file,
-                            result.content,
-                        ))
+                        const file = input.file;
+                        const errors = withIgnoredFilesCache(() =>
+                            textfilePreviewErrors(previewSite(file, true), file, result.content),
+                        );
+                        for (const message of errors)
                             result.findings.push({
                                 message,
                                 range: [0, result.content.length],
@@ -6470,7 +6428,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                 ) {
                     result.body.gitBase =
                         (workspaceSource ?? readWorkspaceSource(root)).protocol === "git"
-                            ? gitBaseText(root, input.file)
+                            ? await gitBaseText(root, input.file)
                             : null;
                 }
                 sendJson(res, result.status, result.body);
@@ -6500,7 +6458,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                         input.added,
                     );
                     sendJson(res, 200, {
-                        translatedLanguages: loadSite().entries.find(
+                        translatedLanguages: loadNavigation(locale, target.id).entries.find(
                             (entry) => entry.id === target.id,
                         )?.translatedLanguages,
                     });
@@ -6580,23 +6538,6 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                 sendOp(res, ops.setTitle(entry.id, body.title));
                 return;
             }
-            if (path === "/api/subformat-page") {
-                const body = await readJson(req);
-                const id = typeof body?.id === "string" ? body.id : "";
-                if (!loadSite().entries.some((entry) => entry.id === id && !isContentPage(entry))) {
-                    sendJson(res, 404, { error: "Subformat page not found" });
-                    return;
-                }
-                sendOp(
-                    res,
-                    body?.action === "delete"
-                        ? ops.remove(id)
-                        : body?.action === "rename" && typeof body.title === "string"
-                          ? ops.setTitle(id, body.title)
-                          : { status: 400, error: "Unknown page action" },
-                );
-                return;
-            }
             if (path === "/api/icon") {
                 await handleIcon(req, res);
                 return;
@@ -6610,7 +6551,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                 if (path === "/api/site-icon" && input?.path && result.status === 200)
                     sendJson(res, 200, {
                         ...result.body,
-                        images: siteIconImages(loadSite(locale)),
+                        images: siteIconImages(loadNavigation(locale, null)),
                     });
                 else sendJson(res, result.status, result.body);
                 return;
@@ -6652,38 +6593,6 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             return;
         }
 
-        if (req.method === "GET" && path === "/api/reading-layout") {
-            const manifest = previewManifest ?? readManifest(root);
-            const nodes = flattenTree(manifest.tree);
-            const id = resolveDocPath(nodes, requestUrl.searchParams.get("route") ?? "/");
-            const entry = nodes.find((node) => node.id === id);
-            let html = "";
-            if (entry && isContentPage(entry)) {
-                const file = sourceDocFile(entry.id, manifest.files);
-                try {
-                    assertNotIgnored(root, file);
-                    let selected = textfilePath(root, file);
-                    if (
-                        existsSync(selected) &&
-                        locale !== contentLanguageCode(manifest.defaultLang ?? DEFAULT_LANG)
-                    ) {
-                        const translation = translationFile(file, locale, entry.origin);
-                        const translated = textfilePath(root, translation);
-                        if (
-                            existsSync(translated) &&
-                            !ignoredFiles(root, [translation]).has(translation)
-                        )
-                            selected = translated;
-                    }
-                    html = layoutCache.get(selected, readingLayout);
-                } catch {
-                    // Missing Markdown still gets the full page's diagnostics.
-                }
-            }
-            res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-            res.end(html);
-            return;
-        }
         if (mode === "edit" && req.method === "GET" && path === "/api/editor-issues") {
             const site = loadSite(locale);
             const pages = new Map<string, PageIssue[]>();
@@ -6709,10 +6618,11 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
         }
         if (req.method === "GET" && path === "/api/nav") {
             const params = requestUrl.searchParams;
+            const startup = params.get("startup");
             const site = loadNavigation(
                 locale,
                 params.get("current"),
-                previewManifest,
+                requestManifest(),
                 startup === "outline",
             );
             if (startup === "icons") {
@@ -6728,16 +6638,14 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                 });
                 return;
             }
-            const currentId =
-                params.get("current") || resolveDocPath(site.entries, params.get("route") ?? "/");
-            const current = site.entries.find((entry) => entry.id === currentId);
+            const routes = documentRoutes(site.entries);
+            const currentId = params.get("current") || routes.resolve(params.get("route") ?? "/");
+            const current = currentId ? routes.byId.get(currentId) : undefined;
             sendJson(res, 200, {
                 siteTitle: site.title,
                 accentColor: site.accentColor,
                 ...(startup === "outline"
                     ? {
-                          pageTitle: current && docDisplayName(current.frontmatter, current.id),
-                          markdown: !!current && isContentPage(current),
                           resource:
                               mode === "edit" &&
                               (isToolPath(params.get("route") ?? "") ||
@@ -6748,20 +6656,20 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                           siteIcon: site.icon ? svgDataUri(site.icon) : undefined,
                       }),
                 themes: site.themes,
-                rootJump: docHref(site.entries, site.entries.find((entry) => entry.root)?.id ?? ""),
+                rootJump: routes.href(site.entries.find((entry) => entry.root)?.id ?? ""),
                 translatedLanguages: current?.translatedLanguages,
                 html: navGroupsHtml(
                     params.has("route") ? "preview" : mode,
                     site,
                     currentId,
                     params.get("res") ?? undefined,
-                    { editor: mode === "edit", empty: params.has("route") },
+                    { editor: mode === "edit", empty: params.has("route"), routes },
                 ),
             });
             return;
         }
         if (mode === "edit" && req.method === "GET" && path === "/api/languages") {
-            const declared = readManifest(root).languages;
+            const declared = requestManifest().languages;
             sendJson(
                 res,
                 200,
@@ -6772,9 +6680,8 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             return;
         }
         if (mode === "edit" && req.method === "GET" && path === "/api/formats") {
-            const manifest = readManifest(root);
             const existing = new Set(
-                flattenTree(manifest.tree).flatMap((node) => node.format ?? []),
+                flattenTree(requestManifest().tree).flatMap((node) => node.format ?? []),
             );
             const index = resourceIndex(
                 root,
@@ -6794,31 +6701,17 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             const file = requestUrl.searchParams.get("file");
             const site = loadSite(locale, { id: docIdOfFile(file ?? "") ?? "" });
             const { status, body } = docQueryResponse(site, file);
+            if (file && "gitBase" in body) await loadGitBase(site, body, file);
             sendJson(res, status, body);
             return;
         }
-        const route =
-            req.method === "GET"
-                ? path === "/api/page" || path === "/api/reading-page"
-                    ? (requestUrl.searchParams.get("route") ?? "/")
-                    : !path.startsWith("/api/") && !path.startsWith("/_")
-                      ? requestUrl.pathname
-                      : undefined
-                : undefined;
-        const site = loadSite(locale, route, mode);
-        if (req.method === "GET" && path === "/api/reading-page") {
-            const id = resolveDocPath(site.entries, route ?? "/");
-            const entry = site.entries.find((item) => item.id === id);
-            if (!entry) return notFound(res, route ?? "/");
-            const html = docLinks(site, entryMain(site, entry));
-            res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-            res.end(site.contentLanguage ? languageLinks(html, site.contentLanguage) : html);
-            return;
-        }
         if (req.method === "GET" && path === "/api/figure-preview") {
-            const figure = [...site.ctx.figures.values()].find(
-                (figure) => figure.file === requestUrl.searchParams.get("file"),
-            );
+            const file = requestUrl.searchParams.get("file") ?? "";
+            const figure = withIgnoredFilesCache(() => {
+                if (!file || !isProjectFile(root, file)) return;
+                const extra = isProjectFigure(file) ? [file] : [];
+                return loadFigures(join(root, "figures"), extra, new Set([file])).figures[0];
+            });
             if (!figure) {
                 notFound(res, path);
                 return;
@@ -6836,6 +6729,76 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             );
             return;
         }
+        if (req.method === "GET" && path === "/api/frame-policy") {
+            const url = requestUrl.searchParams.get("url") ?? "";
+            if (
+                !/^https?:\/\//i.test(url) ||
+                !flattenTree(requestManifest().tree).some((entry) => entry.url === url)
+            ) {
+                sendJson(res, 404, { error: "Website not found" });
+                return;
+            }
+            sendJson(res, 200, {
+                blocked: await host.frameBlocked?.(
+                    url,
+                    requestUrl.searchParams.get("parent") ?? "",
+                ),
+            });
+            return;
+        }
+        const route =
+            req.method === "GET"
+                ? path === "/api/page" || path === "/api/reading-page"
+                    ? (requestUrl.searchParams.get("route") ?? "/")
+                    : !path.startsWith("/api/") && !path.startsWith("/_")
+                      ? requestUrl.pathname
+                      : undefined
+                : undefined;
+        if (mode === "edit" && path === "/api/page" && route && isToolPath(route)) {
+            const manager = managerPage(
+                { workspace: workspaceSource ?? readWorkspaceSource(root) },
+                toolResourcePath(route),
+            );
+            if (manager) {
+                const site = loadNavigation(locale, null, requestManifest(), true);
+                sendJson(res, 200, resourceResponse(site, route, manager));
+                return;
+            }
+        }
+        // Share the file walk between compilation and Git status. Only renderers
+        // need these decorations, so draft validation and saves skip them.
+        const [site, changes] = withIgnoredFilesCache(() => {
+            const site = loadSite(locale, route, mode);
+            const inspect =
+                readSubformatChanges &&
+                site.workspace?.protocol === "git" &&
+                path !== "/api/search" &&
+                (route ?? path) !== "/_git" &&
+                (site.entries.some((entry) => entry.subformat) ||
+                    (site.subformats?.length && isToolPath(route ?? path)));
+            return [
+                site,
+                inspect
+                    ? readSubformatChanges(root, site.filePaths && filesSnapshot(root).revision)
+                    : undefined,
+            ] as const;
+        });
+        if (!path.startsWith("/api/")) site.sourceBase = await sourceFileBase(root);
+        if (changes) {
+            site.applySubformatChanges = await changes;
+            site.applySubformatChanges(
+                site.entries.flatMap((entry) => (entry.subformat ? [entry.subformat] : [])),
+            );
+        }
+        if (req.method === "GET" && path === "/api/reading-page") {
+            const id = resolveDocPath(site.entries, route ?? "/");
+            const entry = site.entries.find((item) => item.id === id);
+            if (!entry) return notFound(res, route ?? "/");
+            const html = docLinks(site, entryMain(site, entry));
+            res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+            res.end(site.contentLanguage ? languageLinks(html, site.contentLanguage) : html);
+            return;
+        }
         if (req.method === "GET" && path === "/api/search") {
             sendJson(
                 res,
@@ -6849,25 +6812,11 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             );
             return;
         }
-        if (req.method === "GET" && path === "/api/frame-policy") {
-            const url = requestUrl.searchParams.get("url") ?? "";
-            if (!site.entries.some((entry) => entry.url === url && /^https?:\/\//i.test(url))) {
-                sendJson(res, 404, { error: "Website not found" });
-                return;
-            }
-            sendJson(res, 200, {
-                blocked: await host.frameBlocked?.(
-                    url,
-                    requestUrl.searchParams.get("parent") ?? "",
-                ),
-            });
-            return;
-        }
         // edit-mode-only APIs (used by edit-client.ts). handle() strips the query from path, so
         // the query is read from req.url via URL/URLSearchParams.
         if (mode === "edit" && req.method === "GET" && path === "/api/page") {
-            const params = new URL(req.url ?? "/", "http://localhost").searchParams;
-            const { status, body } = pageDataResponse(site, params.get("route"));
+            const { status, body } = pageDataResponse(site, requestUrl.searchParams.get("route"));
+            if ("boot" in body && body.boot) await loadGitBase(site, body.boot, body.boot.file);
             sendJson(res, status, body);
             return;
         }
@@ -6876,7 +6825,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                 ? linkedFilePage(site, path.slice("/_files/file/".length))
                 : undefined;
         if (linkedFile) {
-            sendPage(res, mode, site, linkedFile);
+            sendPage(req, res, mode, site, linkedFile);
             return;
         }
         if (
@@ -6885,19 +6834,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             path === "/_files/terms" ||
             path.startsWith("/_files/schema/")
         ) {
-            const rest =
-                path.startsWith("/_library") || /^\/_format(?:[/?]|$)/.test(path)
-                    ? path.slice(1)
-                    : [
-                            "/_manifest",
-                            "/_git",
-                            "/_extensions",
-                            "/_llm",
-                            "/_subformats",
-                            "/_format",
-                        ].includes(path)
-                      ? path.slice(1)
-                      : requestUrl.pathname.slice("/_files".length).replace(/^\/|\/$/g, "");
+            const rest = toolResourcePath(path, requestUrl.pathname);
             const formatParams = new URLSearchParams(requestUrl.search);
             for (const key of ["lang", "editor", "version", "manifest"]) formatParams.delete(key);
             const page = resourcesMain(
@@ -6919,8 +6856,8 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                       ) ?? site.entries.find(isContentPage))
                     : undefined;
             if (editor) {
-                const { aside, boot } = editorAside(editor, site);
-                sendPage(res, mode, site, {
+                const { aside, boot } = await editorAside(editor, site);
+                sendPage(req, res, mode, site, {
                     title: page.title,
                     main: entryMain(site, editor),
                     currentId: editor.id,
@@ -6938,25 +6875,23 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                 });
                 return;
             }
-            sendPage(res, mode, site, { ...page, currentRes: rest });
+            sendPage(req, res, mode, site, { ...page, currentRes: rest });
             return;
         }
-        const id = resolveDocPath(site.entries, requestUrl.pathname);
-        const doc = site.entries.find((e) => e.id === id);
+        const { doc, redirect } = resolvePage(site, requestUrl.pathname);
         if (!doc) {
             notFound(res, path);
             return;
         }
-        const href = docHref(site.entries, doc.id, true);
-        if (href !== docPath(site.entries, doc.id)) {
-            const target = new URL(href, "http://localhost");
-            if (href.startsWith("/"))
+        if (redirect) {
+            const target = new URL(redirect, "http://localhost");
+            if (redirect.startsWith("/"))
                 for (const [key, value] of requestUrl.searchParams)
                     if (!target.searchParams.has(key)) target.searchParams.set(key, value);
             res.writeHead(302, {
-                location: href.startsWith("/")
+                location: redirect.startsWith("/")
                     ? target.pathname + target.search + target.hash
-                    : href,
+                    : redirect,
             });
             res.end();
             return;
@@ -6967,12 +6902,12 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             currentId: doc.id,
         };
         if (mode === "edit" && isContentPage(doc)) {
-            Object.assign(opts, editorAside(doc, site));
+            Object.assign(opts, await editorAside(doc, site));
         }
         if (mode === "edit" && !isContentPage(doc)) {
             const editor = site.entries.find(isContentPage);
             if (editor) {
-                const { aside, boot } = editorAside(editor, site);
+                const { aside, boot } = await editorAside(editor, site);
                 Object.assign(opts, {
                     aside,
                     main: entryMain(site, editor),
@@ -6982,14 +6917,14 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                         resource: {
                             path,
                             title: pageTitle(mode, opts.title, site),
-                            html: entryMain(site, doc),
+                            html: opts.main,
                             versionManifest: doc.origin ?? "",
                         },
                     },
                 });
             }
         }
-        sendPage(res, mode, site, opts);
+        sendPage(req, res, mode, site, opts);
     };
     return {
         clientShell(
@@ -6998,16 +6933,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
             webMcp = false,
             appearance?: Pick<Site, "themes" | "accentColor">,
         ): string {
-            const site: Site = {
-                title: "dooc",
-                themes: appearance?.themes,
-                accentColor: appearance?.accentColor,
-                entries: [],
-                ctx: { figures: new Map(), terms: [] },
-                errors: [],
-                languages: DEFAULT_SITE_LANGUAGES.languages,
-                defaultLang: DEFAULT_LANG,
-            };
+            const site = { ...emptySite(), title: "dooc", ...appearance };
             if (!readOnly && !server)
                 return page("edit", site, {
                     title: "dooc",
@@ -7040,7 +6966,6 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
         languageFieldHtml,
         editorBoot,
         pageDataResponse,
-        assembleDoc,
         handle,
         readJson,
         sendJson,

@@ -144,7 +144,7 @@ it("keeps quoted source files, emphasis and references through compilation and p
             "figures/chart.svg": [],
             "api.termth": [],
         });
-        const rendered = renderEntryHtml(site, entry).html;
+        const rendered = renderEntryHtml(site, entry);
         expect(rendered).toContain("<blockquote>");
         expect(rendered).toContain("<strong>API</strong>");
         expect(rendered).toContain("const two = 2;");
@@ -178,9 +178,9 @@ it("resolves source-file links and heading fragments in the reader, exported HTM
         const site = siteFrom(compiled);
         const guide = site.entries.find((entry) => !entry.root);
         if (!guide) throw new Error("Missing guide");
-        expect(
-            renderEntryHtml(site, guide).html.match(/href="\/guide\/child#details"/g),
-        ).toHaveLength(2);
+        expect(renderEntryHtml(site, guide).match(/href="\/guide\/child#details"/g)).toHaveLength(
+            2,
+        );
         expect(publishHtml(site, "")).toContain('href="#/guide/child#details"');
         expect(editorBoot(guide, site).docs).toContainEqual({ ref: file, title: "A (guide)" });
     } finally {
@@ -210,7 +210,7 @@ it("opens linked SVG files in the reader and standalone HTML, including extracte
         const guide = site.entries.find((entry) => !entry.root);
         if (!guide) throw new Error("Missing guide");
         const route = `_files/file/${encodeURIComponent(file)}`;
-        const rendered = renderEntryHtml(site, guide).html;
+        const rendered = renderEntryHtml(site, guide);
         expect(rendered.match(/class="figref"/g)).toHaveLength(2);
         expect(rendered).toContain(`href="/${route}"`);
         expect(rendered).toContain("<p>Fig.chart</p>");
@@ -730,6 +730,12 @@ describe("editorBoot / pageDataResponse (backing `GET /api/page`)", () => {
         expect(editorBoot({ ...entry, lang: "de" }, site).spellcheckLang).toBe("de");
     });
 
+    it("sends editor metadata once per page switch", () => {
+        const { body } = pageDataResponse(docSite(), "/a");
+        expect(body).toMatchObject({ boot: { file: "a.md", filePreviews: {} } });
+        for (const field of ["file", "filePreviews", "toc"]) expect(body).not.toHaveProperty(field);
+    });
+
     it("carries the site title across navigation and escapes it in published HTML", () => {
         const site = { ...docSite(), title: '資料 & "API" <guide>' };
         expect(pageDataResponse(site, "/a")).toMatchObject({
@@ -793,7 +799,39 @@ describe("createBundleCache (client bundle + ETag)", () => {
         expect(a.etag).toMatch(/^"[0-9a-f]{64}"$/);
     });
 
-    it("re-runs after clear() (equivalent to invalidating on a watchProject kind:client notification)", async () => {
+    it("shares pending builds and does not restore an invalidated result", async () => {
+        const cache = createBundleCache();
+        let finish!: (js: string) => void;
+        const first = cache.get(
+            "x",
+            () =>
+                new Promise((resolve) => {
+                    finish = resolve;
+                }),
+        );
+        expect(cache.get("x", async () => "duplicate")).toBe(first);
+        await Promise.resolve();
+        cache.clear();
+        const fresh = await cache.get("x", async () => "fresh");
+        finish("old");
+        expect((await first).js).toBe("old");
+        expect(await cache.get("x", async () => "duplicate")).toBe(fresh);
+    });
+
+    it("retries failed builds without evicting a newer build", async () => {
+        const cache = createBundleCache();
+        const fail = async (): Promise<string> => {
+            throw new Error("failed");
+        };
+        await expect(cache.get("x", fail)).rejects.toThrow("failed");
+        const old = cache.get("x", fail);
+        cache.clear();
+        const fresh = cache.get("x", async () => "fresh");
+        await expect(old).rejects.toThrow("failed");
+        expect(await cache.get("x", fail)).toBe(await fresh);
+    });
+
+    it("re-runs after clear()", async () => {
         const cache = createBundleCache();
         let calls = 0;
         const build = async (): Promise<string> => {

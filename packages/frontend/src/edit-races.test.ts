@@ -354,10 +354,11 @@ const optionController = (
             localWorkspaceLabel: undefined,
             readWorkspaceOptions,
             syncWorkspaceSelectors: vi.fn(),
+            refreshGitHead: vi.fn(),
         },
     );
 
-it("coalesces matching workspaces and serializes scans while preserving both panes' branch lists", async () => {
+it("coalesces matching workspaces without making either pane wait for the other", async () => {
     const first = deferred<unknown[]>();
     const second = deferred<unknown[]>();
     const panes = [
@@ -370,17 +371,32 @@ it("coalesces matching workspaces and serializes scans while preserving both pan
     expect(context.refresh(panes[0])).toBe(main);
     const feature = context.refresh(panes[1]);
     context.activePane = panes[1];
-    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
-    expect(read).toHaveBeenLastCalledWith("main", undefined);
-    first.resolve([{ id: "main", label: "main/docs" }]);
-    await main;
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-    expect(read).toHaveBeenLastCalledWith("feature", undefined);
     second.resolve([{ id: "feature", label: "feature/docs" }]);
     await feature;
+    expect(context.options.has("main")).toBe(false);
+    first.resolve([{ id: "main", label: "main/docs" }]);
+    await main;
     expect(context.options.get("main")).toEqual([{ id: "main", label: "main/docs" }]);
     expect(context.options.get("feature")).toEqual([{ id: "feature", label: "feature/docs" }]);
     expect(context.syncWorkspaceSelectors).toHaveBeenCalledTimes(2);
+});
+
+it("updates editor comparisons only when the active HEAD changes", async () => {
+    let head = "first";
+    let change = "modified";
+    const context = optionController([{ id: 0, workspace: "main" }], async () => [
+        { id: "main", head, change },
+    ]);
+    await context.refresh();
+    change = "added";
+    await context.refresh();
+    expect(context.refreshGitHead).not.toHaveBeenCalled();
+    head = "next";
+    await context.refresh();
+    await context.refresh();
+    expect(context.refreshGitHead).toHaveBeenCalledOnce();
+    expect(context.refreshGitHead).toHaveBeenCalledWith("main");
 });
 
 it.each([
@@ -422,6 +438,7 @@ it("refreshes Git status again when files change during an existing branch scan"
     beforeSave.resolve([{ id: "main", label: "main/docs" }]);
     await pending;
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(context.syncWorkspaceSelectors).not.toHaveBeenCalled();
     afterSave.resolve([{ id: "main", label: "main/docs", change: "added" }]);
     await vi.waitFor(() => expect(context.options.get("main")[0].change).toBe("added"));
     expect(read).toHaveBeenCalledTimes(2);
@@ -660,7 +677,7 @@ it("retains picker identity across updates and disposes only the collapsed pane'
     const context = run(
         [
             extract("const workspaceOptions =", "const refreshWorkspaceOptions ="),
-            "globalThis.sync = syncWorkspaceSelectors; globalThis.pickers = workspacePickers;",
+            "globalThis.sync = syncWorkspaceSelectors; globalThis.pickers = workspacePickers; globalThis.options = workspaceOptions;",
         ].join("\n"),
         {
             panes,
@@ -675,6 +692,7 @@ it("retains picker identity across updates and disposes only the collapsed pane'
             ],
             mountSelectPickers: mount,
             mountBranchShortcuts: () => vi.fn(),
+            syncGitDiff: vi.fn(),
             mountRequestChip: () => vi.fn(),
             requestsInto: () => [],
             selectPaneWorkspace: vi.fn(),
@@ -690,6 +708,20 @@ it("retains picker identity across updates and disposes only the collapsed pane'
     expect(firstSelect.dataset).toMatchObject({ workspacePane: "0", active: "false" });
     expect(secondSelect.dataset).toMatchObject({ workspacePane: "3", active: "true" });
     expect(host.dataset.split).toBe("true");
+    const rows = firstSelect.children;
+    context.options.set("main", [
+        { id: "main", label: "main/docs" },
+        { id: "feature", label: "feature/docs", change: "added" },
+    ]);
+    context.sync();
+    expect(firstSelect.children).toBe(rows);
+    expect(rows[1]?.dataset.change).toBe("added");
+    context.options.set("main", [
+        { id: "main", label: "main/docs" },
+        { id: "feature", label: "feature/docs" },
+    ]);
+    context.sync();
+    expect(rows[1]?.dataset.change).toBeUndefined();
     firstSelect.dispatchEvent(new Event("docs:picker-open"));
     expect(context.refreshWorkspaceOptions).toHaveBeenCalledWith(first);
     context.paneBusy = true;

@@ -16,7 +16,7 @@ import {
     parsePreviewSettings,
     resolvePreviewer,
 } from "../core/previewers.js";
-import { type DocRef, docPath, parseDocLink } from "../core/routing.js";
+import { type DocRef, documentRoutes, parseDocLink } from "../core/routing.js";
 import { subformatReferences } from "../core/subformat-references.js";
 import {
     matchesSubformatRecord,
@@ -29,7 +29,7 @@ import { isTermFile } from "../core/term-reference.js";
 import { isRemoteTextfile } from "../core/textfile.js";
 import { parseContentSource } from "./code-blocks.js";
 import { collectRefs, type ParsedDoc, parseDoc } from "./dialect.js";
-import { figureName, loadFigures } from "./figures.js";
+import { figureName, isProjectFigure, loadFigures } from "./figures.js";
 import { createFileCache, createSigCache, dirSig, fileSig } from "./file-cache.js";
 import { projectFilePath, projectFiles, rebaseFileLinks } from "./files.js";
 import { formatCollectionBlock, readFormatCollection } from "./format-collections.js";
@@ -40,9 +40,11 @@ import { assertNotIgnored, ignoredFiles, withIgnoredFilesCache } from "./ignored
 import { contentLanguageCode, isContentLanguage } from "./language-codes.js";
 import { siteContentLanguages, translationFile } from "./locales.js";
 import { hasContentsSource, manifestFile, readManifest, sourceOrigin } from "./manifest.js";
+import { subformatText } from "./subformat-schema.js";
 import {
     loadSubformat,
     parseSubformatRecord,
+    recordFiles,
     recordSubformat,
     subformatDirectory,
     subformatIconSvg,
@@ -174,14 +176,6 @@ interface ParsedFile {
     figureFiles: string[];
 }
 
-// Maps mdast line numbers (1-indexed in raw) to the body-relative
-// lines the editor shows. body is a suffix of raw (parseDoc keeps the whole source), so
-// subtract the number of newlines before it.
-const toBodyLines = (raw: string, body: string, lines: number[]): number[] => {
-    const before = raw.slice(0, raw.length - body.length).split("\n").length - 1;
-    return lines.map((l) => Math.max(1, l - before));
-};
-
 const parseFile = (
     raw: string,
     previews?: PreviewSettings,
@@ -190,7 +184,6 @@ const parseFile = (
 ): ParsedFile => {
     const source = rebaseFileLinks(raw, origin);
     const parsed = parseDoc(source, previews, file);
-    parsed.body = raw;
     const { blocks, toc, lines } = toBlocks(parsed.root, parsed.source, previews, file, true);
     const refs = collectRefs(parsed.root, previews);
     const figureFiles = refs.figures;
@@ -202,7 +195,7 @@ const parseFile = (
         parsed,
         blocks,
         toc,
-        lines: toBodyLines(raw, parsed.body, lines),
+        lines,
         refs: {
             figures: figureFiles.map(figureName),
             terms: refs.terms,
@@ -331,23 +324,20 @@ const resolveFiles = (
                 return b;
             }
             source = selectTextfileRange(
-                textfiles?.get(file) ?? readTextfile(root, b.filename, false, previews?.domains),
+                textfiles?.get(file) ??
+                    (config
+                        ? subformatText(root, file)
+                        : readTextfile(root, b.filename, false, previews?.domains)),
                 b.range,
             );
             if (config) {
-                const loaded = loadSubformat(root, config, previews?.domains);
+                const loaded = loadSubformat(root, config, previews?.domains, manifest);
                 referencedFiles.add(config.schema);
                 validateSubformatOptions(b.embed ?? {}, loaded.fields);
-                const files = schema
-                    ? projectFiles(root)
-                          .filter(
-                              (item) =>
-                                  manifest &&
-                                  recordSubformat(root, manifest, item.path, previews?.domains)
-                                      ?.ext === config.ext,
-                          )
-                          .map((item) => item.path)
-                    : [file];
+                const files =
+                    schema && manifest
+                        ? recordFiles(root, manifest, config.ext, previews?.domains)
+                        : [file];
                 const records: SubformatRecord[] = [];
                 for (const path of files) {
                     referencedFiles.add(path);
@@ -355,7 +345,7 @@ const resolveFiles = (
                         const content =
                             path === file
                                 ? source
-                                : (textfiles?.get(path) ?? readTextfile(root, path));
+                                : (textfiles?.get(path) ?? subformatText(root, path));
                         const data = parseSubformatRecord(content, config.format);
                         validateSubformatRecord(loaded, data);
                         const record = { file: path, content, data };
@@ -493,11 +483,20 @@ const resolveFiles = (
     };
 };
 
+const emptySource = (title: string): DocSource => ({
+    terms: [],
+    referencedFiles: [],
+    raw: "",
+    frontmatter: { title },
+    lines: [],
+    errors: [],
+});
+
 const toDoc = (
     id: string,
     parent: string | undefined,
     file: string,
-    f: ParsedFile,
+    f: ParsedFile | undefined,
     lang: string,
     title: string | undefined,
 ): CompiledDoc => ({
@@ -507,10 +506,10 @@ const toDoc = (
     // The manifest owns the title; an untitled document shows its file name.
     title: title ?? (file.split("/").pop() ?? file).replace(/\.md$/i, ""),
     lang,
-    body: f.parsed.body,
-    blocks: f.blocks,
-    toc: f.toc,
-    refs: f.refs,
+    body: f?.raw ?? "",
+    blocks: f?.blocks ?? [],
+    toc: f?.toc ?? [],
+    refs: f?.refs ?? { figures: [], terms: [] },
 });
 
 /** Markdown retained outside the sidebar opens through the project file viewer. */
@@ -600,11 +599,10 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
             !siteContentLanguages(root, manifest).includes(options.locale)
         )
             throw new Error(`Language ${options.locale} is not declared in dooc.yaml languages`);
+        const pages = flattenTree(manifest.tree);
         const themes = siteThemes(root, manifest);
         const paths = projectFiles(root);
-        const visualFiles = paths
-            .map((file) => file.path)
-            .filter((file) => /\.(svg|html|png|webp|gif|mp4|webm|jpe?g|pdf|dxf)$/i.test(file));
+        const visualFiles = paths.map(({ path }) => path).filter(isProjectFigure);
         const siteErrors: string[] = [];
         if (manifest.licence) {
             try {
@@ -667,25 +665,21 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
         let icon: string | undefined;
         let iconVariants: Record<string, string> | undefined;
         let iconFile: string | undefined;
+        const byId = new Map<string, CompiledDoc>();
         const files: { doc: CompiledDoc; parsed: ParsedFile }[] = [];
+        const pending = new Map<string, CompiledDoc>();
+        const sources = new Map<string, DocSource>();
         if (
             !existsSync(contentDir) &&
             !manifest.files &&
-            !flattenTree(manifest.tree).some(
-                (node) => node.subformat || node.library || node.format,
-            )
+            !pages.some((node) => node.subformat || node.library || node.format)
         ) {
             siteErrors.push(`${contentDir}: content/ is missing`);
         } else {
-            const {
-                tree,
-                title: manifestTitle,
-                icon: manifestIcon,
-                errors: manifestErrors,
-            } = manifest;
+            const { title: manifestTitle, icon: manifestIcon, errors: manifestErrors } = manifest;
             const nextCacheKey = JSON.stringify([
                 previews,
-                flattenTree(tree).map(({ id, origin }) => [id, origin]),
+                pages.map(({ id, origin }) => [id, origin]),
             ]);
             if (nextCacheKey !== docCacheKey) {
                 docCache = createFileCache<ParsedFile>();
@@ -730,7 +724,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                 onDisk.add(id);
             }
             // Manifest pre-order is the display order.
-            for (const node of flattenTree(tree)) {
+            for (const node of pages) {
                 if (!isContentPage(node)) continue;
                 const { id, parent, title, origin } = node;
                 const rel = docFile(id, manifest.files);
@@ -752,26 +746,23 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                     );
                     continue;
                 }
-                const selected = !documentIds || documentIds.has(id);
-                let { parsed, language } = selected
-                    ? readSource(rel, origin)
-                    : { parsed: parseFile("", previews, rel, origin), language: defaultLang };
-                if (selected) {
-                    // Resolve references from the draft itself without changing the disk cache.
-                    const input = draft?.id === id ? draft : undefined;
-                    if (input && input.raw !== parsed.raw)
-                        parsed = parseFile(input.raw, previews, rel, origin);
-                    parsed = resolveFiles(
-                        parsed,
-                        root,
-                        input?.textfiles,
-                        previews,
-                        themes,
-                        manifest,
-                    );
+                if (documentIds && !documentIds.has(id)) {
+                    const doc = toDoc(id, parent, rel, undefined, defaultLang, title);
+                    doc.origin = origin;
+                    doc.refs = lazyRefs(() => readSource(rel, origin).parsed);
+                    byId.set(id, doc);
+                    pending.set(rel, doc);
+                    sources.set(rel, emptySource(doc.title));
+                    continue;
                 }
+                let { parsed, language } = readSource(rel, origin);
+                // Resolve references from the draft itself without changing the disk cache.
+                const input = draft?.id === id ? draft : undefined;
+                if (input && input.raw !== parsed.raw)
+                    parsed = parseFile(input.raw, previews, rel, origin);
+                parsed = resolveFiles(parsed, root, input?.textfiles, previews, themes, manifest);
                 const doc = toDoc(id, parent, rel, parsed, language, title);
-                if (!selected) doc.refs = lazyRefs(() => readSource(rel, origin).parsed);
+                byId.set(id, doc);
                 files.push({ doc, parsed });
             }
             for (const id of onDisk) {
@@ -781,7 +772,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
 
         const referencedFigures = new Set(files.flatMap(({ parsed }) => parsed.figureFiles));
         if (documentIds)
-            for (const node of flattenTree(manifest.tree))
+            for (const node of pages)
                 if (documentIds.has(node.id) && node.url && pageUrlKind(node.url) === "file")
                     referencedFigures.add(node.url);
         const selectedVisuals = documentIds
@@ -806,18 +797,17 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                 siteErrors.push(...figErrors.filter((error) => error.startsWith(`${file}:`)));
 
         // Read linked headings on demand so selective rendering retains link validation.
-        if (documentIds) {
-            const pending = new Map(files.map((file) => [file.doc.file, file]));
+        if (pending.size) {
             for (const { doc, parsed } of files)
                 for (const url of parsed.docLinks) {
                     const ref = parseDocLink(url);
                     if (!ref?.fragment) continue;
                     if (draft?.id === doc.id && draft.textfiles?.has(ref.file)) continue;
                     const target = pending.get(ref.file);
-                    if (!target || documentIds.has(target.doc.id)) continue;
-                    const source = readSource(ref.file, target.parsed.origin).parsed;
-                    target.doc.toc = source.toc;
-                    target.doc.refs = lazyRefs(() => source);
+                    if (!target) continue;
+                    const source = readSource(ref.file, target.origin).parsed;
+                    target.toc = source.toc;
+                    target.refs = lazyRefs(() => source);
                     pending.delete(ref.file);
                 }
         }
@@ -826,10 +816,8 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
         const { icons, errors: iconErrors } = loadIcons(
             root,
             new Set([
-                ...files.map((f) => f.doc.id),
-                ...flattenTree(manifest.tree)
-                    .filter((node) => !isContentPage(node))
-                    .map((node) => node.id),
+                ...byId.keys(),
+                ...pages.filter((node) => !isContentPage(node)).map((node) => node.id),
             ]),
             iconFile,
             manifest.files,
@@ -839,21 +827,19 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
             ],
         );
         siteErrors.push(...iconErrors);
-        for (const { doc } of files) {
+        for (const doc of byId.values()) {
             const icon = icons.get(doc.id);
             if (icon != null) {
                 doc.icon = icon;
             }
         }
-        const docs = files.map((f) => f.doc);
 
         const ctx: DraftContext = {
             root,
-            docs,
+            docs: [...byId.values()],
             figures: new Map(figures.map((f) => [f.name, f])),
             defaultLang,
         };
-        const sources = new Map<string, DocSource>();
         const errors = [...siteErrors];
         const lookup = documentLookup(ctx);
         for (const { doc, parsed } of files) {
@@ -874,20 +860,21 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                 errors: errs,
             });
         }
-        const pages = flattenTree(manifest.tree);
         const subformatPages = pages.filter((node) => node.subformat);
         const recordReferences = new Map<string, NonNullable<SubformatRecord["references"]>>();
-        if (subformatPages.length)
+        if (subformatPages.length) {
+            const routes = documentRoutes(pages);
             for (const { doc, parsed } of files)
                 for (const ref of subformatReferences(parsed.parsed.root)) {
                     const references = recordReferences.get(ref.file) ?? [];
                     references.push({
                         file: doc.file,
                         line: ref.line,
-                        href: docPath(pages, doc.id),
+                        href: routes.path(doc.id),
                     });
                     recordReferences.set(ref.file, references);
                 }
+        }
         for (const node of subformatPages) {
             const config = manifest.subformats?.find((format) => format.ext === node.subformat);
             if (!config) continue;
@@ -909,28 +896,24 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                     assertNotIgnored(root, config.schema);
                     if (!paths.some((file) => file.path === config.schema))
                         throw new Error("Subformat schema is not available in the workspace");
-                    const loaded = loadSubformat(root, config, previews.domains);
+                    const loaded = loadSubformat(root, config, previews.domains, manifest);
                     collection.fields = loaded.fields;
                     collection.template = loaded.template;
                     collection.defaultFolder = subformatDirectory(manifest, config.ext);
-                    for (const record of paths.filter(
-                        (file) =>
-                            recordSubformat(root, manifest, file.path, previews?.domains)?.ext ===
-                            config.ext,
-                    )) {
+                    for (const path of recordFiles(root, manifest, config.ext, previews.domains)) {
                         try {
-                            const content = readTextfile(root, record.path);
+                            const content = subformatText(root, path);
                             const data = parseSubformatRecord(content, config.format);
                             validateSubformatRecord(loaded, data);
                             collection.records.push({
-                                file: record.path,
+                                file: path,
                                 content,
                                 data,
-                                references: recordReferences.get(record.path) ?? [],
+                                references: recordReferences.get(path) ?? [],
                             });
                         } catch (error) {
                             pageErrors.push(
-                                `${record.path}: ${error instanceof Error ? error.message : error}`,
+                                `${path}: ${error instanceof Error ? error.message : error}`,
                             );
                         }
                     }
@@ -939,7 +922,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                         `${config.schema}: ${error instanceof Error ? error.message : error}`,
                     );
                 }
-            docs.push({
+            byId.set(node.id, {
                 id: node.id,
                 parent: node.parent,
                 title,
@@ -952,22 +935,15 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                 toc: [],
                 refs: { figures: [], terms: [] },
             });
-            sources.set(file, {
-                terms: [],
-                referencedFiles: [],
-                raw: "",
-                frontmatter: { title },
-                lines: [],
-                errors: pageErrors,
-            });
+            sources.set(file, { ...emptySource(title), errors: pageErrors });
             errors.push(...pageErrors);
         }
         // Library pages are rendered from the workspace index when shown, not compiled here.
-        for (const node of flattenTree(manifest.tree)) {
+        for (const node of pages) {
             if (!node.library && !node.format) continue;
             const file = node.library ? `library:${node.library}` : `format:${node.format}`;
             const title = node.title ?? node.library ?? node.format ?? "";
-            docs.push({
+            byId.set(node.id, {
                 id: node.id,
                 parent: node.parent,
                 title,
@@ -980,18 +956,11 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                 toc: [],
                 refs: { figures: [], terms: [] },
             });
-            sources.set(file, {
-                terms: [],
-                referencedFiles: [],
-                raw: "",
-                frontmatter: { title },
-                lines: [],
-                errors: [],
-            });
+            sources.set(file, emptySource(title));
         }
-        const order = flattenTree(manifest.tree).map((node) => node.id);
+        const docs: CompiledDoc[] = [];
         for (const node of pages) {
-            let doc = docs.find((doc) => doc.id === node.id);
+            let doc = byId.get(node.id);
             if (!doc && !isContentPage(node) && !node.subformat && !node.library && !node.format) {
                 const file = `page:${node.id}`;
                 const pageTitle = node.title ?? (node.root ? title : node.name) ?? "Contents";
@@ -1018,17 +987,13 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                     toc: [],
                     refs: { figures: [], terms: [] },
                 };
-                docs.push(doc);
-                sources.set(file, {
-                    terms: [],
-                    referencedFiles: node.url && pageUrlKind(node.url) === "file" ? [node.url] : [],
-                    raw: "",
-                    frontmatter: { title: pageTitle },
-                    lines: [],
-                    errors: [],
-                });
+                const source = emptySource(pageTitle);
+                if (node.url && pageUrlKind(node.url) === "file")
+                    source.referencedFiles.push(node.url);
+                sources.set(file, source);
             }
-            if (doc)
+            if (doc) {
+                docs.push(doc);
                 Object.assign(doc, {
                     url: node.url,
                     root: node.root,
@@ -1036,8 +1001,8 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                     origin: node.origin,
                     included: !!node.resolved,
                 });
+            }
         }
-        docs.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
         if (!docs.length) {
             siteErrors.push(`${contentDir}: no docs`);
             errors.push(`${contentDir}: no docs`);

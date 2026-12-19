@@ -148,7 +148,11 @@ export const mountDocumentVersions = () => {
     };
     const watch = () => {
         unsubscribe?.();
-        unsubscribe = pageWorkspace().on("change", () => void refresh());
+        unsubscribe = pageWorkspace().on("change", (event) => {
+            const { files } = event as { files?: string[] };
+            if (files?.length && files.every((file) => file === ".git/index")) return;
+            void refresh();
+        });
         refreshDocument();
     };
     document.addEventListener("dooc:workspace-changed", watch);

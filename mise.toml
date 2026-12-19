@@ -17,7 +17,7 @@ run = 'node --import tsx scripts/dev-live.ts docs "$usage_editor_port" ${usage_r
 
 [tasks.tmp]
 quiet = true
-description = "Run the editor and reader on a temporary handbook with randomized test and review branches"
+description = "Run the editor and reader on a temporary handbook with test, review and no-pr branches"
 dir = "{{config_root}}"
 usage = '''
 flag "--editor-port <port>" default="2000" help="Editor port (also --port)" {

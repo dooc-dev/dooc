@@ -1,11 +1,11 @@
 import { pageWorkspace, type WorkspaceClient } from "../../workspace/src/client.js";
 import { workspaceConnection, workspaceId } from "../../workspace/src/connection.js";
 import { defaultCommitMessage } from "../../workspace/src/git-sync.js";
-import type { GitState } from "../../workspace/src/git-types.js";
+import type { GitReviewFiles, GitState } from "../../workspace/src/git-types.js";
 import { branchPreferences, branchControls as createBranchControls } from "./branch-sync.js";
 import { showDialog } from "./edit-dialog.js";
 import { openWorkspaceBranch, updateWorkspaceLocation } from "./git-branches.js";
-import { type GitFileView, gitFiles, groupChanges } from "./git-changes.js";
+import { createPatchPreview, type GitFileView, gitFiles, groupChanges } from "./git-changes.js";
 import { actionButton, button, disclosure, element, gitIcon } from "./git-controls.js";
 import { fromBranch, type PullRequestView, showPullRequests } from "./git-pull-requests.js";
 import { t } from "./i18n.js";
@@ -70,6 +70,10 @@ export const mountGit = (
     let composing = false;
     let postponedRender = false;
     let snapshot = "";
+    let readRevision = 0;
+    let showPreview = createPatchPreview();
+    let messageOwner: GitDrafts | undefined;
+    let reviewPage: { key: string; data: Promise<GitReviewFiles> } | undefined;
     let readFailed = false;
     let fetchError = "";
     let fetchRequested = false;
@@ -107,11 +111,15 @@ export const mountGit = (
                 }
                 throw error;
             });
+        // Provider replies can take seconds. Local actions still check the displayed
+        // version on the server and do not need to wait for remote review data.
+        if (input.action === "read" || input.action === "prFiles") return run();
         const result = tail.then(run, run);
         tail = result;
         return result;
     };
     const load = async () => {
+        const revision = ++readRevision;
         const view = state && draftsFor(workspace, state.branch || state.head);
         const includePullRequests = view?.view === "pull-requests";
         const next = await request<GitState>({
@@ -120,8 +128,11 @@ export const mountGit = (
             ...(includePullRequests && view.prFilter === "open"
                 ? { openPullRequestsOnly: true }
                 : {}),
+        }).catch((error) => {
+            if (!disposed && revision === readRevision) throw error;
         });
-        if (disposed) return;
+        if (!next || disposed || revision !== readRevision) return;
+        if (state && state.branch !== next.branch) showPreview = createPatchPreview();
         const signature = JSON.stringify([next, fetchError]);
         const changed = signature !== snapshot;
         snapshot = signature;
@@ -184,7 +195,7 @@ export const mountGit = (
                 }
             }
             fetchRequested = false;
-            if (disposed || document.hidden) return;
+            if (busy || disposed || document.hidden) return;
             await load();
             if (!busy && (initial || readFailed)) report("success", "");
             readFailed = false;
@@ -208,7 +219,7 @@ export const mountGit = (
         clearTimeout(queued);
         queued = setTimeout(() => void refresh(), delay);
     };
-    let running: "commit" | "push" | undefined;
+    let running: string | undefined;
     const showRunning = () => {
         if (!running) return;
         // Keep draft fields, path filters and file inspection usable between Git writes.
@@ -221,7 +232,9 @@ export const mountGit = (
                 ? controls.querySelector('[data-git-focus="Push"]')
                 : returnFocus?.matches(".git-button") && controls.contains(returnFocus)
                   ? returnFocus
-                  : controls.querySelector(".git-commit .git-primary");
+                  : running === "commit"
+                    ? controls.querySelector(".git-commit .git-primary")
+                    : null;
         if (!command) return;
         command.setAttribute("aria-busy", "true");
         if (!command.querySelector(".git-icon")) command.append(gitIcon("Commit"));
@@ -231,7 +244,11 @@ export const mountGit = (
             ? (document.activeElement as HTMLElement)
             : null;
         busy = true;
-        running = action === "commit" || action === "push" ? action : undefined;
+        running =
+            action &&
+            ["commit", "push", "stage", "unstage", "stash", "restoreStash", "pull"].includes(action)
+                ? action
+                : undefined;
         controls.disabled = !running;
         showRunning();
         controls.setAttribute("aria-busy", "true");
@@ -328,6 +345,8 @@ export const mountGit = (
         if (busy || disposed) return;
         let action = String(input.action);
         lock(action);
+        // Discard any background read that started before this write.
+        readRevision++;
         let completed = false;
         let newHead: string | undefined;
         const before = state;
@@ -465,6 +484,11 @@ export const mountGit = (
             const drafts = draftsFor(workspace, current.branch || current.head);
             const act = (input: Record<string, unknown>, saved?: () => void) =>
                 perform({ version: current.version, ...input }, saved);
+            const previousMessage =
+                messageOwner === drafts
+                    ? controls.querySelector<HTMLTextAreaElement>(".git-commit textarea")
+                    : null;
+            messageOwner = drafts;
             const groups = groupChanges(current.changes);
             const origin = current.origin;
             const hasChanges = current.changes.length > 0;
@@ -633,19 +657,21 @@ export const mountGit = (
             layout.append(content, rail);
             controls.append(tabs, layout);
 
-            changesPanel.append(
-                gitFiles(
-                    groups,
-                    drafts.files,
-                    viewId,
-                    (path, side) =>
-                        request({ action: "diff", version: current.version, path, side }),
-                    (action, path) => void act({ action, path }),
-                    reviewing,
-                    !!current.scopedDiff,
-                    tabs,
-                ),
-            );
+            if (reviewing)
+                changesPanel.append(
+                    gitFiles(
+                        groups,
+                        drafts.files,
+                        viewId,
+                        (path, side) =>
+                            request({ action: "diff", version: current.version, path, side }),
+                        (action, path) => void act({ action, path }),
+                        showPreview,
+                        current.version,
+                        !!current.scopedDiff,
+                        tabs,
+                    ),
+                );
             const commit = element("form", "git-form git-commit");
             commit.hidden = !reviewing;
             commit.setAttribute("aria-label", t("Commit"));
@@ -696,14 +722,14 @@ export const mountGit = (
                     (!groups.staged.length && !current.mergeHead) ||
                     !!groups.conflicts.length;
             };
-            const message = element("textarea");
+            const message = previousMessage ?? element("textarea");
             message.dataset.gitFocus = "Commit message";
             // A blank message is replaced by this default when the commit is created.
             message.placeholder = defaultCommitMessage(current);
             message.setAttribute("aria-label", t("Commit message"));
             message.maxLength = 65_536;
             message.rows = 2;
-            message.value = drafts.message;
+            if (message.value !== drafts.message) message.value = drafts.message;
             message.oninput = () => {
                 drafts.message = message.value;
                 validate();
@@ -834,8 +860,24 @@ export const mountGit = (
                     act,
                     render,
                     () => void refresh(),
-                    (target, page) =>
-                        request({ action: "prFiles", version: current.version, ...target, page }),
+                    (target, page) => {
+                        // Local edits do not change a review between two pinned commits.
+                        const key = JSON.stringify([origin?.name, origin?.url, target, page]);
+                        if (target.baseCommit && reviewPage?.key === key) return reviewPage.data;
+                        const data = request<GitReviewFiles>({
+                            action: "prFiles",
+                            version: current.version,
+                            ...target,
+                            page,
+                        });
+                        if (target.baseCommit) {
+                            reviewPage = { key, data };
+                            void data.catch(() => {
+                                if (reviewPage?.data === data) reviewPage = undefined;
+                            });
+                        }
+                        return data;
+                    },
                 );
         } finally {
             showRunning();
@@ -909,7 +951,10 @@ export const mountGit = (
             wake();
         }
     };
-    const relocalize = () => render();
+    const relocalize = () => {
+        showPreview = createPatchPreview();
+        render();
+    };
     controls.addEventListener("compositionstart", () => {
         composing = true;
     });

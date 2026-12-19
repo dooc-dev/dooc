@@ -6,9 +6,9 @@ import { expect, it } from "vitest";
 import { type SubformatCollection, subformatChange } from "../../engine/src/core/subformats.js";
 import {
     changedTrackedFiles,
-    gitBaseBody,
+    gitBaseText,
     gitFileChanges,
-    setSubformatChanges,
+    readSubformatChanges,
 } from "./git-diff.js";
 
 it("reads HEAD from a nested docs folder, keeping staged changes and new files distinct", async () => {
@@ -18,38 +18,38 @@ it("reads HEAD from a nested docs folder, keeping staged changes and new files d
     try {
         mkdirSync(join(root, "docs"));
         const docs = join(root, "docs");
-        expect(gitBaseBody(docs, "a.md")).toBeNull();
-        expect(gitFileChanges(docs).size).toBe(0);
+        expect(await gitBaseText(docs, "a.md")).toBeNull();
+        expect((await gitFileChanges(docs)).size).toBe(0);
         expect(await changedTrackedFiles(docs)).toEqual(new Set());
         git("init");
         expect(await changedTrackedFiles(docs)).toEqual(new Set());
-        expect(gitBaseBody(docs, "a.md")).toBe("");
+        expect(await gitBaseText(docs, "a.md")).toBe("");
         writeFileSync(join(docs, "a.md"), "Before\n");
         git("add", ".");
         git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "base");
         writeFileSync(join(docs, "a.md"), "After\n");
         git("add", ".");
-        expect(gitBaseBody(docs, "a.md")).toBe("Before\n");
+        expect(await gitBaseText(docs, "a.md")).toBe("Before\n");
         writeFileSync(join(docs, "new.issue"), "title: New\n");
         writeFileSync(join(docs, "staged.issue"), "title: Staged\n");
         git("add", "docs/staged.issue");
         expect(await changedTrackedFiles(docs)).toEqual(new Set(["a.md"]));
         writeFileSync(join(root, "outside.issue"), "title: Outside\n");
-        expect(Object.fromEntries(gitFileChanges(docs))).toEqual({
+        expect(Object.fromEntries(await gitFileChanges(docs))).toEqual({
             "a.md": "modified",
             "new.issue": "added",
             "staged.issue": "added",
         });
-        expect(gitBaseBody(docs, "new.md")).toBe("");
-        expect(gitBaseBody(docs, "../outside.md")).toBeNull();
+        expect(await gitBaseText(docs, "new.md")).toBe("");
+        expect(await gitBaseText(docs, "../outside.md")).toBeNull();
         // With a tree revision the status is reused until the files, the index or HEAD change.
-        const status = gitFileChanges(docs, "r1");
-        expect(gitFileChanges(docs, "r1")).toBe(status);
-        expect(gitFileChanges(docs, "r2")).not.toBe(status);
+        const status = await gitFileChanges(docs, "r1");
+        expect(await gitFileChanges(docs, "r1")).toBe(status);
+        expect(await gitFileChanges(docs, "r2")).not.toBe(status);
         git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "update");
-        expect(gitBaseBody(docs, "a.md")).toBe("After\n");
-        expect(gitFileChanges(docs, "r2").has("a.md")).toBe(false);
-        expect(Object.fromEntries(gitFileChanges(docs))).toEqual({ "new.issue": "added" });
+        expect(await gitBaseText(docs, "a.md")).toBe("After\n");
+        expect((await gitFileChanges(docs, "r2")).has("a.md")).toBe(false);
+        expect(Object.fromEntries(await gitFileChanges(docs))).toEqual({ "new.issue": "added" });
         writeFileSync(join(docs, "map[1].png"), Buffer.from([0, 255]));
         git("add", "docs/map[1].png");
         git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "map");
@@ -63,7 +63,7 @@ it("reads HEAD from a nested docs folder, keeping staged changes and new files d
     }
 });
 
-it("colors subformats by definition, schema and record changes until they are committed", () => {
+it("colors subformats by definition, schema and record changes until they are committed", async () => {
     const root = mkdtempSync(join(tmpdir(), "dooc-subformat-git-"));
     const git = (...args: string[]) =>
         execFileSync("git", ["-C", root, ...args], { stdio: "pipe" });
@@ -81,7 +81,7 @@ it("colors subformats by definition, schema and record changes until they are co
             `docs: []\nsubformats: ${JSON.stringify(configs.map(({ ext, format, schema, layouts }) => ({ ext, format, schema, layouts })))}\n`,
         );
     try {
-        setSubformatChanges(root, [issue]);
+        (await readSubformatChanges(root))([issue]);
         expect(issue.baseLayouts).toBeUndefined();
         git("init");
         saveManifest([issue]);
@@ -103,39 +103,39 @@ it("colors subformats by definition, schema and record changes until they are co
         saveManifest([issue, note]);
         writeFileSync(join(root, "new.issue"), "{}");
         issue.records.push({ file: "new.issue", content: "{}", data: {} });
-        setSubformatChanges(root, [issue, note]);
+        (await readSubformatChanges(root))([issue, note]);
         expect(subformatChange(issue)).toBe("added");
         expect(note.change).toBe("added");
         expect(note.baseLayouts).toEqual({});
         writeFileSync(join(root, "a.issue"), '{"title":"Changed"}');
-        setSubformatChanges(root, [issue, note]);
+        (await readSubformatChanges(root))([issue, note]);
         expect(subformatChange(issue)).toBe("modified");
         writeFileSync(join(root, "schema.json"), '{"type":"object"}');
-        setSubformatChanges(root, [issue, note]);
+        (await readSubformatChanges(root))([issue, note]);
         expect(issue.change).toBe("modified");
         commit();
-        setSubformatChanges(root, [issue, note]);
+        (await readSubformatChanges(root))([issue, note]);
         expect(subformatChange(issue)).toBeUndefined();
         expect(note.change).toBeUndefined();
         issue.layouts = { card_title: "subject" };
-        setSubformatChanges(root, [issue]);
+        (await readSubformatChanges(root))([issue]);
         expect(issue.change).toBe("modified");
         expect(issue.baseLayouts).toEqual({});
         saveManifest([issue, note]);
         git("add", ".");
-        setSubformatChanges(root, [issue]);
+        (await readSubformatChanges(root))([issue]);
         expect(issue.baseLayouts).toEqual({});
         commit();
-        setSubformatChanges(root, [issue]);
+        (await readSubformatChanges(root))([issue]);
         expect(issue.baseLayouts).toEqual({ card_title: "subject" });
         expect(issue.change).toBeUndefined();
         issue.layouts = { card_title: "title" };
-        setSubformatChanges(root, [issue]);
+        (await readSubformatChanges(root))([issue]);
         expect(issue.baseLayouts).toEqual({ card_title: "subject" });
         expect(issue.change).toBe("modified");
         delete issue.layouts;
         issue.format = "yaml";
-        setSubformatChanges(root, [issue]);
+        (await readSubformatChanges(root))([issue]);
         expect(issue.change).toBe("modified");
     } finally {
         rmSync(root, { recursive: true, force: true });

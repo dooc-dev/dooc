@@ -36,7 +36,7 @@ describe("parseDoc", () => {
         );
         expect(doc.errors).toEqual([]);
         // body is the original text (leaf rewriting only applies to the source used for parsing).
-        expect(doc.body.startsWith("![Sample model](figures/sample_model.png)")).toBe(true);
+        expect(doc.source.startsWith("![Sample model](figures/sample_model.png)")).toBe(true);
         expect(collectRefs(doc.root).figures).toEqual(["figures/sample_model.png"]);
     });
 

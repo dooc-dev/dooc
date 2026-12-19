@@ -21,12 +21,12 @@ import {
 } from "../../workspace/src/connection.js";
 import { type DesktopConnection, desktopConnection } from "../../workspace/src/mcp-relay.js";
 import { connectServer } from "../../workspace/src/socket-connection.js";
-import { mountClientHtml, mountClientLinks } from "./client-mount.js";
+import { mountClientDocument, mountClientHtml, mountClientLinks } from "./client-mount.js";
 import { mountEditorButtons } from "./editor-buttons-element.js";
 import { mountEditorSettings } from "./editor-layout.js";
 import { mountFontPickers } from "./font-picker.js";
 import { createFontSettings } from "./font-settings.js";
-import { updateReaderPage } from "./hmr-client.js";
+import { readerUpdateHeaders, updateReaderPage } from "./hmr-client.js";
 import { mountUiLanguage } from "./i18n.js";
 import { focusNavTree } from "./nav-focus.js";
 import { readNavigationText, startNavLoading } from "./nav-loading.js";
@@ -521,34 +521,6 @@ async function loadStartupIcons(
     }
 }
 
-async function loadStartupLayout(
-    connection: WorkspaceConnection,
-    params: URLSearchParams,
-    preview: HTMLElement,
-    signal: AbortSignal,
-): Promise<void> {
-    const response = await connection.fetch(`/api/reading-layout?${params}&startup=layout`, {
-        signal,
-    });
-    if (!response.ok) return;
-    const html = await response.text();
-    if (signal.aborted || !preview.isConnected || !html) return;
-    const template = document.createElement("template");
-    template.innerHTML = html;
-    const article = template.content.querySelector("article.reading-layout");
-    if (!article?.childElementCount) return;
-    // Keep the provisional text separate from the interactive article.
-    const first = article.firstElementChild;
-    if (
-        first?.matches("h1") ||
-        (first?.matches("h2") && first.textContent?.trim() === preview.textContent)
-    )
-        preview.replaceChildren();
-    preview.classList.add("reading-layout");
-    preview.append(...article.childNodes);
-    if (!emptyEditor) document.getElementById("client-loading")?.setAttribute("hidden", "");
-}
-
 let navigation = 0;
 let pageRequest: AbortController | undefined;
 async function render(
@@ -593,7 +565,6 @@ async function render(
         if (startup) {
             document.getElementById("client-start")?.setAttribute("hidden", "");
             document.getElementById("retry-document")?.setAttribute("hidden", "");
-            document.getElementById("client-preview")?.remove();
             const status = document.getElementById("client-loading");
             const nav = document.getElementById("nav-groups");
             if (status) {
@@ -631,49 +602,26 @@ async function render(
                 nav.removeAttribute("aria-busy");
             }
             status?.setAttribute("aria-label", "Loading page…");
-            // Neither enhancement should delay or fail the complete page.
-            if (status && data.pageTitle) {
-                const preview = document.createElement("div");
-                preview.id = "client-preview";
-                preview.className = "reading-section";
-                preview.dataset.readingVisible = "";
-                preview.setAttribute("aria-busy", "true");
-                const heading = document.createElement("h1");
-                heading.textContent = data.pageTitle;
-                preview.append(heading);
-                if (emptyPreview) emptyPreview.querySelector(".preview-content")?.append(preview);
-                else status.before(preview);
-                if (data.markdown)
-                    void loadStartupLayout(connection, params, preview, controller.signal).catch(
-                        () => {},
-                    );
-            }
             if (nav)
                 void loadStartupIcons(connection, params, nav, controller.signal).catch(() => {});
         }
-        let response = await connection.fetch(url, { signal: controller.signal });
+        const swap = main && previous?.id === connection.id;
+        const init = { signal: controller.signal, headers: swap ? readerUpdateHeaders : undefined };
+        let response = await connection.fetch(url, init);
         if (request !== navigation) return;
-        if (!response.ok) response = await connection.fetch("/", { signal: controller.signal });
+        if (!response.ok) response = await connection.fetch("/", init);
         if (!response.ok) throw new Error(await response.text());
         let html = await readNavigationText(response, loading?.update, controller.signal);
         if (request !== navigation) return;
-        if (settings.readOnly)
-            html = html.replace(
-                /<body\b([^>]*)>/i,
-                '<body data-dooc-reader="true"$1><script src="/assets/client.js"></script>',
-            );
-        else if (settings.mcp || settings.relayUrl)
-            html = html.replace(/<body\b/i, "<body data-web-mcp");
-        const mounted = mountClientHtml(html);
         const nextUrl = response.url || url;
         if (push) history.pushState(null, "", applicationHref(nextUrl));
         else history.replaceState(null, "", applicationHref(nextUrl));
         rendered = true;
-        if (
-            main &&
-            previous?.id === connection.id &&
-            updateReaderPage(new DOMParser().parseFromString(mounted, "text/html"))
-        ) {
+        if (swap) {
+            if (!updateReaderPage(mountClientDocument(html))) {
+                location.reload();
+                return;
+            }
             focusNavTree(document.getElementById("nav-groups"), nextUrl);
             let anchor = new URL(nextUrl, location.href).hash.slice(1);
             try {
@@ -694,6 +642,14 @@ async function render(
             loading?.finish(true);
             return;
         }
+        if (settings.readOnly)
+            html = html.replace(
+                /<body\b([^>]*)>/i,
+                '<body data-dooc-reader="true"$1><script src="/assets/client.js"></script>',
+            );
+        else if (settings.mcp || settings.relayUrl)
+            html = html.replace(/<body\b/i, "<body data-web-mcp");
+        const mounted = mountClientHtml(html);
         // The registry and Worker instances live on window and survive replacing the initial shell.
         document.open();
         document.write(mounted);
@@ -714,7 +670,6 @@ async function render(
 
 attach();
 function showStartupError(): void {
-    document.getElementById("client-preview")?.remove();
     const status = document.getElementById("client-loading");
     if (status) {
         status.hidden = false;

@@ -20,10 +20,7 @@ import { MAX_FILE_UPLOAD_BYTES } from "../../engine/src/core/files.js";
 import { parsePreviewSettings } from "../../engine/src/core/previewers.js";
 import { docPath } from "../../engine/src/core/routing.js";
 import { parseWorkspaceSource } from "../../engine/src/core/workspace.js";
-import {
-    type ApplicationRequest,
-    applicationRequest,
-} from "../../frontend/src/application-request.js";
+import { applicationRequest } from "../../frontend/src/application-request.js";
 import { createDocumentApplication } from "../../frontend/src/document-application.js";
 import { createMcpOperations } from "../../frontend/src/mcp-operations.js";
 import { fileOperation } from "../../workspace/src/file-operation.js";
@@ -51,7 +48,7 @@ import {
     hasGitManifest,
     validateGitOrigin,
 } from "./git.js";
-import { changedTrackedFiles, gitBaseBody, gitBaseText, setSubformatChanges } from "./git-diff.js";
+import { changedTrackedFiles, gitBaseText, readSubformatChanges } from "./git-diff.js";
 import { workspaceHistory } from "./history.js";
 import { watchProject } from "./hmr.js";
 import { DEFAULT_SITE_LANGUAGES, loadSiteLanguages } from "./languages.js";
@@ -63,6 +60,22 @@ import { prepareDocumentSources } from "./remote-manifests.js";
 import { scalarJs } from "./scalar.js";
 import { terminal } from "./terminal.js";
 import { readWorkspaceSource, sourceFileBase } from "./workspace.js";
+
+export const createNodeDocumentApplication = (root: string) =>
+    createDocumentApplication(root, {
+        scalarJs,
+        prepareSources: prepareDocumentSources,
+        frameBlocked,
+        fontCss,
+        readWorkspaceSource,
+        sourceFileBase,
+        gitBaseText,
+        changedTrackedFiles,
+        readSubformatChanges,
+        runCodeTool,
+        validateCodeTools,
+        validateTextfileCode,
+    });
 
 export interface WorkspaceDescription {
     id: string;
@@ -166,21 +179,7 @@ export const nodeWorkspaceOperations = async (
         const existing = entries.get(id);
         if (existing) return existing;
         const source = workspace ?? readWorkspaceSource(root);
-        const app = createDocumentApplication(root, {
-            scalarJs,
-            prepareSources: prepareDocumentSources,
-            frameBlocked,
-            fontCss,
-            readWorkspaceSource,
-            sourceFileBase,
-            gitBaseBody,
-            gitBaseText,
-            changedTrackedFiles,
-            setSubformatChanges,
-            runCodeTool,
-            validateCodeTools,
-            validateTextfileCode,
-        });
+        const app = createNodeDocumentApplication(root);
         const description: WorkspaceDescription = {
             id,
             ...(section ? { manifest: section } : {}),
@@ -204,8 +203,8 @@ export const nodeWorkspaceOperations = async (
             sourceRoot,
         };
         entries.set(id, entry);
-        const watcher = watchProject(root, "", (kind, files) =>
-            notify("change", { kind, files, workspace: id }),
+        const watcher = watchProject(root, (files) =>
+            notify("change", { kind: "content", files, workspace: id }),
         );
         closes.push(watcher.close);
         app.configure({
@@ -295,7 +294,7 @@ export const nodeWorkspaceOperations = async (
         input: Record<string, unknown>,
         session: Session,
         signal?: AbortSignal,
-        indexReady?: () => void,
+        snapshotReady?: () => void,
     ) => unknown;
     const ops: Record<string, Operation> = {
         versions: async (input) => {
@@ -395,16 +394,8 @@ export const nodeWorkspaceOperations = async (
                 opening = false;
             }
         },
-        http: async (input, session) => {
-            if (
-                typeof input.url !== "string" ||
-                !input.url.startsWith("/") ||
-                input.url.startsWith("//") ||
-                !["GET", "POST"].includes(String(input.method)) ||
-                typeof input.body !== "string"
-            )
-                throw new Error("Invalid document request");
-            const result = await applicationRequest(
+        http: (input, session) =>
+            applicationRequest(
                 entry(input).app,
                 readOnly || session.readOnly ? "preview" : "edit",
                 {
@@ -412,25 +403,18 @@ export const nodeWorkspaceOperations = async (
                     method: String(input.method),
                     body: input.body,
                     headers:
-                        input.headers && typeof input.headers === "object"
-                            ? (input.headers as ApplicationRequest["headers"])
-                            : {},
+                        input.headers && typeof input.headers === "object" ? input.headers : {},
                 },
-            );
-            return {
-                ...result,
-                body: typeof result.body === "string" ? result.body : Array.from(result.body),
-            };
-        },
+            ),
         files: (input) => {
             const { root } = entry(input);
             return fileOperation(root, input);
         },
-        git: (input, session, _signal, indexReady) => {
+        git: (input, session, _signal, snapshotReady) => {
             if (!session.local) throw new Error("Git requires a same-origin local editor request");
             if (input.action === "switch" || input.action === "branch")
                 throw new Error("Open the branch in a separate workspace");
-            return entry(input).git(input, indexReady);
+            return entry(input).git(input, snapshotReady);
         },
         history: (input, session) => entry(input).history.op(input, session),
         extensions: (input, session) => {
@@ -484,7 +468,7 @@ export const nodeWorkspaceOperations = async (
             (input: Record<string, unknown>, session: Session, signal?: AbortSignal) => {
                 if (readOnly || session.readOnly) assertReadOnlyOperation(name, input);
                 const id = typeof input.workspace === "string" ? input.workspace : "main";
-                let indexReady: (() => void) | undefined;
+                let snapshotReady: (() => void) | undefined;
                 const run = async () => {
                     signal?.throwIfAborted();
                     let target = entry(input);
@@ -516,7 +500,7 @@ export const nodeWorkspaceOperations = async (
                         { ...input, workspace: target.description.id },
                         session,
                         signal,
-                        indexReady,
+                        snapshotReady,
                     );
                 };
                 // A working copy's version list scans committed history. Let it finish in
@@ -557,24 +541,26 @@ export const nodeWorkspaceOperations = async (
                 if (name === "git") before.push(gitTasks.get(id));
                 if (!reading) before.push(...active);
                 const next = Promise.allSettled(before).then(run);
+                // Provider reads only need the Git queue until their local snapshot is
+                // ready. A manual commit releases document writes at index preparation
+                // but keeps its Git slot until the commit finishes.
+                const providerRead = gitAction === "read" || gitAction === "prFiles";
+                const snapshot =
+                    providerRead || gitAction === "commit"
+                        ? Promise.race([
+                              next,
+                              new Promise<void>((resolve) => {
+                                  snapshotReady = resolve;
+                              }),
+                          ])
+                        : next;
                 if (name === "git")
                     gitTasks.set(
                         id,
-                        next.catch(() => {}),
+                        (providerRead ? snapshot : next).catch(() => {}),
                     );
                 if (background) return next;
                 if (reading) {
-                    // A manual commit needs the files only until staging finishes. An
-                    // automatic commit uses --only and reads its file during the commit.
-                    const snapshot =
-                        gitAction === "commit"
-                            ? Promise.race([
-                                  next,
-                                  new Promise<void>((resolve) => {
-                                      indexReady = resolve;
-                                  }),
-                              ])
-                            : next;
                     active.add(snapshot);
                     void snapshot.then(
                         () => active.delete(snapshot),

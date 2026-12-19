@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { buildBundle } from "../../../server/src/build.js";
-import { textfileResponse } from "../../../server/src/textfile.js";
+import { textfileResponse } from "../../../workspace/src/textfile.js";
 import { allowedPreviewUrl, parsePreviewSettings } from "../core/previewers.js";
 import { schemaResolver } from "../core/schema-refs.js";
 import { compileSite } from "./compile.js";

@@ -13,7 +13,7 @@ import {
     workspaceConnections,
     workspaceId,
 } from "./connection.js";
-import type { WorkspaceHello } from "./protocol.js";
+import { validateServerUrl, type WorkspaceHello } from "./protocol.js";
 
 interface ServerWorkspace {
     id: string;
@@ -25,20 +25,8 @@ interface ServerWorkspace {
 }
 
 const serverConnections = new Map<string, WorkspaceClient>();
-const socketUrl = (value: string) => {
-    const url = new URL(value);
-    if (url.protocol === "http:") url.protocol = "ws:";
-    if (url.protocol === "https:") url.protocol = "wss:";
-    if (
-        !["ws:", "wss:"].includes(url.protocol) ||
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash
-    )
-        throw new Error("Enter a ws:// or wss:// workspace address without credentials");
-    return url.href;
-};
+const socketUrl = (value: string) =>
+    validateServerUrl(value, "Enter a ws:// or wss:// workspace address without credentials");
 
 const localReaderUrl =
     typeof document !== "undefined" &&

@@ -33,7 +33,6 @@ body.only main { max-width:90rem; margin:auto; }
 #sidebar .nav-row { padding-right:6px; }
 #sidebar summary { list-style:none; cursor:pointer; }
 #sidebar summary::-webkit-details-marker { display:none; }
-#sidebar details[open] > summary .nav-tree-toggle { transform:rotate(90deg); }
 #sidebar .nav-tree-toggle { width:18px; height:20px; margin:0; }
 #sidebar .nav-row > a { min-height:34px; color:var(--state,var(--c-fg-faint)); }
 #sidebar .nav-row[data-state]:not([data-state=unchanged]) > a { font-weight:550; }

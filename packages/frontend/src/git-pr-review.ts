@@ -61,13 +61,7 @@ export const reviewFiles = (
                 const patch = element("div", "git-patch");
                 row.open = view.expanded.has(file.path);
                 row.append(summary, patch);
-                row.addEventListener("toggle", () => {
-                    if (!row.isConnected) return;
-                    if (!row.open) {
-                        view.expanded.delete(file.path);
-                        return;
-                    }
-                    view.expanded.add(file.path);
+                const show = () => {
                     if (patch.childElementCount) return;
                     if (file.patch) showPatch(patch, file.patch);
                     else
@@ -78,6 +72,16 @@ export const reviewFiles = (
                                 t("Open the provider review to inspect this file."),
                             ),
                         );
+                };
+                if (row.open) show();
+                row.addEventListener("toggle", () => {
+                    if (!row.isConnected) return;
+                    if (!row.open) {
+                        view.expanded.delete(file.path);
+                        return;
+                    }
+                    view.expanded.add(file.path);
+                    show();
                 });
                 list.append(row);
             }

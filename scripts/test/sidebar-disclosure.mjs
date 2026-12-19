@@ -403,6 +403,26 @@ export async function testSidebarDisclosure(page) {
     const parent = branch("Alpha");
     const child = branch("Alpha One");
     const root = page.locator("[data-nav-root-toggle]");
+    const checkDisclosure = async (button, expansion) => {
+        const state = await button.evaluate((toggle) => {
+            const icon = toggle.querySelector("svg");
+            return {
+                expansion: toggle.dataset.expansion,
+                strokes: [...icon.querySelectorAll("path")]
+                    .filter((path) => path.getBoundingClientRect().width > 0)
+                    .map((path) => path.getAttribute("class")),
+                transform: getComputedStyle(icon).transform,
+                animating: icon.getAnimations().length > 0,
+            };
+        });
+        const chevron = { closed: "right", children: "down", all: "double" }[expansion];
+        assert.deepEqual(state, {
+            expansion,
+            strokes: [`nav-chevron-${chevron}`],
+            transform: "none",
+            animating: false,
+        });
+    };
     await page.evaluate(() => {
         window.__docsNavOpen("_document", true);
         for (const name of ["Alpha", "Alpha One"]) {
@@ -413,13 +433,13 @@ export async function testSidebarDisclosure(page) {
         }
     });
     await parent.click();
-    assert.equal(await parent.getAttribute("data-expansion"), "children");
+    await checkDisclosure(parent, "children");
     assert.equal(await child.getAttribute("aria-expanded"), "false");
     await parent.press("Space");
-    assert.equal(await parent.getAttribute("data-expansion"), "all");
+    await checkDisclosure(parent, "all");
     assert.equal(await child.getAttribute("data-expansion"), "children");
     await child.click();
-    assert.equal(await parent.getAttribute("data-expansion"), "children");
+    await checkDisclosure(parent, "children");
     await child.click();
     assert.equal(
         await child.getAttribute("data-expansion"),
@@ -428,18 +448,19 @@ export async function testSidebarDisclosure(page) {
     );
     assert.equal(await parent.getAttribute("data-expansion"), "all");
     await parent.click();
-    assert.equal(await parent.getAttribute("data-expansion"), "closed");
+    await checkDisclosure(parent, "closed");
     await root.click();
-    assert.equal(await root.getAttribute("data-expansion"), "all");
+    await checkDisclosure(root, "all");
     assert.equal(await parent.getAttribute("data-expansion"), "all");
     await root.click();
     assert.equal(await page.locator("#nav-docs").isVisible(), false);
     assert.equal(await root.getAttribute("aria-expanded"), "false");
+    await checkDisclosure(root, "closed");
     if (await page.evaluate(() => typeof window.__docsRefreshNav === "function"))
         await page.evaluate(() => window.__docsRefreshNav());
     assert.equal(await page.locator("#nav-docs").isVisible(), false);
     await root.press("Enter");
-    assert.equal(await root.getAttribute("data-expansion"), "children");
+    await checkDisclosure(root, "children");
     assert.equal(await parent.getAttribute("aria-expanded"), "false");
     await root.click();
     if (await page.evaluate(() => typeof window.__docsRefreshNav === "function"))

@@ -523,7 +523,9 @@ export const mountSelectPickers = (
                 else input.value = selectedText();
             }
             if (isOpen()) {
+                const top = list.scrollTop;
                 render();
+                if (workspace) list.scrollTop = top;
                 if (holding) position();
             }
         };
@@ -742,7 +744,11 @@ export const mountSelectPickers = (
         };
         window.addEventListener("resize", reposition);
         select.addEventListener("change", sync);
-        const observer = new MutationObserver(sync);
+        const observer = new MutationObserver((changes) => {
+            if (workspace && changes.every((change) => change.attributeName === "data-change"))
+                return;
+            sync();
+        });
         observer.observe(select, {
             childList: true,
             subtree: true,

@@ -162,11 +162,9 @@ it.each([
             return JSON.parse(response.body);
         };
         const outline = await startup("outline");
-        expect(outline).toMatchObject({
-            siteTitle: "Handbook",
-            pageTitle: "Guide",
-            markdown: true,
-        });
+        expect(outline).toMatchObject({ siteTitle: "Handbook", resource: false });
+        expect(outline).not.toHaveProperty("pageTitle");
+        expect(outline).not.toHaveProperty("markdown");
         expect(outline.html).toContain('href="/guide?');
         expect(pageIcons).not.toHaveBeenCalled();
         expect(siteIcons).not.toHaveBeenCalled();
@@ -188,6 +186,15 @@ it.each([
             expect(data.html).toContain('href="/guide?');
             expect(data.html).toContain('data-jump-url="https://example.com/"');
             expect(data.html).toContain("Guide");
+        }
+        writeFileSync(join(root, "content/diagram.html"), "<p>Standalone diagram</p>");
+        for (const [url, status] of [
+            ["/api/figure-preview?file=content%2Fdiagram.html", 200],
+            ["/api/figure-preview?file=content%2Fguide.md", 404],
+            ["/api/frame-policy?url=https://unlisted.example/", 404],
+        ] as const) {
+            const response = await manager.ops.http?.(get(url), { local: true });
+            expect(response).toMatchObject({ status });
         }
         expect(compile).not.toHaveBeenCalled();
         await manager.ops.http?.(get("/guide"), { local: true });

@@ -15,8 +15,6 @@ export { parseMdast } from "../core/markdown.js";
 
 export interface ParsedDoc {
     terms: TermEntry[];
-    /** Body text: the whole source. */
-    body: string;
     /** Source passed to parse; root position offsets use it. */
     source: string;
     root: Root;
@@ -74,9 +72,8 @@ const checkLink = (n: Link, errors: string[]): void => {
     }
 };
 
-export const parseDoc = (input: string, settings?: PreviewSettings, file?: string): ParsedDoc => {
+export const parseDoc = (raw: string, settings?: PreviewSettings, file?: string): ParsedDoc => {
     const errors: string[] = [];
-    const raw = input;
     const root = parseMdast(raw);
     const embeds = new Set(embeddedImages(root));
     const terms: TermEntry[] = [];
@@ -84,7 +81,6 @@ export const parseDoc = (input: string, settings?: PreviewSettings, file?: strin
     // Titles live in the manifest; a leading YAML block would otherwise render as stray text.
     if (root.children[0]?.type === "yaml")
         errors.push("front-matter (---) is not supported; set the title in dooc.yaml");
-    const body = input;
 
     visit(root, (node, _index, parent) => {
         if (
@@ -142,7 +138,7 @@ export const parseDoc = (input: string, settings?: PreviewSettings, file?: strin
         }
     });
 
-    return { body, source: raw, root, errors, terms };
+    return { source: raw, root, errors, terms };
 };
 
 /**

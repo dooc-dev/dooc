@@ -14,7 +14,7 @@ import { rebaseFileLinks } from "./files.js";
 import { PROJECT_FONTS_DIR } from "./fonts.js";
 import { formatFiles } from "./format-files.js";
 import { statSync } from "./host.js";
-import { assertNotIgnored } from "./ignored-files.js";
+import { assertNotIgnored, withIgnoredFilesCache } from "./ignored-files.js";
 import { manifestFile, readManifest, sourceOrigin } from "./manifest.js";
 import { readProjectSkills } from "./skills.js";
 import {
@@ -61,6 +61,13 @@ export const resourceIndex = (
     root: string,
     files: readonly string[],
     domains: readonly string[] = [],
+    inlineFolder?: string,
+): ResourceIndex => withIgnoredFilesCache(() => indexResources(root, files, domains, inlineFolder));
+
+const indexResources = (
+    root: string,
+    files: readonly string[],
+    domains: readonly string[],
     inlineFolder?: string,
 ): ResourceIndex => {
     const result: ResourceIndex = {
@@ -125,7 +132,7 @@ export const resourceIndex = (
         try {
             if (!paths.has(config.schema))
                 throw new Error("Schema is not available in the workspace");
-            const loaded = loadSubformat(root, config, domains);
+            const loaded = loadSubformat(root, config, domains, manifest);
             formats.set(config.ext, loaded);
             discovered.add(config.ext);
             let iconSvg: string | undefined;

@@ -12,8 +12,8 @@ import {
     readManifest,
 } from "../../engine/src/compiler/manifest.js";
 import { serializeManifest } from "../../engine/src/core/content-metadata.js";
+import { textfileResponse } from "../../workspace/src/textfile.js";
 import { resourceIndex } from "./resource-library.js";
-import { textfileResponse } from "./textfile.js";
 
 const roots: string[] = [];
 const fixture = (files: Record<string, string>) => {

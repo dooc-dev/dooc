@@ -19,7 +19,7 @@ import {
 } from "./document-diff-page.js";
 import { DOCUMENT_DIFF_CSS } from "./document-diff-style.js";
 import { translate } from "./i18n.js";
-import { DOCS_ICON, readerIcon, readerNavLink } from "./reader-parts.js";
+import { DISCLOSURE_ICON, DOCS_ICON, readerNavLink } from "./reader-parts.js";
 
 type Change = DocumentDiff["changes"][number];
 const endpointLabel = (end: DocumentDiff["from"]) =>
@@ -151,7 +151,7 @@ export const diffHtml = (
         if (depth < 0)
             return `<nav id="sidebar" aria-label="${t("Contents")}"><div id="sidebar-head"><div ${attrs}>${link}${mark}</div></div><div id="nav-groups"><div class="nav-list nav-root">${children}</div></div></nav>`;
         if (!children) return `<div class="nav-item"><div ${attrs}>${link}${mark}</div></div>`;
-        return `<details class="nav-item open" open><summary ${attrs}>${link}${mark}<span class="nav-tree-toggle" aria-hidden="true">${readerIcon('<path d="m8 5 5 5-5 5"/>', 14)}</span></summary><div class="nav-list nav-tree" style="--nav-depth:${depth + 2}">${children}</div></details>`;
+        return `<details class="nav-item open" open><summary ${attrs}>${link}${mark}<span class="nav-tree-toggle" aria-hidden="true">${DISCLOSURE_ICON}</span></summary><div class="nav-list nav-tree" style="--nav-depth:${depth + 2}">${children}</div></details>`;
     };
     const side = (row: ReviewRow, id: string, beforeSide: boolean) => {
         const page = beforeSide ? row.old : row.current;

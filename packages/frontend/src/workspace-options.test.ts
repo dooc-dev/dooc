@@ -326,3 +326,38 @@ it("offers merge targets and incoming branches only within the same workspace fa
     provide("main", { ...state("main", ["main"]), localCapabilities: ["checkConflicts"] });
     expect((await readWorkspaceOptions("main")).some((option) => option.mergeTarget)).toBe(false);
 });
+
+it("publishes the active branch while a sibling is slow and shares reads across panes", async () => {
+    vi.mocked(workspaceConnections).mockReturnValue([
+        connection("main", "repo", "main"),
+        connection("slow", "repo", "slow"),
+    ]);
+    const main = provide("main", {
+        ...state("main", ["main", "slow"]),
+        branchSync: { defaultBranch: "main", pull: true },
+    });
+    let finish!: (state: GitState) => void;
+    const slow = provide("slow", state("slow", []));
+    slow.mockReturnValueOnce(
+        new Promise<GitState>((resolve) => {
+            finish = resolve;
+        }),
+    );
+    const update = vi.fn();
+    const reading = readWorkspaceOptions("main", undefined, update);
+    const sibling = readWorkspaceOptions("slow", undefined, vi.fn());
+    const options = await reading;
+    expect(options.find((item) => item.id === "main")?.sync?.branch).toBe("main");
+    expect(update).not.toHaveBeenCalled();
+    expect(main).toHaveBeenCalledOnce();
+    expect(slow).toHaveBeenCalledOnce();
+    finish(state("slow", ["extra"]));
+    await sibling;
+    expect(update).toHaveBeenCalledWith(
+        expect.arrayContaining([expect.objectContaining({ branch: "extra", workspace: "slow" })]),
+    );
+    main.mockRejectedValueOnce(new Error("Temporary connection failure"));
+    expect(
+        (await readWorkspaceOptions("main")).find((item) => item.id === "main")?.sync?.branch,
+    ).toBe("main");
+});

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { flattenTree } from "../core/content-metadata.js";
 import { compileDraft, createCompiler } from "./compile.js";
+import * as dialect from "./dialect.js";
 import { readFileSync, readSync } from "./host.js";
 import { readManifest } from "./manifest.js";
 
@@ -13,6 +14,7 @@ vi.mock("./host.js", async (original) => {
 });
 const roots: string[] = [];
 afterEach(() => {
+    vi.restoreAllMocks();
     vi.clearAllMocks();
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -39,11 +41,59 @@ const fixture = () => {
     return { root, pages, home, other, compiler: createCompiler(root) };
 };
 
+it("shares record and schema reads across embeds and refreshes them on the next compile", () => {
+    const { root, compiler } = fixture();
+    const write = (name: string, source: string) => writeFileSync(join(root, name), source);
+    write(
+        "dooc.yaml",
+        "docs: [home, {subformat: issue, title: Issues}]\nsubformats: [{ext: issue, format: json, schema: issue.schema.json}]\n",
+    );
+    mkdirSync(join(root, "content"));
+    write("content/home.md", "![All](issue.schema.json)\n\n![One](one.issue)\n");
+    write(
+        "issue.schema.json",
+        JSON.stringify({
+            type: "object",
+            properties: {
+                name: { $ref: "name.json" },
+                parent: { type: "string", pattern: "\\.issue$" },
+            },
+        }),
+    );
+    write("name.json", '{"type":"string"}');
+    write("one.issue", '{"name":"First"}');
+    vi.mocked(readFileSync).mockClear();
+    const collection = () => compiler.compile().docs.find((doc) => doc.subformat)?.subformat;
+    const first = collection();
+    expect(first?.records.map((record) => record.file)).toEqual(["one.issue"]);
+    expect(first?.fields.find((field) => field.name === "parent")?.options).toEqual(["one.issue"]);
+    for (const file of ["issue.schema.json", "name.json", "one.issue"]) {
+        expect(
+            vi.mocked(readFileSync).mock.calls.filter(([path]) => path === join(root, file)),
+        ).toHaveLength(1);
+    }
+    write("name.json", '{"type":"integer"}');
+    write("two.issue", '{"name":2}');
+    const second = collection();
+    expect(second?.records.map((record) => record.file)).toEqual(["two.issue"]);
+    expect(second?.fields.find((field) => field.name === "parent")?.options).toEqual([
+        "one.issue",
+        "two.issue",
+    ]);
+});
+
 it("reads selected content and assets while retaining the complete navigation tree", () => {
     const { root, pages, home, other, compiler } = fixture();
     const selected = new Set([home.id]);
+    const parse = vi.spyOn(dialect, "parseDoc");
     vi.mocked(readFileSync).mockClear();
     const result = compiler.compile(selected);
+    expect(parse.mock.calls.map(([, , file]) => file)).toEqual(["home.md"]);
+    expect(result.sources.get("other.md")).toMatchObject({
+        raw: "",
+        frontmatter: { title: "Other" },
+        lines: [],
+    });
     const reads = vi.mocked(readFileSync).mock.calls.map(([path]) => String(path));
     expect(reads).toContain(join(root, "home.md"));
     expect(reads).toContain(join(root, "selected.svg"));

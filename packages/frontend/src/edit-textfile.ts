@@ -19,7 +19,7 @@ import {
     setPreviewSettings,
 } from "./edit-file-preview.js";
 import { createFoldButton } from "./edit-fold.js";
-import { gitBaseState, gitDiffState, gitDiffTheme, setGitBase } from "./edit-git-diff.js";
+import { gitBaseState, gitDiffState, setGitBase } from "./edit-git-diff.js";
 import { jsonEditor } from "./edit-json.js";
 import { hasSchemaBuilderDraft, prepareSchemaBuilder } from "./edit-schema-builder.js";
 import { editorSetup } from "./edit-setup.js";
@@ -348,7 +348,6 @@ export const createTextfileEditors = (
                     editorSetup,
                     gitBaseState.init(() => gitBase ?? null),
                     gitDiffState,
-                    gitDiffTheme,
                     theme,
                     editorCodeHighlight(codeLanguage, workspace),
                     isManifestFile(filename)

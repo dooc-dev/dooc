@@ -41,6 +41,25 @@ describe("Git editor lines", () => {
         expect(marks(create("a\nb", "a\n"))).toEqual([[2, "cm-git-deleted-start"]]);
         expect(marks(create("a", ""))).toEqual([[1, "cm-git-deleted-start"]]);
     });
+    it("distinguishes typing on a single line from splitting, joining and undoing it", () => {
+        const initial = create("top\nmid\nend", "top\nmid\nend");
+        const edited = initial.update({
+            changes: { from: 5, insert: "!" },
+            selection: { anchor: 6 },
+        }).state;
+        expect(marks(edited)).toEqual([[2, "cm-git-modified"]]);
+        const split = edited.update({ changes: { from: 6, insert: "\n" } }).state;
+        expect(marks(split)).toEqual([
+            [2, "cm-git-modified"],
+            [3, "cm-git-modified"],
+        ]);
+        const joined = initial.update({
+            changes: { from: 3, to: 4 },
+            selection: { anchor: 3 },
+        }).state;
+        expect(marks(joined)).toEqual([[1, "cm-git-modified"]]);
+        expect(marks(edited.update({ changes: { from: 5, to: 6 } }).state)).toEqual([]);
+    });
     it("recomputes on editing, undoing and refreshing HEAD", () => {
         const initial = create("a\n", "a\n");
         const edited = initial.update({ changes: { from: 0, to: 1, insert: "b" } }).state;

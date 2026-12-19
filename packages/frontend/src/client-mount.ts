@@ -10,9 +10,9 @@ const mountLink = (link: HTMLAnchorElement) => {
     }
 };
 
-export const mountClientHtml = (html: string): string => {
-    if (!globalThis.__doocClientBase && !globalThis.__doocClientAssets) return html;
+export const mountClientDocument = (html: string): Document => {
     const doc = new DOMParser().parseFromString(html, "text/html");
+    if (!globalThis.__doocClientBase && !globalThis.__doocClientAssets) return doc;
     for (const node of doc.querySelectorAll<HTMLElement>("[src], [href], [data-src]")) {
         for (const name of ["src", "href", "data-src"]) {
             const value = node.getAttribute(name);
@@ -26,7 +26,12 @@ export const mountClientHtml = (html: string): string => {
                 /url\((['"]?)(\/assets\/[^)'"\s]+)\1\)/g,
                 (_match, quote: string, path: string) => `url(${quote}${clientPath(path)}${quote})`,
             ) ?? "";
-    return `<!doctype html>${doc.documentElement.outerHTML}`;
+    return doc;
+};
+
+export const mountClientHtml = (html: string): string => {
+    if (!globalThis.__doocClientBase && !globalThis.__doocClientAssets) return html;
+    return `<!doctype html>${mountClientDocument(html).documentElement.outerHTML}`;
 };
 
 declare global {

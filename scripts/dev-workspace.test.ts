@@ -21,9 +21,10 @@ import { walkBlocks } from "../packages/engine/src/core/blocks.js";
 import { FORMAT_TRAITS } from "../packages/engine/src/core/format-collections.js";
 import { docHref } from "../packages/engine/src/core/routing.js";
 import { createDocumentVersions } from "../packages/server/src/document-versions.js";
+import { demoGitOrigin } from "./dev-git-origin.mjs";
 import { copyDocsWorkspace, createDevWorkspace, syncDevWorkspace } from "./dev-workspace.js";
 
-it("copies the current documentation sources into independent editable sessions", () => {
+it("copies the current documentation sources into independent editable sessions", async () => {
     const parent = mkdtempSync(join(tmpdir(), "dooc-tmp-test-"));
     const docs = join(parent, "checkout");
     const contents = "dooc-docs/contents";
@@ -72,6 +73,14 @@ it("copies the current documentation sources into independent editable sessions"
         expect(git("remote", "get-url", "origin")).toBe(join(first, ".git", "demo-origin.git"));
         expect(git("symbolic-ref", "refs/remotes/origin/HEAD")).toBe("refs/remotes/origin/main");
         expect(git("rev-list", "--count", "test..origin/test")).toBe("1");
+        expect(git("rev-parse", "--abbrev-ref", "no-pr@{upstream}")).toBe("origin/no-pr");
+        expect(git("rev-parse", "no-pr")).toBe(git("rev-parse", "origin/no-pr"));
+        const { pullRequests } = await demoGitOrigin.read(
+            { root: first, branch: "main", head: git("rev-parse", "HEAD") },
+            true,
+        );
+        expect(pullRequests).toHaveLength(5);
+        expect(pullRequests.flatMap(({ head, base }) => [head, base])).not.toContain("no-pr");
         expect(git("branch", "--list", "example")).toBe("");
         expect(git("branch", "-r", "--list", "origin/example")).toBe("origin/example");
         const files = drafts.toSorted();
@@ -89,10 +98,14 @@ it("copies the current documentation sources into independent editable sessions"
         for (const [target, incoming] of [
             ["main", "test"],
             ["main", "review"],
+            ["main", "no-pr"],
             ["test", "review"],
+            ["test", "no-pr"],
+            ["review", "no-pr"],
             ["main", "origin/example"],
             ["test", "origin/example"],
             ["review", "origin/example"],
+            ["no-pr", "origin/example"],
             ["main", "origin/test"],
         ] as const) {
             const changes = git("diff", "--no-renames", "--name-status", target, incoming).split(

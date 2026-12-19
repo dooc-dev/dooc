@@ -13,11 +13,13 @@ Keep the existing download security policy and byte-preserving transport. Show s
 ## Progressive startup
 
 1. Serve the viewer frame and its actual shared stylesheet before connecting to a workspace. Restore the stored document/editor themes before the first paint. Display a local loading status in the document area; never replace the viewer with a separate white loading screen.
-2. Request navigation metadata derived from `dooc.yaml`. Populate the title, icon and sidebar without compiling document bodies. This read is available to both editor and reader connections and retains their existing access controls.
-3. Request the selected page. Compile its Markdown and referenced assets on demand, retaining manifest metadata for other sidebar entries. Full compilation remains available for publishing, checks, search and collection/resource views that require a complete index.
+2. Request navigation metadata derived from `dooc.yaml`. Populate the site title and sidebar without compiling document bodies. Load icons independently of the selected page. This read is available to both editor and reader connections and retains their existing access controls.
+3. Request the selected page. Keep the loading card in place until the page heading and formatted body can appear together. Compile its Markdown and referenced assets on demand, retaining manifest metadata for other sidebar entries. Full compilation remains available for publishing, checks, search and collection/resource views that require a complete index.
 4. Mount the loaded document using the existing reader/editor runtime. Lazy previews continue to load as they become visible. Ignore canceled or superseded responses. Show a retry action in the same themed frame if startup fails.
 
 Navigation can select another page while startup is pending. Use the existing workspace ownership, language, version and abort handling. Remote Git workspace acquisition and browser-folder initialization retain their existing storage and trust boundaries; this change does not add a new transport or weaken download restrictions.
+
+When you move between pages in the same workspace and language, the reader reuses its styles and scripts. The new page arrives with its formatted body, navigation, title and icons. The reader keeps the sidebar open and moves focus to the requested heading when you follow a heading link from the document.
 
 Editor completion candidates use the existing file index even when their bodies have not been loaded. Unloaded term files use their filenames until their definitions are available; loaded terms retain their names and definitions.
 
