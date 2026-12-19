@@ -1,5 +1,9 @@
 version: 0.0.48
-status: Unreleased
+status: Released
+date: 2026-12-19
+tag: dooc-v0.0.48
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.48
+commit: 9cd920de8ab9b9aa5097622822525cb1a2fa28dd
 summary: The reader and editor keep the loading card visible until the formatted page is ready. Page changes and live previews use less data.
 changes:
   - Opening or reloading a document shows the heading and formatted body together. You can select another chapter while the first one loads.
@@ -13,3 +17,17 @@ changes:
   - Auto commit hides line change markers on the active branch and restores your saved preference when you switch back to manual commits.
   - The merge arrow identifies an available merge action. The pull request button shows progress and respects reduced motion settings.
   - The temporary handbook includes a no-pr branch for trying a new pull request against the local demo provider.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.48
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.48
+  integrity: sha512-cpojzsdMGLksQLlyP12XVWVOIusqdDKuHMd6LqXz//xiF6bdmkBQ9DW5EmQwKHDQcnZFIs9tzXcrgsbCovbimA==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: 1d28515be4aa7cf8431630d4e16cc645155118862ee15747509405678bd413dd
+  - file: dooc-darwin-x64.tar.gz
+    sha256: a21c9322ccb4d942ac64b35560bf3f86dc789a0e4a21d7a8a3f1c481b982ec41
+  - file: dooc-linux-arm64.tar.gz
+    sha256: 7bb087747ec6fa9ac49ad4d6a1bed28b356135a54cad8ca93fd29b2e2906712a
+  - file: dooc-linux-x64.tar.gz
+    sha256: e065f771fd0c3136f1833da14e5650d3c182d7954917b5161f8cfcbcaeb2072d
