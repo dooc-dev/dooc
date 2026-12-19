@@ -1,5 +1,9 @@
 version: 0.0.47
-status: Unreleased
+status: Released
+date: 2026-12-19
+tag: dooc-v0.0.47
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.47
+commit: 26fecb7f5b24e86c2c8bf696a183ed994d4b25ed
 summary: The editor keeps track of a second save while the first is in progress. Document links, Git change notifications and version snapshots now stay in sync with edits.
 changes:
   - Saving again during a pending save includes newer changes to the page or its embedded files.
@@ -9,3 +13,17 @@ changes:
   - Moving the folder containing the selected ignore file refreshes the file list.
   - Reading Git history releases temporary manifest data and cleans up after interrupted reads.
   - The reader opens the new content when a manual version number changes. Refreshed snapshots omit files the document no longer uses.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.47
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.47
+  integrity: sha512-41TcRH/FObm7xaLJ10Zc0oHHaVK2F/bj35UXNJIsWpTrttNUiafSwNJSVPBh+sd6Zzl2Wna/zz4+tb0TcJpRzA==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: ad2ff349716f62a766d1eafc73ce383fc747d71a3e97ebc1f201c51844f4e9b7
+  - file: dooc-darwin-x64.tar.gz
+    sha256: 33530002d7e8e97b97597f9af93fbef2629389e77db30a867fcca670a155d34f
+  - file: dooc-linux-arm64.tar.gz
+    sha256: b0b7e69eef7bbfc3989364ebd377899891c5356e814de05008cff2d27750bd91
+  - file: dooc-linux-x64.tar.gz
+    sha256: 9746da48cde974d7a18460a92aa36bb754f35c89135c440fe0e3d2b8cc2593c1
