@@ -1,5 +1,9 @@
 version: 0.0.46
-status: Unreleased
+status: Released
+date: 2026-12-19
+tag: dooc-v0.0.46
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.46
+commit: 518d71cc53e6baae460391b0227a0c91ec7f175b
 summary: Saving a page now includes edits to embedded files. The editor checks heading links against your draft and refreshes Git versions faster after a commit.
 changes:
   - With Auto save off, Save writes changes to embedded text files even when the page itself has no edits.
@@ -12,3 +16,17 @@ changes:
   - Opening a large Git workspace uses fewer file watchers and detects replacement of Git references and ignore rules.
   - The branch picker opens faster in repositories with many branches.
   - Lightweight commands such as dooc --version start faster.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.46
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.46
+  integrity: sha512-2SHQOw15uc7XS4hRkLmIo6Mb2rrHgbQ69jZp3IF98mN5g6lRZOISNbBJLcP/9ZO7ZohLUM0mDbqZaiCpYZMMuw==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: 9b93706de007e49f2774fbba798d798078c8a38ed77f6a7d9a0f698778d13fa4
+  - file: dooc-darwin-x64.tar.gz
+    sha256: 2a3e3804024e73616b13c9edca7c6dbde7e91fe518fc534b5be1df89c02a2592
+  - file: dooc-linux-arm64.tar.gz
+    sha256: c25fb3dafe1d3ae2781aa3480bf32a11fc4473c31a3685f3f24a0d78893dcef6
+  - file: dooc-linux-x64.tar.gz
+    sha256: 48c88a8b712cc3651bde483938bfadb89ade41eb76920c3fa166bc52214902bd
