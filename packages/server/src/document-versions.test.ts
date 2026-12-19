@@ -195,6 +195,42 @@ it("versions manifest and transitive content changes without touching drafts or 
     }
 });
 
+it("shares historical reads across a branch and its base and only extracts new commits", async () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-history-reads-"));
+    roots.push(root);
+    await git(root, ["init", "-b", "main"]);
+    await git(root, ["config", "user.name", "Test"]);
+    await git(root, ["config", "user.email", "test@example.com"]);
+    writeFileSync(join(root, "dooc.yaml"), "document: { url: guide.md }\n");
+    const commit = async (text: string) => {
+        writeFileSync(join(root, "guide.md"), text);
+        await git(root, ["add", "."]);
+        await git(root, ["commit", "-m", text]);
+        return (await git(root, ["rev-parse", "HEAD"])).trim();
+    };
+    const first = await commit("Original");
+    await git(root, ["switch", "-c", "work"]);
+    const second = await commit("Edited");
+    const reads: string[] = [];
+    const catalog = createDocumentVersions(root, "dooc.yaml", async (snapshot) => {
+        reads.push(readFileSync(join(snapshot, "guide.md"), "utf8"));
+    });
+    try {
+        const [rows, display] = await Promise.all([catalog.list(), catalog.workingVersion()]);
+        expect(rows).toEqual([
+            { version: "0.0.1", revision: second, current: true },
+            { version: "0.0.0", revision: first, current: false },
+        ]);
+        expect(display?.versions).toEqual([{ version: "0.0.0", revision: first, current: true }]);
+        await commit("Updated");
+        expect((await catalog.list())[0]?.version).toBe("0.0.2");
+        expect(await catalog.versionAt(second)).toBe("0.0.1");
+        expect(reads).toEqual(["Original", "Edited", "Updated"]);
+    } finally {
+        catalog.close();
+    }
+});
+
 it("does not expose an uncommitted Git workspace as the default latest publication", async () => {
     const root = mkdtempSync(join(tmpdir(), "dooc-version-unpublished-"));
     roots.push(root);

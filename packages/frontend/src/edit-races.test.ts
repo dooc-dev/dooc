@@ -62,6 +62,89 @@ const deferred = <T>() => {
     return { promise, resolve };
 };
 
+const saveController = (dirty: boolean) => {
+    const context = run(
+        `${extract("let saveTask:", "\nconst refresh = debounce")}\nglobalThis.save = save;`,
+        {
+            boot: { defaultLang: "eng", file: "home.md" },
+            dirty,
+            conflictPending: false,
+            view: { state: { doc: {} } },
+            readFm: () => ({}),
+            textfiles: {
+                hasUnsavedChanges: () => true,
+                previewFiles: () => ({ "part.md": "Draft" }),
+                flush: vi.fn(),
+            },
+            post: vi.fn().mockResolvedValue({ raw: "Saved page" }),
+            pageWorkspace: () => ({ request: async () => {} }),
+            workspaceId: () => "default",
+            $: () => ({ setAttribute() {}, removeAttribute() {} }),
+            apply: vi.fn(),
+            updateLanguageControls: vi.fn(),
+            setSaveState: vi.fn(),
+            setStatus: vi.fn(),
+            t: (value: string) => value,
+        },
+    );
+    context.setDirty = vi.fn((value: boolean) => {
+        context.dirty = value;
+    });
+    return context;
+};
+
+it.each([
+    false,
+    true,
+])("saves embedded edits explicitly and writes a dirty page only (%s)", async (dirty) => {
+    const context = saveController(dirty);
+    const flushed = deferred<void>();
+    context.textfiles.flush.mockReturnValue(flushed.promise);
+    const saving = context.save("manual");
+    expect(context.textfiles.flush).toHaveBeenCalledWith(true);
+    expect(context.post).not.toHaveBeenCalled();
+    flushed.resolve();
+    await saving;
+    expect(context.post).toHaveBeenCalledTimes(dirty ? 1 : 0);
+    expect(context.setDirty).toHaveBeenCalledWith(false);
+});
+
+it("leaves embedded drafts alone on implicit page saves", async () => {
+    const context = saveController(true);
+    await context.save();
+    expect(context.textfiles.flush).not.toHaveBeenCalled();
+    expect(context.post).toHaveBeenCalledOnce();
+});
+
+it("honors a manual file save requested while the page is autosaving", async () => {
+    const context = saveController(true);
+    const response = deferred<unknown>();
+    context.post.mockReturnValue(response.promise);
+    const automatic = context.save("automatic");
+    const manual = context.save("manual");
+    expect(context.textfiles.flush).not.toHaveBeenCalled();
+    response.resolve({ raw: "Saved page" });
+    await Promise.all([automatic, manual]);
+    expect(context.textfiles.flush).toHaveBeenCalledWith(true);
+    expect(context.post).toHaveBeenCalledOnce();
+});
+
+it.each([
+    "boot",
+    "textfiles",
+    "fileEditor",
+])("stops a pending manual save after switching %s", async (owner) => {
+    const context = saveController(true);
+    const flushed = deferred<void>();
+    context.textfiles.flush.mockReturnValue(flushed.promise);
+    const saving = context.save("manual");
+    context[owner] = { ...context[owner] };
+    flushed.resolve();
+    await saving;
+    expect(context.post).not.toHaveBeenCalled();
+    expect(context.setDirty).not.toHaveBeenCalled();
+});
+
 it("keeps a native file save from acting on a newer editor selection", async () => {
     const flushed = deferred<void>();
     const post = vi.fn();

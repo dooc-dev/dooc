@@ -114,16 +114,101 @@ describe("watchProject", () => {
         writeFileSync(head, "ref: refs/heads/main\n");
         const seen: string[] = [];
         const watcher = watchProject(docs, docs, (_kind, files) => seen.push(...files), 10);
+        const changed = async (change: () => void, expected = ".git/HEAD") => {
+            seen.length = 0;
+            change();
+            await expect.poll(() => seen, { timeout: 2000 }).toContain(expected);
+        };
         try {
             writeFileSync(`${head}.lock`, "ref: refs/heads/docs/update\n");
-            renameSync(`${head}.lock`, head);
-            await expect.poll(() => seen, { timeout: 2000 }).toContain(".git/HEAD");
-            seen.length = 0;
-            mkdirSync(join(root, ".git/refs/heads"), { recursive: true });
-            writeFileSync(join(root, ".git/refs/heads/main"), `${"a".repeat(40)}\n`);
-            await expect.poll(() => seen, { timeout: 2000 }).toContain(".git/HEAD");
+            await changed(() => renameSync(`${head}.lock`, head));
+            const refs = join(root, ".git/refs");
+            await changed(() => {
+                mkdirSync(join(refs, "heads"), { recursive: true });
+                writeFileSync(join(refs, "heads/main"), `${"a".repeat(40)}\n`);
+            });
+            await changed(() => renameSync(refs, `${refs}.old`));
+            await changed(() => renameSync(`${refs}.old`, refs));
+            await changed(() => writeFileSync(join(refs, "heads/main"), `${"b".repeat(40)}\n`));
+            const info = join(root, ".git/info");
+            await changed(() => {
+                mkdirSync(info);
+                writeFileSync(join(info, "exclude"), "drafts/\n");
+            }, ".git/info/exclude");
+            await changed(() => renameSync(info, `${info}.old`), ".git/info/exclude");
         } finally {
             watcher.close();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it("limits linked worktree watches to relevant Git directories and closes them", async () => {
+        const root = fs.realpathSync(mkdtempSync(join(tmpdir(), "dooc-hmr-worktree-")));
+        const docs = join(root, "docs");
+        const common = join(root, "store");
+        const local = join(common, "worktrees/docs");
+        mkdirSync(docs);
+        for (const dir of [
+            "objects/00",
+            "dooc-worktrees/other/node_modules",
+            "refs/heads/topic",
+            "info/packs",
+            "reftable",
+            "worktrees/docs",
+        ])
+            mkdirSync(join(common, dir), { recursive: true });
+        fs.symlinkSync(join(common, "objects"), join(common, "refs/linked"), "junction");
+        writeFileSync(join(docs, ".git"), "gitdir: ../store/worktrees/docs\n");
+        writeFileSync(join(local, "HEAD"), "ref: refs/heads/topic/docs\n");
+        writeFileSync(join(local, "commondir"), "../..\n");
+        const seen: string[] = [];
+        const watch = vi.mocked(fs.watch);
+        watch.mockClear();
+        const project = watchProject(docs, "", (_kind, files) => seen.push(...files), 10);
+        try {
+            expect(watch.mock.calls.map(([path]) => path).sort()).toEqual(
+                [
+                    docs,
+                    local,
+                    common,
+                    ...["refs", "refs/heads", "refs/heads/topic", "info", "reftable"].map((path) =>
+                        join(common, path),
+                    ),
+                ].sort(),
+            );
+            for (const [path, expected] of [
+                [join(local, "index"), ".git/index"],
+                [join(common, "config"), ".git/config"],
+                [join(common, "info/exclude"), ".git/info/exclude"],
+                [join(common, "refs/heads/topic/docs"), ".git/HEAD"],
+                [join(common, "packed-refs"), ".git/HEAD"],
+                [join(common, "reftable/tables.list"), ".git/HEAD"],
+            ] as const) {
+                seen.length = 0;
+                writeFileSync(path, "changed\n");
+                await expect.poll(() => seen).toContain(expected);
+            }
+            const closed = vi.fn();
+            for (const { value } of watch.mock.results) value.once("close", closed);
+            project.close();
+            await expect.poll(() => closed.mock.calls.length).toBe(watch.mock.calls.length);
+        } finally {
+            project.close();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it("batches each changed path once in first-seen order", async () => {
+        const root = mkdtempSync(join(tmpdir(), "dooc-hmr-batch-"));
+        const seen: string[][] = [];
+        const project = watchProject(root, "", (_kind, files) => seen.push(files), 10);
+        try {
+            const watcher = vi.mocked(fs.watch).mock.results.at(-1)?.value as fs.FSWatcher;
+            const paths = Array.from({ length: 500 }, (_, index) => `guide-${index}.md`);
+            for (const path of [...paths, ...paths]) watcher.emit("change", "change", path);
+            await expect.poll(() => seen).toEqual([paths]);
+        } finally {
+            project.close();
             rmSync(root, { recursive: true, force: true });
         }
     });

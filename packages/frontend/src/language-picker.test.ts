@@ -283,6 +283,7 @@ it.each([true, false])("shows unavailable options only in workspace pickers (%s)
             { value: "create", text: "Create branch...", dataset: { create: "true" } },
         ],
     };
+    const scans = vi.spyOn(select.options, Symbol.iterator);
     run(`${extract("const render =", "\n        const sync =")}\nrender();`, {
         workspace,
         versions: false,
@@ -299,6 +300,7 @@ it.each([true, false])("shows unavailable options only in workspace pickers (%s)
         t: (key: string) => key,
         ...catalogScope(),
     });
+    expect(scans).toHaveBeenCalledOnce();
     expect(list.children.map((item) => item.dataset.value)).toEqual(
         workspace ? ["main", "offline"] : ["main", "create"],
     );

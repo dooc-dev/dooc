@@ -101,6 +101,20 @@ async function open(page, url, editor = true) {
     await page.evaluate(() => document.fonts.ready);
 }
 
+async function waitForCollapsedSidebar(page) {
+    await page.waitForFunction(() => {
+        const sidebar = document.getElementById("sidebar");
+        // The border and integer rounding let clientWidth reach 52 while still moving.
+        return (
+            document.body.classList.contains("sidebar-closed") &&
+            sidebar.getBoundingClientRect().width === 52 &&
+            !sidebar
+                .getAnimations({ subtree: true })
+                .some((animation) => animation.transitionProperty === "width")
+        );
+    });
+}
+
 before(
     async () => {
         const project = join(root, "workspace");
@@ -2118,6 +2132,17 @@ browserTest(
         await previews.last().getByText("An external edit.", { exact: true }).waitFor();
         await editor.locator(".cm-line").filter({ hasText: "An external edit." }).waitFor();
         assert.equal(await widgets.first().locator("[data-shown-after-load]").count(), 0);
+
+        await page.locator("#gear > button").click();
+        await page.locator("#opt-autosave").uncheck();
+        await editor.press("Control+End");
+        await page.keyboard.insertText("Manual inline edit.");
+        await page.locator('#save[data-state="pending"]').click();
+        await page.locator('#save[data-state="saved"]').waitFor();
+        assert.equal(
+            readFileSync(file, "utf8"),
+            `${original}\n\nAn external edit.\nManual inline edit.`,
+        );
     },
 );
 
@@ -2141,6 +2166,7 @@ browserTest("Page menu creates subformat boards from real workspace metadata", a
     const type = page.locator('#nav-page-menu [data-page-type="subformat"]');
     const choices = page.locator("#nav-subformat-menu button[data-page]");
     await page.locator("#sidebar-toggle").click();
+    await waitForCollapsedSidebar(page);
     await rootAdd.click();
     assert.equal(await page.locator("body.sidebar-closed").count(), 1);
     assert.equal(await type.isEnabled(), true);
@@ -2161,6 +2187,7 @@ browserTest("Page menu creates subformat boards from real workspace metadata", a
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await page.locator("#sidebar-toggle").click();
+    await page.locator('#sidebar-toggle[aria-expanded="true"]').waitFor();
     const parent = page
         .locator("#nav-docs .nav-row")
         .filter({ has: page.getByRole("link", { name: "Parent", exact: true }) });
@@ -2181,7 +2208,7 @@ browserTest("Page menu creates subformat boards from real workspace metadata", a
     await page.locator('#sidebar-toggle[aria-expanded="true"]').click();
     for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });
-        await page.locator("body.sidebar-closed").waitFor({ state: "attached" });
+        await waitForCollapsedSidebar(page);
         await rootAdd.click();
         assert.equal(await page.locator("body.sidebar-closed").count(), 1);
         await type.click();
@@ -2613,16 +2640,7 @@ browserTest(
             await open(page, urls[mode], mode === "editor");
             const toggle = page.locator("#sidebar-toggle");
             if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
-            await page.waitForFunction(() => {
-                const sidebar = document.getElementById("sidebar");
-                // The border and integer rounding let clientWidth reach 52 while still moving.
-                return (
-                    sidebar.getBoundingClientRect().width === 52 &&
-                    !sidebar
-                        .getAnimations({ subtree: true })
-                        .some((animation) => animation.transitionProperty === "width")
-                );
-            });
+            await waitForCollapsedSidebar(page);
             const display = page.locator("#sidebar-display");
             const waitForStrip = (open) =>
                 page.waitForFunction((open) => {

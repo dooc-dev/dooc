@@ -215,6 +215,18 @@ describe("blocksHtml", () => {
         expect(out).toContain('<h2 id="section-1-1">Section 1</h2>');
     });
 
+    it("keeps heading IDs and TOC links unique when numbered headings collide with suffixes", () => {
+        const source = "## Setup\n## Setup\n## Setup 1\n## Setup 2\n## Setup\n## Setup";
+        const { blocks, toc } = toBlocks(parseDoc(source).root, source);
+        const slugs = ["setup", "setup-1", "setup-1-1", "setup-2", "setup-3", "setup-4"];
+        expect(toc.map((entry) => entry.slug)).toEqual(slugs);
+        const output = docHtml({ title: "Guide" }, blocks, [], CTX, toc);
+        for (const slug of slugs) {
+            expect(output).toContain(`<h2 id="${slug}">`);
+            expect(output).toContain(`href="#${slug}" data-toc-target="${slug}"`);
+        }
+    });
+
     it("adds copyable section URLs only when the reader supplies the document URL", () => {
         const body = "## First\n\nText.\n\n## First";
         expect(html(body)).not.toContain("section-copy");

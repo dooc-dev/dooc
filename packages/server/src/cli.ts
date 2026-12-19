@@ -4,16 +4,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { setDownloadProgressListener } from "../../engine/src/compiler/download-progress.js";
-import { projectRoot } from "../../engine/src/compiler/manifest.js";
-import {
-    isManifestFile,
-    MANIFEST_FILE,
-    serializeManifest,
-} from "../../engine/src/core/content-metadata.js";
 import type { ExtensionSummary } from "../../engine/src/core/extension-package.js";
 import { packageVersion, prebuilt } from "./assets.js";
 import { checkOptions, commandHelp, helpOptions } from "./cli-help.js";
-import { readerEmbedCommand } from "./reader-embed.js";
 import { terminal } from "./terminal.js";
 
 process.env.NODE_ENV = prebuilt ? "production" : "development";
@@ -37,6 +30,7 @@ switch (command) {
     case "reader": {
         try {
             if (command === "reader" && args[0] === "embed") {
+                const { readerEmbedCommand } = await import("./reader-embed.js");
                 await readerEmbedCommand(args.slice(1));
                 break;
             }
@@ -80,6 +74,9 @@ switch (command) {
         break;
     }
     case "init": {
+        const { isManifestFile, MANIFEST_FILE, serializeManifest } = await import(
+            "../../engine/src/core/content-metadata.js"
+        );
         const defaultFile = resolve(MANIFEST_FILE);
         let file = defaultFile;
         try {
@@ -134,6 +131,7 @@ switch (command) {
                 writeOut(output, await packExtension(resolve(value), output));
                 console.log(output);
             } else if (action === "remove" && value && positionals.length <= 3) {
+                const { projectRoot } = await import("../../engine/src/compiler/manifest.js");
                 const { extensionFile } = await import(
                     "../../engine/src/core/extension-package.js"
                 );
@@ -169,6 +167,7 @@ switch (command) {
                 const port = Number(portArg ?? 5179);
                 if (!Number.isInteger(port) || port < 1024 || port > 65535)
                     throw new Error("Choose a local port between 1024 and 65535");
+                const { projectRoot } = await import("../../engine/src/compiler/manifest.js");
                 process.env.DOCS_ROOT = projectRoot(rootArg);
                 process.env.DOCS_HMR = "1";
                 const { startServer } = await import("./serve.js");
@@ -192,9 +191,6 @@ switch (command) {
         break;
     }
     case "font": {
-        const { addProjectFont, listProjectFonts, removeProjectFont } = await import(
-            "../../engine/src/compiler/fonts.js"
-        );
         try {
             const { positionals, values } = parseArgs({
                 args,
@@ -206,6 +202,10 @@ switch (command) {
                 break;
             }
             const [action, value, rootArg] = positionals;
+            const { projectRoot } = await import("../../engine/src/compiler/manifest.js");
+            const { addProjectFont, listProjectFonts, removeProjectFont } = await import(
+                "../../engine/src/compiler/fonts.js"
+            );
             if (action === "list" && positionals.length <= 2) {
                 console.log(JSON.stringify(listProjectFonts(projectRoot(value)), null, 2));
             } else if (action === "add" && value && positionals.length <= 3) {
@@ -230,7 +230,6 @@ switch (command) {
         break;
     }
     case "check": {
-        const { checkSite } = await import("../../engine/src/compiler/check.js");
         let report: import("../../engine/src/compiler/check.js").CheckReport;
         try {
             const { positionals, values } = parseArgs({
@@ -243,7 +242,9 @@ switch (command) {
                 break;
             }
             if (positionals.length > 1) throw new Error("check accepts at most one dooc.yaml path");
+            const { projectRoot } = await import("../../engine/src/compiler/manifest.js");
             const root = projectRoot(positionals[0]);
+            const { checkSite } = await import("../../engine/src/compiler/check.js");
             const { prepareDocumentSources } = await import("./remote-manifests.js");
             await prepareDocumentSources(root);
             report = checkSite(root, {
@@ -289,6 +290,7 @@ switch (command) {
     case "build":
     case "zip": {
         try {
+            const { readerEmbedCommand } = await import("./reader-embed.js");
             await readerEmbedCommand(args, command);
         } catch (error) {
             fail(error instanceof Error ? error.message : String(error));

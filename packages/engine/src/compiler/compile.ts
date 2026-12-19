@@ -507,8 +507,27 @@ export const linkedMarkdownFile = (
     }
 };
 
+// One lookup per compilation or draft. A bare link only checks that the file exists.
+const documentLookup = ({ docs, root, textfiles }: DraftContext, draft?: CompiledDoc) => {
+    const byFile = new Map(docs.map((doc) => [doc.file, doc]));
+    if (draft) byFile.set(draft.file, draft);
+    const unlisted = new Map<string, ReturnType<typeof linkedMarkdownFile>>();
+    return (file: string, fragment: string) => {
+        const target = byFile.get(file);
+        if (target || !root) return target;
+        const key = fragment ? `${file}#` : file;
+        if (!unlisted.has(key))
+            unlisted.set(key, linkedMarkdownFile(root, file, fragment, textfiles));
+        return unlisted.get(key);
+    };
+};
+
 // Validate the dialect and resolution of visual assets, terms and document links.
-const docErrors = (f: ParsedFile, { docs, figures, root, textfiles }: DraftContext): string[] => {
+const docErrors = (
+    f: ParsedFile,
+    figures: DraftContext["figures"],
+    lookup: ReturnType<typeof documentLookup>,
+): string[] => {
     const errors = [...f.parsed.errors];
     for (const file of f.figureFiles) {
         if (figures.get(figureName(file))?.file !== file) {
@@ -517,10 +536,7 @@ const docErrors = (f: ParsedFile, { docs, figures, root, textfiles }: DraftConte
     }
     for (const url of f.docLinks) {
         const ref = parseDocLink(url);
-        const target =
-            ref &&
-            (docs.find((doc) => doc.file === ref.file) ??
-                (root ? linkedMarkdownFile(root, ref.file, ref.fragment, textfiles) : undefined));
+        const target = ref && lookup(ref.file, ref.fragment);
         if (ref && !target)
             errors.push(`Document link "${url}" is unresolved (check the file path)`);
         else if (
@@ -754,17 +770,20 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                 siteErrors.push(...figErrors.filter((error) => error.startsWith(`${file}:`)));
 
         // Read linked headings on demand so selective rendering retains link validation.
-        if (documentIds)
+        if (documentIds) {
+            const pending = new Map(files.map((file) => [file.doc.file, file]));
             for (const { parsed } of files)
                 for (const url of parsed.docLinks) {
                     const ref = parseDocLink(url);
-                    const target = ref?.fragment && files.find(({ doc }) => doc.file === ref.file);
-                    if (target && !documentIds.has(target.doc.id))
-                        target.doc.toc = readSource(
-                            target.doc.file,
-                            target.parsed.origin,
-                        ).parsed.toc;
+                    if (!ref?.fragment) continue;
+                    const target = pending.get(ref.file);
+                    if (!target || documentIds.has(target.doc.id)) continue;
+                    const source = readSource(ref.file, target.parsed.origin).parsed;
+                    target.doc.toc = source.toc;
+                    target.doc.refs = { ...target.parsed.refs, documents: source.refs.documents };
+                    pending.delete(ref.file);
                 }
+        }
 
         // Icons are small, so read them every time (no cache).
         const { icons, errors: iconErrors } = loadIcons(
@@ -799,10 +818,14 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
         };
         const sources = new Map<string, DocSource>();
         const errors = [...siteErrors];
+        const lookup = documentLookup(ctx);
         for (const { doc, parsed } of files) {
             const errs = docErrors(
                 parsed,
-                draft?.id === doc.id ? { ...ctx, textfiles: draft.textfiles } : ctx,
+                ctx.figures,
+                draft?.id === doc.id && draft.textfiles
+                    ? documentLookup({ ...ctx, textfiles: draft.textfiles })
+                    : lookup,
             );
             errors.push(...errs.map((e) => `${doc.file}: ${e}`));
             sources.set(doc.file, {
@@ -1052,7 +1075,7 @@ export const compileDraft = (
             raw,
             frontmatter: { title: doc.title },
             lines: parsed.lines,
-            errors: docErrors(parsed, ctx),
+            errors: docErrors(parsed, ctx.figures, documentLookup(ctx, doc)),
         },
     };
 };

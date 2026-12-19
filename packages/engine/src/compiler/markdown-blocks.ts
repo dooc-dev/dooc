@@ -38,7 +38,7 @@ export const markdownBlocks = (
 ): { blocks: Block[]; toc: TocEntry[]; lines: number[] } => {
     const toc: TocEntry[] = [];
     const lines: number[] = [];
-    const seen = new Map<string, number>();
+    const lastSuffix = new Map<string, number>();
     let unslugged = 0;
 
     const inline = inlineSegmenter();
@@ -62,9 +62,12 @@ export const markdownBlocks = (
                         .map((part) => part.text)
                         .join("");
                     const base = slugify(label) || `section-${++unslugged}`;
-                    const dup = seen.get(base) ?? 0;
-                    seen.set(base, dup + 1);
-                    const slug = dup === 0 ? base : `${base}-${dup}`;
+                    // A generated slug can itself be the base of a later heading.
+                    let slug = base;
+                    let suffix = lastSuffix.get(base) ?? 0;
+                    while (lastSuffix.has(slug)) slug = `${base}-${++suffix}`;
+                    lastSuffix.set(base, suffix);
+                    if (slug !== base) lastSuffix.set(slug, 0);
                     toc.push({ depth, text: label, slug });
                     add({ type: "h", level: depth, text, slug });
                     break;

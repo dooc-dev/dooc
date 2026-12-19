@@ -83,8 +83,13 @@ const watchError = (error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
 };
 
-/** Native recursive watches would also subscribe to every installed dependency. */
-const watchContent = (root: string, changed: (path: string) => void) => {
+/** Native recursive watches would also subscribe to installed dependencies and Git objects. */
+const watchFolders = (
+    root: string,
+    changed: (path: string) => void,
+    descend = (_path: string, name: string) =>
+        !name.startsWith(".") && !isDependencyDirectory(name),
+) => {
     const folders = new Map<string, ReturnType<typeof watch>>();
     const remove = (path: string) => {
         for (const [dir, watcher] of folders)
@@ -96,12 +101,11 @@ const watchContent = (root: string, changed: (path: string) => void) => {
     const visit = (dir: string) => {
         const absolute = join(root, dir);
         const child = (name: string) => (dir ? `${dir}/${name}` : name);
-        const skip = (name: string) => name.startsWith(".") || isDependencyDirectory(name);
         try {
             const watcher = watch(absolute, (event, name) => {
-                if (!name) return;
+                if (!name || folders.get(dir) !== watcher) return;
                 const path = child(name);
-                if (event === "rename" && !skip(name)) {
+                if (event === "rename" && descend(path, name)) {
                     if (folders.has(path)) remove(path);
                     if (lstatSync(join(root, path), { throwIfNoEntry: false })?.isDirectory())
                         visit(path);
@@ -111,7 +115,8 @@ const watchContent = (root: string, changed: (path: string) => void) => {
             watcher.on("error", watchError);
             folders.set(dir, watcher);
             for (const entry of readdirSync(absolute, { withFileTypes: true }))
-                if (entry.isDirectory() && !skip(entry.name)) visit(child(entry.name));
+                if (entry.isDirectory() && descend(child(entry.name), entry.name))
+                    visit(child(entry.name));
         } catch (error) {
             watchError(error as NodeJS.ErrnoException);
         }
@@ -133,11 +138,14 @@ export const watchProject = (
 ): { close: () => void; watchTextfiles: (files: Iterable<string>) => void } => {
     const pending = new Map<string, HmrKind>();
     let timer: NodeJS.Timeout | undefined;
+    let closed = false;
     const flush = (): void => {
         timer = undefined;
         const byKind = new Map<HmrKind, string[]>();
         for (const [file, kind] of pending) {
-            byKind.set(kind, [...(byKind.get(kind) ?? []), file]);
+            const files = byKind.get(kind);
+            if (files) files.push(file);
+            else byKind.set(kind, [file]);
         }
         pending.clear();
         for (const [kind, files] of byKind) {
@@ -145,7 +153,7 @@ export const watchProject = (
         }
     };
     const note = (rel: string, kind = classifyChange(rel)): void => {
-        if (!kind) {
+        if (closed || !kind) {
             return;
         }
         pending.set(rel, kind);
@@ -176,7 +184,7 @@ export const watchProject = (
     };
     let ignorePath = readIgnorePath();
     const watchSource = process.env.DOOC_WATCH_SOURCE !== "0";
-    const stopWatchingContent = watchContent(docsRoot, (path) => {
+    const stopWatchingContent = watchFolders(docsRoot, (path) => {
         // The handbook shares its workspace root with the application source.
         if (!watchSource && /^(packages|plugins|scripts)\/.+\.[cm]?tsx?$/.test(path)) return;
         if (path === manifestFile(docsRoot)) ignorePath = readIgnorePath();
@@ -191,6 +199,7 @@ export const watchProject = (
             note(path, "content");
     });
     const textfiles = new Map<string, () => void>();
+    const stopWatchingGit: (() => void)[] = [];
     const headFile = gitHeadFile(docsRoot);
     if (headFile) {
         for (let parent = realpathSync(docsRoot); !existsSync(join(parent, ".git")); ) {
@@ -211,20 +220,36 @@ export const watchProject = (
                 ? resolve(directory, readFileSync(common, "utf8").trim())
                 : directory,
         ]);
-        for (const path of directories)
-            watchers.push(
-                watch(path, { recursive: true }, (_event, name) => {
-                    const file = String(name).replaceAll("\\", "/");
-                    if (file === "HEAD" || file === "packed-refs" || file.startsWith("refs/"))
-                        note(".git/HEAD", "content");
-                    else if (file === "index" || file === "info/exclude" || file === "config")
-                        note(`.git/${file}`, "content");
-                }),
+        const refs = (path: string) => path === "refs" || path.startsWith("refs/");
+        const gitChanged = (file: string) => {
+            // A whole directory can arrive or disappear before its child events are observed.
+            if (
+                file === "HEAD" ||
+                file === "packed-refs" ||
+                file === "reftable" ||
+                file === "reftable/tables.list" ||
+                refs(file)
+            )
+                note(".git/HEAD", "content");
+            else if (file === "info" || file === "info/exclude")
+                note(".git/info/exclude", "content");
+            else if (file === "index" || file === "config") note(`.git/${file}`, "content");
+        };
+        for (const path of directories) {
+            if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) continue;
+            stopWatchingGit.push(
+                watchFolders(
+                    path,
+                    gitChanged,
+                    (dir) => refs(dir) || dir === "info" || dir === "reftable",
+                ),
             );
+        }
     }
     for (const watcher of watchers) watcher.on("error", watchError);
     // shortcut: keep encountered file watches until shutdown; prune if sessions collect many removed references.
     const watchTextfiles = (files: Iterable<string>): void => {
+        if (closed) return;
         for (const file of files) {
             if (isRemoteTextfile(file)) continue;
             try {
@@ -241,15 +266,20 @@ export const watchProject = (
         }
     };
     const close = (): void => {
+        if (closed) return;
+        closed = true;
+        pending.clear();
         if (timer) {
             clearTimeout(timer);
             timer = undefined;
         }
         stopWatchingContent();
+        for (const stop of stopWatchingGit) stop();
         for (const w of watchers) {
             w.close();
         }
         for (const [path, listener] of textfiles) unwatchFile(path, listener);
+        textfiles.clear();
     };
     return { close, watchTextfiles };
 };

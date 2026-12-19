@@ -325,6 +325,7 @@ export const mountSelectPickers = (
             let preserved: number | undefined;
             let count = 0;
             const own = [...select.options].map((option) => ({ option, key: "" }));
+            const hasRequests = workspace && own.some(({ option }) => option.dataset.requests);
             const held = new Set(own.map(({ option }) => option.value));
             const listed =
                 lazy() && select.dataset.readOnly !== "true"
@@ -432,7 +433,7 @@ export const mountSelectPickers = (
                     row.append(caption);
                 }
                 if (row && controls) row.append(controls);
-                if (workspace && [...select.options].some((other) => other.dataset.requests)) {
+                if (hasRequests) {
                     // Open pull requests waiting to be merged into this branch, in their own
                     // column. The branch name stays the option's accessible name.
                     // In a row the count opens the list of those requests.

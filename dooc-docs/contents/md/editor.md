@@ -53,6 +53,8 @@ The card is also available as a Web Component. Call `defineEditorButtons()` from
 3. Use **Shift+Alt+F** to format and validate the page when you want to apply formatting.
 4. Leave **Auto save** on to save as you edit. To save immediately, press **Ctrl+S**.
 
+With **Auto save** off, choose **Save** or press **Ctrl+S** (**Cmd+S** on macOS) in the page editor. This saves pending text file edits in the active workspace, including changes you made inside embedded files. If you edited only an embedded file, the page itself stays untouched.
+
 Errors never block saving a page. **Auto save** starts on and **Auto validate** starts off; both retain your choice. Validation checks a draft, saving writes source files, and [publishing](dooc-docs/contents/md/publishing.md) creates an output artifact.
 
 Routine edits and successful saves do not show status messages. In manual mode, the save button indicates the current state. Failed writes show an error in either mode so you can retry. Embedded file editors also show save notifications only when a write fails.

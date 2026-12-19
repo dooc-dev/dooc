@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { flattenTree } from "../core/content-metadata.js";
-import { createCompiler } from "./compile.js";
+import { compileDraft, createCompiler } from "./compile.js";
 import { readFileSync, readSync } from "./host.js";
 import { readManifest } from "./manifest.js";
 
@@ -83,8 +83,12 @@ it("reads just the PNG header until a live preview needs the image bytes", () =>
     expect(reads()).toHaveLength(1);
 });
 
-it("loads linked headings for validation without loading their unrelated assets", () => {
+it("loads linked headings once for validation without loading their unrelated assets", () => {
     const { root, home, compiler } = fixture();
+    writeFileSync(
+        join(root, "other.md"),
+        "# Other heading\n\n[Back](home.md)\n\n![Unrelated](unrelated.svg)\n",
+    );
     writeFileSync(
         join(root, "home.md"),
         "[Valid](other.md#other-heading)\n\n[Invalid](other.md#missing)\n",
@@ -94,7 +98,59 @@ it("loads linked headings for validation without loading their unrelated assets"
     expect(result.sources.get("home.md")?.errors).toEqual([
         'Document link "other.md#missing" refers to a missing heading',
     ]);
+    expect(result.docs[1]?.refs.documents).toEqual(["home.md"]);
     const reads = vi.mocked(readFileSync).mock.calls.map(([path]) => String(path));
-    expect(reads).toContain(join(root, "other.md"));
+    expect(reads.filter((file) => file === join(root, "other.md"))).toHaveLength(1);
     expect(reads).not.toContain(join(root, "unrelated.svg"));
+});
+
+it("validates self-links against the draft's own headings without changing the saved page", () => {
+    const { root, compiler } = fixture();
+    const { docs } = compiler.compile();
+    const raw = "# Renamed\n\n[New](home.md#renamed) and [Old](home.md#home)\n";
+    const { source } = compileDraft({ root, docs, figures: new Map() }, "home.md", raw);
+    expect(source.errors).toEqual(['Document link "home.md#home" refers to a missing heading']);
+    expect(docs[0]?.toc.map((entry) => entry.slug)).toEqual(["home"]);
+});
+
+it("shares unlisted headings across pages within one compile and checks fresh contents on the next", () => {
+    const { root, compiler } = fixture();
+    const path = join(root, "notes.md");
+    const reads = () => vi.mocked(readFileSync).mock.calls.filter(([file]) => file === path);
+    writeFileSync(path, "# First\n");
+    writeFileSync(join(root, "home.md"), "[Notes](notes.md)\n");
+    compiler.compile();
+    expect(reads()).toHaveLength(0);
+
+    writeFileSync(
+        join(root, "home.md"),
+        "[Notes](notes.md) [First](notes.md#first) [Last](notes.md#last)\n",
+    );
+    writeFileSync(join(root, "other.md"), "[First](notes.md#first)\n");
+    const first = compiler.compile();
+    expect(first.errors).toEqual([
+        'home.md: Document link "notes.md#last" refers to a missing heading',
+    ]);
+    expect(reads()).toHaveLength(1);
+
+    writeFileSync(path, "# Last\n");
+    expect(compiler.compile().errors).toEqual([
+        'home.md: Document link "notes.md#first" refers to a missing heading',
+        'other.md: Document link "notes.md#first" refers to a missing heading',
+    ]);
+    expect(reads()).toHaveLength(2);
+});
+
+it("keeps draft headings of unlisted files separate from other pages' saved links", () => {
+    const { root, home, compiler } = fixture();
+    writeFileSync(join(root, "notes.md"), "# Saved\n");
+    writeFileSync(join(root, "other.md"), "[Saved](notes.md#saved)\n");
+    const result = compiler.compile(undefined, {
+        id: home.id,
+        raw: "[New](notes.md#new) and [Saved](notes.md#saved)\n",
+        textfiles: new Map([["notes.md", "# New\n"]]),
+    });
+    expect(result.errors).toEqual([
+        'home.md: Document link "notes.md#saved" refers to a missing heading',
+    ]);
 });

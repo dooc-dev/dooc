@@ -6,20 +6,14 @@ import {
     projectRoot,
     readManifest,
 } from "../../engine/src/compiler/manifest.js";
+import { storedVersionRoot } from "../../engine/src/compiler/stored-versions.js";
 import {
-    storedDocumentVersions,
-    storedVersionRoot,
-} from "../../engine/src/compiler/stored-versions.js";
-import { versionInput } from "../../engine/src/compiler/version-input.js";
-import {
-    advanceVersion,
-    type DocumentRevision,
-    parseVersionConfig,
-    parseVersionSelection,
-    selectVersions,
-    type VersionState,
-    workingVersionList,
-} from "../../engine/src/core/document-version.js";
+    createVersionHistory,
+    historicalVersionInput,
+    localVersions,
+    type VersionCatalog,
+} from "../../engine/src/compiler/version-history.js";
+import { workingVersionList } from "../../engine/src/core/document-version.js";
 import { isDependencyDirectory } from "../../engine/src/core/files.js";
 import { browserDefaultBranch } from "./browser-git.js";
 import { fs } from "./browser-host.js";
@@ -33,17 +27,18 @@ export const createBrowserVersions = (
 ) => {
     const prefix = root === repository ? "" : `${root.slice(repository.length + 1)}/`;
     const temporary = `/versions-${crypto.randomUUID()}`;
-    let cachedHead = "";
-    let cached: DocumentRevision[] = [];
-    const revisionVersions = new Map<string, string>();
-    const snapshot = async (revision: string): Promise<string> => {
+    const snapshot = async (revision: string, destination: string): Promise<string | undefined> => {
         if (!/^[a-f\d]{40}$/.test(revision)) throw new Error("Invalid document revision");
-        const destination = `${temporary}/${revision}`;
         if (fs.existsSync(`${destination}/${name}`)) return projectRoot(`${destination}/${name}`);
         const files: FileSnapshot = new Map();
         let size = 0;
         const visit = async (oid: string, directory: string) => {
             const { tree } = await git.readTree({ fs, dir: repository, oid });
+            if (
+                directory === prefix &&
+                !tree.some((entry) => entry.type === "blob" && entry.path === name)
+            )
+                return;
             for (const entry of tree) {
                 const path = `${directory}${entry.path}`;
                 if (entry.type === "tree") {
@@ -62,6 +57,7 @@ export const createBrowserVersions = (
             }
         };
         await visit(revision, "");
+        if (!files.has(name)) return;
         // A Git snapshot only needs the ignore file explicitly selected by this revision.
         const ignoreFile = parseManifestText(
             new TextDecoder().decode(files.get(name)),
@@ -73,36 +69,12 @@ export const createBrowserVersions = (
         replaceMemory(destination, files);
         return projectRoot(`${destination}/${name}`);
     };
-    const list = async (): Promise<DocumentRevision[]> => {
-        if (!fs.existsSync(`${root}/${name}`)) return [];
-        const manifest = readManifest(root, name);
-        if (manifest.errors.length && !fs.existsSync(`${repository}/.git`))
-            throw new Error(manifest.errors.join("\n"));
-        const config = manifest.version;
-        if (config && [config.minor, config.patch].includes("hash"))
-            return selectVersions(storedDocumentVersions(root, name), parseVersionSelection("*"));
-        if (!fs.existsSync(`${repository}/.git`)) {
-            if (!config) return [];
-            if ([config.minor, config.patch].includes("git"))
-                throw new Error("Git versioning requires a Git workspace");
-            const stored = storedDocumentVersions(root, name);
-            return stored.length
-                ? selectVersions(stored, parseVersionSelection("*"))
-                : [
-                      {
-                          version: `${config.major}.${config.minor}.${config.patch}`,
-                          revision: "current",
-                          current: true,
-                      },
-                  ];
-        }
-        const head = await git.resolveRef({ fs, dir: repository, ref: "HEAD" }).catch(() => "");
-        return history(head);
+    const openCommit = async (revision: string) => {
+        const opened = await snapshot(revision, `${temporary}/${revision}`);
+        if (!opened) throw new Error("Document version is not available");
+        return opened;
     };
-    const history = async (head: string): Promise<DocumentRevision[]> => {
-        if (!head) return [];
-        if (head === cachedHead) return cached;
-        revisionVersions.clear();
+    const revisionsFor = async (head: string) => {
         if (
             fs.existsSync(`${repository}/.git/shallow`) &&
             String(fs.readFileSync(`${repository}/.git/shallow`)).trim()
@@ -115,51 +87,28 @@ export const createBrowserVersions = (
             revision = (await git.readCommit({ fs, dir: repository, oid: revision })).commit
                 .parent[0];
         }
-        const rows = new Map<string, DocumentRevision>();
-        let state: VersionState | undefined;
-        for (const revision of revisions.reverse()) {
-            const destination = `${temporary}/${revision}`;
-            try {
-                const present = await git
-                    .readBlob({
-                        fs,
-                        dir: repository,
-                        oid: revision,
-                        filepath: `${prefix}${name}`,
-                    })
-                    .then(
-                        () => true,
-                        () => false,
-                    );
-                if (!present) {
-                    state = undefined;
-                    continue;
-                }
-                const historical = await snapshot(revision);
-                await prepare(historical);
-                const definition = readManifest(historical);
-                if (definition.errors.length) throw new Error(definition.errors.join("\n"));
-                const config = definition.version ?? parseVersionConfig({});
-                if ([config.minor, config.patch].includes("hash")) {
-                    state = undefined;
-                    continue;
-                }
-                state = advanceVersion(
-                    versionInput(historical, config, exportEntries(historical, name), name),
-                    state,
-                );
-                revisionVersions.set(revision, state.version);
-                rows.set(state.version, { version: state.version, revision, current: false });
-            } finally {
-                fs.rmSync(destination, { recursive: true, force: true });
-            }
-        }
-        if (state)
-            rows.set(state.version, { version: state.version, revision: head, current: true });
-        cached = selectVersions([...rows.values()], parseVersionSelection("*"));
-        cachedHead = head;
-        return cached;
+        return revisions.reverse();
     };
+    const history = createVersionHistory(revisionsFor, async (revision) => {
+        // An opened historical workspace must survive later scans of its commit.
+        const destination = `${temporary}/scan-${revision}`;
+        try {
+            const historical = await snapshot(revision, destination);
+            if (!historical) return;
+            await prepare(historical);
+            return historicalVersionInput(historical, name);
+        } finally {
+            fs.rmSync(destination, { recursive: true, force: true });
+        }
+    });
+    const catalog = async (): Promise<VersionCatalog> => {
+        if (!fs.existsSync(`${root}/${name}`)) return { rows: [] };
+        const local = localVersions(root, name, fs.existsSync(`${repository}/.git`));
+        if (local) return local;
+        const head = await git.resolveRef({ fs, dir: repository, ref: "HEAD" }).catch(() => "");
+        return history(head);
+    };
+    const list = async () => (await catalog()).rows;
     return {
         enabled: () =>
             fs.existsSync(`${repository}/.git`) ||
@@ -182,14 +131,13 @@ export const createBrowserVersions = (
             const bases =
                 tip === head ? [head] : await git.findMergeBase({ ...local, oids: [head, tip] });
             const [base] = bases;
-            return workingVersionList(base && bases.length === 1 ? await history(base) : []);
+            return workingVersionList(base && bases.length === 1 ? (await history(base)).rows : []);
         },
-        openCommit: snapshot,
+        openCommit,
         async versionAt(revision: string): Promise<string | undefined> {
-            const rows = await list();
+            const { rows, byRevision } = await catalog();
             return (
-                revisionVersions.get(revision) ??
-                rows.find((row) => row.revision === revision)?.version
+                byRevision?.get(revision) ?? rows.find((row) => row.revision === revision)?.version
             );
         },
         async open(revision: string) {
@@ -205,7 +153,7 @@ export const createBrowserVersions = (
             }
             return revision.startsWith("hash-")
                 ? storedVersionRoot(root, revision, name)
-                : snapshot(revision);
+                : openCommit(revision);
         },
         close: () => fs.rmSync(temporary, { recursive: true, force: true }),
     };

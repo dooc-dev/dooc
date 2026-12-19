@@ -1,3 +1,14 @@
 version: 0.0.46
 status: Unreleased
-summary: Changes since 0.0.45.
+summary: Saving a page now includes edits to embedded files. The editor checks heading links against your draft and refreshes Git versions faster after a commit.
+changes:
+  - With Auto save off, Save writes changes to embedded text files even when the page itself has no edits.
+  - Links to headings on the current page follow renamed headings in the draft.
+  - Repeated headings and numbered headings get distinct links in the table of contents.
+  - Pages with many links to the same Markdown file validate faster.
+  - Refreshing document versions after a commit reuses previously read history.
+  - Checking a working branch version while browsing the release history keeps both results available.
+  - In browser workspaces, refreshing version history keeps an open historical page available.
+  - Opening a large Git workspace uses fewer file watchers and detects replacement of Git references and ignore rules.
+  - The branch picker opens faster in repositories with many branches.
+  - Lightweight commands such as dooc --version start faster.

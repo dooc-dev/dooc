@@ -45,6 +45,8 @@ Paragraphs take **bold**, *emphasis*, `inline code`, and [links](README.md).
 
 Local paths are relative to `dooc.yaml`, never to the current page. Query strings are not allowed on local paths.
 
+Use the link button beside a heading to copy its exact address. Each heading on a page has a unique fragment. For example, three headings named `Setup`, `Setup` and `Setup 1` get `#setup`, `#setup-1` and `#setup-1-1`. When you rename a heading, the editor checks links to it on the same page against your draft.
+
 ## Code fences
 
 Any fence label is valid. Known languages are highlighted; unknown labels render as plain text.

@@ -33,19 +33,64 @@ it("reads first-parent versions in memory without checking out or changing worki
     fs.writeFileSync(`${root}/docs/guide.md`, "Updated\n");
     const head = await commit();
     fs.writeFileSync(`${root}/docs/guide.md`, "Unsaved\n");
-    const versions = createBrowserVersions(root, projectRoot(`${root}/docs/dooc.yaml`));
+    const prepare = vi.fn(async () => {});
+    const versions = createBrowserVersions(
+        root,
+        projectRoot(`${root}/docs/dooc.yaml`),
+        "dooc.yaml",
+        prepare,
+    );
     try {
+        const opened = await versions.openCommit(first);
         expect(await versions.list()).toEqual([
             { version: "1.0.1", revision: head, current: true },
             { version: "1.0.0", revision: first, current: false },
         ]);
+        expect(String(fs.readFileSync(`${opened}/guide.md`))).toBe("Original\n");
         const snapshot = await versions.open(first);
         expect(String(fs.readFileSync(`${snapshot}/.gitignore`))).toBe("draft.md\n");
         expect(String(fs.readFileSync(`${snapshot}/guide.md`))).toBe("Original\n");
         expect(String(fs.readFileSync(`${root}/docs/guide.md`))).toBe("Unsaved\n");
         expect(await git.resolveRef({ fs, dir: root, ref: "HEAD" })).toBe(head);
         await expect(versions.open("../workspace")).rejects.toThrow("not available");
+        const next = await commit();
+        expect((await versions.list())[0]).toEqual({
+            version: "1.0.2",
+            revision: next,
+            current: true,
+        });
+        expect(prepare).toHaveBeenCalledTimes(3);
+        expect(String(fs.readFileSync(`${snapshot}/guide.md`))).toBe("Original\n");
     } finally {
+        versions.close();
+    }
+});
+
+it("retries unreadable blobs but skips revisions before the browser document existed", async () => {
+    fs.mkdirSync(root, { recursive: true });
+    const local = { fs, dir: root };
+    await git.init({ ...local, defaultBranch: "main" });
+    const commit = async (file: string, contents: string) => {
+        fs.writeFileSync(`${root}/${file}`, contents);
+        await git.add({ ...local, filepath: file });
+        return git.commit({
+            ...local,
+            message: file,
+            author: { name: "Test", email: "test@example.com" },
+        });
+    };
+    const absent = await commit("guide.md", "Guide");
+    const head = await commit("dooc.yaml", "document: { url: guide.md }\n");
+    const versions = createBrowserVersions(root, root);
+    const read = vi.spyOn(git, "readBlob").mockRejectedValueOnce(new Error("Read failed"));
+    try {
+        await expect(versions.list()).rejects.toThrow("Read failed");
+        expect(await versions.list()).toEqual([
+            { version: "0.0.0", revision: head, current: true },
+        ]);
+        await expect(versions.openCommit(absent)).rejects.toThrow("not available");
+    } finally {
+        read.mockRestore();
         versions.close();
     }
 });

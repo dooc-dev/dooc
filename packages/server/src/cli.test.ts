@@ -39,6 +39,7 @@ afterEach(() => {
     vi.doUnmock("./static-client.js");
     vi.doUnmock("./workspace-server.js");
     vi.doUnmock("./application.js");
+    vi.doUnmock("../../engine/src/compiler/manifest.js");
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -422,8 +423,11 @@ describe("source-based CLI", () => {
     });
 
     it.each(["-v", "--version"])("prints the package version for %s", async (flag) => {
+        const loadManifest = vi.fn(() => ({}));
+        vi.doMock("../../engine/src/compiler/manifest.js", loadManifest);
         const result = cli(flag);
         await result.run();
+        expect(loadManifest).not.toHaveBeenCalled();
         expect(result.stdout.mock.calls).toEqual([[packageJson.version]]);
         expect(result.stderr).not.toHaveBeenCalled();
     });

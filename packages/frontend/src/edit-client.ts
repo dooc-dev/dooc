@@ -1021,7 +1021,7 @@ const editorExtensions = (): Extension[] => [
             key: "Mod-s",
             preventDefault: true,
             run: () => {
-                void save();
+                void save("manual");
                 return true;
             },
         },
@@ -1671,28 +1671,36 @@ mountIdentity();
 mountFileUpload();
 mountExtensions();
 
+type SaveMode = "manual" | "automatic" | "implicit";
 let saveTask: Promise<void> | undefined;
 let savingAutomatically = false;
-const save = (automatic = false): Promise<void> => {
-    if (saveTask && !automatic && savingAutomatically) {
+const save = (mode: SaveMode = "implicit"): Promise<void> => {
+    if (saveTask && mode !== "automatic" && savingAutomatically) {
         const owner = boot;
+        const files = textfiles;
+        const editor = fileEditor;
         return saveTask.then(() => {
-            if (boot === owner && dirty && conflictPending) return save();
+            if (boot !== owner || textfiles !== files || fileEditor !== editor) return;
+            if (mode === "manual" ? dirty || files.hasUnsavedChanges() : dirty && conflictPending)
+                return save(mode);
         });
     }
-    if (!saveTask) savingAutomatically = automatic;
-    saveTask ??= saveCurrent(automatic).finally(() => {
+    if (!saveTask) savingAutomatically = mode === "automatic";
+    saveTask ??= saveCurrent(mode).finally(() => {
         saveTask = undefined;
     });
     return saveTask;
 };
-const saveCurrent = async (automatic = false): Promise<void> => {
+const saveCurrent = async (mode: SaveMode = "implicit"): Promise<void> => {
     if (boot.readOnly) return;
+    const savingBoot = boot;
     const savingFileEditor = fileEditor;
-    if (savingFileEditor) {
+    // An embedded file in /api/save is a preview override. Persist it through its own editor.
+    if (savingFileEditor || (mode === "manual" && textfiles.hasUnsavedChanges())) {
         const savingTextfiles = textfiles;
-        await savingTextfiles.flush(!automatic);
-        if (textfiles !== savingTextfiles || fileEditor !== savingFileEditor) return;
+        await savingTextfiles.flush(mode !== "automatic");
+        if (boot !== savingBoot || textfiles !== savingTextfiles || fileEditor !== savingFileEditor)
+            return;
         if (!dirty) {
             setDirty(dirty);
             return;
@@ -1700,7 +1708,6 @@ const saveCurrent = async (automatic = false): Promise<void> => {
     }
     const savingWorkspace = workspaceId();
     if (!boot.file) return;
-    const savingBoot = boot;
     const savingDoc = view.state.doc;
     const savingFm = JSON.stringify(readFm());
     const savingTitle = boot.title;
@@ -1712,7 +1719,7 @@ const saveCurrent = async (automatic = false): Promise<void> => {
         if (r.saved && r.savedFile) autoCommit(savingWorkspace, r.savedFile, r.raw);
         if (boot !== savingBoot) return;
         if (r.conflict) {
-            if (automatic) {
+            if (mode === "automatic") {
                 deferExternalConflict();
                 return;
             }
@@ -1766,7 +1773,7 @@ const schedulePreview = (files?: readonly string[]): void => {
 };
 const autosave = debounce(1000, () => {
     if (dirty && autosaveEl.checked && !conflictPending) {
-        void save(true);
+        void save("automatic");
     }
 });
 const validateSoon = debounce(600, () => {
@@ -1910,7 +1917,7 @@ $("fm-lang").addEventListener("change", () => {
 $("fm-lang").addEventListener("docs:toggle-language", (event) => {
     void toggleTranslation((event as CustomEvent<string>).detail);
 });
-$("save").addEventListener("click", () => void save());
+$("save").addEventListener("click", () => void save("manual"));
 
 // ── Edit title and file name over the existing tree label ───────────────────────
 const startRename = (id: string): void => {
@@ -4448,7 +4455,7 @@ workspace.addEventListener("docs:follow-chapter", async (event) => {
         if (data.boot.path !== path) return;
         await saveTask;
         if (!available()) return;
-        if (dirty && autosaveEl.checked && !conflictPending) await save(true);
+        if (dirty && autosaveEl.checked && !conflictPending) await save("automatic");
         if (!available()) return;
         // Capture only a dirty chapter. Clean chapters use the usual per-file undo history.
         const draft = dirty
