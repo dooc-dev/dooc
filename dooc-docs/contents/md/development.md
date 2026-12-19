@@ -2,10 +2,11 @@ This guide explains how to work on dooc from a source checkout. To run the edito
 
 Feature records describe implemented work and open gaps. [Release](dooc-docs/contents/md/release.md) describes publication and distribution checks.
 
-## Changes in 0.0.42 through 0.0.46
+## Changes in 0.0.42 through 0.0.47
 
 | Version | What to try |
 | --- | --- |
+| 0.0.47 | Turn off **Auto save** and [save](dooc-docs/contents/md/editor.md#edit-and-save-a-page) a page. While the first save is in progress, edit it again and save once more. Reopen the page to check both edits. Try adding a document link to an external [callout](dooc-docs/contents/md/blocks.md#callouth) and find it in the link graph. |
 | 0.0.46 | Turn off **Auto save**, edit an embedded text file and choose [Save](dooc-docs/contents/md/editor.md#edit-and-save-a-page). Rename a heading and check the [links](dooc-docs/contents/md/markdown.md#links) in the draft. Commit your changes and reopen the version list. |
 | 0.0.45 | Edit a long page with code blocks and embedded files. Choose [Commit](dooc-docs/contents/md/workspaces.md#workspaces-and-branches) beside the branch name, check which changes will be included and keep editing during the push. In a [merge review](dooc-docs/contents/md/workspaces.md#resolve-branch-conflicts), expand an incoming commit to inspect its patches. |
 | 0.0.44 | Open and merge a [pull request](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header) from the header. Scroll across joined pages to check that the text stays in place as the next page loads. |

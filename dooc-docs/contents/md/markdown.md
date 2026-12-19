@@ -47,6 +47,8 @@ Local paths are relative to `dooc.yaml`, never to the current page. Query string
 
 Use the link button beside a heading to copy its exact address. Each heading on a page has a unique fragment. For example, three headings named `Setup`, `Setup` and `Setup 1` get `#setup`, `#setup-1` and `#setup-1-1`. When you rename a heading, the editor checks links to it on the same page against your draft.
 
+If you rename a heading in an embedded Markdown file, the editor also checks links from the containing page against the new heading before you save.
+
 ## Code fences
 
 Any fence label is valid. Known languages are highlighted; unknown labels render as plain text.

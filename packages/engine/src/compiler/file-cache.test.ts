@@ -2,7 +2,17 @@ import { mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { createFileCache } from "./file-cache.js";
+import { createFileCache, forgetDirectory } from "./file-cache.js";
+
+it("forgets only the exact directory and its descendants", () => {
+    const paths = new Map([
+        ["scan", 1],
+        [join("scan", "docs", "page.md"), 2],
+        [join("scan-old", "page.md"), 3],
+    ]);
+    forgetDirectory(paths, "scan");
+    expect([...paths.values()]).toEqual([3]);
+});
 
 it("reloads equal-size edits with unchanged timestamps and reuses identical parsed contents", () => {
     const root = mkdtempSync(join(tmpdir(), "dooc-cache-"));

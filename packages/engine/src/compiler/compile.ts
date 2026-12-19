@@ -220,8 +220,23 @@ const resolveFiles = (
     previews?: PreviewSettings,
     themes?: string[],
     manifest = root ? readManifest(root) : undefined,
+    mode: "render" | "links" = "render",
 ): ParsedFile => {
+    const callouts =
+        mode === "links"
+            ? walkBlocks(f.blocks).filter(
+                  (b) =>
+                      b.type === "code" &&
+                      b.lang === "callouth" &&
+                      b.filename &&
+                      !b.embed &&
+                      !b.range &&
+                      !isRemoteTextfile(b.filename),
+              )
+            : undefined;
+    if (callouts && !callouts.length) return f;
     if (
+        !callouts &&
         !f.refs.terms.length &&
         !walkBlocks(f.blocks).some(
             (b) =>
@@ -237,6 +252,7 @@ const resolveFiles = (
     const termFiles = new Set(f.refs.terms);
     const figureFiles = new Set(f.figureFiles);
     const docLinks = [...f.docLinks];
+    const documents = new Set(f.refs.documents);
     const subformats = manifest?.subformats;
     const referencedFiles = new Set(f.referencedFiles);
     const resolveItem = (item: ListItem): ListItem =>
@@ -375,17 +391,22 @@ const resolveFiles = (
             if (b.embed)
                 throw new Error("Embed parameters require a registered subformat record or schema");
             if (b.lang === "callouth") source = rebaseFileLinks(source, f.origin);
+            if (b.lang === "callouth" && b.range === undefined && !isRemoteTextfile(file)) {
+                const tree = parseMdast(source);
+                for (const link of documentLinks(tree)) {
+                    docLinks.push(link.url);
+                    documents.add(link.file);
+                }
+                if (mode === "links") return b;
+                const refs = collectRefs(tree);
+                for (const file of refs.terms) termFiles.add(file);
+                for (const file of refs.figures) figureFiles.add(file);
+            }
             const parsed =
                 b.range === undefined && !isRemoteTextfile(b.filename)
                     ? parseContentSource(b.lang ?? "", source, b.filename.replace(/^(\.\/)+/, ""))
                     : undefined;
             if (parsed) {
-                if (b.lang === "callouth") {
-                    docLinks.push(...collectDocLinks(source));
-                    const refs = collectRefs(parseMdast(source));
-                    for (const file of refs.terms) termFiles.add(file);
-                    for (const file of refs.figures) figureFiles.add(file);
-                }
                 errors.push(
                     ...parsed.errors.map(
                         (error) => `${b.filename}: L${error.line + 1}: ${error.message}`,
@@ -434,7 +455,9 @@ const resolveFiles = (
             return { ...b, lines: source?.split("\n") ?? b.lines };
         }
     };
-    const blocks = f.blocks.map(resolveBlock);
+    const blocks = (callouts ?? f.blocks).map(resolveBlock);
+    const refs = documents.size ? { ...f.refs, documents: [...documents] } : f.refs;
+    if (callouts) return { ...f, refs };
     for (const file of termFiles) {
         try {
             if (!root) throw new Error("docs root is required to read term files");
@@ -457,7 +480,7 @@ const resolveFiles = (
         docLinks,
         figureFiles: [...figureFiles],
         refs: {
-            ...f.refs,
+            ...refs,
             figures: [...figureFiles].map(figureName),
             terms: [
                 ...new Set([
@@ -511,14 +534,18 @@ export const linkedMarkdownFile = (
 const documentLookup = ({ docs, root, textfiles }: DraftContext, draft?: CompiledDoc) => {
     const byFile = new Map(docs.map((doc) => [doc.file, doc]));
     if (draft) byFile.set(draft.file, draft);
-    const unlisted = new Map<string, ReturnType<typeof linkedMarkdownFile>>();
+    const linked = new Map<string, ReturnType<typeof linkedMarkdownFile>>();
     return (file: string, fragment: string) => {
         const target = byFile.get(file);
-        if (target || !root) return target;
+        const embedded = target && target !== draft && fragment ? textfiles?.get(file) : undefined;
+        if (embedded === undefined && (target || !root)) return target;
         const key = fragment ? `${file}#` : file;
-        if (!unlisted.has(key))
-            unlisted.set(key, linkedMarkdownFile(root, file, fragment, textfiles));
-        return unlisted.get(key);
+        if (!linked.has(key)) {
+            if (embedded !== undefined)
+                linked.set(key, { toc: toBlocks(parseMdast(embedded), embedded).toc });
+            else if (root) linked.set(key, linkedMarkdownFile(root, file, fragment, textfiles));
+        }
+        return linked.get(key);
     };
 };
 
@@ -615,6 +642,26 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                 }
             }
             return { parsed, language };
+        };
+        // Resolve incoming graph links only on demand, including links from external callouts.
+        const lazyRefs = (load: () => ParsedFile): CompiledDoc["refs"] => {
+            let refs: CompiledDoc["refs"] | undefined;
+            return {
+                figures: [],
+                terms: [],
+                get documents() {
+                    refs ??= resolveFiles(
+                        load(),
+                        root,
+                        undefined,
+                        previews,
+                        themes,
+                        manifest,
+                        "links",
+                    ).refs;
+                    return refs.documents;
+                },
+            };
         };
         let title: string | undefined;
         let icon: string | undefined;
@@ -724,18 +771,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                     );
                 }
                 const doc = toDoc(id, parent, rel, parsed, language, title);
-                if (!selected) {
-                    // Graphs in a page or nested Markdown preview can ask for incoming links.
-                    // Keep unrelated pages metadata-only until a graph reads their references.
-                    let sourceRefs: CompiledDoc["refs"] | undefined;
-                    doc.refs = {
-                        ...doc.refs,
-                        get documents() {
-                            sourceRefs ??= readSource(rel, origin).parsed.refs;
-                            return sourceRefs.documents;
-                        },
-                    };
-                }
+                if (!selected) doc.refs = lazyRefs(() => readSource(rel, origin).parsed);
                 files.push({ doc, parsed });
             }
             for (const id of onDisk) {
@@ -772,15 +808,16 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
         // Read linked headings on demand so selective rendering retains link validation.
         if (documentIds) {
             const pending = new Map(files.map((file) => [file.doc.file, file]));
-            for (const { parsed } of files)
+            for (const { doc, parsed } of files)
                 for (const url of parsed.docLinks) {
                     const ref = parseDocLink(url);
                     if (!ref?.fragment) continue;
+                    if (draft?.id === doc.id && draft.textfiles?.has(ref.file)) continue;
                     const target = pending.get(ref.file);
                     if (!target || documentIds.has(target.doc.id)) continue;
                     const source = readSource(ref.file, target.parsed.origin).parsed;
                     target.doc.toc = source.toc;
-                    target.doc.refs = { ...target.parsed.refs, documents: source.refs.documents };
+                    target.doc.refs = lazyRefs(() => source);
                     pending.delete(ref.file);
                 }
         }
@@ -823,8 +860,8 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
             const errs = docErrors(
                 parsed,
                 ctx.figures,
-                draft?.id === doc.id && draft.textfiles
-                    ? documentLookup({ ...ctx, textfiles: draft.textfiles })
+                draft?.id === doc.id && draft.textfiles?.size
+                    ? documentLookup({ ...ctx, textfiles: draft.textfiles }, doc)
                     : lookup,
             );
             errors.push(...errs.map((e) => `${doc.file}: ${e}`));

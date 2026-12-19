@@ -13,6 +13,7 @@ import {
     localVersions,
     type VersionCatalog,
 } from "../../engine/src/compiler/version-history.js";
+import { createVersionSnapshots } from "../../engine/src/compiler/version-snapshots.js";
 import { workingVersionList } from "../../engine/src/core/document-version.js";
 import { isDependencyDirectory } from "../../engine/src/core/files.js";
 import { browserDefaultBranch } from "./browser-git.js";
@@ -26,10 +27,8 @@ export const createBrowserVersions = (
     prepare: (root: string) => Promise<void> = async () => {},
 ) => {
     const prefix = root === repository ? "" : `${root.slice(repository.length + 1)}/`;
-    const temporary = `/versions-${crypto.randomUUID()}`;
     const snapshot = async (revision: string, destination: string): Promise<string | undefined> => {
         if (!/^[a-f\d]{40}$/.test(revision)) throw new Error("Invalid document revision");
-        if (fs.existsSync(`${destination}/${name}`)) return projectRoot(`${destination}/${name}`);
         const files: FileSnapshot = new Map();
         let size = 0;
         const visit = async (oid: string, directory: string) => {
@@ -69,11 +68,7 @@ export const createBrowserVersions = (
         replaceMemory(destination, files);
         return projectRoot(`${destination}/${name}`);
     };
-    const openCommit = async (revision: string) => {
-        const opened = await snapshot(revision, `${temporary}/${revision}`);
-        if (!opened) throw new Error("Document version is not available");
-        return opened;
-    };
+    const snapshots = createVersionSnapshots(() => `/versions-${crypto.randomUUID()}`, snapshot);
     const revisionsFor = async (head: string) => {
         if (
             fs.existsSync(`${repository}/.git/shallow`) &&
@@ -89,18 +84,12 @@ export const createBrowserVersions = (
         }
         return revisions.reverse();
     };
-    const history = createVersionHistory(revisionsFor, async (revision) => {
-        // An opened historical workspace must survive later scans of its commit.
-        const destination = `${temporary}/scan-${revision}`;
-        try {
-            const historical = await snapshot(revision, destination);
-            if (!historical) return;
+    const history = createVersionHistory(revisionsFor, (revision) =>
+        snapshots.scan(revision, async (historical) => {
             await prepare(historical);
             return historicalVersionInput(historical, name);
-        } finally {
-            fs.rmSync(destination, { recursive: true, force: true });
-        }
-    });
+        }),
+    );
     const catalog = async (): Promise<VersionCatalog> => {
         if (!fs.existsSync(`${root}/${name}`)) return { rows: [] };
         const local = localVersions(root, name, fs.existsSync(`${repository}/.git`));
@@ -133,7 +122,7 @@ export const createBrowserVersions = (
             const [base] = bases;
             return workingVersionList(base && bases.length === 1 ? (await history(base)).rows : []);
         },
-        openCommit,
+        openCommit: snapshots.openCommit,
         async versionAt(revision: string): Promise<string | undefined> {
             const { rows, byRevision } = await catalog();
             return (
@@ -141,10 +130,10 @@ export const createBrowserVersions = (
             );
         },
         async open(revision: string) {
-            if (!(await list()).some((row) => row.revision === revision))
-                throw new Error("Document version is not available");
+            const selected = (await list()).find((row) => row.revision === revision);
+            if (!selected) throw new Error("Document version is not available");
             if (revision === "current") {
-                const destination = `${temporary}/current`;
+                const destination = snapshots.currentFolder(selected.version);
                 replaceMemory(
                     destination,
                     new Map(exportEntries(root, name).map(({ name, data }) => [name, data])),
@@ -153,8 +142,8 @@ export const createBrowserVersions = (
             }
             return revision.startsWith("hash-")
                 ? storedVersionRoot(root, revision, name)
-                : openCommit(revision);
+                : snapshots.openCommit(revision);
         },
-        close: () => fs.rmSync(temporary, { recursive: true, force: true }),
+        close: snapshots.close,
     };
 };

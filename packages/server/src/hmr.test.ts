@@ -136,8 +136,45 @@ describe("watchProject", () => {
                 writeFileSync(join(info, "exclude"), "drafts/\n");
             }, ".git/info/exclude");
             await changed(() => renameSync(info, `${info}.old`), ".git/info/exclude");
+            const git = join(root, ".git");
+            await changed(() => renameSync(git, `${git}.old`));
+            await changed(() => renameSync(`${git}.old`, git));
+            await changed(() => writeFileSync(head, "ref: refs/heads/main\n"));
         } finally {
             watcher.close();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it("starts watching a repository initialized after the workspace opened", async () => {
+        const root = mkdtempSync(join(tmpdir(), "dooc-hmr-init-"));
+        const git = join(root, ".git");
+        const seen: string[] = [];
+        const project = watchProject(root, "", (_kind, files) => seen.push(...files), 10);
+        try {
+            // Git can create the directory before writing HEAD.
+            mkdirSync(git);
+            await expect.poll(() => seen).toContain(".git/HEAD");
+            seen.length = 0;
+            writeFileSync(join(git, "HEAD"), "ref: refs/heads/main\n");
+            await expect.poll(() => seen).toContain(".git/HEAD");
+            seen.length = 0;
+            writeFileSync(join(git, "index"), "tracked");
+            await expect.poll(() => seen).toContain(".git/index");
+            seen.length = 0;
+            renameSync(git, join(root, ".previous"));
+            await expect.poll(() => seen).toContain(".git/HEAD");
+            seen.length = 0;
+            mkdirSync(join(root, ".next/refs/heads"), { recursive: true });
+            writeFileSync(join(root, ".next/HEAD"), "ref: refs/heads/topic\n");
+            writeFileSync(git, "gitdir: .next\n");
+            await expect.poll(() => seen).toContain(".git/HEAD");
+            seen.length = 0;
+            writeFileSync(join(root, ".previous/index"), "detached");
+            writeFileSync(join(root, ".next/refs/heads/topic"), `${"a".repeat(40)}\n`);
+            await expect.poll(() => seen).toEqual([".git/HEAD"]);
+        } finally {
+            project.close();
             rmSync(root, { recursive: true, force: true });
         }
     });
@@ -296,15 +333,24 @@ describe("watchProject", () => {
                 `system: { gitignore: ${file} }\ndocument: {}\n`,
             );
         configure(".doocignore");
+        mkdirSync(join(root, "src/rules"), { recursive: true });
         const seen: string[] = [];
         const watcher = watchProject(root, "", (_kind, files) => seen.push(...files), 20);
         try {
             writeFileSync(join(root, ".doocignore"), "private/\n");
             await expect.poll(() => seen).toContain(".doocignore");
-            configure(".teamignore");
+            configure("src/rules/.teamignore");
             await expect.poll(() => seen).toContain("dooc.yaml");
-            writeFileSync(join(root, ".teamignore"), "drafts/\n");
-            await expect.poll(() => seen).toContain(".teamignore");
+            seen.length = 0;
+            writeFileSync(join(root, ".doocignore"), "unused/\n");
+            writeFileSync(join(root, "src/rules/.teamignore"), "drafts/\n");
+            await expect.poll(() => seen).toEqual(["src/rules/.teamignore"]);
+            seen.length = 0;
+            renameSync(join(root, "src/rules"), join(root, "src/old"));
+            await expect.poll(() => seen).toContain("src/rules/.teamignore");
+            seen.length = 0;
+            renameSync(join(root, "src/old"), join(root, "src/rules"));
+            await expect.poll(() => seen).toContain("src/rules/.teamignore");
         } finally {
             watcher.close();
             rmSync(root, { recursive: true, force: true });

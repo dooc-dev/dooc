@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -120,8 +120,49 @@ it("isolates a named manifest's manual version without changing the parent's act
         expect(manifestFile(snapshot)).toBe("sibling.dooc.yaml");
         expect(manifestFile(root)).toBe("dooc.yaml");
         expect(readFileSync(join(snapshot, "sibling.md"), "utf8")).toContain("Sibling content");
+        writeFileSync(
+            join(root, "sibling.dooc.yaml"),
+            "version: { major: 8, minor: 3, patch: 2 }\ndocument: { url: parent.md }\n",
+        );
+        const updated = await catalog.open("current");
+        expect(existsSync(join(updated, "sibling.md"))).toBe(false);
+        expect(readFileSync(join(updated, "parent.md"), "utf8")).toContain("Parent content");
+        expect(existsSync(join(root, "sibling.md"))).toBe(true);
     } finally {
         catalog.close();
+    }
+});
+
+it("opens the new manual publication when its version changes during a reader session", async () => {
+    const root = setup();
+    const manifest = join(root, "sibling.dooc.yaml");
+    const reader = await nodeWorkspaceOperations(manifest, undefined, undefined, true);
+    const session = { local: true };
+    const open = () =>
+        reader.ops.versions?.(
+            { action: "open", version: "latest" },
+            session,
+        ) as Promise<WorkspaceDescription>;
+    const read = (workspace: string) =>
+        reader.ops.http?.({ method: "GET", url: "/", headers: {}, body: "", workspace }, session);
+    try {
+        const old = await open();
+        expect(old.revision?.version).toBe("8.3.2");
+        expect(await read(old.id)).toMatchObject({
+            body: expect.stringContaining("Sibling content"),
+        });
+        writeFileSync(
+            manifest,
+            "version: { major: 8, minor: 3, patch: 3 }\ndocument: { url: parent.md }\n",
+        );
+        const latest = await open();
+        expect(latest.revision?.version).toBe("8.3.3");
+        expect(await read(latest.id)).toMatchObject({
+            body: expect.stringContaining("Parent content"),
+        });
+        await expect(read(old.id)).rejects.toThrow("not published");
+    } finally {
+        reader.close();
     }
 });
 

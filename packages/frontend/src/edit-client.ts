@@ -1673,25 +1673,49 @@ mountExtensions();
 
 type SaveMode = "manual" | "automatic" | "implicit";
 let saveTask: Promise<void> | undefined;
-let savingAutomatically = false;
+let queueSave: ((mode: SaveMode) => void) | undefined;
 const save = (mode: SaveMode = "implicit"): Promise<void> => {
-    if (saveTask && mode !== "automatic" && savingAutomatically) {
-        const owner = boot;
-        const files = textfiles;
-        const editor = fileEditor;
-        return saveTask.then(() => {
-            if (boot !== owner || textfiles !== files || fileEditor !== editor) return;
-            if (mode === "manual" ? dirty || files.hasUnsavedChanges() : dirty && conflictPending)
-                return save(mode);
-        });
+    if (saveTask) {
+        queueSave?.(mode);
+        return saveTask;
     }
-    if (!saveTask) savingAutomatically = mode === "automatic";
-    saveTask ??= saveCurrent(mode).finally(() => {
+    saveTask = savePending(mode).finally(() => {
+        queueSave = undefined;
         saveTask = undefined;
     });
     return saveTask;
 };
-const saveCurrent = async (mode: SaveMode = "implicit"): Promise<void> => {
+// Navigation waits for the whole task, including a later explicit save of new edits.
+const savePending = async (mode: SaveMode): Promise<void> => {
+    const page = boot;
+    const files = textfiles;
+    const editor = fileEditor;
+    const current = () => boot === page && textfiles === files && fileEditor === editor;
+    const doc = view.state.doc;
+    const fm = JSON.stringify(readFm());
+    let pending: SaveMode | undefined;
+    let requestedFiles: string[] = [];
+    queueSave = (next) => {
+        if (!current() || next === "automatic") return;
+        if (next === "manual") {
+            if (mode === "automatic" || doc !== view.state.doc || fm !== JSON.stringify(readFm()))
+                pending = next;
+            requestedFiles = Object.keys(files.previewFiles());
+        } else if (mode === "automatic") pending ??= next;
+    };
+    const saved = await saveCurrent(mode);
+    if (!current() || (!saved && mode !== "automatic")) return;
+    // An earlier file can be edited again while a later one is still being saved.
+    const reviewedFiles = mode === "manual" || (mode === "implicit" && !!editor);
+    const remaining = requestedFiles.some((file) => {
+        const draft = files.snapshot(file);
+        return draft.dirty && !(reviewedFiles && draft.error);
+    });
+    if (remaining) await savePending("manual");
+    else if (dirty && (pending === "manual" || (pending === "implicit" && conflictPending)))
+        await savePending("implicit");
+};
+const saveCurrent = async (mode: SaveMode = "implicit"): Promise<boolean | undefined> => {
     if (boot.readOnly) return;
     const savingBoot = boot;
     const savingFileEditor = fileEditor;
@@ -1703,7 +1727,7 @@ const saveCurrent = async (mode: SaveMode = "implicit"): Promise<void> => {
             return;
         if (!dirty) {
             setDirty(dirty);
-            return;
+            return true;
         }
     }
     const savingWorkspace = workspaceId();
@@ -1744,7 +1768,7 @@ const saveCurrent = async (mode: SaveMode = "implicit"): Promise<void> => {
         if (view.state.doc !== savingDoc || JSON.stringify(readFm()) !== savingFm) {
             setSaveState(autosaveEl.checked ? "saving" : "pending");
             if (autosaveEl.checked) autosave();
-            return;
+            return true;
         }
         if (sameFiles) apply(r);
         sidebarIssues.refresh();
@@ -1752,6 +1776,7 @@ const saveCurrent = async (mode: SaveMode = "implicit"): Promise<void> => {
         setDirty(false);
         conflictPending = false;
         setStatus("");
+        return true;
     } catch (e) {
         if (boot === savingBoot) {
             setSaveState("error");

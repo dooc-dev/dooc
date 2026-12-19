@@ -5,7 +5,7 @@ import {
     remoteManifestSource,
 } from "../core/remote-manifest.js";
 import { exportEntries } from "./export.js";
-import { createFileCache } from "./file-cache.js";
+import { createFileCache, forgetDirectory } from "./file-cache.js";
 import {
     basename,
     createHash,
@@ -33,6 +33,12 @@ export const isRemoteSourceFile = (file: string): boolean =>
 const sources = new Map<string, string>();
 const pending = new Map<string, Promise<void>>();
 const trees = createFileCache<ReturnType<typeof parseManifestText>>();
+
+export const forgetRemoteManifests = (root: string): void => {
+    trees.forget(root);
+    forgetDirectory(sources, root);
+    forgetDirectory(pending, root);
+};
 
 /** A mirrored page's history belongs to its source repository, never to the parent's Git log. */
 export const manifestSourcePath = (file: string): string => {

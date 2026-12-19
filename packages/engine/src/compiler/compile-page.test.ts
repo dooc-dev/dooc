@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -153,4 +153,62 @@ it("keeps draft headings of unlisted files separate from other pages' saved link
     expect(result.errors).toEqual([
         'home.md: Document link "notes.md#saved" refers to a missing heading',
     ]);
+});
+
+it("checks embedded page headings against the draft without replacing the current page or saved headings", () => {
+    const { root, home, compiler } = fixture();
+    const raw =
+        "# Current\n\n![](other.md)\n\n[Self](home.md#current) [New](other.md#new) [Second](other.md#new-1) [Old](other.md#other-heading)\n";
+    const textfiles = new Map([
+        ["home.md", "# Ignored\n"],
+        ["other.md", "# New\n\n# New\n"],
+    ]);
+    const errors = ['Document link "other.md#other-heading" refers to a missing heading'];
+    const preview = compiler.compile(new Set([home.id]), { id: home.id, raw, textfiles });
+    expect(preview.sources.get("home.md")?.errors).toEqual(errors);
+    expect(
+        vi.mocked(readFileSync).mock.calls.some(([file]) => file === join(root, "other.md")),
+    ).toBe(false);
+
+    const { docs } = compiler.compile();
+    const draft = compileDraft({ root, docs, figures: new Map(), textfiles }, "home.md", raw);
+    expect(draft.source.errors).toEqual(errors);
+    expect(docs[1]?.toc.map((entry) => entry.slug)).toEqual(["other-heading"]);
+});
+
+it("includes external callout links in graphs without reading unrelated embeds", () => {
+    const { root, home, other, compiler } = fixture();
+    writeFileSync(join(root, "home.md"), "[Other](other.md#details)\n");
+    writeFileSync(
+        join(root, "other.md"),
+        "## Details\n\n![](note.callouth)\n\n![](large.txt)\n\n![](format/callouth)\n",
+    );
+    writeFileSync(join(root, "note.callouth"), "[Back](home.md) and [again](home.md)\n");
+    writeFileSync(join(root, "unrelated.callouth"), "Unrelated callout\n");
+    writeFileSync(join(root, "large.txt"), "Unrelated\n");
+    const reads = (file: string) =>
+        vi.mocked(readFileSync).mock.calls.filter(([path]) => path === join(root, file)).length;
+    const selected = compiler.compile(new Set([home.id]));
+    expect(reads("note.callouth")).toBe(0);
+    expect(selected.docs[1]?.refs.documents).toEqual(["home.md"]);
+    expect(selected.docs[1]?.refs.documents).toEqual(["home.md"]);
+    expect(reads("note.callouth")).toBe(1);
+    expect(reads("other.md")).toBe(1);
+    expect(reads("large.txt")).toBe(0);
+    expect(reads("unrelated.callouth")).toBe(0);
+    expect(compiler.compile().docs[1]?.refs.documents).toEqual(["home.md"]);
+    const draft = compiler.compile(new Set([other.id]), {
+        id: other.id,
+        raw: "![](note.callouth)\n",
+        textfiles: new Map([["note.callouth", "[Other](other.md)"]]),
+    });
+    expect(draft.docs[1]?.refs.documents).toEqual(["other.md"]);
+    expect(compiler.compile().docs[1]?.refs.documents).toEqual(["home.md"]);
+
+    mkdirSync(join(root, "themes/dark"), { recursive: true });
+    writeFileSync(join(root, "themes/dark/note.callouth"), "[Dark](other.md)\n");
+    writeFileSync(join(root, "home.md"), "# Home\n");
+    const targets = ["home.md", "other.md"];
+    expect(compiler.compile(new Set([home.id])).docs[1]?.refs.documents).toEqual(targets);
+    expect(compiler.compile().docs[1]?.refs.documents).toEqual(targets);
 });

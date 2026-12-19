@@ -2,7 +2,13 @@
 // consecutive equal-size writes can have identical timestamps.
 
 import type { Stats } from "node:fs";
-import { join, readdirSync, readFileSync, statSync } from "./host.js";
+import { join, readdirSync, readFileSync, sep, statSync } from "./host.js";
+
+export const forgetDirectory = <T>(entries: Map<string, T>, root: string): void => {
+    const prefix = root + sep;
+    for (const path of entries.keys())
+        if (path === root || path.startsWith(prefix)) entries.delete(path);
+};
 
 export const fileSig = (path: string): string => {
     let st: Stats;
@@ -17,10 +23,11 @@ export const fileSig = (path: string): string => {
 /**
  * Reuses parsed values when the source contents match, even if metadata changes.
  */
-export const createFileCache = <T>(): { get: (path: string, compute: (raw: string) => T) => T } => {
+export const createFileCache = <T>() => {
     const store = new Map<string, { raw: string; value: T }>();
     return {
-        get: (path, compute) => {
+        forget: (root: string) => forgetDirectory(store, root),
+        get: (path: string, compute: (raw: string) => T) => {
             const raw = readFileSync(path, "utf8");
             const hit = store.get(path);
             if (hit?.raw === raw) {

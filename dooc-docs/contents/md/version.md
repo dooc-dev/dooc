@@ -58,6 +58,8 @@ version:
 
 Fully manual versions need no automatic counter. They change only when the user edits their numbers. Git history or retained build snapshots supply the content for browsing older versions.
 
+If you work outside Git without retained snapshots, change the manual version number when you update the document. Reopen the latest version in the reader to see the new content.
+
 ## Increment and reset rules
 
 Git counts committed changes. Hash mode counts changes since the previous successful build. Each such comparison is one change unit, regardless of how many files changed.

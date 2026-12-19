@@ -12,7 +12,7 @@ Seven fence labels render as blocks instead of code. Each one can be written inl
 
 ## callouth
 
-Paragraphs and lists with text, code, and links.
+Paragraphs and lists with text, code, and links. The link graph shows document links in an external `.callouth` file as links from the page that embeds it.
 
 ```callouth Before you publish
 Run `dooc check` first.

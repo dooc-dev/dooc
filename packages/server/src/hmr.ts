@@ -185,15 +185,17 @@ export const watchProject = (
     let ignorePath = readIgnorePath();
     const watchSource = process.env.DOOC_WATCH_SOURCE !== "0";
     const stopWatchingContent = watchFolders(docsRoot, (path) => {
+        if (path === ".git") {
+            reconnectGit(docsRoot);
+            return;
+        }
+        if (path === manifestFile(docsRoot)) ignorePath = readIgnorePath();
+        // Moving a directory can replace the active rules without an event for the file.
+        if (ignorePath && (path === ignorePath || ignorePath.startsWith(`${path}/`)))
+            note(ignorePath, "content");
         // The handbook shares its workspace root with the application source.
         if (!watchSource && /^(packages|plugins|scripts)\/.+\.[cm]?tsx?$/.test(path)) return;
-        if (path === manifestFile(docsRoot)) ignorePath = readIgnorePath();
-        if (
-            isManifestFile(path) ||
-            path === ignorePath ||
-            path.startsWith("locales/") ||
-            /(^|\/)\.gitignore$/.test(path)
-        )
+        if (isManifestFile(path) || path.startsWith("locales/") || /(^|\/)\.gitignore$/.test(path))
             note(path, "content");
         else if (managedFile(path) && !path.startsWith("src/") && !/\.(tmp|swp)$/.test(path))
             note(path, "content");
@@ -209,10 +211,16 @@ export const watchProject = (
             watchers.push(
                 watch(parent, (_event, name) => {
                     if (String(name) === ".gitignore") note(".gitignore", "content");
+                    if (name === ".git") reconnectGit(parent);
                 }),
             );
         }
-        const directory = dirname(headFile);
+    }
+    const watchMetadata = (head: string | undefined, parent: string) => {
+        for (const stop of stopWatchingGit.splice(0)) stop();
+        // A new repository's metadata directory can appear before Git writes HEAD.
+        const directory = head ? dirname(head) : join(parent, ".git");
+        if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return;
         const common = join(directory, "commondir");
         const directories = new Set([
             directory,
@@ -245,7 +253,17 @@ export const watchProject = (
                 ),
             );
         }
-    }
+    };
+    const reconnectGit = (parent: string) => {
+        if (closed) return;
+        try {
+            watchMetadata(gitHeadFile(docsRoot), parent);
+        } catch (error) {
+            watchError(error as NodeJS.ErrnoException);
+        }
+        note(".git/HEAD", "content");
+    };
+    watchMetadata(headFile, docsRoot);
     for (const watcher of watchers) watcher.on("error", watchError);
     // shortcut: keep encountered file watches until shutdown; prune if sessions collect many removed references.
     const watchTextfiles = (files: Iterable<string>): void => {

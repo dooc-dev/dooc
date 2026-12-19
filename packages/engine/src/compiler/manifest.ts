@@ -17,25 +17,38 @@ import { docFile, fileDocumentId, parseFileLayout } from "../core/files.js";
 import { libraryReference, libraryUrl, missingLibrarySource } from "../core/library-reference.js";
 import { isRemoteManifest } from "../core/remote-manifest.js";
 import { documentPathErrors } from "../core/routing.js";
-import { createFileCache } from "./file-cache.js";
+import { createFileCache, forgetDirectory } from "./file-cache.js";
 import {
     basename,
     dirname,
     existsSync,
     join,
     posix,
+    realpathSync,
     resolve,
     statSync,
     writeFileSync,
 } from "./host.js";
 import { assertNotIgnored, ignoreRules, withinRead } from "./ignored-files.js";
-import { manifestSourcePath, remoteManifestFile } from "./remote-manifests.js";
+import {
+    forgetRemoteManifests,
+    manifestSourcePath,
+    remoteManifestFile,
+} from "./remote-manifests.js";
 import { textfilePath } from "./textfile.js";
 
 const manifests = new Map<string, string>();
 const parsed = createFileCache<ParsedManifest>();
 
 export const manifestFile = (root: string): string => manifests.get(resolve(root)) ?? MANIFEST_FILE;
+
+/** Project selection uses the supplied path, while parsed files use resolved symlink targets. */
+export const forgetManifests = (root: string): void => {
+    forgetDirectory(manifests, resolve(root));
+    const real = realpathSync(root);
+    parsed.forget(real);
+    forgetRemoteManifests(real);
+};
 
 export const hasContentsSource = (
     manifest: ParsedManifest,

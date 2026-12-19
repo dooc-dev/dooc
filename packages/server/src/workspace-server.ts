@@ -75,6 +75,10 @@ export interface WorkspaceDescription {
 
 export { clientOrigin };
 
+// Manual versions share the protocol marker "current" even when the published number changes.
+const publicationKey = (row: DocumentRevision) =>
+    row.revision === "current" ? `current-${row.version}` : row.revision;
+
 export const nodeWorkspaceOperations = async (
     manifest: string,
     pluginModule?: string,
@@ -274,7 +278,7 @@ export const nodeWorkspaceOperations = async (
         const owner = entries.get(current.owner);
         if (!owner) throw new Error("Version workspace is not open");
         if (revision.current && !published) return owner;
-        const id = `${owner.description.id}${current.description.manifest ? `#${current.description.manifest}` : ""}@${revision.revision}`;
+        const id = `${owner.description.id}${current.description.manifest ? `#${current.description.manifest}` : ""}@${publicationKey(revision)}`;
         const opened = entries.get(id);
         if (opened) return opened;
         return add(
@@ -490,11 +494,8 @@ export const nodeWorkspaceOperations = async (
                         !["versions", "workspaces"].includes(name)
                     ) {
                         const rows = await versionRows(target);
-                        if (
-                            !rows.some(
-                                (row) => row.revision === target.description.revision?.revision,
-                            )
-                        )
+                        const key = publicationKey(target.description.revision);
+                        if (!rows.some((row) => publicationKey(row) === key))
                             throw new Error("Document version is not published");
                     }
                     if (

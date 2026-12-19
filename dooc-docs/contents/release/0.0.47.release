@@ -1,3 +1,11 @@
 version: 0.0.47
 status: Unreleased
-summary: Changes since 0.0.46.
+summary: The editor keeps track of a second save while the first is in progress. Document links, Git change notifications and version snapshots now stay in sync with edits.
+changes:
+  - Saving again during a pending save includes newer changes to the page or its embedded files.
+  - Links to headings in an embedded Markdown page are checked against its unsaved edits.
+  - Link graphs include document links from external callout files.
+  - The workspace server detects Git changes after a repository is initialized or replaced in an open document folder.
+  - Moving the folder containing the selected ignore file refreshes the file list.
+  - Reading Git history releases temporary manifest data and cleans up after interrupted reads.
+  - The reader opens the new content when a manual version number changes. Refreshed snapshots omit files the document no longer uses.

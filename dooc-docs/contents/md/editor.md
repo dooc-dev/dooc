@@ -55,6 +55,8 @@ The card is also available as a Web Component. Call `defineEditorButtons()` from
 
 With **Auto save** off, choose **Save** or press **Ctrl+S** (**Cmd+S** on macOS) in the page editor. This saves pending text file edits in the active workspace, including changes you made inside embedded files. If you edited only an embedded file, the page itself stays untouched.
 
+You can keep editing while a save is in progress. Choose **Save** again to write your newer changes after the first save finishes.
+
 Errors never block saving a page. **Auto save** starts on and **Auto validate** starts off; both retain your choice. Validation checks a draft, saving writes source files, and [publishing](dooc-docs/contents/md/publishing.md) creates an output artifact.
 
 Routine edits and successful saves do not show status messages. In manual mode, the save button indicates the current state. Failed writes show an error in either mode so you can retry. Embedded file editors also show save notifications only when a write fails.

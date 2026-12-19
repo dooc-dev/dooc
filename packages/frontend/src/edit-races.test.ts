@@ -62,7 +62,7 @@ const deferred = <T>() => {
     return { promise, resolve };
 };
 
-const saveController = (dirty: boolean) => {
+const saveController = (dirty: boolean, embedded = true) => {
     const context = run(
         `${extract("let saveTask:", "\nconst refresh = debounce")}\nglobalThis.save = save;`,
         {
@@ -70,13 +70,16 @@ const saveController = (dirty: boolean) => {
             dirty,
             conflictPending: false,
             view: { state: { doc: {} } },
+            autosaveEl: { checked: false },
             readFm: () => ({}),
             textfiles: {
-                hasUnsavedChanges: () => true,
-                previewFiles: () => ({ "part.md": "Draft" }),
+                hasUnsavedChanges: () => embedded,
+                previewFiles: () => (embedded ? { "part.md": "Draft" } : {}),
+                snapshot: () => ({ dirty: true, error: "" }),
                 flush: vi.fn(),
             },
             post: vi.fn().mockResolvedValue({ raw: "Saved page" }),
+            render: vi.fn(),
             pageWorkspace: () => ({ request: async () => {} }),
             workspaceId: () => "default",
             $: () => ({ setAttribute() {}, removeAttribute() {} }),
@@ -127,6 +130,119 @@ it("honors a manual file save requested while the page is autosaving", async () 
     await Promise.all([automatic, manual]);
     expect(context.textfiles.flush).toHaveBeenCalledWith(true);
     expect(context.post).toHaveBeenCalledOnce();
+});
+
+it.each([
+    "manual",
+    "implicit",
+])("flushes later file edits when Save follows a pending %s page write", async (mode) => {
+    const context = saveController(true);
+    const response = deferred<unknown>();
+    let edited = false;
+    context.textfiles.hasUnsavedChanges = () => edited;
+    context.textfiles.previewFiles = () => (edited ? { "part.md": "New edit" } : {});
+    context.post.mockReturnValueOnce(response.promise);
+    const first = context.save(mode);
+    edited = true;
+    const second = context.save("manual");
+    expect(context.textfiles.flush).not.toHaveBeenCalled();
+    response.resolve({ raw: "Saved page" });
+    await Promise.all([first, second]);
+    expect(context.textfiles.flush).toHaveBeenCalledWith(true);
+    expect(context.post).toHaveBeenCalledOnce();
+});
+
+it.each([
+    false,
+    true,
+])("respects a second file-only save while flushing a later file (canceled: %s)", async (canceled) => {
+    const context = saveController(false);
+    const lastFile = deferred<void>();
+    const drafts: Record<string, string> = { "a.md": "A", "b.md": "B" };
+    context.textfiles.previewFiles = () => drafts;
+    context.textfiles.snapshot = (file: string) => ({
+        dirty: file in drafts,
+        error: canceled ? "Conflict unresolved" : "",
+    });
+    context.textfiles.flush.mockImplementationOnce(async () => {
+        delete drafts["a.md"];
+        await lastFile.promise;
+        if (!canceled) delete drafts["b.md"];
+    });
+    const first = context.save("manual");
+    if (!canceled) drafts["a.md"] = "Edited while saving B";
+    const second = context.save("manual");
+    lastFile.resolve();
+    await Promise.all([first, second]);
+    expect(context.textfiles.flush).toHaveBeenCalledTimes(canceled ? 1 : 2);
+    expect(context.post).not.toHaveBeenCalled();
+});
+
+it("drops an already queued file save when the workspace changes", async () => {
+    const context = saveController(false);
+    const flushed = deferred<void>();
+    const files = context.textfiles;
+    files.flush.mockReturnValueOnce(flushed.promise);
+    const first = context.save("manual");
+    const second = context.save("manual");
+    context.textfiles = { ...files, flush: vi.fn() };
+    flushed.resolve();
+    await Promise.all([first, second]);
+    expect(files.flush).toHaveBeenCalledOnce();
+    expect(context.textfiles.flush).not.toHaveBeenCalled();
+});
+
+it("keeps navigation waiting for a later manual page save and coalesces repeated clicks", async () => {
+    const context = saveController(true, false);
+    const first = deferred<unknown>();
+    const second = deferred<unknown>();
+    context.post.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const completed = vi.fn();
+    const saving = context.save("manual").then(completed);
+    context.view.state.doc = { version: 2 };
+    void context.save("manual");
+    void context.save("manual");
+    // Drafts started after the second request remain unsaved in manual mode.
+    context.textfiles.hasUnsavedChanges = () => true;
+    context.textfiles.previewFiles = () => ({ "part.md": "Later inline edit" });
+    first.resolve({ raw: "First" });
+    await vi.waitFor(() => expect(context.post).toHaveBeenCalledTimes(2));
+    expect(completed).not.toHaveBeenCalled();
+    expect(context.baseRaw).toBe("First");
+    second.resolve({ raw: "Second" });
+    await saving;
+    expect(context.post).toHaveBeenCalledTimes(2);
+    expect(context.textfiles.flush).not.toHaveBeenCalled();
+    expect(context.baseRaw).toBe("Second");
+    expect(context.dirty).toBe(false);
+});
+
+it("does not treat duplicate clicks as consent to save future edits", async () => {
+    const context = saveController(true, false);
+    const response = deferred<unknown>();
+    context.post.mockReturnValueOnce(response.promise);
+    const first = context.save("manual");
+    const duplicate = context.save("manual");
+    context.view.state.doc = { version: 2 };
+    response.resolve({ raw: "First" });
+    await Promise.all([first, duplicate]);
+    expect(context.post).toHaveBeenCalledOnce();
+    expect(context.dirty).toBe(true);
+});
+
+it("does not reopen a canceled conflict for a queued manual save", async () => {
+    const context = saveController(true, false);
+    context.handleConflict = vi.fn();
+    const response = deferred<unknown>();
+    context.post.mockReturnValueOnce(response.promise);
+    const first = context.save("manual");
+    context.view.state.doc = { version: 2 };
+    const second = context.save("manual");
+    response.resolve({ conflict: true });
+    await Promise.all([first, second]);
+    expect(context.handleConflict).toHaveBeenCalledOnce();
+    expect(context.post).toHaveBeenCalledOnce();
+    expect(context.dirty).toBe(true);
 });
 
 it.each([

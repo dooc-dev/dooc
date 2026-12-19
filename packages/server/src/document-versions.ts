@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { exportEntries } from "../../engine/src/compiler/export.js";
@@ -11,6 +11,10 @@ import {
     localVersions,
     type VersionCatalog,
 } from "../../engine/src/compiler/version-history.js";
+import {
+    createVersionSnapshots,
+    removeSnapshot,
+} from "../../engine/src/compiler/version-snapshots.js";
 import { workingVersionList } from "../../engine/src/core/document-version.js";
 import { git, nativeDefaultBranch } from "./git.js";
 import { gitDocumentSnapshot } from "./git-document-snapshot.js";
@@ -23,22 +27,10 @@ export const createDocumentVersions = (
     name = manifestFile(root),
     prepareSources: typeof prepareDocumentSources | null = prepareDocumentSources,
 ) => {
-    let temporary: string | undefined;
-    const snapshots = new Map<string, Promise<string>>();
-    const folder = () => (temporary ??= mkdtempSync(join(tmpdir(), "dooc-versions-")));
-    const openCommit = (revision: string): Promise<string> => {
-        let snapshot = snapshots.get(revision);
-        if (!snapshot) {
-            const destination = mkdtempSync(join(folder(), "commit-"));
-            snapshot = gitDocumentSnapshot(root, name, revision, destination).catch((error) => {
-                snapshots.delete(revision);
-                rmSync(destination, { recursive: true, force: true });
-                throw error;
-            });
-            snapshots.set(revision, snapshot);
-        }
-        return snapshot;
-    };
+    const snapshots = createVersionSnapshots(
+        () => mkdtempSync(join(tmpdir(), "dooc-versions-")),
+        (revision, destination) => gitDocumentSnapshot(root, name, revision, destination),
+    );
     const revisionsFor = async (head: string) => {
         if ((await git(root, ["rev-parse", "--is-shallow-repository"])).trim() === "true")
             throw new Error("Fetch complete Git history to resolve document versions");
@@ -50,17 +42,15 @@ export const createDocumentVersions = (
     const history = createVersionHistory(revisionsFor, async (revision) => {
         // An empty listing resets numbering. A Git failure must remain retryable.
         if (!(await git(root, ["ls-tree", "-z", revision, "--", name]))) return;
-        const scratch = join(folder(), `scan-${revision}`);
         try {
-            const snapshot = await gitDocumentSnapshot(root, name, revision, scratch);
-            await prepareSources?.(snapshot);
-            return historicalVersionInput(snapshot, name);
+            return await snapshots.scan(revision, async (snapshot) => {
+                await prepareSources?.(snapshot);
+                return historicalVersionInput(snapshot, name);
+            });
         } catch (error) {
             throw new Error(
                 `Cannot version ${revision.slice(0, 12)}: ${error instanceof Error ? error.message : error}`,
             );
-        } finally {
-            rmSync(scratch, { recursive: true, force: true });
         }
     });
     const catalog = async (): Promise<VersionCatalog> => {
@@ -95,7 +85,7 @@ export const createDocumentVersions = (
             if (!base || base.includes("\n")) return workingVersionList([]);
             return workingVersionList((await history(base)).rows);
         },
-        openCommit,
+        openCommit: snapshots.openCommit,
         async versionAt(revision: string): Promise<string | undefined> {
             const { rows, byRevision } = await catalog();
             const exact =
@@ -110,12 +100,14 @@ export const createDocumentVersions = (
             return byRevision.get(changed);
         },
         async open(revision: string): Promise<string> {
-            if (!(await list()).some((row) => row.revision === revision))
-                throw new Error("Document version is not available");
+            const selected = (await list()).find((row) => row.revision === revision);
+            if (!selected) throw new Error("Document version is not available");
             if (revision === "current") {
-                const destination = join(folder(), "current");
+                const entries = exportEntries(root, name);
+                const destination = snapshots.currentFolder(selected.version);
+                removeSnapshot(destination);
                 mkdirSync(destination, { recursive: true });
-                for (const entry of exportEntries(root, name)) {
+                for (const entry of entries) {
                     const target = textfilePath(destination, entry.name);
                     mkdirSync(dirname(target), { recursive: true });
                     writeFileSync(target, entry.data);
@@ -123,11 +115,8 @@ export const createDocumentVersions = (
                 return projectRoot(join(destination, name));
             }
             if (revision.startsWith("hash-")) return storedVersionRoot(root, revision, name);
-            return openCommit(revision);
+            return snapshots.openCommit(revision);
         },
-        close() {
-            if (temporary && existsSync(temporary))
-                rmSync(temporary, { recursive: true, force: true });
-        },
+        close: snapshots.close,
     };
 };
