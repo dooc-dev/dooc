@@ -67,7 +67,7 @@ With a pull-request provider, a request can be opened and merged from the branch
 
 1. Open the branch you worked on. Select the pull-request icon beside the branch name. It lists the branches you can request a merge into, the default branch first. A target that already has a request from this branch shows its number and title, and choosing it brings that request up to date. When the branch has several commits to request, a second list follows: its first row, **Latest**, is the normal choice, and an earlier commit publishes the branch only up to that commit. The editor saves the page, commits pending changes (for **Latest**), pushes the branch and opens a request into the target. Its title is the branch name. You can also highlight a target in the branch selector and choose **PR** at the bottom, or press **Shift+Enter**. Workspaces kept in the browser always request the latest commit.
 
-   The pull-request button shows two crossed lines ending in a right arrow and a hollow circle. While a request opens or updates, the lines untwist and cross again. The arrowhead and circle stay in place. With reduced motion enabled, the icon changes color and stays still.
+   The pull-request button shows two crossed lines ending in a right arrow and a hollow circle. While a request opens or updates, a ring spins around the icon just as it does for **Push**. With reduced motion enabled, the ring stays still and the icon changes color.
 
    An earlier commit moves only the published branch. A later push, including an automatic one, publishes the rest and the request follows it.
 

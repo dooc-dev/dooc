@@ -1,44 +1,10 @@
 export const FOLDER_ICON_PATH = "M2 5h6l2 2h8v10H2Z";
 export const SEARCH_ICON_PATH = "M14 14l4 4M15 9a6 6 0 1 1-12 0 6 6 0 0 1 12 0";
 
-// Split each branch at the crossing so the gap can pass from one to the other.
-// Matching path commands let CSS interpolate the curves with both right ends fixed.
-const mergeArrow = (upper: string, lower: string) =>
-    upper +
-    "H18.5M15 1.5l3.5 3.5-3.5 3.5" +
-    lower +
+export const MERGE_ARROW_PATH =
+    "M1.5 15H5C9.5 15 10.5 5 15 5H18.5M15 1.5l3.5 3.5-3.5 3.5" +
+    "M1.5 5H5C6.5 5 7.6 6.1 8.5 7.5M11.5 12.5C12.2 13.6 13 14.5 13.8 14.8" +
     "M14 15a2.25 2.25 0 1 0 4.5 0 2.25 2.25 0 1 0-4.5 0Z";
-
-export const MERGE_ARROW = {
-    rest: mergeArrow(
-        "M1.5 15H5C7.25 15 8.625 12.5 10 10M10 10C11.375 7.5 12.75 5 15 5",
-        "M1.5 5H5C6.5 5 7.6 6.1 8.5 7.5M11.5 12.5C12.2 13.6 13 14.5 13.8 14.8",
-    ),
-    untwist: mergeArrow(
-        "M1 14H2C4 14 5.5 11.5 6.5 10M6.5 10C8.5 7 9 5 13.5 5",
-        "M2 6H2.5C3.5 6 4.25 6.75 4.8 7.5M8.2 12.5C9.5 14.5 11 15 14 15",
-    ),
-    rising: mergeArrow(
-        "M1 10H1C2 9 3 8 4.5 7M4.5 7C7.5 5 9 5 14 5",
-        "M4 11H4C5 12 6 13 8 14M8 14C10 15 12 15 14 15",
-    ),
-    parallel: mergeArrow(
-        "M1.5 5H4C5 5 7 5 9 5M9 5C11 5 12 5 14 5",
-        "M1.5 15H4C5 15 7 15 9 15M9 15C11 15 12 15 14 15",
-    ),
-    falling: mergeArrow(
-        "M4 9H4C5 8 6 7 8 6M8 6C10 5 12 5 14 5",
-        "M1 10H1C2 11 3 12 4.5 13M4.5 13C7.5 15 9 15 14 15",
-    ),
-    twist: mergeArrow(
-        "M2 14H2.5C3.5 14 4.25 13.25 4.8 12.5M8.2 7.5C9.5 5.5 11 5 14 5",
-        "M1 6H2C4 6 5.5 8.5 6.5 10M6.5 10C8.5 13 9 15 14 15",
-    ),
-    crossing: mergeArrow(
-        "M1.5 15H5C7.25 15 8.625 12.5 10 10M10 10C11.375 7.5 12.75 5 15 5",
-        "M1.5 5H5C7.25 5 8.625 7.5 10 10M10 10C11.375 12.5 12.75 15 14 15",
-    ),
-};
 
 export const CHECK_ICON =
     '<svg class="ic-ok" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>';

@@ -1188,6 +1188,14 @@ export async function testBranchMenu(page, root, start) {
     assert.equal(git("rev-parse", "origin/sample/6"), incoming);
 }
 
+const gitIconMotion = (node) => ({
+    icon: getComputedStyle(node).animationName,
+    svg: getComputedStyle(node.querySelector("svg")).animationName,
+    path: getComputedStyle(node.querySelector("path")).animationName,
+    ring: getComputedStyle(node, "::after").animationName,
+});
+const spinningRing = { icon: "none", svg: "none", path: "none", ring: "merge-spin" };
+
 export async function testHeaderCommit(page, root, start) {
     const repo = join(root, "header-commit");
     mkdirSync(repo);
@@ -1321,16 +1329,9 @@ done
             assert.notEqual(await button.evaluate((node) => getComputedStyle(node).cursor), "wait");
             const icon = button.locator(".git-icon");
             assert.ok(await icon.isVisible());
-            const animation = await icon.evaluate((node) => ({
-                icon: getComputedStyle(node).animationName,
-                arrow: getComputedStyle(node.querySelector("svg")).animationName,
-                ring: getComputedStyle(node, "::after").animationName,
-            }));
-            if (name === "pre-push") {
-                assert.equal(animation.icon, "none");
-                assert.equal(animation.arrow, "none");
-                assert.equal(animation.ring, "merge-spin");
-            } else assert.equal(animation.icon, "merge-spin");
+            const animation = await icon.evaluate(gitIconMotion);
+            if (name === "pre-push") assert.deepEqual(animation, spinningRing);
+            else assert.equal(animation.icon, "merge-spin");
             const picker = page.locator(".workspace-picker-input");
             assert.equal(await picker.getAttribute("aria-disabled"), "false");
             await picker.click();
@@ -1485,49 +1486,20 @@ export async function testHeaderPullRequests(page, root, start) {
             await popup.locator(".workspace-merge").evaluate(buttonColor),
         );
         const outgoing = page.locator("#editor-header-workspace .workspace-open-request");
-        const path = outgoing.locator("svg path");
-        const arrow = await path.getAttribute("d");
-        const shape = (line) => {
-            const on = (x, y) => line.isPointInStroke(new DOMPoint(x, y));
-            return {
-                crossed: on(10, 10),
-                parallel: on(10, 5) && on(10, 15),
-                arrow: on(18.5, 5),
-                circle: on(18.5, 15) && !on(16.25, 15),
-            };
-        };
-        const idle = { crossed: true, parallel: false, arrow: true, circle: true };
-        assert.deepEqual(await path.evaluate(shape), idle);
+        const icon = outgoing.locator(".git-icon");
+        const arrow = await icon.locator("svg path").getAttribute("d");
+        const idle = { ...spinningRing, ring: "none" };
+        assert.deepEqual(await icon.evaluate(gitIconMotion), idle);
         await request.click();
         await page.locator('.workspace-open-request[aria-busy="true"]').waitFor();
         assert.ok(await outgoing.isDisabled());
-        const animations = () =>
-            outgoing
-                .locator(".git-icon")
-                .evaluate((icon) =>
-                    icon
-                        .getAnimations({ subtree: true })
-                        .map((animation) => animation.animationName),
-                );
-        assert.deepEqual(await animations(), ["git-request-twist"]);
-        for (const phase of [0.125, 0.25, 0.5, 0.625, 0.75, 0.95]) {
-            await path.evaluate((line, progress) => {
-                const [motion] = line.getAnimations();
-                motion.pause();
-                motion.currentTime = motion.effect.getComputedTiming().duration * progress;
-            }, phase);
-            const frame = await path.evaluate(shape);
-            assert.ok(frame.arrow && frame.circle);
-            if (phase === 0.25 || phase === 0.5) assert.ok(frame.parallel && !frame.crossed);
-            if (phase >= 0.75) assert.deepEqual(frame, idle);
-        }
+        assert.deepEqual(await icon.evaluate(gitIconMotion), spinningRing);
         await page.emulateMedia({ reducedMotion: "reduce" });
-        assert.deepEqual(await animations(), []);
-        assert.deepEqual(await path.evaluate(shape), idle);
+        assert.deepEqual(await icon.evaluate(gitIconMotion), idle);
         await page.emulateMedia({ reducedMotion: "no-preference" });
         publish.resolve();
         await page.getByText("Pull request opened: topic → main", { exact: true }).waitFor();
-        assert.deepEqual(await path.evaluate(shape), idle);
+        assert.deepEqual(await icon.evaluate(gitIconMotion), idle);
         assert.equal(await outgoing.getAttribute("aria-busy"), "false");
         const head = git("rev-parse", "topic");
         assert.equal(git("log", "-1", "--format=%s", "topic"), "Update guide.md and 1 more");

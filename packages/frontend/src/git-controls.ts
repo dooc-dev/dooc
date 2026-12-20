@@ -1,4 +1,4 @@
-import { MERGE_ARROW, SEARCH_ICON_PATH } from "../../engine/src/core/icons.js";
+import { MERGE_ARROW_PATH, SEARCH_ICON_PATH } from "../../engine/src/core/icons.js";
 import { t } from "./i18n.js";
 
 export const element = <K extends keyof HTMLElementTagNameMap>(
@@ -17,7 +17,7 @@ const paths: Record<string, string> = {
         "M5 3h11v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-1 12a2 2 0 0 1 2-2h10M8 3v6l2-1.5L12 9V3",
     Branch: "M5 7v6m0-6a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm10-10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 0v1a5 5 0 0 1-5 5H5",
     Commit: "M2 10h4m8 0h4m-4 0a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
-    "Pull request": MERGE_ARROW.rest,
+    "Pull request": MERGE_ARROW_PATH,
     Synchronization: "M5 14a4 4 0 0 1-.3-8 5 5 0 0 1 9.5 0 4 4 0 0 1 .8 8H5Z",
     Stash: "M3 8h14l-1 9H4ZM2.5 4h15v4h-15ZM8 11h4",
     "Search files": SEARCH_ICON_PATH,
@@ -34,8 +34,8 @@ const paths: Record<string, string> = {
     Incoming: "M17 10H3m5-5-5 5 5 5",
     "Branch settings":
         "M8 2h4l.5 2 1.5.9 2-.6 2 3.4-1.5 1.5v1.6l1.5 1.5-2 3.4-2-.6-1.5.9-.5 2H8l-.5-2-1.5-.9-2 .6-2-3.4 1.5-1.5V9.2L2 7.7l2-3.4 2 .6L7.5 4Zm5 8a3 3 0 1 0-6 0 3 3 0 0 0 6 0",
-    Merge: MERGE_ARROW.rest,
-    Conflict: MERGE_ARROW.rest,
+    Merge: MERGE_ARROW_PATH,
+    Conflict: MERGE_ARROW_PATH,
     "Reference errors": "M8 5l2-2a5 5 0 0 1 7 7l-2 2M12 15l-2 2a5 5 0 0 1-7-7l2-2",
     "Validation errors": "M10 6v4m0 3v.2M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Z",
     "Multiple issues": "M15 10a5 5 0 1 1-10 0 5 5 0 1 1 10 0Z",
@@ -47,7 +47,8 @@ const paths: Record<string, string> = {
 };
 
 export const gitIcon = (key: string) => {
-    const icon = element("span", key === "Push" ? "git-icon git-icon-push" : "git-icon");
+    const ring = key === "Push" || key === "Pull request";
+    const icon = element("span", ring ? "git-icon git-icon-ring" : "git-icon");
     icon.setAttribute("aria-hidden", "true");
     icon.innerHTML = `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
     return icon;
