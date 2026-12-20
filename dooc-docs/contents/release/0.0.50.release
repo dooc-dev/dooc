@@ -1,7 +1,25 @@
 version: 0.0.50
-status: Unreleased
+status: Released
+date: 2026-12-20
+tag: dooc-v0.0.50
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.50
+commit: 8879b6ab0edbaddec675c37e99c6ffae1d443f10
 summary: Start typing a commit message immediately and see which Git actions are pending in the editor header.
 changes:
   - Commit turns amber for uncommitted changes. Push turns blue for outgoing commits or a branch awaiting its first push. Both can be highlighted at once.
   - The message field opens while the editor saves and checks Git. Your text stays in place when the suggested message and commit scope arrive.
   - Commit now shows the same progress ring as Push and pull requests. The icon stays in place and reduced motion keeps the ring still.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.50
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.50
+  integrity: sha512-kQ5BeRKLqGkt4qDoeGv+NM4/KYSv4PnkkJwo+QfFdYK0HqpfcVEDRO5hpZAn6r8z+j9hw0JJVR6zcto2EyaaKA==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: 929e92a7a475971620f5225591631ea1f200db6e64576a16a888e9d09407c945
+  - file: dooc-darwin-x64.tar.gz
+    sha256: daad34236de7e147d2471ff322e26e9ade61a4f1f81b3ae65dd6c6a28189fbaa
+  - file: dooc-linux-arm64.tar.gz
+    sha256: d1a12b86cace8041bc3eaa53dedd3ba2192f5ddc9b4e43ee9f2cafd2f055baf4
+  - file: dooc-linux-x64.tar.gz
+    sha256: e5a175f712e07f6d84bd6e94cd33333d450dab9135df622c77381dec11ce89fe
