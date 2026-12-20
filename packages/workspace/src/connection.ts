@@ -1,6 +1,11 @@
 import type { DocumentRevision } from "../../engine/src/core/document-version.js";
 import type { WorkspaceClient } from "./client.js";
 
+export interface WorkspaceEditor {
+    flushEdits(): Promise<void>;
+    canPull(): boolean;
+}
+
 export interface WorkspaceConnection {
     id: string;
     label: string;
@@ -14,6 +19,12 @@ export interface WorkspaceConnection {
     /** The connected file service offers the in-tab tool catalog for this workspace. */
     serverWebMcp?: boolean;
     readonly branches?: readonly string[];
+    /** Trusted host callbacks are never read from a document. */
+    openReview?(number: number): void;
+    allowDraftPr?: boolean;
+    openWorkspace?(): void;
+    /** Resolves once this document owns the page and the scripts are ready. */
+    mounted?(editor?: WorkspaceEditor, error?: unknown): void;
     client: WorkspaceClient;
     fetch(input: string | URL, init?: RequestInit): Promise<Response>;
     openBranch?(branch: string, create?: boolean): Promise<WorkspaceConnection>;
@@ -25,6 +36,7 @@ declare global {
     var __doocConnections:
         | {
               active: string;
+              editor?: WorkspaceEditor;
               items: Map<string, WorkspaceConnection>;
           }
         | undefined;

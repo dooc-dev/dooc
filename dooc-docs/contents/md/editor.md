@@ -46,6 +46,12 @@ The row stays one cell high. Scroll horizontally, use the mouse wheel, or tab be
 
 The card is also available as a Web Component. Call `defineEditorButtons()` from the same module to register `<dooc-editor-buttons>` in another document. Assign the same array to the element's `buttons` property and toggle its `collapsed` attribute to control the compact view.
 
+## Review changes in a hosted workspace
+
+When the host provides a Git origin, dooc manages the working tree and local commits. Push sends the commits to the host, which checks your permissions and the current branch tip. If a push stops partway through, retry it to send the remaining commits.
+
+Open the branch list and choose the count next to the target branch, such as **+1** next to **main**. Select a pull request to open the host's review without switching your working branch. You can also choose **Review changes** in the Git panel.
+
 ## Edit and save a page
 
 1. Select a page in the document tree. In split view, select the preview pane you want to work on first.

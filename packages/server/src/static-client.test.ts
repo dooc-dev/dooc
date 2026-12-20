@@ -62,6 +62,7 @@ it("emits only selected assets and configures the shared Worker", async () => {
         worker: false,
     });
     const editor = await clientAssets();
+    expect(JSON.parse(editor.get("dooc-client.json")?.toString() ?? "{}").workspaceHost).toBe(1);
     expect(editor.has("assets/edit.js")).toBe(true);
     expect(editor.has("assets/manifest.js")).toBe(true);
     expect(runInNewContext(editor.get("assets/workspace-worker.js")?.toString() ?? "")).toEqual({

@@ -456,6 +456,7 @@
     "Review status unavailable": "レビュー状態を取得できません",
     "PR head": "PR のコミット",
     "Open #{number} in {provider}": "{provider} で #{number} を開く",
+    "Review changes": "変更をレビュー",
     "Review required": "レビュー待ち",
     "Approved": "承認済み",
     "Changes requested": "変更依頼あり",

@@ -41,6 +41,10 @@ try {
     for (const path of [
         "dist/server/cli.js",
         "dist/server/application.js",
+        "dist/workspace/remote-git.js",
+        "dist/workspace/remote-git.d.ts",
+        "dist/frontend/document-download-html.js",
+        "dist/frontend/document-download-html.d.ts",
         "dist/frontend/editor-buttons.js",
         "dist/frontend/editor-buttons.d.ts",
         "dist/client.global.js",

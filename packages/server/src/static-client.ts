@@ -35,6 +35,7 @@ export const clientAssets = async (
                         server: server ? validateServerUrl(server) : "",
                         readOnly: options.readOnly,
                         worker: options.worker !== false,
+                        ...(!server && options.worker !== false ? { workspaceHost: 1 } : {}),
                         ...(options.versions === undefined ? {} : { versions: options.versions }),
                         ...(options.mcp ? { mcp: true } : {}),
                         ...(options.collabUrl

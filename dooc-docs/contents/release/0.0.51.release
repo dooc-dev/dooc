@@ -1,3 +1,7 @@
 version: 0.0.51
 status: Unreleased
-summary: Changes since 0.0.50.
+summary: Connect the embedded editor to a hosted Git repository and open reviews directly from the branch list.
+changes:
+  - See incoming pull requests next to their target branch and open a review without switching workspaces.
+  - Keep local commits until the host accepts the push, including when a connection drops.
+  - Embedded editors can notify a host when they are ready, save pending edits and export offline HTML.

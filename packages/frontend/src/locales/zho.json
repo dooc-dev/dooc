@@ -456,6 +456,7 @@
     "Review status unavailable": "无法获取评审状态",
     "PR head": "PR 提交",
     "Open #{number} in {provider}": "在 {provider} 中打开 #{number}",
+    "Review changes": "审查更改",
     "Review required": "等待评审",
     "Approved": "已批准",
     "Changes requested": "已请求更改",

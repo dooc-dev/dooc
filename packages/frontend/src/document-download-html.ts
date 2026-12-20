@@ -1,12 +1,21 @@
-import type {
-    DownloadContent,
-    DownloadPage,
-    DownloadSelection,
+import {
+    type DownloadContent,
+    type DownloadPage,
+    type DownloadSelection,
+    downloadSelection,
 } from "../../engine/src/core/download-selection.js";
 import { libraryReference } from "../../engine/src/core/library-reference.js";
 import { renderLinkGraph } from "./link-graph-view.js";
 import { DOCS_ICON, readerNavLink } from "./reader-parts.js";
+import { prepareDocumentHtml } from "./resource-download.js";
 import type { SearchSection } from "./search.js";
+
+/** Build an offline document without mounting the interactive download card. */
+export async function downloadHtml(content: DownloadContent, pages: string[]): Promise<Blob> {
+    const selection = downloadSelection(content, new Set(pages));
+    const doc = await selectedDocumentHtml(content, selection, "", new AbortController().signal);
+    return prepareDocumentHtml(document.body, doc, content.fonts);
+}
 
 /** Hash navigation works from a local file and preserves browser back/forward. */
 function mountDownloadedPages() {

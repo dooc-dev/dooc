@@ -1,3 +1,4 @@
+import type { WorkspaceConnection } from "../../workspace/src/connection.js";
 import type { GitPullRequest, GitState } from "../../workspace/src/git-types.js";
 import { confirmDialog } from "./edit-dialog.js";
 import { actionButton, button, disclosure, element, input } from "./git-controls.js";
@@ -61,6 +62,7 @@ export const showPullRequests = (
     render: () => void,
     reload: () => void,
     readFiles: ReadReviewFiles,
+    connection?: Pick<WorkspaceConnection, "openReview" | "allowDraftPr">,
 ) => {
     const { origin } = state;
     if (state.originError) {
@@ -161,7 +163,7 @@ export const showPullRequests = (
                 true,
             ),
         );
-        if (!pr) {
+        if (!pr && connection?.allowDraftPr !== false) {
             const label = element("label", "git-checkbox");
             const checkbox = element("input");
             checkbox.type = "checkbox";
@@ -313,6 +315,13 @@ export const showPullRequests = (
         const ref = element("summary", "", `${t("PR head")} ${pr.headCommit.slice(0, 7)}`);
         revision.append(ref, element("code", "git-full-sha", pr.headCommit));
         metadata.append(route, revision);
+        const openReview = connection?.openReview;
+        if (openReview) {
+            const review = button("Review changes", () => openReview(pr.number));
+            review.setAttribute("aria-haspopup", "dialog");
+            review.setAttribute("aria-label", `${review.title} #${pr.number}`);
+            metadata.append(review);
+        }
         if (checks) metadata.append(element("span", "git-pr-checks", checks));
         row.append(summary, metadata);
         const link = reviewLink(pr, origin.name);
@@ -333,7 +342,7 @@ export const showPullRequests = (
             };
             if (origin.canReadFiles)
                 body.append(reviewFiles(target, view.opened, view.reviewPages, readFiles));
-            if (lifecycle !== "Open") return;
+            if (lifecycle !== "Open" || openReview) return;
             if (origin.capabilities.includes("reviewPr")) {
                 const review = disclosure(`review:${pr.number}`, view.opened);
                 review.className = "git-pr-review";

@@ -11,6 +11,8 @@
     // cli.ts = bin (includes compiler / reader).
     "files": [
         "packages/server/src/index.ts",
+        "packages/workspace/src/remote-git.ts",
+        "packages/frontend/src/document-download-html.ts",
         "plugins/src/index.ts",
         "packages/frontend/src/editor-buttons.ts",
         "packages/frontend/src/plugin-view.ts",

@@ -304,6 +304,11 @@ async function openBrowser(
 const chooserStyle = `.workspace-dialog{color:var(--c-fg,#272727);background:var(--c-bg1,#fafaf8);border:1px solid var(--c-line,#d5d5d0);border-radius:8px;width:min(600px,calc(100vw - 32px));padding:24px;font:14px/1.5 system-ui;max-height:85vh;overflow:auto}.workspace-dialog::backdrop{background:#0005}.workspace-dialog h1{font-size:20px;margin:0 0 8px}.workspace-dialog p{margin:0 0 18px}.workspace-dialog form{display:grid;gap:14px}.workspace-dialog label{display:grid;gap:5px}.workspace-dialog input,.workspace-dialog select,.workspace-dialog button{font:inherit;color:inherit;background:var(--c-bg1,#fff);border:1px solid var(--c-line,#bcbcb6);border-radius:4px;padding:8px;min-width:0}.workspace-dialog select:focus-visible{outline:none;background:var(--c-raised,#eee)}.workspace-dialog details>div{display:grid;gap:12px;padding:14px 0}.workspace-dialog summary{cursor:pointer}.workspace-dialog .workspace-actions{display:flex;gap:8px;justify-content:flex-end}.workspace-dialog button[type=submit]{background:var(--c-fg,#222);color:var(--c-bg1,#fff)}.workspace-dialog [role=status]{white-space:pre-wrap;margin:0}.workspace-dialog [role=status][data-error]{color:var(--c-danger,#b42318)}.workspace-dialog [hidden]{display:none!important}`;
 
 function chooseWorkspace(pane?: string): void {
+    const host = workspaceConnection();
+    if (host?.openWorkspace) {
+        host.openWorkspace();
+        return;
+    }
     if (document.querySelector(".workspace-dialog")) return;
     if (!emptyEditor) document.getElementById("client-loading")?.setAttribute("hidden", "");
     document.getElementById("client-start")?.removeAttribute("hidden");
@@ -669,6 +674,13 @@ async function render(
 }
 
 attach();
+if (rendered && workspaceConnection()?.mounted) {
+    window.addEventListener(
+        "load",
+        () => workspaceConnection()?.mounted?.(globalThis.__doocConnections?.editor),
+        { once: true },
+    );
+}
 function showStartupError(): void {
     const status = document.getElementById("client-loading");
     if (status) {
@@ -682,6 +694,16 @@ function showStartupError(): void {
 }
 
 async function start(): Promise<void> {
+    const connected = workspaceConnection();
+    if (connected?.mounted) {
+        try {
+            await render(connected);
+        } catch (error) {
+            connected.mounted(undefined, error);
+            throw error;
+        }
+        return;
+    }
     await fetch(clientPath("/dooc-client.json"))
         .then((response) => {
             if (!response.ok) throw new Error("Could not load workspace settings");

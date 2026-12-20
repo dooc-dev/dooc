@@ -6,12 +6,14 @@ const workspaces = vi.hoisted(() => ({
     clients: new Map<string, { request: ReturnType<typeof vi.fn>; on: () => () => void }>(),
     updateLocation: vi.fn(),
     openBranch: vi.fn(),
+    connection: vi.fn(),
 }));
 vi.mock("../../workspace/src/client.js", () => ({
     pageWorkspace: (id: string) => workspaces.clients.get(id),
 }));
 vi.mock("../../workspace/src/connection.js", () => ({
     workspaceId: () => workspaces.active,
+    workspaceConnection: workspaces.connection,
 }));
 vi.mock("./git-branches.js", () => ({
     openWorkspaceBranch: workspaces.openBranch,
@@ -522,6 +524,27 @@ it("makes PR creation discoverable and shows PR status without expanding a row",
     expect(host.querySelector(".git-review-link")?.tag).toBe("a");
     expect(field("Title").focus).toHaveBeenCalled();
     dispose?.();
+});
+
+it("opens the selected pull request through its workspace host", async () => {
+    const openReview = vi.fn();
+    workspaces.connection.mockReturnValue({ openReview, allowDraftPr: false });
+    provider("a");
+    const dispose = await mount();
+    try {
+        await openPullRequests();
+        const review = button("Review changes #7");
+        expect(review.attributes.get("aria-haspopup")).toBe("dialog");
+        review.onclick?.(new Event("click"));
+        expect(openReview).toHaveBeenCalledWith(7);
+        expand("pr:7");
+        expect(
+            host.all().some((node) => node.attributes.get("aria-label") === "Merge pull request"),
+        ).toBe(false);
+    } finally {
+        workspaces.connection.mockReset();
+        dispose?.();
+    }
 });
 
 it("opens an isolated branch workspace without switching the mounted repository", async () => {

@@ -878,6 +878,7 @@ export const mountGit = (
                         }
                         return data;
                     },
+                    workspaceConnection(workspace),
                 );
         } finally {
             showRunning();

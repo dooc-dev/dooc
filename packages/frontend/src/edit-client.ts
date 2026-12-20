@@ -2249,6 +2249,17 @@ const otherUnsaved = (): boolean =>
                         !draft.fileEditor.element.dataset.cached)),
         ),
     );
+if (globalThis.__doocConnections) {
+    globalThis.__doocConnections.editor = {
+        canPull: () => pullReady(),
+        async flushEdits() {
+            await saveTask;
+            if (dirty || fileEditor) await save("manual");
+            await Promise.all([...textfileWorkspaces.values()].map((files) => files.flush()));
+            if (dirty || otherUnsaved()) throw new Error(t("Save changes before continuing."));
+        },
+    };
+}
 window.addEventListener("beforeunload", (ev) => {
     if (!leavingPage && (dirty || otherUnsaved())) {
         ev.preventDefault();
@@ -2554,6 +2565,8 @@ const syncWorkspaceSelectors = (): void => {
                     selector.parentElement
                         ?.querySelector<HTMLElement>(".workspace-picker:popover-open")
                         ?.hidePopover();
+                    const openReview = workspaceConnection(pane.workspace)?.openReview;
+                    if (openReview) return openReview(pr.number);
                     if (projectFor(pane.workspace)?.branch !== base) {
                         selector.value = value;
                         await selectPaneWorkspace(pane, selector);
@@ -3841,6 +3854,8 @@ const selectPaneWorkspace = async (
             return;
         }
         if (action === "merge" || action === "review") {
+            const openReview = workspaceConnection(from)?.openReview;
+            if (pullRequest && openReview) return openReview(pullRequest.number);
             const target = pullRequest?.base ?? item?.mergeTarget;
             if (!target || panes.length !== 1 || boot.readOnly) return;
             const workspace = pullRequest
@@ -3968,8 +3983,10 @@ document.addEventListener("dooc:workspace-changed", () => void refreshWorkspaceO
 document.addEventListener("docs:ui-language", syncWorkspaceSelectors);
 document.addEventListener("docs:branch-preferences", syncBranchShortcuts);
 document.addEventListener("dooc:branch-status", (event) => {
-    const { workspace, action } = (event as CustomEvent<{ workspace: string; action: string }>)
-        .detail;
+    const detail = (event as CustomEvent<{ workspace: string; action: string }>).detail;
+    if (!detail?.workspace || !detail.action) return;
+    const { workspace, action } = detail;
+    if (action === "reviews") forgetPullRequests(projectFor(workspace)?.project);
     if (action === "commit" || action === "pull") committed(workspace);
     else invalidateWorkspaceOptions();
 });

@@ -12,6 +12,14 @@
     },
     "exports": {
         "./viewers/*": "./dist/viewers/*",
+        "./remote-git": {
+            "types": "./dist/workspace/remote-git.d.ts",
+            "default": "./dist/workspace/remote-git.js"
+        },
+        "./download-html": {
+            "types": "./dist/frontend/document-download-html.d.ts",
+            "default": "./dist/frontend/document-download-html.js"
+        },
         "./editor-buttons": {
             "types": "./dist/frontend/editor-buttons.d.ts",
             "default": "./dist/frontend/editor-buttons.js"
