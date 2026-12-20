@@ -419,6 +419,7 @@ it("keeps an in-flight action and its refresh on the mounted workspace", async (
     );
     expect(host.querySelector(".git-controls")?.disabled).toBe(false);
     expect(host.querySelector(".git-primary")?.attributes.get("aria-busy")).toBe("true");
+    expect(host.querySelector(".git-primary .git-icon-ring")).toBeDefined();
     type(field("Commit message"), "Next commit to A");
     workspaces.active = "b";
     complete();

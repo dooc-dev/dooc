@@ -257,6 +257,7 @@ it("reports outgoing and incoming changes for the tracked branch", async () => {
     vi.mocked(workspaceConnections).mockReturnValue([connection("current", "repo", "topic")]);
     provide("current", {
         ...state("topic", ["main", "topic"]),
+        upstream: "origin/topic",
         ahead: 2,
         behind: 1,
         branchSync: { defaultBranch: "main", pull: true, push: true },
@@ -264,8 +265,21 @@ it("reports outgoing and incoming changes for the tracked branch", async () => {
     const rows = await readWorkspaceOptions("current");
     expect(rows.find((option) => option.id === "current")?.sync).toMatchObject({
         unpublished: 2,
+        firstPush: false,
         remoteChanged: true,
     });
+});
+
+it("recognizes a first push only for a committed branch without a reported count or upstream", async () => {
+    const branchSync = { defaultBranch: "main", pull: true, push: true };
+    const firstPush = async (overrides: Partial<GitState>) => {
+        provide("current", { ...state("topic", ["topic"]), branchSync, ...overrides });
+        return (await readWorkspaceOptions("current"))[0]?.sync?.firstPush;
+    };
+    expect(await firstPush({})).toBe(true);
+    expect(await firstPush({ head: "" })).toBe(false);
+    expect(await firstPush({ upstream: "origin/topic" })).toBe(false);
+    expect(await firstPush({ branchSync: { ...branchSync, unpublished: 0 } })).toBe(false);
 });
 
 it("offers sync controls only for branches in the current project, including unopened branches", async () => {

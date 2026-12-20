@@ -39,7 +39,11 @@ export interface WorkspaceOption {
     create?: boolean;
     mergeTarget?: string;
     syncBranch?: string;
-    sync?: NonNullable<GitState["branchSync"]> & { project: string; branch: string };
+    sync?: NonNullable<GitState["branchSync"]> & {
+        project: string;
+        branch: string;
+        firstPush?: boolean;
+    };
     incoming?: string[];
     manage?: "fetch" | "delete";
     conflicts?: string[];
@@ -191,6 +195,8 @@ const workspaceRows = (
         currentOption.sync = {
             ...sync,
             unpublished: sync.unpublished ?? active.ahead,
+            // A new branch has no tracking ref to count outgoing commits against.
+            firstPush: sync.unpublished === undefined && !!active.head && !active.upstream,
             remoteChanged: sync.remoteChanged ?? (sync.pull && active.behind > 0),
             project: sync.project ?? family ?? workspace,
             branch: active.branch,

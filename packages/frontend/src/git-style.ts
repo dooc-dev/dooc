@@ -156,6 +156,7 @@ body.git-labels .workspace-open-request > .git-label { min-width: 16px; }
 .app-dialog .branch-commit textarea, .merge-request-confirm input { box-sizing: border-box; padding: 8px 10px; color: var(--c-fg); background: var(--c-bg0); border: 1px solid var(--c-line); border-radius: 5px; font: inherit; }
 .branch-commit textarea:focus, .merge-request-confirm input:focus { outline: 1px solid var(--c-fg-muted); }
 .app-dialog:has(.branch-commit, .merge-request-confirm) .dialog-actions button:last-child { color: var(--c-bg0); background: var(--c-fg); }
+.app-dialog:has(.branch-commit) .dialog-actions button:disabled { opacity: .45; cursor: default; }
 .workspace-select .workspace-requests { width: auto; min-width: 22px; padding: 0 4px; color: var(--c-ok); font: 600 11px var(--font-sans); font-variant-numeric: tabular-nums; }
 .workspace-picker .branch-requests { flex: none; margin-inline-start: 6px; color: var(--c-ok); font: 600 10.5px var(--font-sans); font-variant-numeric: tabular-nums; }
 .workspace-picker :is(.workspace-branch-row, .workspace-branch-header) > .branch-requests { width: 44px; margin: 0; text-align: center; }

@@ -47,7 +47,7 @@ const paths: Record<string, string> = {
 };
 
 export const gitIcon = (key: string) => {
-    const ring = key === "Push" || key === "Pull request";
+    const ring = key === "Commit" || key === "Push" || key === "Pull request";
     const icon = element("span", ring ? "git-icon git-icon-ring" : "git-icon");
     icon.setAttribute("aria-hidden", "true");
     icon.innerHTML = `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;

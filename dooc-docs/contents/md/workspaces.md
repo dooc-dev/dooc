@@ -32,11 +32,13 @@ Open the branch dropdown and check **Auto commit** or **Auto push** in any branc
 - **Auto commit** creates a local commit for the page or text file you just saved, including auto-saves. Its message is `Update <path>`. Other unstaged changes stay in the working tree. A staged change, pending merge or open comparison prevents an automatic commit.
 - **Auto push** sends a new commit to the remote when available. With auto push off, choose **Push** beside the active branch name to send your local commits.
 
-With **Auto commit** off, choose **Commit** beside the active branch name. The editor saves the current page and opens a message field over it. Check the branch and scope. If you staged changes, only those changes go into the commit. Otherwise, the commit includes all saved changes in the repository, including new files. A pending merge uses the prepared index. To review the diff or select files first, open **Git** in the sidebar.
+Beside the active branch name, **Commit** turns amber when you have changes to commit. **Push** turns blue when you have local commits to publish or the branch is waiting for its first push. Both can be highlighted at once.
 
-Edit the suggested message or leave it blank to use the suggestion. Press **Enter** to confirm, **Shift+Enter** for a new line or **Escape** to cancel. Canceling leaves the page saved. With **Auto push** on, the confirmation button reads **Commit and push**. The Git panel also lets you choose **Commit only** or **Commit and push** for a single commit.
+With **Auto commit** off, choose **Commit** and start typing a message immediately. The editor saves the current page and checks Git in the background. When the confirmation button becomes available, check the branch and scope. If you staged changes, only those changes go into the commit. Otherwise, the commit includes all saved changes in the repository, including new files. A pending merge uses the prepared index. To review the diff or select files first, open **Git** in the sidebar.
 
-You can keep editing, open another page or switch branches while a command runs. During a push, a ring rotates around the upload arrow.
+If you haven't started typing, the editor selects a suggested message. Leave the field blank to use that suggestion. Press **Enter** to confirm, **Shift+Enter** for a new line or **Escape** to cancel. Canceling leaves the page saved. With **Auto push** on, the confirmation button reads **Commit and push**. The Git panel also lets you choose **Commit only** or **Commit and push** for a single commit.
+
+You can keep editing, open another page or switch branches while a command runs. During a commit or push, a ring rotates around the stationary icon. The ring stays still if you prefer reduced motion.
 
 The gray row follows the cursor. A tinted row and a thin line beside its number mark additions, edits and deletion boundaries since the latest local commit. They clear as soon as you commit the changes, even before you push. Unstaged changes and edits made after staging stay marked. To hide the markers, turn off **Show Git changes** in the editor settings.
 

@@ -1195,6 +1195,7 @@ const gitIconMotion = (node) => ({
     ring: getComputedStyle(node, "::after").animationName,
 });
 const spinningRing = { icon: "none", svg: "none", path: "none", ring: "merge-spin" };
+const stillIcon = { ...spinningRing, ring: "none" };
 
 export async function testHeaderCommit(page, root, start) {
     const repo = join(root, "header-commit");
@@ -1259,29 +1260,53 @@ export async function testHeaderCommit(page, root, start) {
     assert.match(await modified.evaluate(shadow), /inset/);
     assert.equal(await changedLine.evaluate(background), tint);
     const push = page.locator(".workspace-push");
-    const pushAppearance = () =>
-        push.evaluate((button) => ({
-            title: button.title,
-            text: button.textContent,
-            color: getComputedStyle(button).color,
-        }));
+    const color = async (node) => {
+        await Promise.all(node.getAnimations().map((animation) => animation.finished));
+        return getComputedStyle(node).color;
+    };
+    const pushAppearance = async () => ({
+        title: await push.getAttribute("title"),
+        text: await push.textContent(),
+        color: await push.evaluate(color),
+    });
     const initialPush = await pushAppearance();
     assert.equal(initialPush.title, "Push");
-    assert.equal(
-        await page
-            .locator(".workspace-picker-input")
-            .evaluate((input) => getComputedStyle(input).color),
-        initialPush.color,
-    );
+    assert.equal(await picker.evaluate(color), initialPush.color);
+    assert.notEqual(await commit.evaluate(color), initialPush.color);
     const dialog = page.getByRole("dialog", { name: "Commit message" });
     const message = dialog.getByRole("textbox", { name: "Commit message" });
+    const submit = dialog.getByRole("button", { name: "Commit", exact: true });
+    const staged = dialog.getByText("main · Staged changes only (1)", { exact: true });
+
+    // Hold the save until the user has already typed into the dialog.
+    await page.evaluate(() => {
+        const connection = window.__doocConnections.items.get(window.__doocConnections.active);
+        const fetch = connection.fetch;
+        const save = Promise.withResolvers();
+        window.resumeHeaderSave = save.resolve;
+        connection.fetch = async (input, init) => {
+            if (new URL(input, location.href).pathname.endsWith("/api/save")) {
+                connection.fetch = fetch;
+                await save.promise;
+            }
+            return fetch(input, init);
+        };
+    });
     await source.fill("Later text.");
     await commit.click();
     await message.waitFor();
     assert.equal(page.url(), url);
-    assert.match(await dialog.innerText(), /main · Staged changes only \(1\)/);
-    assert.equal(await message.inputValue(), "Update guide.md");
+    assert.ok(await submit.isDisabled());
     assert.ok(await message.evaluate((field) => field === document.activeElement));
+    await page.keyboard.insertText("Draft during save");
+    await message.press("Enter");
+    assert.ok(await dialog.isVisible());
+    assert.equal(readFileSync(guide, "utf8"), "Staged text.\n");
+    await page.evaluate(() => window.resumeHeaderSave());
+    await staged.waitFor();
+    assert.ok(await submit.isEnabled());
+    assert.equal(await message.inputValue(), "Draft during save");
+    assert.equal(await message.getAttribute("placeholder"), "Update guide.md");
     await message.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     assert.equal(git("log", "-1", "--format=%s"), "Initial");
@@ -1289,7 +1314,9 @@ export async function testHeaderCommit(page, root, start) {
     assert.match(readFileSync(guide, "utf8"), /Later text/);
 
     await commit.click();
-    await message.fill("Publish staged text");
+    await staged.waitFor();
+    assert.equal(await message.inputValue(), "Update guide.md");
+    await page.keyboard.insertText("Publish staged text");
     await message.press("Enter");
     await page.locator('#status[data-i18n="Commit created"]').waitFor();
     assert.equal(git("log", "-1", "--format=%s"), "Publish staged text");
@@ -1297,7 +1324,21 @@ export async function testHeaderCommit(page, root, start) {
     assert.equal(git("ls-files", "notes.md"), "");
     await marks.first().waitFor();
     await changedLine.waitFor();
-    assert.deepEqual(await pushAppearance(), initialPush);
+    await page.locator('.workspace-push[data-pending="true"]:enabled').waitFor();
+    for (const colorScheme of ["dark", "light"]) {
+        await page.emulateMedia({ colorScheme });
+        const colors = await Promise.all(
+            [picker, commit, push].map((node) => node.evaluate(color)),
+        );
+        assert.equal(
+            new Set(colors).size,
+            3,
+            `Distinct Commit and Push colors in ${colorScheme} mode`,
+        );
+    }
+    const pendingPush = await pushAppearance();
+    assert.notEqual(pendingPush.color, initialPush.color);
+    assert.deepEqual({ ...pendingPush, color: initialPush.color }, initialPush);
 
     // Pause the real local commands after Git has captured the commit or push target.
     const hooks = join(repo, ".git/hooks");
@@ -1329,9 +1370,10 @@ done
             assert.notEqual(await button.evaluate((node) => getComputedStyle(node).cursor), "wait");
             const icon = button.locator(".git-icon");
             assert.ok(await icon.isVisible());
-            const animation = await icon.evaluate(gitIconMotion);
-            if (name === "pre-push") assert.deepEqual(animation, spinningRing);
-            else assert.equal(animation.icon, "merge-spin");
+            assert.deepEqual(await icon.evaluate(gitIconMotion), spinningRing);
+            await page.emulateMedia({ reducedMotion: "reduce" });
+            assert.deepEqual(await icon.evaluate(gitIconMotion), stillIcon);
+            await page.emulateMedia({ reducedMotion: "no-preference" });
             const picker = page.locator(".workspace-picker-input");
             assert.equal(await picker.getAttribute("aria-disabled"), "false");
             await picker.click();
@@ -1344,18 +1386,17 @@ done
     };
 
     await commit.click();
-    await message.waitFor();
-    assert.match(await dialog.innerText(), /main · All changes \(2\)/);
+    await dialog.getByText("main · All changes (2)", { exact: true }).waitFor();
     const suggestion = await message.inputValue();
     assert.equal(suggestion, "Update guide.md and 1 more");
     await message.fill("");
-    await pause("pre-commit", commit, () =>
-        dialog.getByRole("button", { name: "Commit", exact: true }).click(),
-    );
+    await pause("pre-commit", commit, () => submit.click());
     await page.locator('.workspace-commit[data-pending="false"]:enabled').waitFor();
+    assert.deepEqual(await commit.locator(".git-icon").evaluate(gitIconMotion), stillIcon);
     await marks.first().waitFor({ state: "detached" });
     await changedLine.waitFor({ state: "detached" });
-    assert.deepEqual(await pushAppearance(), initialPush);
+    assert.equal(await commit.evaluate(color), initialPush.color);
+    assert.deepEqual(await pushAppearance(), pendingPush);
     assert.equal(
         await source.locator(".cm-activeLine").evaluate(background),
         await gutter.locator(".cm-activeLineGutter").evaluate(background),
@@ -1373,6 +1414,7 @@ done
     await page.locator(".workspace-push:enabled").waitFor();
     await page.locator("#opt-git-labels").evaluate(toggle);
     assert.ok(await push.locator(".git-label").isVisible());
+    assert.equal(await push.locator(".git-label").evaluate(color), pendingPush.color);
     await pause(
         "pre-push",
         push,
@@ -1386,10 +1428,13 @@ done
             await marks.first().waitFor();
         },
     );
-    await page.locator('.workspace-push[aria-busy="false"]:enabled').waitFor();
+    await page
+        .locator('.workspace-push[data-pending="false"][aria-busy="false"]:enabled')
+        .waitFor();
     assert.ok(await push.locator(".git-label").isVisible());
-    assert.equal(await push.getAttribute("title"), "Push");
+    assert.deepEqual(await pushAppearance(), initialPush);
     await page.locator('.workspace-commit[data-pending="true"]:enabled').waitFor();
+    assert.notEqual(await commit.locator(".git-label").evaluate(color), initialPush.color);
     assert.equal(git("rev-parse", "origin/main"), git("rev-parse", "HEAD"));
     assert.match(git("show", "HEAD:guide.md"), /Later text/);
     await marks.first().waitFor();
@@ -1488,18 +1533,17 @@ export async function testHeaderPullRequests(page, root, start) {
         const outgoing = page.locator("#editor-header-workspace .workspace-open-request");
         const icon = outgoing.locator(".git-icon");
         const arrow = await icon.locator("svg path").getAttribute("d");
-        const idle = { ...spinningRing, ring: "none" };
-        assert.deepEqual(await icon.evaluate(gitIconMotion), idle);
+        assert.deepEqual(await icon.evaluate(gitIconMotion), stillIcon);
         await request.click();
         await page.locator('.workspace-open-request[aria-busy="true"]').waitFor();
         assert.ok(await outgoing.isDisabled());
         assert.deepEqual(await icon.evaluate(gitIconMotion), spinningRing);
         await page.emulateMedia({ reducedMotion: "reduce" });
-        assert.deepEqual(await icon.evaluate(gitIconMotion), idle);
+        assert.deepEqual(await icon.evaluate(gitIconMotion), stillIcon);
         await page.emulateMedia({ reducedMotion: "no-preference" });
         publish.resolve();
         await page.getByText("Pull request opened: topic → main", { exact: true }).waitFor();
-        assert.deepEqual(await icon.evaluate(gitIconMotion), idle);
+        assert.deepEqual(await icon.evaluate(gitIconMotion), stillIcon);
         assert.equal(await outgoing.getAttribute("aria-busy"), "false");
         const head = git("rev-parse", "topic");
         assert.equal(git("log", "-1", "--format=%s", "topic"), "Update guide.md and 1 more");

@@ -2,10 +2,11 @@ This guide explains how to work on dooc from a source checkout. To run the edito
 
 Feature records describe implemented work and open gaps. [Release](dooc-docs/contents/md/release.md) describes publication and distribution checks.
 
-## Changes in 0.0.42 through 0.0.49
+## Changes in 0.0.42 through 0.0.50
 
 | Version | What to try |
 | --- | --- |
+| 0.0.50 | Edit a page and choose the amber [Commit](dooc-docs/contents/md/workspaces.md#workspaces-and-branches) button. Start typing while the editor checks Git. Confirm the scope and watch the ring spin around the commit icon. With **Auto push** off, **Push** turns blue until you publish the commit. |
 | 0.0.49 | Open or update a [pull request](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header) from the header. The arrow stays in place while the ring spins around it. With reduced motion enabled, the ring stays still and the arrow changes color. |
 | 0.0.48 | Reload a long document and select another chapter while the first page loads. The heading and formatted text appear together. In the editor, switch **Auto commit** on and off to see how it affects [line markers](dooc-docs/contents/md/workspaces.md#workspaces-and-branches). |
 | 0.0.47 | Turn off **Auto save** and [save](dooc-docs/contents/md/editor.md#edit-and-save-a-page) a page. While the first save is in progress, edit it again and save once more. Reopen the page to check both edits. Try adding a document link to an external [callout](dooc-docs/contents/md/blocks.md#callouth) and find it in the link graph. |

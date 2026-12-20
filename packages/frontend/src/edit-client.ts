@@ -3653,16 +3653,18 @@ const runBranchAction = async (
     branchActions.set(from, action);
     syncBranchShortcuts();
     try {
-        await activatePane(pane);
+        if (pane !== activePane) await activatePane(pane);
         if (!current() || boot.readOnly) return;
         const page = boot;
-        if (action === "commit" || action === "request") {
-            if (dirty || saveTask || fileEditor) await save();
-            if (!current() || dirty || boot !== page) return;
-            if (!fileEditor && textfiles.hasUnsavedChanges()) await textfiles.flush(true);
-        }
-        await commitQueues.get(from);
-        if (!current() || boot.readOnly) return;
+        const prepare = async () => {
+            if (action === "commit" || action === "request") {
+                if (dirty || saveTask || fileEditor) await save();
+                if (!current() || dirty || boot !== page) return false;
+                if (!fileEditor && textfiles.hasUnsavedChanges()) await textfiles.flush(true);
+            }
+            await commitQueues.get(from);
+            return current() && !boot.readOnly;
+        };
         const ready = () =>
             current() &&
             boot === page &&
@@ -3672,10 +3674,12 @@ const runBranchAction = async (
             !textfiles.hasUnsavedChanges() &&
             !reviewConflicts(from);
         if (action === "commit") {
-            if (!ready()) return;
-            const status = await commitBranch(from, project, ready, committed);
+            const status = await commitBranch(from, project, ready, committed, prepare);
             if (status && current()) setStatus(status);
-        } else if (action === "push") {
+            return;
+        }
+        if (!(await prepare())) return;
+        if (action === "push") {
             if (!project.push) return;
             const pushed = await pushBranch(from, project);
             if (current()) setStatus(pushed ? "Push complete" : "No commits to push");

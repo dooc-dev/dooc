@@ -40,18 +40,33 @@ const connect = (overrides: Partial<GitState> = {}) => {
 };
 
 const acceptMessage = () => {
+    let answer: (value: string) => void;
+    const submit = {
+        set disabled(value: boolean) {
+            if (!value) answer("commit");
+        },
+    };
     vi.stubGlobal("document", {
         createElement: () => ({
             append: vi.fn(),
             setAttribute: vi.fn(),
+            addEventListener: vi.fn(),
+            closest: () => ({ open: true, querySelector: () => submit }),
             focus: vi.fn(),
             select: vi.fn(),
         }),
     });
-    vi.mocked(showDialog).mockResolvedValue("commit");
+    vi.mocked(showDialog).mockImplementation(
+        () =>
+            new Promise((resolve) => {
+                answer = resolve;
+            }),
+    );
+    return () => answer("");
 };
 
 it("prevents a header commit on conflicts, a changed branch or an inactive pane", async () => {
+    acceptMessage();
     for (const [state, error] of [
         [{ changes: [{ path: "guide.md", index: "U", worktree: "U" }] }, "Resolve and stage"],
         [{ branch: "main" }, "Repository changed"],
@@ -60,13 +75,46 @@ it("prevents a header commit on conflicts, a changed branch or an inactive pane"
         const request = connect(state);
         await expect(commitBranch("id", project, () => true)).rejects.toThrow(error);
         expect(request).toHaveBeenCalledOnce();
+        expect(vi.mocked(showDialog).mock.lastCall?.[3]?.aborted).toBe(true);
     }
-    expect(showDialog).not.toHaveBeenCalled();
-    acceptMessage();
     const request = connect({ changes: [{ path: "guide.md", index: " ", worktree: "M" }] });
     const ready = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
     await commitBranch("id", project, ready);
+    expect(request).toHaveBeenCalledOnce();
+});
+
+it("dismisses the prompt on a failed save before requesting Git state", async () => {
+    acceptMessage();
+    const request = connect();
+    const prepare = async () => {
+        expect(showDialog).toHaveBeenCalledOnce();
+        return false;
+    };
+    await commitBranch("id", project, () => true, undefined, prepare);
+    expect(vi.mocked(showDialog).mock.lastCall?.[3]?.aborted).toBe(true);
+    expect(request).not.toHaveBeenCalled();
+});
+
+it("lets the user cancel while Git is still reading the branch", async () => {
+    const cancel = acceptMessage();
+    const request = connect().mockReset();
+    let finish!: (value: Partial<GitState>) => void;
+    request.mockReturnValueOnce(
+        new Promise((resolve) => {
+            finish = resolve;
+        }),
+    );
+    const pending = commitBranch("id", project, () => true);
     expect(showDialog).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledOnce();
+    cancel();
+    expect(await pending).toBeUndefined();
+    finish({
+        branch: project.branch,
+        branchSync: project,
+        changes: [{ path: "guide.md", index: " ", worktree: "M" }],
+    });
+    await Promise.resolve();
     expect(request).toHaveBeenCalledOnce();
 });
 
@@ -226,7 +274,7 @@ it("pushes only the new saved commit on the same personal branch", async () => {
     }
 });
 
-it("highlights uncommitted changes and keeps Push neutral regardless of outgoing commits", () => {
+it("highlights pending Commit and Push actions independently", () => {
     vi.stubGlobal("document", {
         createElement: () => ({ dataset: {}, setAttribute: vi.fn(), append: vi.fn() }),
     });
@@ -251,12 +299,15 @@ it("highlights uncommitted changes and keeps Push neutral regardless of outgoing
     update(manual);
     expect(pending()).toEqual(["Commit"]);
     update({ ...manual, unpublished: 1 });
-    expect(pending()).toEqual(["Commit"]);
+    expect(pending()).toEqual(["Commit", "Push"]);
     expect(push?.title).toBe("Push");
     selector.dataset.change = "";
-    update({ ...manual, unpublished: 1 });
-    expect(pending()).toEqual([]);
+    update({ ...manual, unpublished: 2 });
+    expect(pending()).toEqual(["Push"]);
+    update({ ...manual, firstPush: true });
+    expect(pending()).toEqual(["Push"]);
     update({ ...manual, remoteChanged: true });
+    expect(pending()).toEqual([]);
     expect(visible()).toEqual(["Commit", "Push", "Pull"]);
     expect(push?.title).toBe("Push");
     update({ ...manual, personalBranch: manual.branch, unpublished: 12 });

@@ -60,6 +60,7 @@ export function mountBranchShortcuts(
         push.hidden = !project?.push || !!auto?.push;
         pull.hidden = !project?.remoteChanged;
         commit.dataset.pending = String(!!selector.dataset.change);
+        push.dataset.pending = String(!!project?.firstPush || (project?.unpublished ?? 0) > 0);
         commit.disabled = push.disabled = pull.disabled = selector.disabled || !!running;
         commit.setAttribute("aria-busy", String(running === "commit"));
         push.setAttribute("aria-busy", String(running === "push"));
@@ -97,56 +98,102 @@ const pushCommittedHead = async (client: WorkspaceClient, project: BranchProject
     return true;
 };
 
+const confirmBranchCommit = async (
+    client: WorkspaceClient,
+    project: BranchProject,
+    ready: () => boolean,
+    prepare?: () => Promise<boolean>,
+) => {
+    const controller = new AbortController();
+    const body = element("div", "branch-commit");
+    const summary = element("small", "", `${project.branch} · ${t("Loading…")}`);
+    summary.setAttribute("role", "status");
+    const message = element("textarea");
+    message.rows = 2;
+    message.maxLength = 65_536;
+    message.setAttribute("aria-label", t("Commit message"));
+    body.append(summary, message);
+    const answer = showDialog(
+        t("Commit message"),
+        body,
+        [
+            { value: "", label: t("Cancel") },
+            {
+                value: "commit",
+                label: t(branchPreferences(project).push ? "Commit and push" : "Commit"),
+            },
+        ],
+        controller.signal,
+    );
+    const dialog = body.closest("dialog") as HTMLDialogElement;
+    const submit = dialog.querySelector(".dialog-actions button:last-child") as HTMLButtonElement;
+    submit.disabled = true;
+    let edited = false;
+    const markEdited = () => {
+        edited = true;
+    };
+    message.addEventListener("input", markEdited);
+    message.addEventListener("compositionstart", markEdited);
+    message.onkeydown = (event) => {
+        if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+        event.preventDefault();
+        submit.click();
+    };
+    message.focus();
+
+    try {
+        if (prepare && (!(await prepare()) || !ready())) return;
+        if (!dialog.open) return;
+        // Cancel releases the header even if the branch read is still running.
+        const state = await Promise.race([
+            client.request<GitState>("git", { action: "branches" }),
+            answer.then(() => undefined),
+        ]);
+        if (!state || !dialog.open || !ready()) return;
+        if (!matchesBranch(state, project))
+            throw new Error("Repository changed. Reload before continuing.");
+        const { staged, conflicts } = groupChanges(state.changes);
+        if (conflicts.length)
+            throw new Error("Resolve and stage conflicted files before committing.");
+        if (!state.mergeHead && !state.changes.length) return "No changes to commit";
+
+        // Respect a prepared index, including partially staged files and resolved merges.
+        const all = !state.mergeHead && !staged.length;
+        const scope = state.mergeHead
+            ? t("Pending merge · {commit}", { commit: state.mergeHead.slice(0, 7) })
+            : all
+              ? t("All changes ({count})", { count: state.changes.length })
+              : t("Staged changes only ({count})", { count: staged.length });
+        summary.textContent = `${project.branch} · ${scope}`;
+        message.setAttribute("aria-description", summary.textContent);
+        message.placeholder = defaultCommitMessage(state, all);
+        if (!edited) {
+            message.value = message.placeholder;
+            if (document.activeElement === message) message.select();
+        }
+        const push = !!state.branchSync?.push && branchPreferences(project).push;
+        submit.textContent = t(push ? "Commit and push" : "Commit");
+        submit.disabled = false;
+        if ((await answer) !== "commit") return;
+        return { version: state.version, all, message: message.value, push };
+    } finally {
+        controller.abort();
+    }
+};
+
 export async function commitBranch(
     workspace: string,
     project: BranchProject,
     ready: () => boolean,
     committed?: (workspace: string) => void,
+    prepare?: () => Promise<boolean>,
 ) {
     const client = pageWorkspace(workspace);
-    const state = await client.request<GitState>("git", { action: "branches" });
+    const confirmed = await confirmBranchCommit(client, project, ready, prepare);
+    if (!confirmed || typeof confirmed === "string") return confirmed;
     if (!ready()) return;
-    if (!matchesBranch(state, project))
-        throw new Error("Repository changed. Reload before continuing.");
-    const { staged, conflicts } = groupChanges(state.changes);
-    if (conflicts.length) throw new Error("Resolve and stage conflicted files before committing.");
-    if (!state.mergeHead && !state.changes.length) return "No changes to commit";
-
-    // Respect a prepared index, including partially staged files and resolved merges.
-    const all = !state.mergeHead && !staged.length;
-    const scope = state.mergeHead
-        ? t("Pending merge · {commit}", { commit: state.mergeHead.slice(0, 7) })
-        : all
-          ? t("All changes ({count})", { count: state.changes.length })
-          : t("Staged changes only ({count})", { count: staged.length });
-    const push = !!state.branchSync?.push && branchPreferences(project).push;
-    const body = element("div", "branch-commit");
-    const message = element("textarea");
-    message.rows = 2;
-    message.maxLength = 65_536;
-    message.value = message.placeholder = defaultCommitMessage(state, all);
-    message.setAttribute("aria-label", t("Commit message"));
-    const description = `${state.branch} · ${scope}`;
-    message.setAttribute("aria-description", description);
-    body.append(element("small", "", description), message);
-    message.onkeydown = (event) => {
-        if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-        event.preventDefault();
-        message.closest("dialog")?.close("commit");
-    };
-    const answer = showDialog(t("Commit message"), body, [
-        { value: "", label: t("Cancel") },
-        { value: "commit", label: t(push ? "Commit and push" : "Commit") },
-    ]);
-    message.focus();
-    message.select();
-    if ((await answer) !== "commit" || !ready()) return;
-    const result = await client.request<{ head?: string }>("git", {
-        action: "commit",
-        version: state.version,
-        all,
-        message: message.value,
-    });
+    const { push, ...input } = confirmed;
+    const result = await client.request<{ head?: string }>("git", { action: "commit", ...input });
     committed?.(workspace);
     if (!push) return "Commit created";
     try {

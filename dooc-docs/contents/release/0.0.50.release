@@ -1,3 +1,7 @@
 version: 0.0.50
 status: Unreleased
-summary: Changes since 0.0.49.
+summary: Start typing a commit message immediately and see which Git actions are pending in the editor header.
+changes:
+  - Commit turns amber for uncommitted changes. Push turns blue for outgoing commits or a branch awaiting its first push. Both can be highlighted at once.
+  - The message field opens while the editor saves and checks Git. Your text stays in place when the suggested message and commit scope arrive.
+  - Commit now shows the same progress ring as Push and pull requests. The icon stays in place and reduced motion keeps the ring still.

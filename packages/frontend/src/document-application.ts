@@ -3121,8 +3121,10 @@ body.textfile-open${stateOn("textfile-locked", 1, 2)} #phead #save { display: no
 #editor-header-workspace { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; }
 #editor-header-workspace .workspace-select { display: flex; align-items: center; justify-content: center; flex: 1 1 0; min-width: 0; }
 .workspace-select .pbtn[hidden] { display: none; }
-.workspace-select .workspace-commit[data-pending=true], .workspace-select .workspace-pull,
-#phead:has(#save:is([data-state=pending], [data-state=saving], [data-state=error])) .workspace-select .workspace-commit { color: var(--c-accent); }
+.workspace-select .workspace-commit[data-pending=true],
+#phead:has(#save:is([data-state=pending], [data-state=saving], [data-state=error])) .workspace-select .workspace-commit { color: var(--c-warn); }
+.workspace-select .workspace-push[data-pending=true] { color: var(--c-info); }
+.workspace-select .workspace-pull { color: var(--c-accent); }
 .workspace-select .pbtn:disabled, .workspace-picker .language-options button:disabled { cursor: default; }
 /* Keep the branch name visible during a workspace switch. */
 .workspace-select .workspace-picker-input[aria-disabled="true"] { opacity: 1; cursor: default; }
