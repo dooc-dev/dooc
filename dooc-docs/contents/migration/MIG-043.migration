@@ -1,0 +1,24 @@
+id: MIG-043
+title: Project workspace data for API and MCP requests
+status: Candidate
+area: Runtime
+target: Shared Rust
+depends_on:
+  - MIG-020
+  - MIG-023
+classes: []
+checks:
+  - Unit
+  - Browser
+  - Packages
+sources:
+  - packages/workspace/src/server.ts
+  - packages/workspace/src/mcp-tools.ts
+  - packages/workspace/src/protocol.ts
+  - packages/frontend/src/workspace-worker.ts
+  - packages/server/src/mcp.ts
+work: Batch data-only queries for the library, schema records, search results and document
+  summaries. Reuse indexes and return only the requested page of records.
+acceptance: Match result shapes, ordering and error codes in browser and server. Keep authorization,
+  sockets, remote requests, tool execution and mutations in the existing handlers.
+benchmark_gap: Add read-only MCP query and worker message round-trip classes with realistic payloads.

@@ -13,7 +13,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  unit:
+    uses: ./.github/workflows/unit.yml
+    with:
+      node-version: '22'
+  package:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -23,5 +27,14 @@ jobs:
         with:
           node-version: '22'
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm run check:ci
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm run check:build
+      - run: pnpm run check:packages
+      - run: pnpm run test:browser:smoke
+  # Keep the original check status tied to both sets of results.
+  check:
+    needs: [unit, package]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.unit.result }}" = success && test "${{ needs.package.result }}" = success

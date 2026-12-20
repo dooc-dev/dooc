@@ -1,0 +1,24 @@
+id: MIG-023
+title: Resolve schemas and validate record batches
+status: Candidate
+area: Compiler
+target: Shared Rust
+depends_on:
+  - MIG-022
+classes:
+  - feature-board
+  - check-all
+  - compile
+  - editor-issues
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/subformat-schema.ts
+  - packages/engine/src/core/schema-refs.ts
+  - packages/engine/src/core/schema-fields.ts
+  - packages/engine/src/compiler/schema-file-references.ts
+work: Resolve local references once per schema revision and evaluate supported validation rules in
+  batches. Keep the current validator for unsupported dialects and custom formats.
+acceptance: Match cross-schema links, recursion, required and conditional fields, format checks and
+  error paths. Prove that changing a shared schema invalidates its dependents.

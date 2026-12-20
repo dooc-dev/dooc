@@ -1,0 +1,12 @@
+name: First live preview
+area: Editor
+feature: editor
+status: Active
+priority: High
+opportunity: Compare the first preview with the draft compiler and the sidebar
+  scan. Separate the 150 ms debounce from work that blocks the preview.
+engine: TypeScript
+median_ms: 212.76
+max_ms: 230.23
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/editor-preview-20261220-213210282.speed

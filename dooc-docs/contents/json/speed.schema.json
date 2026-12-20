@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Benchmark speed",
+  "type": "object",
+  "required": [
+    "class_id",
+    "class",
+    "engine",
+    "median_ms",
+    "max_ms",
+    "measured_at",
+    "run"
+  ],
+  "properties": {
+    "class_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "title": "Benchmark class"
+    },
+    "engine": {
+      "type": "string",
+      "enum": ["TypeScript", "Rust Native", "Wasm"],
+      "title": "Engine"
+    },
+    "median_ms": {
+      "type": "number",
+      "minimum": 0,
+      "title": "Median (ms)"
+    },
+    "max_ms": {
+      "type": "number",
+      "minimum": 0,
+      "title": "Max (ms)"
+    },
+    "measured_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Measured at"
+    },
+    "label": { "type": "string", "minLength": 1, "title": "Run label" },
+    "class": {
+      "$ref": "performance.schema.json#/$defs/ref",
+      "title": "Class record"
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Output (bytes)"
+    },
+    "run": {
+      "type": "object",
+      "title": "Run details",
+      "required": [
+        "suite",
+        "samples",
+        "commit",
+        "dirty",
+        "inputs",
+        "platform",
+        "cpu",
+        "node",
+        "git",
+        "chromium"
+      ],
+      "properties": {
+        "suite": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Workload version"
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Timed trials"
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$",
+          "title": "Source commit"
+        },
+        "dirty": {
+          "type": "boolean",
+          "title": "Local changes"
+        },
+        "inputs": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Input SHA-256"
+        },
+        "platform": {
+          "type": "string",
+          "minLength": 1,
+          "title": "OS and architecture"
+        },
+        "cpu": {
+          "type": "string",
+          "minLength": 1,
+          "title": "CPU"
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Node.js"
+        },
+        "git": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Git"
+        },
+        "chromium": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Chromium"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "ref": {
+      "type": "string",
+      "pattern": "^(?:dooc-docs/)?contents/speed/[a-z0-9-]+\\.speed$"
+    }
+  },
+  "examples": [
+    {
+      "class_id": "compile",
+      "class": "dooc-docs/contents/performance/compile.performance",
+      "engine": "TypeScript",
+      "median_ms": 10,
+      "max_ms": 12,
+      "measured_at": "2026-01-01T00:00:00.000Z",
+      "run": {
+        "suite": 1,
+        "samples": 5,
+        "commit": "0000000000000000000000000000000000000000",
+        "dirty": false,
+        "inputs": "0000000000000000000000000000000000000000000000000000000000000000",
+        "platform": "linux-x64",
+        "cpu": "Example CPU",
+        "node": "v22",
+        "git": "git version 2",
+        "chromium": "not run"
+      }
+    }
+  ]
+}

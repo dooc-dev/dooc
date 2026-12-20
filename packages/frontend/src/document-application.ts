@@ -11,6 +11,7 @@ import {
     type DocumentDraft,
     type DraftContext,
 } from "../../engine/src/compiler/compile.js";
+import { markdownTree } from "../../engine/src/compiler/dialect.js";
 import { figureName, isProjectFigure, loadFigures } from "../../engine/src/compiler/figures.js";
 import {
     filesSnapshot,
@@ -1183,9 +1184,9 @@ ${beforePaint ? `<script>var __name = (f) => f; ${inlineScript(beforePaint)}</sc
         return entry;
     };
 
-    const editorChecks = (entry: Entry, site: Site) => {
+    const editorChecks = (entry: Entry, site: Site, readTree?: typeof markdownTree) => {
         const results = new Map<string, string[]>();
-        const references = fileReferences(entry.body, site.previews, entry.origin);
+        const references = fileReferences(entry.body, site.previews, entry.origin, readTree);
         for (const { line, file, kind } of references) {
             const errors = results.get(file) ?? [];
             errors.push(...entry.errors.filter((error) => error.startsWith(`L${line}:`)));
@@ -4487,7 +4488,7 @@ ${sidebarScripts}
 ${themePickers}
 ${site.download === "block" ? `(${inlineScript(mountDownloadBlock.toString())})();` : ""}
 (${mountResourceExpand.toString()})();
-(${mountResourceTabs.toString()})(document${site.download === "block" ? `, ${mountDownloadBlock.toString()}` : ""});
+${opts.publish ? `(${mountResourceTabs.toString()})(document${site.download === "block" ? `, ${mountDownloadBlock.toString()}` : ""});` : ""}
 `)}
 ${bootScripts}${site.ctx.downloads ? (opts.publish ? (opts.publish.downloadData ?? "") + script(site.downloadClient ?? "") : '<script src="/assets/download.js"></script>') : ""}${graphScript}
 ${opts.publish ? (opts.publish.openApiJs ? script(opts.publish.openApiJs) : "") : script(openApiScript({ url: "/assets/scalar.js" }))}
@@ -6596,26 +6597,29 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
         }
 
         if (mode === "edit" && req.method === "GET" && path === "/api/editor-issues") {
-            const site = loadSite(locale);
-            const pages = new Map<string, PageIssue[]>();
-            for (const entry of site.entries) {
-                if (!isContentPage(entry) || !entry.sourceFile) continue;
-                if (
-                    !entry.errors.length &&
-                    !entry.referencedFiles?.length &&
-                    !entry.body.includes("<<<<<<<")
-                )
-                    continue;
-                const { issues } = editorChecks(entry, site);
-                if (issues.length) pages.set(entry.sourceFile, issues);
-            }
-            for (const message of new Set(site.errors)) {
-                const file = message.split(":")[0] || "dooc.yaml";
-                const issues = pages.get(file) ?? [];
-                issues.push({ kind: "validation", line: 0 });
-                pages.set(file, issues);
-            }
-            sendJson(res, 200, Object.fromEntries(pages));
+            const issuesByFile = withIgnoredFilesCache(() => {
+                const site = loadSite(locale);
+                const pages = new Map<string, PageIssue[]>();
+                for (const entry of site.entries) {
+                    if (!isContentPage(entry) || !entry.sourceFile) continue;
+                    if (
+                        !entry.errors.length &&
+                        !entry.referencedFiles?.length &&
+                        !entry.body.includes("<<<<<<<")
+                    )
+                        continue;
+                    const { issues } = editorChecks(entry, site, markdownTree);
+                    if (issues.length) pages.set(entry.sourceFile, issues);
+                }
+                for (const message of new Set(site.errors)) {
+                    const file = message.split(":")[0] || "dooc.yaml";
+                    const issues = pages.get(file) ?? [];
+                    issues.push({ kind: "validation", line: 0 });
+                    pages.set(file, issues);
+                }
+                return Object.fromEntries(pages);
+            });
+            sendJson(res, 200, issuesByFile);
             return;
         }
         if (req.method === "GET" && path === "/api/nav") {

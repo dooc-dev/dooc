@@ -1,3 +1,9 @@
 version: 0.0.52
 status: Unreleased
-summary: Changes since 0.0.51.
+summary: Keep image tabs up to date, reduce repeated work during document checks and track the cost of common operations.
+changes:
+  - Open an image in a separate tab from a live reader or editor and see saved changes without reopening it. Exported HTML keeps the original image.
+  - Reuse parsed Markdown during compilation, validation and the first editor issue scan. Batch Git ignore checks and avoid duplicate reads while indexing resources.
+  - Inspect timings for 22 operations in the handbook. Follow a class across runs, compare saved results by engine and preserve its history after retirement.
+  - Look up migration tasks by number, preview their build checks and run the linked benchmarks from a source checkout.
+  - Run independent browser test groups in parallel and split automated checks across runners before publishing the tested package.

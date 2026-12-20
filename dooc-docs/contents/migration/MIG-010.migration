@@ -1,0 +1,31 @@
+id: MIG-010
+title: Gate each candidate on correctness and end-to-end benefit
+status: Planned
+area: Foundation
+target: Host
+depends_on:
+  - MIG-009
+classes:
+  - check-all
+  - check-render
+  - compile
+  - recompile
+  - draft
+  - editor-issues
+  - editor-preview
+  - editor-save
+checks:
+  - Unit
+  - Browser
+  - Packages
+sources:
+  - scripts/performance/workloads.mjs
+  - scripts/performance/browser.mjs
+  - scripts/performance/report.test.ts
+  - packages/engine/src/compiler/check.ts
+work: Build a differential test harness for the three engines. Run the same documents, boundary
+  cases, invalid input and edits, including repeated opens and cancellations. Agree on latency,
+  memory and distribution budgets before testing each candidate.
+acceptance: Report any output differences with a minimal fixture. Only promote a candidate with
+  repeatable end-to-end gains beyond run variation, matching behavior and acceptable startup and
+  size. Keep the baseline when the gain is unclear.

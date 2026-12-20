@@ -29,15 +29,21 @@ afterEach(() => {
     vi.clearAllMocks();
 });
 
-const fixture = (sample = true): string => {
+const fixture = (kind: "guide" | "handbook" | "document" = "guide"): string => {
     const root = mkdtempSync(join(tmpdir(), "docs-mcp-"));
     roots.push(root);
-    if (sample)
+    if (kind === "handbook") {
         for (const file of handbookSources)
             cpSync(new URL(`../../../${file}`, import.meta.url), join(root, file), {
                 recursive: true,
             });
-    else {
+    } else if (kind === "document") {
+        writeFileSync(
+            join(root, "dooc.yaml"),
+            "system: { default_lang: eng, files: { default_layout: false } }\ndocument: { title: Guide, url: guide.md }\n",
+        );
+        writeFileSync(join(root, "guide.md"), "Hello\n");
+    } else {
         mkdirSync(join(root, "content"));
         writeFileSync(join(root, "dooc.yaml"), "defaultLang: eng\ndocs: [guide]\n");
         writeFileSync(join(root, "content/guide.md"), "Hello\n");
@@ -57,7 +63,7 @@ const call = async (tools: ReturnType<typeof createTools>, name: string, args: u
 
 describe("mcp", () => {
     it("serves the handbook skills to read-only clients", async () => {
-        const root = fixture();
+        const root = fixture("handbook");
         const tools = createTools(root, { readOnly: true });
         const { skills } = await call(tools, "skills", { action: "list" });
         for (const name of ["sync", "d2c", "c2d"]) {
@@ -70,7 +76,7 @@ describe("mcp", () => {
     });
 
     it("reads and writes the manifest's document paths", async () => {
-        const root = fixture();
+        const root = fixture("handbook");
         const tools = createTools(root);
         const id = (await call(tools, "list_docs")).docs.find(
             (doc: { file: string }) => doc.file === "README.md",
@@ -94,7 +100,7 @@ describe("mcp", () => {
     });
 
     it("rejects malformed requests and tool arguments before changing files", async () => {
-        const root = fixture(false);
+        const root = fixture();
         const tools = createTools(root);
         for (const request of [null, [], {}, { jsonrpc: "1.0", id: 1, method: "ping" }])
             expect(await handleRpc(tools, request)).toMatchObject({ error: { code: -32600 } });
@@ -134,7 +140,7 @@ describe("mcp", () => {
     });
 
     it("updates files and references without losing concurrent edits", async () => {
-        const root = fixture(false);
+        const root = fixture();
         const tools = createTools(root);
         const original = await call(tools, "read_file", { file: "content/guide.md" });
         const content = `${original.content}\n![Notes](files/txt/notes.txt)\n`;
@@ -225,8 +231,8 @@ describe("mcp", () => {
     });
 
     it("rejects file traversal and symlinks into hidden files or outside the bundle", async () => {
-        const root = fixture(false);
-        const outside = fixture(false);
+        const root = fixture();
+        const outside = fixture();
         mkdirSync(join(root, ".private"));
         writeFileSync(join(root, ".private/secret"), "secret");
         symlinkSync(join(root, ".private"), join(root, "hidden"));
@@ -249,7 +255,7 @@ describe("mcp", () => {
     });
 
     it("indexes Library and manages project fonts", async () => {
-        const root = fixture();
+        const root = fixture("handbook");
         writeFileSync(
             join(root, "resource-links.md"),
             "[Link](https://example.com/)\n\n![Preview](https://example.com/)\n",
@@ -288,7 +294,7 @@ describe("mcp", () => {
     });
 
     it("returns the full consistency report with selectable checks", async () => {
-        const root = fixture(false);
+        const root = fixture();
         writeFileSync(
             join(root, "dooc.yaml"),
             "defaultLang: eng\nlanguages: [eng, jpn]\ndocs: [guide]\n",
@@ -320,7 +326,7 @@ describe("mcp", () => {
         { format: "html", url_preview: "network", download: "normal" },
         { format: "html", url_preview: "embed", download: "block" },
     ])("builds $format with $url_preview through the async tool", async (args) => {
-        const root = fixture(false);
+        const root = fixture();
         const source = "![Sample](https://example.com/sample.txt)\n";
         writeFileSync(join(root, "content/guide.md"), source);
         vi.mocked(fetchPublicFile).mockResolvedValue(Buffer.from("Captured text"));
@@ -348,11 +354,11 @@ describe("mcp", () => {
         expect(readFileSync(join(root, "content/guide.md"), "utf8")).toBe(source);
         writeFileSync(join(root, "dooc.yaml"), "docs: [missing]\n");
         expect((await call(tools, "build", args)).isError).toBe(true);
-        expect(readFileSync(result.path)).toEqual(data);
+        expect(readFileSync(result.path).equals(data)).toBe(true);
     });
 
     it("returns every split output and enforces byte budgets through MCP", async () => {
-        const root = fixture(false);
+        const root = fixture();
         const tools = createTools(root);
         const result = await call(tools, "build", {
             format: "html",
@@ -374,11 +380,11 @@ describe("mcp", () => {
         expect(
             (await call(tools, "build", { format: "html", max_file_size: "1KiB" })).isError,
         ).toBe(true);
-        expect(readFileSync(result.path)).toEqual(before);
+        expect(readFileSync(result.path).equals(before)).toBe(true);
     });
 
     it("connects local Git and injected origin actions while enforcing freshness", async () => {
-        const root = fixture(false);
+        const root = fixture();
         const git = (...args: string[]) =>
             execFileSync("git", ["-C", root, ...args], { encoding: "utf8" });
         git("init", "--initial-branch=main");
@@ -462,7 +468,7 @@ describe("mcp", () => {
     }, 20_000);
 
     it("lists history per user from Git commits and dooc snapshots", async () => {
-        const root = fixture(false);
+        const root = fixture();
         const tools = createTools(root);
         // Not a Git workspace yet, so this one is a folder copy.
         await call(tools, "history", { action: "snapshot", message: "Draft", user: "agent" });
@@ -525,7 +531,7 @@ describe("mcp", () => {
     });
 
     it("doc create → write → move → rename → delete", async () => {
-        const root = fixture();
+        const root = fixture("document");
         const tools = createTools(root);
         const parent = (await call(tools, "list_docs")).docs[0].id;
         const created = await call(tools, "add_doc", { id: "new", title: "New", parent });
@@ -566,7 +572,7 @@ describe("mcp", () => {
     });
 
     it("figure add → read → delete", async () => {
-        const root = fixture();
+        const root = fixture("document");
         const tools = createTools(root);
         const svg =
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><title>Fig.x</title></svg>';

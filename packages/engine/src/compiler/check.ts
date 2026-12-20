@@ -1,7 +1,7 @@
 import { flattenTree, isContentPage } from "../core/content-metadata.js";
 import { docFile, localFile } from "../core/files.js";
 import { DEFAULT_LANG } from "../core/language.js";
-import { contentLinks, embeddedImages, parseMdast } from "../core/markdown.js";
+import { contentLinks, embeddedImages } from "../core/markdown.js";
 import { parseDocLink } from "../core/routing.js";
 import { themeVariantFile } from "../core/theme-variants.js";
 import { assetProse, checkProse, markdownProse } from "./check-prose.js";
@@ -14,7 +14,7 @@ import {
 } from "./check-types.js";
 import { parseContentSource } from "./code-blocks.js";
 import { compileSite, linkedMarkdownFile } from "./compile.js";
-import { collectRefs, parseDoc } from "./dialect.js";
+import { collectRefs, markdownTree, parseDoc } from "./dialect.js";
 import { rebaseFileLinks } from "./files.js";
 import { formatFiles } from "./format-files.js";
 import { createHash, existsSync, readdirSync, readFileSync, resolve, statSync } from "./host.js";
@@ -392,7 +392,7 @@ const checkSources = (root: string, options: CheckOptions): CheckReport => {
         };
         const checkRefs = (raw: string, context: Context, owner: string): void => {
             const origin = origins.get(context.sourceFile ?? owner);
-            const tree = parseMdast(rebaseFileLinks(raw, origin));
+            const tree = markdownTree(rebaseFileLinks(raw, origin));
             const refs = collectRefs(tree);
             for (const file of [...refs.figures, ...refs.textfiles]) checkAsset(file, context);
             for (const file of refs.terms) checkAsset(file, context, false);

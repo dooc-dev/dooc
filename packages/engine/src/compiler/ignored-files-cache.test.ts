@@ -1,11 +1,70 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { checkSite } from "./check.js";
 import { createCompiler } from "./compile.js";
+import { markdownTree, parseDoc } from "./dialect.js";
 import { exportEntries } from "./export.js";
+import * as host from "./host.js";
 import { ignoredFiles, withIgnoredFilesCache } from "./ignored-files.js";
+import { resourceIndex } from "./resource-index.js";
+
+it("shares exact Markdown sources only during the current read", () => {
+    const original = parseDoc("[A](a.md)");
+    withIgnoredFilesCache(() => {
+        markdownTree(original);
+        expect(parseDoc(original.source).root).toBe(original.root);
+        expect(markdownTree("[A](b.md)")).not.toBe(original.root);
+        expect(markdownTree("[A](nested/a.md)")).not.toBe(original.root);
+    });
+    expect(markdownTree(original.source)).not.toBe(original.root);
+});
+
+it("batches listed Git paths and still checks tracked children, symlinks and changed rules", () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-index-"));
+    const env = Object.fromEntries(
+        Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+    );
+    const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { env });
+    const spawn = vi.spyOn(host, "spawnSync");
+    const read = vi.spyOn(host, "readFileSync");
+    try {
+        mkdirSync(join(root, "nested"));
+        writeFileSync(join(root, "dooc.yaml"), "document: { url: page0.md }\n");
+        const paths = Array.from({ length: 20 }, (_, i) => `page${i}.md`);
+        for (const name of paths) writeFileSync(join(root, name), "A guide.\n");
+        writeFileSync(join(root, "nested/tracked.md"), "~~~text\nKEEP\n~~~\n");
+        writeFileSync(join(root, "nested/secret.md"), "~~~text\nPRIVATE\n~~~\n");
+        writeFileSync(join(root, "nested/.gitignore"), "*.md\n");
+        symlinkSync("nested/secret.md", join(root, "alias.md"));
+        git("init", "-q");
+        git("add", "-f", "nested/tracked.md");
+        paths.push("nested/tracked.md", "nested/secret.md", "alias.md");
+        const first = resourceIndex(root, paths);
+        expect(read.mock.calls.filter(([file]) => file === join(root, "page0.md"))).toHaveLength(1);
+        expect(first.errors.join("\n")).toMatch(/nested\/secret\.md: .*ignored/);
+        expect(first.errors.join("\n")).toMatch(/alias\.md: .*ignored/);
+        const inline = (index: ReturnType<typeof resourceIndex>) =>
+            index.codeblocks
+                .filter((block) => block.inline !== false)
+                .map((block) => block.content);
+        expect(inline(first)).toEqual(["KEEP"]);
+        expect(JSON.stringify(first)).not.toContain("PRIVATE");
+        const calls = spawn.mock.calls.filter(([command]) => command === "git");
+        expect(calls.length).toBeGreaterThan(0);
+        expect(calls.length).toBeLessThan(6);
+        writeFileSync(join(root, "nested/.gitignore"), "");
+        const second = resourceIndex(root, paths);
+        expect(second.errors).toEqual([]);
+        expect(inline(second)).toEqual(["KEEP", "PRIVATE", "PRIVATE"]);
+    } finally {
+        spawn.mockRestore();
+        read.mockRestore();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
 
 it("rechecks ignored dependencies between checks, incremental compiles and exports", () => {
     const root = mkdtempSync(join(tmpdir(), "dooc-ignore-reads-"));

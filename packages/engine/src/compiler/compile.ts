@@ -28,7 +28,7 @@ import type { Frontmatter } from "../core/taxonomy.js";
 import { isTermFile } from "../core/term-reference.js";
 import { isRemoteTextfile } from "../core/textfile.js";
 import { parseContentSource } from "./code-blocks.js";
-import { collectRefs, type ParsedDoc, parseDoc } from "./dialect.js";
+import { collectRefs, markdownTree, type ParsedDoc, parseDoc } from "./dialect.js";
 import { figureName, isProjectFigure, loadFigures } from "./figures.js";
 import { createFileCache, createSigCache, dirSig, fileSig } from "./file-cache.js";
 import { projectFilePath, projectFiles, rebaseFileLinks } from "./files.js";
@@ -639,6 +639,8 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                     siteErrors.push(`${translation}: ${error}`);
                 }
             }
+            // The file cache can supply a previously parsed tree to this pass's inline collections.
+            markdownTree(parsed.parsed);
             return { parsed, language };
         };
         // Resolve incoming graph links only on demand, including links from external callouts.

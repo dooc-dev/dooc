@@ -1,0 +1,25 @@
+id: MIG-014
+title: Convert Markdown into validated document blocks
+status: Candidate
+area: Pilot
+target: Shared Rust
+depends_on:
+  - MIG-013
+classes:
+  - compile
+  - draft
+  - check-render
+  - editor-preview
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/dialect.ts
+  - packages/engine/src/compiler/from-mdast.ts
+  - packages/engine/src/compiler/markdown-blocks.ts
+  - packages/engine/src/core/blocks.ts
+work: Combine dialect validation and block construction with the parser. Keep source spans on
+  headings, lists, code, quotes, tables and figure placeholders. Avoid transferring unused tree
+  nodes.
+acceptance: Compare block contents, order, anchors, diagnostics and clickable source locations. The
+  reader and editor render equivalent pages for valid and invalid drafts.

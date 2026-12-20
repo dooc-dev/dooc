@@ -12,6 +12,7 @@ import { mountIdentity } from "./identity.js";
 import { mountPlugins } from "./plugins-ui.js";
 import { createPreviewUpdater } from "./preview-update.js";
 import { mountResourceLibrary } from "./resource-library-ui.js";
+import { mountLiveResourceTabs } from "./resource-tab.js";
 
 const bridge = window as unknown as { __docsHmr?: Partial<HmrBridge> };
 bridge.__docsHmr = {
@@ -23,6 +24,7 @@ if (document.body.classList.contains("edit")) mountIdentity();
 mountUiLanguage();
 mountFileViewers();
 mountPlugins();
+mountLiveResourceTabs();
 mountResourceLibrary();
 mountDocumentVersions();
 

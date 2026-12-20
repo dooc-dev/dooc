@@ -27,6 +27,8 @@ export interface WorkspaceConnection {
     mounted?(editor?: WorkspaceEditor, error?: unknown): void;
     client: WorkspaceClient;
     fetch(input: string | URL, init?: RequestInit): Promise<Response>;
+    /** Read a file's modification stamp in folders that sync only during workspace operations. */
+    fileStamp?(file: string): Promise<string>;
     openBranch?(branch: string, create?: boolean): Promise<WorkspaceConnection>;
     openVersion?(version: string, manifest?: string): Promise<WorkspaceConnection>;
     close?(): void;

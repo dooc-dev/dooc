@@ -1,0 +1,39 @@
+name: Performance
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-${{ github.ref }}
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Restore the previous successful report
+        uses: actions/cache@v5
+        with:
+          path: build/performance/latest.json
+          key: dooc-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: dooc-performance-
+      - run: pnpm run performance
+      - run: cat build/performance/*/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: performance-${{ github.sha }}
+          path: build/performance/
+          if-no-files-found: error
+          retention-days: 90

@@ -1,0 +1,12 @@
+name: Reader startup
+area: Reader
+feature: reader
+status: Active
+priority: Normal
+opportunity: Trace shell loading and the first document request. Check which
+  scripts and fonts must finish before the heading appears.
+engine: TypeScript
+median_ms: 291.34
+max_ms: 307.88
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/reader-open-20261220-213210282.speed

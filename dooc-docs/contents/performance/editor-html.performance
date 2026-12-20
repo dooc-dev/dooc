@@ -1,0 +1,14 @@
+name: Standalone editor package
+area: Publishing
+feature: standalone-editor
+status: Active
+priority: Normal
+opportunity: Measure the contribution of viewer scripts and their ZIP archives
+  to the embedded application. Check offline loading before removing duplicate
+  content.
+engine: TypeScript
+median_ms: 772.52
+max_ms: 860.87
+bytes: 18606745
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/editor-html-20261220-213210282.speed

@@ -1,0 +1,24 @@
+id: MIG-022
+title: Decode and edit JSON, YAML and TOML records
+status: Candidate
+area: Compiler
+target: Shared Rust
+depends_on:
+  - MIG-010
+classes:
+  - feature-board
+  - compile
+  - draft
+  - editor-save
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/core/subformat-record.ts
+  - packages/engine/src/compiler/subformats.ts
+  - packages/engine/src/core/json-tools.ts
+  - packages/engine/src/core/schema-comments.ts
+work: Batch structured record parsing and typed field conversion. Evaluate lossless editing
+  separately from read-only decoding.
+acceptance: Match nulls, numeric precision, date handling, multiline values and parse errors. A
+  round trip preserves comments and untouched fields. Saving still detects concurrent edits.

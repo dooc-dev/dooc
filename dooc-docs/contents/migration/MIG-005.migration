@@ -1,0 +1,25 @@
+id: MIG-005
+title: Build and load the native adapter
+status: Planned
+area: Foundation
+target: Rust Native
+depends_on:
+  - MIG-004
+classes:
+  - cli-version
+  - compile
+  - check-all
+checks:
+  - Unit
+  - Packages
+  - Binary
+sources:
+  - packages/engine/src/compiler/host.ts
+  - packages/server/src/cli.ts
+  - packages/server/src/assets.ts
+  - scripts/build/binary.mjs
+work: Prototype a batched Node native binding to the shared crate. Check target OS, architecture and
+  interface version before loading. Evaluate the Bun host separately.
+acceptance: A built package can call the reference fixture on a supported host. A missing,
+  incompatible or corrupt binding returns a typed failure. A TypeScript-only CLI starts without
+  probing an addon.

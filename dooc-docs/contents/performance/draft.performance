@@ -1,0 +1,12 @@
+name: Long page draft
+area: Compiler
+feature: compilation
+status: Active
+priority: Normal
+opportunity: Trace repeated icon reads and file discovery during a one-page
+  edit. Retain heading validation for links to other pages.
+engine: TypeScript
+median_ms: 59.92
+max_ms: 63.41
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/draft-20261220-213210282.speed

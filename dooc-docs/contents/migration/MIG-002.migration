@@ -1,0 +1,34 @@
+id: MIG-002
+title: Freeze reference outputs and benchmark inputs
+status: In progress
+area: Foundation
+target: Host
+depends_on: []
+classes:
+  - check-all
+  - compile
+  - recompile
+  - draft
+  - index
+  - index-git
+  - editor-preview
+  - export
+  - zip
+checks:
+  - Unit
+  - Browser
+sources:
+  - scripts/performance/run.mjs
+  - scripts/performance/workloads.mjs
+  - scripts/performance/browser.mjs
+  - packages/engine/src/compiler/compile.ts
+  - packages/engine/src/compiler/check.ts
+work: Capture the current TypeScript outputs on the handbook, Atlas and small edge cases. Include
+  malformed markup, nested manifests, Japanese, emoji, CRLF and missing files. Record the toolchain,
+  input digest and measurement method.
+acceptance: The same fixture can be replayed on every host. Tests compare ordered diagnostics,
+  paths, source ranges, semantic output and exported files. Timings are linked to the same class IDs
+  and matching inputs.
+resolution: The handbook records TypeScript timings for all 22 classes, including the input digest,
+  environment and revision. The remaining work is to capture reusable reference outputs for the
+  handbook, Atlas and the edge cases, then replay them across hosts.

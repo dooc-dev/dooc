@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Migration task",
+  "type": "object",
+  "required": [
+    "id", "title", "status", "area", "target", "depends_on", "classes", "checks",
+    "sources", "work", "acceptance"
+  ],
+  "properties": {
+    "id": { "type": "string", "pattern": "^MIG-[0-9]{3}$", "title": "Task" },
+    "title": { "type": "string", "minLength": 1, "title": "Title" },
+    "status": {
+      "type": "string",
+      "enum": ["Planned", "Candidate", "In progress", "Done", "Deferred", "Retired"],
+      "title": "Status"
+    },
+    "area": {
+      "type": "string",
+      "enum": ["Program", "Foundation", "Pilot", "Compiler", "Runtime", "Delivery"],
+      "title": "Area"
+    },
+    "target": {
+      "type": "string",
+      "enum": ["Shared Rust", "Rust Native", "Wasm", "Host"],
+      "title": "Target"
+    },
+    "depends_on": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^MIG-[0-9]{3}$" },
+      "uniqueItems": true,
+      "title": "Prerequisites"
+    },
+    "classes": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+      "uniqueItems": true,
+      "title": "Benchmark classes"
+    },
+    "checks": {
+      "type": "array",
+      "items": { "type": "string", "enum": ["Unit", "Browser", "Packages", "Binary"] },
+      "uniqueItems": true,
+      "minItems": 1,
+      "title": "Build checks"
+    },
+    "sources": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true,
+      "minItems": 1,
+      "title": "Source files"
+    },
+    "work": { "type": "string", "minLength": 1, "title": "Work" },
+    "acceptance": { "type": "string", "minLength": 1, "title": "Acceptance criteria" },
+    "benchmark_gap": { "type": "string", "minLength": 1, "title": "Additional benchmark needed" },
+    "resolution": { "type": "string", "minLength": 1, "title": "Decision and evidence" }
+  },
+  "anyOf": [
+    { "properties": { "classes": { "type": "array", "minItems": 1 } } },
+    { "properties": { "benchmark_gap": true }, "required": ["benchmark_gap"] }
+  ],
+  "if": { "properties": { "status": { "enum": ["Done", "Deferred", "Retired"] } } },
+  "then": { "properties": { "resolution": true }, "required": ["resolution"] },
+  "additionalProperties": false,
+  "examples": [
+    {
+      "id": "MIG-999",
+      "title": "Evaluate a compiler operation",
+      "status": "Candidate",
+      "area": "Compiler",
+      "target": "Shared Rust",
+      "depends_on": ["MIG-010"],
+      "classes": ["compile"],
+      "checks": ["Unit"],
+      "sources": ["packages/engine/src/compiler/compile.ts"],
+      "work": "Isolate the repeated computation behind the existing host interface.",
+      "acceptance": "Match the reference result and measure the entire operation."
+    }
+  ]
+}

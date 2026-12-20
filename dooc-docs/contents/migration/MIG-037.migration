@@ -1,0 +1,25 @@
+id: MIG-037
+title: Resolve the transitive source export set
+status: Candidate
+area: Runtime
+target: Shared Rust
+depends_on:
+  - MIG-020
+  - MIG-028
+classes:
+  - export
+  - zip
+  - publish-html
+checks:
+  - Unit
+  - Browser
+  - Packages
+sources:
+  - packages/engine/src/compiler/export.ts
+  - packages/engine/src/core/download-selection.ts
+  - packages/frontend/src/document-download-content.ts
+  - packages/workspace/src/resource-download.ts
+work: Collect reachable documents, schemas, records and assets in one dependency traversal.
+  Normalize paths and deduplicate entries before the host reads bytes.
+acceptance: Compare ordered paths and exact file contents. Reopen the exported handbook and samples
+  independently, including nested manifests, themes and selected subtrees.

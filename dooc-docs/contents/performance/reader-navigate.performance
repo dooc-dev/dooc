@@ -1,0 +1,12 @@
+name: Reader navigation
+area: Reader
+feature: reader
+status: Active
+priority: Normal
+opportunity: Compare time spent loading the selected chapter and neighboring
+  pages. Keep the selected heading visible while adjacent pages load.
+engine: TypeScript
+median_ms: 263.37
+max_ms: 458.21
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/reader-navigate-20261220-213210282.speed

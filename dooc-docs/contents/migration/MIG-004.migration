@@ -1,0 +1,25 @@
+id: MIG-004
+title: Set up a reproducible Rust workspace
+status: Planned
+area: Foundation
+target: Shared Rust
+depends_on:
+  - MIG-003
+classes:
+  - cli-version
+checks:
+  - Unit
+  - Packages
+sources:
+  - mise.toml
+  - package.json
+  - pnpm-lock.yaml
+  - .gitignore
+  - scripts/build/flatten-dist.mjs
+work: Create one shared crate with separate Native and Wasm adapters. Pin the Rust toolchain and
+  binding generators, commit the dependency lock and review generated assets and dependency
+  licenses.
+acceptance: A clean checkout builds both targets with locked dependencies. Generated bindings, build
+  caches and intermediates stay out of tracked source. The existing TypeScript-only build still
+  works on a machine without Rust.
+benchmark_gap: Add cold and cached build timings per toolchain and target.

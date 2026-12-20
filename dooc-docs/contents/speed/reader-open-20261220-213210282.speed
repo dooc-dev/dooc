@@ -1,0 +1,18 @@
+class_id: reader-open
+class: dooc-docs/contents/performance/reader-open.performance
+label: Shared Markdown trees and batched Git checks
+engine: TypeScript
+median_ms: 291.34
+max_ms: 307.88
+measured_at: 2026-12-20T21:32:10.282Z
+run:
+  suite: 1
+  samples: 5
+  commit: 64a4d32e84b04b9c53ab92b7c6b4a6c3f8f3bee9
+  dirty: true
+  inputs: de774b8184d48ab4bc6d9f320b063fe7185028a8721e712fe4cafaa4091db7a2
+  platform: linux-x64
+  cpu: AMD Ryzen 9 PRO 8945HS w/ Radeon 780M Graphics
+  node: v22.22.0
+  git: git version 2.43.0
+  chromium: 149.0.7827.55

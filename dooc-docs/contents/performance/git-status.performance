@@ -1,0 +1,13 @@
+name: Git status
+area: Workspace
+feature: git
+status: Active
+priority: Normal
+opportunity: Trace the local Git subprocesses for an idle refresh. Check which
+  reads can be shared by simultaneous requests without reusing stale state
+  before writes.
+engine: TypeScript
+median_ms: 195.4
+max_ms: 235.34
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/git-status-20261220-213210282.speed

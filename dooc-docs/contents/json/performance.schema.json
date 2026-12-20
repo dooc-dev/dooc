@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Benchmark class",
+  "type": "object",
+  "required": [
+    "name",
+    "area",
+    "feature",
+    "status",
+    "priority",
+    "opportunity"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Operation"
+    },
+    "median_ms": {
+      "type": "number",
+      "minimum": 0,
+      "title": "Median (ms)"
+    },
+    "max_ms": {
+      "type": "number",
+      "minimum": 0,
+      "title": "Max (ms)"
+    },
+    "engine": {
+      "type": "string",
+      "enum": ["TypeScript", "Rust Native", "Wasm"],
+      "title": "Engine"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Active",
+        "Retired"
+      ],
+      "title": "Status"
+    },
+    "feature": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "title": "Feature"
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "High",
+        "Normal",
+        "Low"
+      ],
+      "title": "Priority"
+    },
+    "area": {
+      "type": "string",
+      "enum": [
+        "CLI",
+        "Compiler",
+        "Workspace",
+        "Editor",
+        "Reader",
+        "Validation",
+        "Publishing"
+      ],
+      "title": "Area"
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Output (bytes)"
+    },
+    "opportunity": {
+      "type": "string",
+      "minLength": 1,
+      "title": "What to investigate"
+    },
+    "measured_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Measured at"
+    },
+    "latest_speed": {
+      "$ref": "speed.schema.json#/$defs/ref",
+      "title": "Latest speed"
+    },
+    "retired_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Retired at"
+    },
+    "retirement_reason": {
+      "type": "string",
+      "pattern": "\\S",
+      "title": "Retirement reason"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "ref": {
+      "type": "string",
+      "pattern": "^(?:dooc-docs/)?contents/performance/[a-z0-9-]+\\.performance$"
+    }
+  },
+  "dependentRequired": {
+    "median_ms": [
+      "max_ms",
+      "engine",
+      "measured_at",
+      "latest_speed"
+    ],
+    "engine": [
+      "median_ms"
+    ],
+    "max_ms": [
+      "median_ms"
+    ],
+    "bytes": [
+      "median_ms"
+    ],
+    "measured_at": [
+      "median_ms"
+    ],
+    "latest_speed": [
+      "median_ms"
+    ]
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "const": "Retired"
+      }
+    }
+  },
+  "then": {
+    "properties": { "retired_at": true, "retirement_reason": true },
+    "required": [
+      "retired_at",
+      "retirement_reason"
+    ]
+  },
+  "else": {
+    "properties": {
+      "retired_at": false,
+      "retirement_reason": false
+    }
+  },
+  "examples": [
+    {
+      "name": "Open a chapter",
+      "area": "Reader",
+      "priority": "Normal",
+      "opportunity": "Measure the delay from selecting a chapter to seeing its heading.",
+      "feature": "reader",
+      "status": "Active"
+    }
+  ]
+}

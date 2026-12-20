@@ -1,0 +1,12 @@
+name: CLI startup
+area: CLI
+feature: cli
+status: Active
+priority: Low
+opportunity: Keep the version command lightweight. Check for new eager compiler
+  imports if fresh process startup slows down.
+engine: TypeScript
+median_ms: 83.02
+max_ms: 112.67
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/cli-version-20261220-213210282.speed

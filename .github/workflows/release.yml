@@ -26,6 +26,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  unit:
+    if: github.repository == 'dooc-dev/dooc' && github.ref_name == github.event.repository.default_branch
+    uses: ./.github/workflows/unit.yml
+    with:
+      node-version: '24'
+      bump: ${{ inputs.bump }}
   binaries:
     if: github.repository == 'dooc-dev/dooc' && github.ref_name == github.event.repository.default_branch
     uses: ./.github/workflows/binaries.yml
@@ -57,8 +63,10 @@ jobs:
           esac
           npm version "$BUMP" --no-git-tag-version --ignore-scripts --package-lock=false
           echo "tag=dooc-v$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm run check:ci
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm run check:build
+      - run: pnpm run check:packages
+      - run: pnpm run test:browser:smoke
       - name: Pack tested npm package
         run: |
           mkdir -p build/packages
@@ -73,7 +81,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   release:
-    needs: [binaries, prepare]
+    needs: [binaries, unit, prepare]
     if: github.repository == 'dooc-dev/dooc'
     runs-on: ubuntu-latest
     timeout-minutes: 10

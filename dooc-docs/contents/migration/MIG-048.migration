@@ -1,0 +1,37 @@
+id: MIG-048
+title: Test resource budgets and recovery on packaged builds
+status: Planned
+area: Delivery
+target: Host
+depends_on:
+  - MIG-010
+  - MIG-044
+  - MIG-045
+  - MIG-046
+  - MIG-047
+classes:
+  - cli-version
+  - check-all
+  - compile
+  - draft
+  - editor-html
+  - publish-html
+  - editor-open
+  - editor-preview
+  - editor-save
+checks:
+  - Unit
+  - Browser
+  - Packages
+  - Binary
+sources:
+  - scripts/performance/report.ts
+  - scripts/performance/browser.mjs
+  - scripts/test/application-html.mjs
+  - scripts/test/binary.mjs
+  - packages/server/src/build-split.ts
+work: Evaluate candidate builds on the same inputs and hardware. Compare end-to-end median, slow
+  trials, peak memory, startup, payload and archive costs against the budgets agreed for that host.
+acceptance: Save evidence for each supported target. Rehearse absent and corrupt assets,
+  out-of-memory errors, cancellation and a disabled module. A failed candidate leaves the TypeScript
+  package usable.

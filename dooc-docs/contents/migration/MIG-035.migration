@@ -1,0 +1,24 @@
+id: MIG-035
+title: Process Git status, patches and conflict blocks
+status: Candidate
+area: Runtime
+target: Shared Rust
+depends_on:
+  - MIG-010
+classes:
+  - git-status
+  - index-git
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/server/src/git.ts
+  - packages/server/src/git-diff.ts
+  - packages/workspace/src/git-conflicts.ts
+  - packages/workspace/src/browser-git-conflicts.ts
+  - packages/workspace/src/browser-git.ts
+work: Parse status output and normalize patches, hunk positions and merge blocks in batches. Keep
+  Git execution, transport, credentials, branch changes and staging in their existing hosts.
+acceptance: Match renames, binary files, untracked paths, CRLF, conflicts and oversized patches.
+  Test read-only parsing against local and browser fixtures without touching remotes.
+benchmark_gap: Add patch parsing and merge preview trials separate from Git process time.

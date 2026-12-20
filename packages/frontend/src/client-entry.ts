@@ -1,5 +1,7 @@
 import type { DocumentRevision } from "../../engine/src/core/document-version.js";
+import { manifestDirectory } from "../../engine/src/core/files.js";
 import { workspaceHttp } from "../../workspace/src/application-transport.js";
+import { browserFileStamp } from "../../workspace/src/browser-directory.js";
 import type { BrowserGitOptions } from "../../workspace/src/browser-git.js";
 import { messagePort } from "../../workspace/src/browser-port.js";
 import type { WorkspaceDirectory } from "../../workspace/src/browser-storage.js";
@@ -198,6 +200,10 @@ async function openBrowser(
             },
             client,
             fetch: workspaceHttp(client),
+            fileStamp:
+                directory.kind === "directory"
+                    ? (file) => browserFileStamp(directory, manifestDirectory(item.manifest) + file)
+                    : undefined,
             close: () => {
                 document.dispatchEvent(
                     new CustomEvent("dooc:workspace-closed", { detail: item.id }),

@@ -1,0 +1,25 @@
+id: MIG-045
+title: Package optional native code for npm consumers
+status: Planned
+area: Delivery
+target: Rust Native
+depends_on:
+  - MIG-005
+  - MIG-008
+classes:
+  - cli-version
+  - compile
+  - check-all
+checks:
+  - Unit
+  - Packages
+sources:
+  - package.json
+  - scripts/build/flatten-dist.mjs
+  - scripts/test/package.mjs
+  - scripts/test/install.mjs
+work: Define the supported OS and CPU matrix, version matching, optional artifacts and loader paths
+  for the distribution. Keep existing exports, typings and the portable TypeScript install intact.
+acceptance: Test clean package installation with and without optional artifacts. Exercise the public
+  API and CLI outside the repository without Cargo. A mismatched module gives a clear diagnostic and
+  the portable path remains usable.

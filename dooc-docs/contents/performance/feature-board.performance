@@ -1,0 +1,12 @@
+name: Feature collection
+area: Compiler
+feature: collections
+status: Active
+priority: Normal
+opportunity: Measure parsing and schema validation as the number of feature
+  records grows. Check whether unchanged records can reuse validated data.
+engine: TypeScript
+median_ms: 28.8
+max_ms: 33.23
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/feature-board-20261220-213210282.speed

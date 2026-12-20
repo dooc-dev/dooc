@@ -1,0 +1,13 @@
+name: ZIP compression
+area: Publishing
+feature: source-export
+status: Active
+priority: Low
+opportunity: Track compression time and output size together. Confirm that any
+  change keeps byte-for-byte reproducibility and archive contents.
+engine: TypeScript
+median_ms: 27.95
+max_ms: 29.09
+bytes: 780247
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/zip-20261220-213210282.speed

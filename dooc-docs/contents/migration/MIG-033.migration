@@ -1,0 +1,25 @@
+id: MIG-033
+title: Read media metadata and prepare model buffers
+status: Candidate
+area: Runtime
+target: Shared Rust
+depends_on:
+  - MIG-010
+classes:
+  - reader-open
+  - publish-html
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/binary-figure.ts
+  - packages/engine/src/compiler/figures.ts
+  - packages/engine/src/core/model-formats.ts
+  - packages/frontend/src/file-viewers/model/loaders.ts
+  - packages/server/src/build-media.ts
+work: Compare bounded image-header reads, media metadata extraction and 3D geometry decoding on
+  large inputs. Leave native codecs, browser playback, GPU drawing and subprocess control in their
+  hosts.
+acceptance: Compare dimensions, orientation, model bounds and buffer content. Handle truncated
+  files, avoid unbounded copies and retain lazy loading.
+benchmark_gap: Add image-header and 3D model decode classes with bytes and peak memory.

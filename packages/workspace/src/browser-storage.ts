@@ -1,5 +1,6 @@
 import { Buffer } from "buffer/";
 import { isDependencyDirectory } from "../../engine/src/core/files.js";
+import { parentDirectory } from "./browser-directory.js";
 import { fs } from "./browser-host.js";
 
 export type FileSnapshot = Map<string, Uint8Array>;
@@ -119,16 +120,6 @@ export const replaceMemory = (root: string, files: FileSnapshot): void => {
     fs.mkdirSync(root, { recursive: true });
 };
 
-const parentDirectory = async (root: FileSystemDirectoryHandle, path: string, create: boolean) => {
-    const parts = path.split("/");
-    if (parts.some((part) => !part || part === "." || part === ".." || /[\\\0]/.test(part)))
-        throw new Error("Invalid storage path");
-    const name = parts.pop();
-    if (!name) throw new Error("Invalid storage path");
-    let parent = root;
-    for (const part of parts) parent = await parent.getDirectoryHandle(part, { create });
-    return { parent, name };
-};
 const diskFile = async (
     root: FileSystemDirectoryHandle,
     path: string,

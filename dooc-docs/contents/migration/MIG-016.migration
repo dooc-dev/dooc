@@ -1,0 +1,24 @@
+id: MIG-016
+title: Index glossary entries and segment inline terms
+status: Candidate
+area: Compiler
+target: Shared Rust
+depends_on:
+  - MIG-014
+classes:
+  - compile
+  - recompile
+  - draft
+  - reader-navigate
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/terms.ts
+  - packages/engine/src/core/inline.ts
+  - packages/engine/src/core/term-reference.ts
+  - packages/engine/src/core/language.ts
+work: Parse term definitions and aliases and build a reusable matching index per language. Return
+  annotated text spans for the host renderer.
+acceptance: Match overlapping terms, punctuation, Unicode word boundaries, link exclusions, locale
+  order and glossary updates. Repeated drafts invalidate only affected dictionaries.

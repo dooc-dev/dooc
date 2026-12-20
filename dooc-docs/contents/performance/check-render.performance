@@ -1,0 +1,13 @@
+name: Render validation
+area: Validation
+feature: validation
+status: Active
+priority: High
+opportunity: Syntax checks, reference discovery and compilation now share trees
+  for identical source. Profile repeated traversal and preserve positions for
+  links in nested manifests.
+engine: TypeScript
+median_ms: 1095.39
+max_ms: 1215.93
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/check-render-20261220-213210282.speed

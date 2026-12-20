@@ -1,0 +1,37 @@
+id: MIG-050
+title: Roll out individual operations and retain a safe exit
+status: Planned
+area: Delivery
+target: Host
+depends_on:
+  - MIG-011
+  - MIG-013
+  - MIG-049
+classes:
+  - check-all
+  - compile
+  - recompile
+  - draft
+  - editor-issues
+  - editor-preview
+  - editor-save
+  - reader-open
+  - reader-navigate
+  - editor-open
+  - editor-navigate
+checks:
+  - Unit
+  - Browser
+  - Packages
+  - Binary
+sources:
+  - dooc-docs/contents/md/performance.md
+  - dooc-docs/contents/md/release.md
+  - scripts/performance/classes.ts
+  - scripts/performance/run.mjs
+work: Review both pilots independently. Enable only verified operations and targets, first as opt-in
+  and then by default if the budgets hold. Record rejected experiments and the reason for each
+  fallback.
+acceptance: Document the selected engine by operation, compatibility, rollback steps and
+  measurements. Rehearse disabling one implementation while retaining its class and prior speeds.
+  Retire a class only if its operation disappears.

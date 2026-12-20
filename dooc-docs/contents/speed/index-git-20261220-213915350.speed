@@ -1,0 +1,18 @@
+class_id: index-git
+class: dooc-docs/contents/performance/index-git.performance
+label: Single read per indexed page
+engine: TypeScript
+median_ms: 385.93
+max_ms: 452.45
+measured_at: 2026-12-20T21:39:15.350Z
+run:
+  suite: 1
+  samples: 5
+  commit: 64a4d32e84b04b9c53ab92b7c6b4a6c3f8f3bee9
+  dirty: true
+  inputs: e02d68b3261422a0cfec5086361bf38effdc036c3ccf6f8127b3caa11f602101
+  platform: linux-x64
+  cpu: AMD Ryzen 9 PRO 8945HS w/ Radeon 780M Graphics
+  node: v22.22.0
+  git: git version 2.43.0
+  chromium: not run

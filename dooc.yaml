@@ -8,6 +8,9 @@ system:
     default_layout: false
   format:
     release: { folders: [dooc-docs/contents/release] }
+    performance: { folders: [dooc-docs/contents/performance] }
+    speed: { folders: [dooc-docs/contents/speed] }
+    migration: { folders: [dooc-docs/contents/migration] }
 document:
   url: README.md
   title: dooc
@@ -137,6 +140,23 @@ document:
               icon: dooc-docs/contents/svg/icons/development.svg
               children:
                 - document:
+                    url: dooc-docs/contents/md/performance.md
+                    title: Performance
+                    icon: dooc-docs/contents/svg/icons/performance.svg
+                    children:
+                      - document:
+                          subformat: performance
+                          title: Benchmark classes
+                          icon: dooc-docs/contents/svg/icons/performance.svg
+                      - document:
+                          subformat: speed
+                          title: Speed history
+                          icon: dooc-docs/contents/svg/icons/performance.svg
+                      - document:
+                          subformat: migration
+                          title: Migration tasks
+                          icon: dooc-docs/contents/svg/icons/performance.svg
+                - document:
                     url: dooc-docs/contents/md/release.md
                     title: Release
                     icon: dooc-docs/contents/svg/icons/release.svg
@@ -228,4 +248,33 @@ json_subformats:
       view: list
       card_title: version
       sort_by: version
+  - ext: performance
+    format: yaml
+    schema: dooc-docs/contents/json/performance.schema.json
+    icon: dooc-docs/contents/svg/icons/performance.svg
+    layouts:
+      view: list
+      card_title: name
+      group_by: priority
+      sort_by: median_ms
+      sort_order: desc
+  - ext: speed
+    format: yaml
+    schema: dooc-docs/contents/json/speed.schema.json
+    icon: dooc-docs/contents/svg/icons/performance.svg
+    layouts:
+      view: list
+      card_title: class_id
+      sort_by: measured_at
+      sort_order: desc
+  - ext: migration
+    format: yaml
+    schema: dooc-docs/contents/json/migration.schema.json
+    icon: dooc-docs/contents/svg/icons/performance.svg
+    layouts:
+      view: list
+      card_title: id
+      group_by: status
+      sort_by: id
+      sort_order: asc
 default_subformat_folder: dooc-docs/contents/feature

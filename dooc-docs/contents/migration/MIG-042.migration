@@ -1,0 +1,24 @@
+id: MIG-042
+title: Inspect viewer and extension packages
+status: Candidate
+area: Runtime
+target: Shared Rust
+depends_on:
+  - MIG-010
+classes:
+  - editor-html
+checks:
+  - Unit
+  - Browser
+  - Packages
+sources:
+  - packages/engine/src/core/extension-package.ts
+  - packages/server/src/file-viewer-package.ts
+  - packages/server/src/extensions.ts
+  - packages/frontend/src/extensions-store.ts
+  - scripts/build/file-viewers.mjs
+work: Parse archive directories, validate entry metadata and build a viewer inventory in bounded
+  buffers. Leave installation, trust decisions and JavaScript plugin execution with the host.
+acceptance: Match file names, content and errors. Reject duplicate, unsafe, oversized or corrupt
+  entries. Test built-in and optional viewers without changing the public plugin API.
+benchmark_gap: Add cold extension inspection and large viewer inventory benchmarks.

@@ -27,11 +27,12 @@ it("registers project-local fonts, preserves existing names, and exports the reg
     expect(listProjectFonts(other)).toEqual([]);
     expect(() => addProjectFont(root, fontFile)).toThrow();
     const data = readFileSync(fontFile);
-    expect(readFileSync(join(root, registered))).toEqual(data);
+    expect(readFileSync(join(root, registered)).equals(data)).toBe(true);
     const fonts = loadProjectFonts(root);
     expect(fonts[0]?.source).toBe(`url(data:font/woff2;base64,${data.toString("base64")})`);
     expect(loadProjectFonts(root)[0]?.family).toBe(fonts[0]?.family);
-    expect(exportEntries(root).find((entry) => entry.name === registered)?.data).toEqual(data);
+    const exported = exportEntries(root).find((entry) => entry.name === registered);
+    expect(exported?.data.equals(data)).toBe(true);
     removeProjectFont(root, "udev-gothic-regular.woff2");
     expect(listProjectFonts(root)).toEqual([]);
 });

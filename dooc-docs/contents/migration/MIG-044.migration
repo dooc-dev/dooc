@@ -1,0 +1,28 @@
+id: MIG-044
+title: Separate CI jobs and cache keys for each target
+status: Planned
+area: Delivery
+target: Host
+depends_on:
+  - MIG-008
+  - MIG-009
+classes:
+  - cli-version
+  - check-all
+  - compile
+  - editor-preview
+checks:
+  - Unit
+  - Browser
+  - Packages
+  - Binary
+sources:
+  - .github/workflows/check.yml
+  - vitest.config.ts
+  - .github/workflows/performance.yml
+  - .github/workflows/binaries.yml
+work: Retain the fast TypeScript path. Add target-specific build and test jobs, reuse a verified
+  build across test shards and key caches by OS, architecture, runtime, lockfiles, features and
+  profile.
+acceptance: Test cache hit, miss and stale artifacts. Native and Wasm jobs use the intended binary.
+  No comparison mixes targets or runners and validation jobs cannot publish releases.

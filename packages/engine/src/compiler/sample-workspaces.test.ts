@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 it.each([
-    [".", ["feature", "release"]],
+    [".", ["feature", "release", "performance", "speed", "migration"]],
     ["sample/dooc-sample-saas", ["container", "slo", "incident"]],
     ["sample/dooc-sample-project", ["project", "milestone", "issue", "note"]],
 ] as const)("keeps %s usable as an independent source export", (source, expectedTypes) => {
@@ -42,12 +42,12 @@ it.each([
     expect(manifest.tree[0]?.root).toBe(true);
     const site = compileSite(root);
     expect(site.errors).toEqual([]);
-    expect(site.subformats?.map((type) => type.ext)).toEqual(
-        expect.arrayContaining([...expectedTypes]),
-    );
-    if (source === ".")
-        expect(site.subformats?.map((type) => type.ext)).toEqual(["feature", "release"]);
-    else expect(site.subformats?.some((type) => type.ext === "feature")).toBe(false);
+    const types = site.subformats?.map((type) => type.ext);
+    if (source === ".") expect(types).toEqual(expectedTypes);
+    else {
+        expect(types).toEqual(expect.arrayContaining([...expectedTypes]));
+        expect(types).not.toContain("feature");
+    }
 
     const checkPaths = (directory: string, value: unknown): void => {
         if (typeof value === "string" && /^(?:dooc-docs\/)?contents\//.test(value))
@@ -72,6 +72,21 @@ it.each([
     expect(reopened.docs.map((doc) => doc.id)).toEqual(site.docs.map((doc) => doc.id));
     const records = reopened.docs.flatMap((doc) => doc.subformat?.records ?? []);
     expect(records.length).toBeGreaterThan(0);
+    if (source === ".") {
+        const classes = records.filter((record) => record.file.endsWith(".performance"));
+        const speeds = records.filter((record) => record.file.endsWith(".speed"));
+        const tasks = records.filter((record) => record.file.endsWith(".migration"));
+        expect(tasks.some(({ data }) => data.id === "MIG-001")).toBe(true);
+        expect(speeds.length).toBeGreaterThan(0);
+        for (const speed of speeds)
+            expect(classes.some((item) => item.file === speed.data.class)).toBe(true);
+        for (const item of classes) {
+            if (!item.data.latest_speed) continue;
+            const latest = speeds.find((speed) => speed.file === item.data.latest_speed);
+            expect(latest?.data.class).toBe(item.file);
+            expect(latest?.data.median_ms).toBe(item.data.median_ms);
+        }
+    }
     for (const record of records) checkPaths(exported, record.data);
     const report = checkSite(exported, { only: ["render"] });
     expect(report.diagnostics.filter((item) => item.severity === "error")).toEqual([]);

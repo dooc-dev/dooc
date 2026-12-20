@@ -1,0 +1,38 @@
+name: Unit tests
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        required: true
+        type: string
+      bump:
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  vitest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.node-version }}
+      - run: pnpm install --frozen-lockfile
+      - name: Apply the release version
+        if: inputs.bump != ''
+        run: npm version "$BUMP" --no-git-tag-version --ignore-scripts --package-lock=false
+        env:
+          BUMP: ${{ inputs.bump }}
+      # Server and compiler tests read bundled assets from dist.
+      - run: pnpm run build
+      - run: pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }}

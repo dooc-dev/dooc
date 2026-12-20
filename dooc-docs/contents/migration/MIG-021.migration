@@ -1,0 +1,25 @@
+id: MIG-021
+title: Normalize manifests, routes and content variants
+status: Candidate
+area: Compiler
+target: Shared Rust
+depends_on:
+  - MIG-010
+classes:
+  - compile
+  - check-render
+  - reader-open
+  - editor-open
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/manifest.ts
+  - packages/engine/src/core/content-metadata.ts
+  - packages/engine/src/core/routing.ts
+  - packages/engine/src/compiler/locales.ts
+  - packages/engine/src/compiler/theme-variants.ts
+work: Flatten manifest trees, validate route keys and precompute language and theme lookup tables.
+  Leave fetching, credentials and workspace trust in the host.
+acceptance: Preserve included roots, relative links, duplicate-route errors, language fallback,
+  overlay order and deterministic navigation. Test offline checks with remote references.

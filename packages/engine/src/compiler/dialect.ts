@@ -10,6 +10,7 @@ import { isReferenceUrl, parseDocLink } from "../core/routing.js";
 import { parseTermReference } from "../core/term-reference.js";
 import { parseTextfileRange } from "../core/textfile.js";
 import { parseContentCode } from "./code-blocks.js";
+import { withinRead } from "./ignored-files.js";
 
 export { parseMdast } from "../core/markdown.js";
 
@@ -72,9 +73,17 @@ const checkLink = (n: Link, errors: string[]): void => {
     }
 };
 
+/** Share read-only trees for identical source within a single synchronous compiler pass. */
+export const markdownTree = (input: string | ParsedDoc): Root => {
+    const source = typeof input === "string" ? input : input.source;
+    return withinRead(`markdown\0${source}`, () =>
+        typeof input === "string" ? parseMdast(source) : input.root,
+    );
+};
+
 export const parseDoc = (raw: string, settings?: PreviewSettings, file?: string): ParsedDoc => {
     const errors: string[] = [];
-    const root = parseMdast(raw);
+    const root = markdownTree(raw);
     const embeds = new Set(embeddedImages(root));
     const terms: TermEntry[] = [];
 

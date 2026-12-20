@@ -1,0 +1,23 @@
+id: MIG-036
+title: Plan version snapshots and history lookups
+status: Candidate
+area: Runtime
+target: Shared Rust
+depends_on:
+  - MIG-021
+classes:
+  - editor-save
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/version-history.ts
+  - packages/engine/src/compiler/version-input.ts
+  - packages/engine/src/compiler/version-snapshots.ts
+  - packages/engine/src/compiler/stored-versions.ts
+  - packages/workspace/src/browser-versions.ts
+work: Evaluate pure revision selection, changed-file inventories and deduplication before writing a
+  snapshot. Keep persistence, locking and deletion with the host.
+acceptance: Preserve version order, selected manifest, unchanged files and snapshot lifetimes.
+  Verify a restore after concurrent changes and cancellation.
+benchmark_gap: Add large-history enumeration and snapshot planning measurements.

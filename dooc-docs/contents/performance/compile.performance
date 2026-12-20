@@ -1,0 +1,12 @@
+name: Full compilation
+area: Compiler
+feature: compilation
+status: Active
+priority: High
+opportunity: Inline collections now reuse parsed pages. Measure how much time is
+  spent converting inline Markdown to blocks and resolving icons.
+engine: TypeScript
+median_ms: 1004.53
+max_ms: 1081.04
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/compile-20261220-213210282.speed

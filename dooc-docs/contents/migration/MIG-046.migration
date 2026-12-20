@@ -1,0 +1,25 @@
+id: MIG-046
+title: Bundle the standalone executable on all release targets
+status: Planned
+area: Delivery
+target: Rust Native
+depends_on:
+  - MIG-005
+  - MIG-008
+classes:
+  - cli-version
+  - editor-html
+  - publish-html
+checks:
+  - Unit
+  - Binary
+sources:
+  - scripts/build/binary.mjs
+  - scripts/test/binary.mjs
+  - packages/server/src/assets.ts
+  - .github/workflows/binaries.yml
+work: Decide between embedding native code, shipping a companion or retaining the portable engine
+  per supported Bun target. Include all required runtime data and licenses.
+acceptance: Verify Linux and macOS on x64 and arm64 from the extracted archive with an empty PATH.
+  Check version, fixture validation, editor startup and offline output. No checkout or Rust
+  toolchain is required at runtime.

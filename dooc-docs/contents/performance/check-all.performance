@@ -1,0 +1,12 @@
+name: Full validation
+area: Validation
+feature: validation
+status: Active
+priority: High
+opportunity: Profile language ranking per sentence. Test caching repeated text
+  within a run and compare every diagnostic with the original output.
+engine: TypeScript
+median_ms: 2891.79
+max_ms: 3423.72
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/check-all-20261220-213210282.speed

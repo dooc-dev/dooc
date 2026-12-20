@@ -1,0 +1,13 @@
+name: Standalone publication
+area: Publishing
+feature: standalone-publication
+status: Active
+priority: Normal
+opportunity: Measure the extra validation pass after embedding resources.
+  Compare inputs before considering reuse and verify the publication offline.
+engine: TypeScript
+median_ms: 551.26
+max_ms: 762.1
+bytes: 9271142
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/publish-html-20261220-213210282.speed

@@ -158,6 +158,7 @@ import type { PageIssue } from "./page-issues.js";
 import { mountPlugins } from "./plugins-ui.js";
 import { createPreviewUpdater, refreshLinkGraphs } from "./preview-update.js";
 import { mountResourceLibrary, restoreResourceFilters } from "./resource-library-ui.js";
+import { mountLiveResourceTabs } from "./resource-tab.js";
 import { mountSidebarIssues } from "./sidebar-issues.js";
 import { sidebarWindow } from "./sidebar-removal.js";
 import { hasSubformatDraft, showSubformatError } from "./subformats-ui.js";
@@ -336,6 +337,7 @@ const updatePreview = (fragment: DocumentFragment): void => {
 mountUiLanguage();
 mountFileViewers();
 mountPlugins();
+mountLiveResourceTabs();
 mountResourceLibrary((file, line) => openFileEditor(file, line));
 document.addEventListener("docs:subformat-saved", (event) => {
     const { file, workspace = workspaceId() } = (

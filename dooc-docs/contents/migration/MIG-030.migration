@@ -1,0 +1,24 @@
+id: MIG-030
+title: Tokenize code and compute folding ranges
+status: Candidate
+area: Runtime
+target: Wasm
+depends_on:
+  - MIG-010
+classes:
+  - editor-open
+  - editor-preview
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/frontend/src/code-tokens.ts
+  - packages/frontend/src/code-worker.ts
+  - packages/frontend/src/code-fold.ts
+  - packages/frontend/src/edit-code-highlight.ts
+  - packages/engine/src/core/code-grammars.ts
+work: Prototype worker-side token and folding-range generation for large code files. Load only the
+  grammar required by each document and retain existing unsupported-language behavior.
+acceptance: Match token spans, theme classifications and folding boundaries after partial changes.
+  Measure grammar load time and keep CodeMirror state and selection in the host.
+benchmark_gap: Add cold and repeated tokenization for long files and embedded code blocks.

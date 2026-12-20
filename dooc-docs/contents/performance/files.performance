@@ -1,0 +1,12 @@
+name: File snapshot
+area: Workspace
+feature: file-browser
+status: Active
+priority: Normal
+opportunity: The initial 182-file workspace made 364 stat calls. Test collecting
+  size and modification time together during the walk.
+engine: TypeScript
+median_ms: 8.33
+max_ms: 14.48
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/files-20261220-213210282.speed

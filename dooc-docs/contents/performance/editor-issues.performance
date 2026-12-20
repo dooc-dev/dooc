@@ -1,0 +1,13 @@
+name: First sidebar issue scan
+area: Editor
+feature: editor
+status: Active
+priority: High
+opportunity: The issue scan now uses the compiler's Markdown trees. Trace the
+  first save during the scan and test yielding between pages while keeping
+  diagnostics complete.
+engine: TypeScript
+median_ms: 799.74
+max_ms: 1055.88
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/editor-issues-20261220-213210282.speed

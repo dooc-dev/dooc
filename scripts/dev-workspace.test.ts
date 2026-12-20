@@ -307,6 +307,17 @@ it("generates a complete feature playground and resets only the selected workspa
             .filter((file) => file.endsWith(".feature"))
             .map((file) => `contents/feature/${file}`);
         expect(features?.records.map((record) => record.file).sort()).toEqual(featureFiles.sort());
+        const benchmarks = site.docs.find((doc) => doc.subformat?.ext === "performance")?.subformat;
+        const speeds = site.docs.find((doc) => doc.subformat?.ext === "speed")?.subformat;
+        expect(speeds?.records.length).toBeGreaterThan(0);
+        for (const speed of speeds?.records ?? []) {
+            expect(benchmarks?.records.some(({ file }) => file === speed.data.class)).toBe(true);
+        }
+        for (const benchmark of benchmarks?.records ?? []) {
+            if (!benchmark.data.latest_speed) continue;
+            const latest = speeds?.records.find(({ file }) => file === benchmark.data.latest_speed);
+            expect(latest?.data.class).toBe(benchmark.file);
+        }
         expect(site.docs.find((doc) => doc.url === testPageUrl)?.title).toBe("Iframe test page");
         expect(new Set(site.subformats?.map((format) => format.format))).toEqual(
             new Set(["json", "yaml", "toml"]),

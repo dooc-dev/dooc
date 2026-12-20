@@ -13,6 +13,133 @@ async function openResourceTab(page, resource) {
     return tab;
 }
 
+async function pngImage(page, width, height) {
+    const data = await page.evaluate(
+        ([width, height]) => {
+            const image = document.createElement("canvas");
+            image.width = width;
+            image.height = height;
+            const context = image.getContext("2d");
+            context.fillStyle = "teal";
+            context.fillRect(0, 0, width, height);
+            return image.toDataURL().split(",")[1];
+        },
+        [width, height],
+    );
+    return Buffer.from(data, "base64");
+}
+
+export async function testLiveImageTabs(page, root, start, open) {
+    const project = join(root, "image-tabs");
+    mkdirSync(join(project, "assets"), { recursive: true });
+    const manifest = "document: {title: Images, url: guide.md}\n";
+    const svg = (color) =>
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="${color}"/></svg>`;
+    const vector = join(project, "assets/plot.svg");
+    const photo = join(project, "assets/photo.png");
+    writeFileSync(join(project, "dooc.yaml"), manifest);
+    writeFileSync(
+        join(project, "guide.md"),
+        "![Plot](assets/plot.svg)\n\n![Photo](assets/photo.png)\n",
+    );
+    writeFileSync(vector, svg("teal"));
+    writeFileSync(photo, await pngImage(page, 80, 60));
+    const reader = await page.context().newPage();
+    await open(page, await start("editor", "node", project));
+    await open(reader, await start("reader", "node", project), false);
+    const resource = (page, file) =>
+        page.locator(`main .downloadable-resource:has([data-resource-open-tab="${file}"])`).first();
+    const plotTab = await openResourceTab(page, resource(page, "assets/plot.svg"));
+    const photoTab = await openResourceTab(reader, resource(reader, "assets/photo.png"));
+    const plot = plotTab.frameLocator("iframe");
+    await plot.locator('rect[fill="teal"]').waitFor();
+    await photoTab.waitForFunction(() => document.querySelector("img")?.naturalWidth === 80);
+    await reader.evaluate(() => {
+        const registry = window.__doocConnections;
+        const transport = registry?.items.get(registry.active) ?? window;
+        const fetch = transport.fetch.bind(transport);
+        window.photoReads = 0;
+        transport.fetch = async (input, init) => {
+            const url = new URL(input, location.href);
+            if (
+                url.pathname !== "/api/figure-preview" ||
+                url.searchParams.get("file") !== "assets/photo.png"
+            )
+                return fetch(input, init);
+            window.photoReads++;
+            const response = await fetch(input, init);
+            if (window.photoReads === 1) {
+                window.firstPhoto = init.signal;
+                await new Promise((resolve) => {
+                    window.releasePhoto = resolve;
+                });
+            }
+            return response;
+        };
+    });
+    await plot.locator("rect").evaluate((rect) => rect.setAttribute("data-original", ""));
+    // Hold the first read until the second save has already reached the tab.
+    writeFileSync(photo, await pngImage(page, 100, 50));
+    await reader.waitForFunction(() => !!window.releasePhoto);
+    writeFileSync(photo, await pngImage(page, 120, 40));
+    await photoTab.waitForFunction(() => document.querySelector("img")?.naturalWidth === 120);
+    await reader.evaluate(() => window.releasePhoto());
+    assert.equal(await reader.evaluate(() => window.firstPhoto.aborted), true);
+    assert.equal(await photoTab.locator("img").getAttribute("alt"), "Photo");
+    assert.equal(await plot.locator("rect").getAttribute("data-original"), "");
+    const reads = await reader.evaluate(() => window.photoReads);
+    await photoTab.close();
+    writeFileSync(photo, await pngImage(page, 60, 90));
+    await reader.waitForFunction(
+        () => document.querySelector("main article img")?.naturalWidth === 60,
+    );
+    assert.equal(await reader.evaluate(() => window.photoReads), reads);
+    await reader.close();
+    writeFileSync(vector, svg("orange"));
+    await plot.locator('rect[fill="orange"]').waitFor({ timeout: 8000 });
+    assert.equal(await plotTab.locator("iframe").getAttribute("sandbox"), "");
+
+    // A second workspace can have an image at the same path, edited outside dooc.
+    await page.evaluate(
+        async ({ manifest, image }) => {
+            const root = await navigator.storage.getDirectory();
+            const folder = await root.getDirectoryHandle("images", { create: true });
+            const assets = await folder.getDirectoryHandle("assets", { create: true });
+            for (const [directory, name, data] of [
+                [folder, "dooc.yaml", manifest],
+                [folder, "guide.md", "![Browser plot](assets/plot.svg)\n"],
+                [assets, "plot.svg", image],
+            ]) {
+                const file = await directory.getFileHandle(name, { create: true });
+                const output = await file.createWritable();
+                await output.write(data);
+                await output.close();
+            }
+            window.showDirectoryPicker = async () => folder;
+        },
+        { manifest, image: svg("blue") },
+    );
+    await page.locator("#editor-open-workspace").click();
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await page.locator("#cm .cm-content").filter({ hasText: "Browser plot" }).waitFor();
+    const folderTab = await openResourceTab(page, resource(page, "assets/plot.svg"));
+    const folderPlot = folderTab.frameLocator("iframe");
+    await folderPlot.locator('rect[fill="blue"]').waitFor();
+    await page.evaluate(async (image) => {
+        const folder = await window.showDirectoryPicker();
+        const assets = await folder.getDirectoryHandle("assets");
+        const output = await (await assets.getFileHandle("plot.svg")).createWritable();
+        await output.write(image);
+        await output.close();
+    }, svg("gold"));
+    await folderPlot.locator('rect[fill="gold"]').waitFor({ timeout: 8000 });
+    writeFileSync(vector, svg("green"));
+    await plot.locator('rect[fill="green"]').waitFor({ timeout: 8000 });
+    assert.equal(await folderPlot.locator("rect").getAttribute("fill"), "gold");
+    await folderTab.close();
+    await plotTab.close();
+}
+
 export async function testInteractivePreview(page, root, start, open, buildBundle) {
     const project = join(root, "interactive-preview");
     mkdirSync(project);
@@ -34,16 +161,7 @@ title: Counter
         join(project, "sample.svg"),
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="teal"/></svg>',
     );
-    const portrait = await page.evaluate(() => {
-        const image = document.createElement("canvas");
-        image.width = 180;
-        image.height = 320;
-        const context = image.getContext("2d");
-        context.fillStyle = "teal";
-        context.fillRect(0, 0, image.width, image.height);
-        return image.toDataURL().split(",")[1];
-    });
-    writeFileSync(join(project, "portrait.png"), Buffer.from(portrait, "base64"));
+    writeFileSync(join(project, "portrait.png"), await pngImage(page, 180, 320));
     const exported = join(root, "interactive-preview.html");
     writeFileSync(exported, (await buildBundle(project, { format: "html" })).data);
     for (const product of ["editor", "reader", "publication"]) {

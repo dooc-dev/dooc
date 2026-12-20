@@ -6,6 +6,8 @@ Uploaded SVGs and other visual files preview automatically when they enter the v
 
 Select **Open in new tab** next to **Expand** to view an image, HTML figure, video or PDF on its own. An HTML figure starts a new instance in the tab and keeps the entries and selections in the original figure.
 
+Keep the editor or reader open to see saved changes to an image in its tab. The tab follows the original file even if you switch pages or workspaces. Images opened from an exported HTML document stay as they were at export.
+
 ## Images
 
 Images and SVG figures in document text scale to the width of the text column, even when the original is smaller. When the editor or reader can determine an image's dimensions, it reserves space at the correct aspect ratio before the preview loads. This keeps the text below the image in place as you scroll.

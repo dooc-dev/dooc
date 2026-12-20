@@ -1,0 +1,17 @@
+class_id: editor-issues
+class: dooc-docs/contents/performance/editor-issues.performance
+engine: TypeScript
+median_ms: 1013.32
+max_ms: 1240.83
+measured_at: 2026-12-20T21:12:00.373Z
+run:
+  suite: 1
+  samples: 5
+  commit: 64a4d32e84b04b9c53ab92b7c6b4a6c3f8f3bee9
+  dirty: true
+  inputs: 54a5f78a327188f208995b1eb3d34dbab67e92bcf652a5b5bcee567925126186
+  platform: linux-x64
+  cpu: AMD Ryzen 9 PRO 8945HS w/ Radeon 780M Graphics
+  node: v22.22.0
+  git: git version 2.43.0
+  chromium: 149.0.7827.55

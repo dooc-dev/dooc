@@ -1,0 +1,13 @@
+name: Editor startup
+area: Editor
+feature: editor
+status: Active
+priority: High
+opportunity: Separate time to first heading from time to editable source.
+  Inspect startup asset requests and postpone work for tools that are still
+  closed.
+engine: TypeScript
+median_ms: 581.92
+max_ms: 616.6
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/editor-open-20261220-213210282.speed

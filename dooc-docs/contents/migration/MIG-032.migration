@@ -1,0 +1,22 @@
+id: MIG-032
+title: Decode DXF and draw.io geometry
+status: Candidate
+area: Runtime
+target: Shared Rust
+depends_on:
+  - MIG-010
+classes:
+  - check-render
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/dxf.ts
+  - packages/engine/src/core/dxf.ts
+  - packages/engine/src/compiler/drawio.ts
+  - packages/frontend/src/file-viewers/dxf.ts
+work: Parse geometry and compressed diagram payloads into bounded render data. Keep interactive pan,
+  zoom and viewer controls in the host.
+acceptance: Match layer visibility, units, paths, text and bounding boxes. Reject malformed
+  documents and bound decompression and allocation.
+benchmark_gap: Add DXF and draw.io fixtures with cold decode and repeated view changes.

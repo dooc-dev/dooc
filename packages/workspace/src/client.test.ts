@@ -1,9 +1,62 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createWorkspaceClient, webSocketPort } from "./client.js";
+import { createWorkspaceClient, watchWorkspaceFile, webSocketPort } from "./client.js";
+import { registerWorkspace } from "./connection.js";
+import { portPair } from "./protocol.js";
 
 afterEach(() => {
+    globalThis.__doocConnections = undefined;
     vi.unstubAllGlobals();
     vi.useRealTimers();
+});
+
+it("watches only the matching workspace file and stops on abort", async () => {
+    vi.useFakeTimers();
+    const [client, server] = portPair();
+    registerWorkspace({ id: "docs", label: "Docs", client: createWorkspaceClient(client), fetch });
+    const changed = vi.fn();
+    const controller = new AbortController();
+    watchWorkspaceFile("docs", "assets/a.svg", changed, controller.signal);
+    const send = (files: string[]) =>
+        server.send({ event: "change", data: { kind: "content", files } });
+    send(["other/a.svg"]);
+    send(["assets/b.svg", "assets/a.svg"]);
+    send([]);
+    await Promise.resolve();
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+    controller.abort();
+    send(["assets/a.svg"]);
+    await Promise.resolve();
+    expect(changed).toHaveBeenCalledTimes(2);
+});
+
+it("detects external folder edits once even when the Worker reports the same change", async () => {
+    vi.useFakeTimers();
+    const [client, server] = portPair();
+    const fileStamp = vi.fn().mockResolvedValue("1:20");
+    registerWorkspace({
+        id: "folder",
+        label: "Folder",
+        client: createWorkspaceClient(client),
+        fetch,
+        fileStamp,
+    });
+    const changed = vi.fn();
+    const controller = new AbortController();
+    watchWorkspaceFile("folder", "photo.png", changed, controller.signal);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(changed).not.toHaveBeenCalled();
+    fileStamp.mockResolvedValue("2:20");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(changed).toHaveBeenCalledOnce();
+    server.send({ event: "change", data: { kind: "content", files: ["photo.png"] } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(changed).toHaveBeenCalledOnce();
+    fileStamp.mockRejectedValueOnce(new Error("Replacing file"));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(changed).toHaveBeenCalledTimes(2);
+    controller.abort();
+    expect(vi.getTimerCount()).toBe(0);
 });
 
 it("keeps reconnect listeners and sends requests only on a live socket", async () => {

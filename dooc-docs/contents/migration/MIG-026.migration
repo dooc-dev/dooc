@@ -1,0 +1,28 @@
+id: MIG-026
+title: Aggregate validation findings and sidebar issues
+status: Candidate
+area: Compiler
+target: Shared Rust
+depends_on:
+  - MIG-014
+  - MIG-023
+classes:
+  - check-render
+  - check-all
+  - editor-issues
+  - editor-preview
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/check.ts
+  - packages/engine/src/compiler/check-types.ts
+  - packages/frontend/src/page-issues.ts
+  - packages/frontend/src/sidebar-issues.ts
+  - packages/server/src/ja-lint.ts
+work: Batch render, reference, theme and language findings. Group issues by source and ancestor and
+  normalize spans for the editor. Keep host lint rules and external tools behind their existing
+  adapters.
+acceptance: Match diagnostic codes, severity, ordering, source positions, sidebar totals and exit
+  status, including malformed files, translated pages and lint failures.
+benchmark_gap: Add separate large-document lint and issue aggregation trials.

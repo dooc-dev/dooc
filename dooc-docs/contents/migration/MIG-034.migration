@@ -1,0 +1,22 @@
+id: MIG-034
+title: Compare document revisions and sidebar trees
+status: Candidate
+area: Runtime
+target: Shared Rust
+depends_on:
+  - MIG-015
+  - MIG-021
+classes: []
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/document-diff.ts
+  - packages/workspace/src/document-diff-tree.ts
+  - packages/server/src/document-diff-sources.ts
+  - packages/frontend/src/document-diff-report.ts
+work: Compute stable document matches, moves, content deltas and hierarchy changes over two
+  immutable snapshots. Leave revision loading and HTML report interfaces with the host.
+acceptance: Match additions, removals, renames, ambiguous identities, source ranges and summary
+  counts. Verify that CLI and browser comparisons agree on the same pair.
+benchmark_gap: Add revision comparison classes for a one-line change and a large reordered book.

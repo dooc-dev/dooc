@@ -1,0 +1,21 @@
+id: MIG-018
+title: Format Markdown and calculate safe text edits
+status: Candidate
+area: Compiler
+target: Shared Rust
+depends_on:
+  - MIG-013
+classes: []
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/format.ts
+  - packages/engine/src/core/markdown.ts
+  - packages/frontend/src/edit-client.ts
+  - packages/engine/src/compiler/files.ts
+work: Generate Markdown formatting edits and rebase relative references from syntax spans. Preserve
+  existing formatting choices and untouched bytes.
+acceptance: Compare output and edit ranges, ensure a second pass is unchanged and verify comments,
+  trailing newlines, cursor positions and undo behavior.
+benchmark_gap: Add a format-and-reapply class for clean and edited Markdown with front matter.

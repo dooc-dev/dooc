@@ -3,14 +3,14 @@ import { flattenTree, isContentPage, pageUrlKind } from "../core/content-metadat
 import { docFile, docIconFile, fileExtension, localFile } from "../core/files.js";
 import { formatReference, parseFormatQuery } from "../core/format-collections.js";
 import { libraryReference, missingLibrarySource } from "../core/library-reference.js";
-import { contentLinks, parseMdast } from "../core/markdown.js";
+import { contentLinks } from "../core/markdown.js";
 import { resolvePreviewer } from "../core/previewers.js";
 import { visitSchema } from "../core/schema-refs.js";
 import { isRemoteTextfile, parseFileReference } from "../core/textfile.js";
 import { assetReferences } from "./asset-references.js";
 import { CODE_LANGUAGES_DIR } from "./code-languages.js";
 import { CONFIG_FILE } from "./config.js";
-import { collectRefs } from "./dialect.js";
+import { collectRefs, markdownTree } from "./dialect.js";
 import { projectFiles, rebaseFileLinks, rewriteFileLinks } from "./files.js";
 import { PROJECT_FONTS_DIR } from "./fonts.js";
 import { readFormatCollection } from "./format-collections.js";
@@ -191,7 +191,7 @@ const collectEntries = (
                 entry.data = Buffer.from(
                     sources.relocated?.size ? rewriteFileLinks(raw, sources.relocated) : raw,
                 );
-            const tree = parseMdast(raw);
+            const tree = markdownTree(raw);
             const refs = collectRefs(tree);
             for (const file of refs.figures) if (!isRemoteTextfile(file)) add(file, origin);
             for (const file of [...refs.terms, ...refs.textfiles])

@@ -1,0 +1,27 @@
+id: MIG-027
+title: Serialize safe HTML and inline markup
+status: Candidate
+area: Compiler
+target: Shared Rust
+depends_on:
+  - MIG-014
+  - MIG-016
+classes:
+  - compile
+  - check-render
+  - publish-html
+  - reader-open
+  - editor-preview
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/core/html.ts
+  - packages/engine/src/core/escape-html.ts
+  - packages/engine/src/core/figure-markup.ts
+  - packages/engine/src/compiler/serialize.ts
+work: Render pure block, table, heading, glossary and figure markup into a contiguous buffer. Leave
+  events, live components and DOM updates in the browser.
+acceptance: Compare escaped text and attributes, navigation IDs, links, whitespace, accessible
+  labels and offline rendering. Test hostile input and non-ASCII content before comparing
+  throughput.

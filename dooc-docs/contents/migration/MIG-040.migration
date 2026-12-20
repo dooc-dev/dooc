@@ -1,0 +1,26 @@
+id: MIG-040
+title: Prepare editor changes and save plans
+status: Candidate
+area: Runtime
+target: Shared Rust
+depends_on:
+  - MIG-025
+classes:
+  - editor-preview
+  - editor-save
+  - editor-navigate
+  - reader-navigate
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/ops.ts
+  - packages/engine/src/compiler/files.ts
+  - packages/workspace/src/file-operation.ts
+  - packages/frontend/src/preview-update.ts
+  - packages/frontend/src/edit-client.ts
+work: Calculate source edits, link rebases and affected preview sections from a versioned snapshot.
+  Apply changes once through the existing workspace API. Retain focus, undo, autosave, scheduling
+  and DOM behavior in TypeScript.
+acceptance: Keep draft and saved bytes identical. Simulate rapid typing, stale previews, moves,
+  simultaneous edits and failed writes. Measure latency through visible preview and completed save.

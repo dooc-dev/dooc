@@ -1,0 +1,28 @@
+id: MIG-025
+title: Plan incremental compilation and cache invalidation
+status: Candidate
+area: Compiler
+target: Shared Rust
+depends_on:
+  - MIG-014
+  - MIG-020
+  - MIG-021
+classes:
+  - compile
+  - recompile
+  - draft
+  - feature-board
+  - editor-preview
+  - editor-save
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/compile.ts
+  - packages/engine/src/compiler/file-cache.ts
+  - packages/engine/src/compiler/resource-index.ts
+  - packages/frontend/src/subformat-drafts.ts
+work: Build a revision-scoped dependency graph for pages, documents, schemas, variants and assets.
+  Invalidate affected results on edits, file moves and switches between workspaces.
+acceptance: After each mutation compare a warm compile with a fresh one, including diagnostics and
+  sources. Bound retained memory and prevent shared cache state across unrelated workspaces.

@@ -25,6 +25,7 @@ dooc-reader-web/
 .env.*
 *.tgz
 # Local reports and verification output.
+*.cpuprofile
 dooc-*-audit*
 dooc-*-report*
 /dooc-docs/design/

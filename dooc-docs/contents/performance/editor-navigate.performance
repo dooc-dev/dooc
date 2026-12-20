@@ -1,0 +1,12 @@
+name: Editor navigation
+area: Editor
+feature: editor
+status: Active
+priority: Normal
+opportunity: Trace the page response and editor replacement separately. Check
+  whether sidebar refreshes compete with the selected document.
+engine: TypeScript
+median_ms: 282.24
+max_ms: 307.62
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/editor-navigate-20261220-213210282.speed

@@ -1,0 +1,14 @@
+name: Source collection
+area: Publishing
+feature: source-export
+status: Active
+priority: Normal
+opportunity: Source collection now shares trees with inline collection scans.
+  Check how many files are read twice and verify all exported entries byte for
+  byte.
+engine: TypeScript
+median_ms: 473.23
+max_ms: 559.34
+bytes: 1095952
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/export-20261220-213210282.speed

@@ -1,0 +1,29 @@
+id: MIG-007
+title: Route operations by host and recover safely
+status: Planned
+area: Foundation
+target: Host
+depends_on:
+  - MIG-005
+  - MIG-006
+classes:
+  - check-all
+  - compile
+  - editor-preview
+  - editor-save
+checks:
+  - Unit
+  - Browser
+  - Packages
+sources:
+  - packages/engine/src/compiler/compile.ts
+  - packages/engine/src/compiler/check.ts
+  - packages/workspace/src/server.ts
+  - packages/frontend/src/workspace-worker.ts
+  - packages/server/src/application.ts
+work: Add per-operation selection for TypeScript, Rust Native and Wasm. Default to TypeScript.
+  Distinguish a forced experiment from an automatic preference. Keep writes and permission checks
+  with the host.
+acceptance: A forced unavailable target fails clearly. A safe automatic fallback reports the engine
+  that actually ran. Test traps, stale responses and unsupported hosts. A save never runs twice and
+  a disabled operation avoids loading Rust.

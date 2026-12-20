@@ -1,0 +1,21 @@
+id: MIG-029
+title: Index full-text search and navigation matches
+status: Candidate
+area: Runtime
+target: Wasm
+depends_on:
+  - MIG-010
+classes: []
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/frontend/src/search.ts
+  - packages/frontend/src/page-jump.ts
+  - packages/frontend/src/link-preview.ts
+  - packages/engine/src/core/toc-library.ts
+work: Build a compact worker index over titles, headings and section text. Return ranked hits, match
+  offsets and snippets. Invalidate changed sections on edit.
+acceptance: Match current ranking, case and locale behavior, text highlights and result order. Keep
+  typing responsive and discard obsolete query results.
+benchmark_gap: Add search-index build and interactive query latency classes for mixed-language books.

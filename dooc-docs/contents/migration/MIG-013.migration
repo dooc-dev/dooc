@@ -1,0 +1,27 @@
+id: MIG-013
+title: Pilot a position-preserving Markdown parser
+status: Planned
+area: Pilot
+target: Shared Rust
+depends_on:
+  - MIG-010
+classes:
+  - compile
+  - recompile
+  - draft
+  - check-render
+  - check-all
+  - editor-issues
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/core/markdown.ts
+  - packages/engine/src/compiler/dialect.ts
+  - packages/engine/src/compiler/compile.ts
+work: Parse front matter, GFM and dooc extension fences in Rust. Compare a compact event stream with
+  returning a full syntax tree. Reuse one parse per source revision and batch needed results.
+acceptance: Match headings, lists, tables, references, embedded files, invalid-input diagnostics and
+  all source positions. Include object creation and transfer in cold compilation and repeated draft
+  measurements.
+benchmark_gap: Add parser-only fixtures with large tables, nested lists, links and malformed fences.

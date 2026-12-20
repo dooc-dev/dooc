@@ -1,0 +1,12 @@
+name: Resource index
+area: Workspace
+feature: resource-index
+status: Active
+priority: Normal
+opportunity: Check how often the index reads Markdown again when collecting
+  source blocks. Reuse text within one scan and compare source positions.
+engine: TypeScript
+median_ms: 351.51
+max_ms: 387.2
+measured_at: 2026-12-20T21:39:15.350Z
+latest_speed: dooc-docs/contents/speed/index-20261220-213915350.speed

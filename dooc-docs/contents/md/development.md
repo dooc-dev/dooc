@@ -1,11 +1,13 @@
 This guide explains how to work on dooc from a source checkout. To run the editor without building it yourself, see [Install & update](dooc-docs/contents/md/install.md#install). To extend the editor, see [Write a plugin](dooc-docs/contents/md/plugin-dev.md).
 
-Feature records describe implemented work and open gaps. [Release](dooc-docs/contents/md/release.md) describes publication and distribution checks.
+Feature records describe implemented work and open gaps. [Performance](dooc-docs/contents/md/performance.md) shows where time goes and how to repeat the measurements. [Release](dooc-docs/contents/md/release.md) describes publication and distribution checks.
 
-## Changes in 0.0.42 through 0.0.50
+## Changes in 0.0.42 through 0.0.52
 
 | Version | What to try |
 | --- | --- |
+| 0.0.52 | Open an [image](dooc-docs/contents/md/media.md) in another tab and update the file while the reader or editor is open. Visit [Performance](dooc-docs/contents/md/performance.md) to review compiler and workspace timings and look up a migration task by number. |
+| 0.0.51 | In a [hosted workspace](dooc-docs/contents/md/editor.md#review-changes-in-a-hosted-workspace), open an incoming pull request from its target branch. You can retry an interrupted push without losing local commits. |
 | 0.0.50 | Edit a page and choose the amber [Commit](dooc-docs/contents/md/workspaces.md#workspaces-and-branches) button. Start typing while the editor checks Git. Confirm the scope and watch the ring spin around the commit icon. With **Auto push** off, **Push** turns blue until you publish the commit. |
 | 0.0.49 | Open or update a [pull request](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header) from the header. The arrow stays in place while the ring spins around it. With reduced motion enabled, the ring stays still and the arrow changes color. |
 | 0.0.48 | Reload a long document and select another chapter while the first page loads. The heading and formatted text appear together. In the editor, switch **Auto commit** on and off to see how it affects [line markers](dooc-docs/contents/md/workspaces.md#workspaces-and-branches). |
@@ -147,9 +149,17 @@ mise run binary
 
 `pnpm run hooks:install` enables the tracked pre-commit hook for this checkout. Commits that change application code, build inputs, tests, samples, themes or handbook assets run the full Chromium suite. The hook builds a temporary checkout from the staged files and installs the locked dependencies there. You can continue to keep unrelated edits in your working tree. Commits limited to handbook prose or the Homebrew formula skip the browser run.
 
-`pnpm check` runs Biome, TypeScript, the production build, unit tests, all Chromium scenarios, installer checks, npm package contents checks and a packed plugin SDK consumer check. To run the browser scenarios directly, use `pnpm build && pnpm test:browser`.
+`pnpm check` runs Biome, TypeScript, the production build, unit tests, all Chromium scenarios, installer checks, npm package contents checks and a packed plugin SDK consumer check. To run the browser scenarios directly, use `pnpm build && pnpm test:browser`. Up to four test files run in parallel. Each process owns its browser and temporary workspace and runs its scenarios in order.
 
-Pushes, pull requests and release preparation run `pnpm run check:ci`. Its two Chromium scenarios open the packaged editor and reader from a standalone HTML file and from a nested static site. The release workflow also builds and tests native executables for Linux (glibc) and macOS on x64 and arm64. Use `mise run binary` to exercise the executable on your own machine.
+After building, you can run one browser group or select a scenario by name. On a machine with limited memory, the last command runs the full suite serially.
+
+```sh
+node --import tsx --test scripts/test/integrations.browser.mjs
+node --import tsx --test --test-name-pattern="Header commit" scripts/test/browser.mjs
+node --import tsx --test --test-concurrency=1 scripts/test/application-html.mjs scripts/test/browser.mjs
+```
+
+Use `pnpm run check:ci` to reproduce the hosted checks locally. On pushes to main, pull requests and release preparation, GitHub Actions divides Vitest between two runners. A third runner checks formatting, types, the build and packages, then opens the editor and reader from a standalone HTML file and a nested static site in Chromium. The release workflow also builds and tests native executables for Linux (glibc) and macOS on x64 and arm64. Use `mise run binary` to exercise the executable on your own machine.
 
 Production npm packages and standalone executables include runtime assets such as fonts, syntax grammars, and the Japanese proofreading dictionary. To read the handbook from a published installation, `dooc reader run --repo https://github.com/dooc-dev/dooc.git` clones the repository using system Git. `dooc self docs` downloads the root manifest, README, handbook contents, and themes from GitHub `main` into `<os.tmpdir()>/dooc-docs-<random>/`, without Git. Both readers remove their temporary workspace on exit and leave the invocation directory untouched. Edit pages in `dooc-docs/contents/` and register them in the root `dooc.yaml`.
 

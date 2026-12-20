@@ -56,8 +56,8 @@ If the command times out or is interrupted, the workflow keeps running. Inspect 
 
 ## What the dooc workflow does
 
-1. Builds and tests the standalone executable on Linux and macOS, x64 and arm64, with the new version already applied so each executable embeds the version it is released as. In parallel, a separate job bumps `package.json`, runs `pnpm run check:ci`, and packs the tested npm package.
-2. Waits for both validation jobs to succeed, then downloads the tested npm package, its versioned `package.json`, and the four executables. The publishing job uses that exact package without rebuilding it.
+1. Applies the version bump in each build job. Four jobs build and test the standalone executables on Linux and macOS, x64 and arm64. In parallel, two jobs split the unit tests and a separate job checks formatting, types, the build, packages and both Chromium smoke scenarios before packing the npm package.
+2. Waits for all validation jobs to succeed, then downloads the tested npm package, its versioned `package.json`, and the four executables. The publishing job uses that exact package without rebuilding it.
 3. Writes `SHA256SUMS` for the four archives.
 4. Completes the release record with the tag, source commit, npm package, archive hashes and merged pull requests, and starts the record for the next version.
 5. Commits `Release dooc-v<version>` with the version and the record, tags it, and pushes both atomically. Nothing is public before this step.
@@ -87,7 +87,7 @@ Do not use **Re-run failed jobs** once the tag exists: the run would try to crea
 
 | Failed step                          | State                                                         | Recovery                                                                 |
 | ------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Binaries, `pnpm run check:ci`        | Nothing published                                             | Fix `main` and release again; the same version is reused                 |
+| Binary, unit or package checks       | Nothing published                                             | Fix `main` and release again. The same version is reused                 |
 | Commit and tag (push rejected)       | Nothing published; `main` moved during the run                | Release again                                                            |
 | Publish npm package                  | Tag and version commit exist; no package                      | Fix the cause and release again; the next version is published           |
 | Publish GitHub release               | npm has the version; curl and Homebrew still serve the old one | Release again                                                            |

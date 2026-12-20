@@ -10,11 +10,17 @@ import type { SchemaModel } from "../core/schema-graph.js";
 import { subformatReferences } from "../core/subformat-references.js";
 import type { SubformatCollection } from "../core/subformats.js";
 import { parseTextfileRange } from "../core/textfile.js";
+import { markdownTree } from "./dialect.js";
 import { rebaseFileLinks } from "./files.js";
 import { PROJECT_FONTS_DIR } from "./fonts.js";
 import { formatFiles } from "./format-files.js";
 import { statSync } from "./host.js";
-import { assertNotIgnored, withIgnoredFilesCache } from "./ignored-files.js";
+import {
+    assertNotIgnored,
+    ignoredFiles,
+    localIgnoreMatcher,
+    withIgnoredFilesCache,
+} from "./ignored-files.js";
 import { manifestFile, readManifest, sourceOrigin } from "./manifest.js";
 import { readProjectSkills } from "./skills.js";
 import {
@@ -80,6 +86,15 @@ const indexResources = (
     };
     const paths = new Set(files);
     const manifest = readManifest(root);
+    if (!inlineFolder && !localIgnoreMatcher(root)) {
+        // An index built from an earlier listing has no cached Git answers. Keep the
+        // per-read checks too, including checks on the resolved targets of symlinks.
+        try {
+            ignoredFiles(root, files.filter(localFile));
+        } catch {
+            // A path inside a submodule can reject the entire batch. Check each read as usual.
+        }
+    }
     result.errors.push(...manifest.errors);
     result.libraries = manifest.libraries ?? REFERENCE_LIBRARIES;
     if (!inlineFolder && result.libraries.includes("skills") && manifest.skills?.length) {
@@ -264,6 +279,7 @@ const indexResources = (
             }
         });
     };
+    const documents = new Map<string, string>();
     for (const file of paths) {
         if (inlineFolder && (!/\.md$/i.test(file) || !inFormatFolder(file, inlineFolder))) continue;
         const format = formats.get(fileExtension(file));
@@ -308,9 +324,13 @@ const indexResources = (
                 });
                 validateTerms(raw, source);
             } else {
-                const tree = parseMdast(rebaseFileLinks(raw, sourceOrigin(manifest, file)));
+                const source = rebaseFileLinks(raw, sourceOrigin(manifest, file));
+                // Inline collections can reuse the compiler's trees. A standalone index only
+                // needs the original text for its source blocks once the scan is complete.
+                const tree = inlineFolder ? markdownTree(source) : parseMdast(source);
                 scan(tree, file);
                 if (inlineFolder) continue;
+                if (collected.has(file)) documents.set(file, raw);
                 for (const ref of subformatReferences(tree)) {
                     if (!formats.has(fileExtension(ref.file))) continue;
                     const sources = references.get(ref.file) ?? [];
@@ -340,7 +360,7 @@ const indexResources = (
                 format,
                 inline: false,
                 caption: file,
-                content: readTextfile(root, file),
+                content: documents.get(file) ?? readTextfile(root, file),
                 source: { file, line: 1 },
             });
         } catch {

@@ -1,0 +1,25 @@
+id: MIG-020
+title: Build the resource and reverse-reference index
+status: Candidate
+area: Compiler
+target: Shared Rust
+depends_on:
+  - MIG-015
+  - MIG-019
+classes:
+  - index
+  - index-git
+  - editor-issues
+  - files
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/resource-index.ts
+  - packages/engine/src/compiler/file-cache.ts
+  - packages/engine/src/compiler/schema-file-references.ts
+  - packages/frontend/src/file-tree.ts
+work: Index normalized paths, source spans, asset usage, backlinks and issue counts in batches.
+  Return compact updates for edits and renames.
+acceptance: Match the file list, links and diagnostics on clean and changed trees. Repeated scans
+  avoid stale entries after a deletion, an ignore-rule edit or a branch change.

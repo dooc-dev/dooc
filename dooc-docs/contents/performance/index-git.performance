@@ -1,0 +1,13 @@
+name: Resource index in Git
+area: Workspace
+feature: git
+status: Active
+priority: High
+opportunity: Git now checks a batch of listed paths. Profile the remaining
+  per-file path resolution and verify ignored symlink targets, tracked children
+  and nested rules.
+engine: TypeScript
+median_ms: 385.93
+max_ms: 452.45
+measured_at: 2026-12-20T21:39:15.350Z
+latest_speed: dooc-docs/contents/speed/index-git-20261220-213915350.speed

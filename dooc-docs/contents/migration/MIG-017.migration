@@ -1,0 +1,24 @@
+id: MIG-017
+title: Parse structured fences and tabular data
+status: Candidate
+area: Compiler
+target: Shared Rust
+depends_on:
+  - MIG-014
+classes:
+  - compile
+  - draft
+  - check-render
+checks:
+  - Unit
+  - Browser
+sources:
+  - packages/engine/src/compiler/code-blocks.ts
+  - packages/engine/src/compiler/figures.ts
+  - packages/engine/src/core/graph.ts
+  - packages/engine/src/core/schema-graph.ts
+work: Decode delimited tables and custom callout, term, graph and schema sources into typed data.
+  Keep rendering and plugin invocation with the host.
+acceptance: Match escaping, quoted delimiters, empty cells, nested content, duplicate identifiers,
+  row and column errors. Exercise large tables and broken fences.
+benchmark_gap: Add long CSV, TSV and nested content parsing trials.

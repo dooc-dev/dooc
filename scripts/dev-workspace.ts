@@ -17,7 +17,7 @@ import {
 import { devNull, tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parse, stringify } from "yaml";
+import { parse, parseDocument, stringify } from "yaml";
 import { rewriteFileLinks } from "../packages/engine/src/compiler/files.js";
 import { addProjectFont } from "../packages/engine/src/compiler/fonts.js";
 import { readManifest } from "../packages/engine/src/compiler/manifest.js";
@@ -31,7 +31,7 @@ const repository = fileURLToPath(new URL("../", import.meta.url));
 export const isolatedGitEnv = () =>
     Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
 
-const sourceFiles = (source: string, paths: readonly string[]) =>
+export const sourceFiles = (source: string, paths: readonly string[]) =>
     execFileSync(
         "git",
         ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", ...paths],
@@ -49,7 +49,7 @@ const sourceInputFilter = (source: string, paths: readonly string[] = ["."]) => 
     return (file: string) => inputs.has(relative(source, file).split(sep).join("/"));
 };
 
-const initDevRepository = (root: string) => {
+export const initDevRepository = (root: string) => {
     const env = {
         ...isolatedGitEnv(),
         GIT_CONFIG_GLOBAL: devNull,
@@ -360,6 +360,12 @@ export const createDevWorkspace = (root: string, testPageUrl?: string): void => 
                 target,
                 raw.replaceAll("?folder=dooc-docs/contents)", "?folder=contents)"),
             );
+        } else if (/\.(performance|speed)$/.test(file)) {
+            const record = parseDocument(readFileSync(source, "utf8"));
+            const field = file.endsWith(".speed") ? "class" : "latest_speed";
+            const reference = record.get(field);
+            if (typeof reference === "string") record.set(field, playgroundPath(reference));
+            writeFileSync(target, record.toString());
         } else copyFileSync(source, target);
     }
     const renamed = [

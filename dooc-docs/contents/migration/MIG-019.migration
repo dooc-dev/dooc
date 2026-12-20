@@ -1,0 +1,24 @@
+id: MIG-019
+title: Batch file inventory and ignore matching
+status: Candidate
+area: Compiler
+target: Shared Rust
+depends_on:
+  - MIG-010
+classes:
+  - files
+  - index
+  - index-git
+  - editor-issues
+checks:
+  - Unit
+sources:
+  - packages/engine/src/compiler/files.ts
+  - packages/engine/src/compiler/ignored-files.ts
+  - packages/engine/src/core/files.ts
+  - packages/workspace/src/browser-storage.ts
+work: Separate path classification, ordering and ignore matching from host directory reads and Git
+  queries. Evaluate a native directory walker only after profiling the remaining I/O.
+acceptance: Plain, Git and browser snapshots agree on tracked children, nested ignore rules,
+  negations, symbolic links and denied paths. Retain host checks on resolved targets and count
+  filesystem calls.

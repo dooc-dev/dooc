@@ -1,0 +1,31 @@
+id: MIG-001
+title: Decide which operations to migrate to Rust
+status: Planned
+area: Program
+target: Host
+depends_on:
+  - MIG-050
+classes:
+  - check-all
+  - compile
+  - draft
+  - index
+  - index-git
+  - editor-preview
+  - reader-open
+  - publish-html
+  - editor-html
+  - cli-version
+checks:
+  - Unit
+  - Browser
+  - Packages
+  - Binary
+sources:
+  - dooc-docs/contents/md/performance.md
+  - scripts/performance/report.ts
+  - package.json
+work: Track each operation from the TypeScript baseline through a Native or Wasm pilot. Keep
+  independent decisions for each host and review candidates before scheduling them.
+acceptance: Every candidate has evidence for adoption, deferral or retirement. Each enabled target
+  has an owner-visible build command, a compatible package and a tested way back to TypeScript.

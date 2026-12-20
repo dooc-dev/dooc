@@ -1,0 +1,24 @@
+id: MIG-003
+title: Define the shared Rust boundary and text coordinates
+status: Planned
+area: Foundation
+target: Shared Rust
+depends_on:
+  - MIG-002
+classes:
+  - compile
+  - draft
+  - check-all
+checks:
+  - Unit
+sources:
+  - packages/engine/src/core/markdown.ts
+  - packages/engine/src/compiler/check-types.ts
+  - packages/engine/src/compiler/host.ts
+  - packages/workspace/src/browser-host.ts
+work: Specify a versioned batch request with stable document IDs, text buffers, spans and typed
+  errors. Isolate pure code from filesystem, Git and browser access. Define buffer lifetimes and
+  maximum input sizes.
+acceptance: Round trips preserve UTF-8 byte offsets and editor UTF-16 positions for mixed scripts,
+  surrogate pairs and line endings. Invalid inputs, incompatible versions and cancelled work release
+  memory and return predictable errors.

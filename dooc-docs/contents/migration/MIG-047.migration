@@ -1,0 +1,33 @@
+id: MIG-047
+title: Package Wasm in workers and offline distributions
+status: Planned
+area: Delivery
+target: Wasm
+depends_on:
+  - MIG-006
+  - MIG-008
+classes:
+  - reader-open
+  - reader-navigate
+  - editor-open
+  - editor-navigate
+  - editor-preview
+  - publish-html
+  - editor-html
+checks:
+  - Unit
+  - Browser
+  - Packages
+sources:
+  - scripts/build/client.mjs
+  - packages/server/src/static-client.ts
+  - packages/server/src/application-html.ts
+  - packages/server/src/build-split.ts
+  - packages/frontend/src/workspace-worker.ts
+  - packages/frontend/src/document-download-html.ts
+work: Ship only required modules in the browser worker, standalone HTML, hosted assets and split
+  builds. Provide correct asset URLs, MIME handling and an offline byte source. Respect the existing
+  content policy.
+acceptance: Verify a moved split folder, a network-disabled standalone document and a hosted
+  workspace. Missing or blocked Wasm follows the selected fallback policy. Check module reuse and
+  size.

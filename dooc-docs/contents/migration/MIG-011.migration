@@ -1,0 +1,20 @@
+id: MIG-011
+title: Pilot batched language ranking
+status: Planned
+area: Pilot
+target: Shared Rust
+depends_on:
+  - MIG-010
+classes:
+  - check-all
+checks:
+  - Unit
+sources:
+  - packages/engine/src/compiler/check-prose.ts
+  - packages/engine/src/compiler/check.ts
+work: Start with the francAll ranking called by full validation. Reuse the same language profiles
+  and scoring rules under a compatible license. Batch normalized text and return language codes and
+  scores.
+acceptance: Match the existing ranking decisions, macrolanguage aliases, near-tie handling and every
+  warning location. Compare complete check-all time including transfers and model loading.
+benchmark_gap: Add language-ranking throughput for short, long and mixed-language sentences.

@@ -1,0 +1,28 @@
+id: MIG-041
+title: Evaluate native CLI startup and local processing
+status: Candidate
+area: Runtime
+target: Rust Native
+depends_on:
+  - MIG-005
+  - MIG-010
+classes:
+  - cli-version
+  - files
+  - check-all
+  - export
+checks:
+  - Unit
+  - Packages
+  - Binary
+sources:
+  - packages/server/src/cli.ts
+  - packages/server/src/cli-help.ts
+  - packages/server/src/application.ts
+  - packages/engine/src/compiler/host.ts
+  - scripts/build/binary.mjs
+work: Profile process startup and module loading separately. Evaluate a minimal native command path
+  for local work only when it reduces total launch time. Keep existing flags and programmatic
+  exports.
+acceptance: Match version, help, exit status, JSON output, working directory, error formatting and
+  startup with no workspace. Verify npm and standalone entry points without extra installations.

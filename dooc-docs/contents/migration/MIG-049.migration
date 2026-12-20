@@ -1,0 +1,27 @@
+id: MIG-049
+title: Make release artifacts traceable and reversible
+status: Planned
+area: Delivery
+target: Host
+depends_on:
+  - MIG-048
+classes:
+  - cli-version
+  - publish-html
+  - editor-html
+checks:
+  - Unit
+  - Packages
+  - Binary
+sources:
+  - .github/workflows/release.yml
+  - scripts/release/record.ts
+  - scripts/release/formula.ts
+  - scripts/release/install.sh
+  - Formula/dooc.rb
+work: Check that versioned npm, Wasm and native artifacts match tested inputs. Extend release
+  records, checksums, license inventory and installer coverage. Rehearse the release with local
+  artifacts before enabling publication.
+acceptance: Reject mismatched target manifests, missing files or failed matrix jobs. Demonstrate
+  disabling one target and returning to a known-good version without changing source documents or
+  losing history.

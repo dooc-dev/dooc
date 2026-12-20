@@ -1,0 +1,13 @@
+name: First manual save
+area: Editor
+feature: editor
+status: Active
+priority: High
+opportunity: Check whether the first issue scan delays a save. Time the disk
+  conflict check and post-write render separately while retaining both
+  correctness checks.
+engine: TypeScript
+median_ms: 94.96
+max_ms: 1092.61
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/editor-save-20261220-213210282.speed

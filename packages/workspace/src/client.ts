@@ -142,3 +142,48 @@ export const pageWorkspace = (id?: string): WorkspaceClient => {
     );
     return page;
 };
+
+/** Follow a single file independently of the currently selected pane. */
+export function watchWorkspaceFile(
+    id: string,
+    file: string,
+    changed: () => void,
+    signal: AbortSignal,
+): void {
+    const connection = workspaceConnection(id);
+    if (signal.aborted || connection?.revision) return;
+    // Browser folders can change between Worker operations. The subsequent read can itself
+    // produce a change event, so use the same stamp for both notifications and periodic checks.
+    let stamp: string | undefined;
+    let checking = false;
+    const check = async () => {
+        if (!connection?.fileStamp) return changed();
+        if (checking) return;
+        checking = true;
+        try {
+            const next = await connection.fileStamp(file);
+            const updated = stamp !== undefined && next !== stamp;
+            stamp = next;
+            if (updated && !signal.aborted) changed();
+        } catch {
+            // An atomic save can temporarily remove the file.
+            stamp = "";
+        } finally {
+            checking = false;
+        }
+    };
+    const unsubscribe = pageWorkspace(id).on("change", (data) => {
+        const { kind, files } = data as { kind: string; files: string[] };
+        if (kind === "content" && (!files.length || files.includes(file))) void check();
+    });
+    const timer = connection?.fileStamp ? setInterval(check, 1000) : undefined;
+    if (timer) void check();
+    signal.addEventListener(
+        "abort",
+        () => {
+            unsubscribe();
+            clearInterval(timer);
+        },
+        { once: true },
+    );
+}

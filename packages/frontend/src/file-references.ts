@@ -26,23 +26,23 @@ export const fileReferences = (
     body: string,
     settings?: PreviewSettings,
     origin?: string,
+    readTree = readMdast,
 ): readonly FileReference[] => {
     const known = recent.find(
         (entry) => entry.settings === settings && entry.origin === origin && entry.body === body,
     );
     if (known) return known.references;
-    const references = parseFileReferences(body, settings, origin);
+    const references = parseFileReferences(readTree(body), settings, origin);
     recent.unshift({ body, settings, origin, references });
     recent.length = Math.min(recent.length, 4);
     return references;
 };
 
 const parseFileReferences = (
-    body: string,
+    root: ReturnType<typeof readMdast>,
     settings?: PreviewSettings,
     origin?: string,
 ): readonly FileReference[] => {
-    const root = readMdast(body);
     const images = new Set(embeddedImages(root));
     const references: FileReference[] = [];
     for (const node of contentLinks(root)) {

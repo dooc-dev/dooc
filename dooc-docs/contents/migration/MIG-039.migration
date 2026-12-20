@@ -1,0 +1,27 @@
+id: MIG-039
+title: Assemble standalone and split publications
+status: Candidate
+area: Runtime
+target: Shared Rust
+depends_on:
+  - MIG-027
+  - MIG-028
+classes:
+  - publish-html
+  - editor-html
+  - reader-open
+  - editor-open
+checks:
+  - Unit
+  - Browser
+  - Packages
+sources:
+  - packages/server/src/build.ts
+  - packages/server/src/build-split.ts
+  - packages/server/src/application-html.ts
+  - packages/server/src/build-output.ts
+  - packages/frontend/src/document-download-html.ts
+work: Batch deterministic encoding, asset deduplication, URL replacement and HTML assembly. Keep
+  plugin invocation, downloads and output writes under host control.
+acceptance: Compare rendered output, split references, media selection and size accounting. Verify
+  offline opening, nested paths, source downloads and standalone editor startup.

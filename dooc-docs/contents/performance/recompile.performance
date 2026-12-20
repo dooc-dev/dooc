@@ -1,0 +1,13 @@
+name: Unchanged compilation
+area: Compiler
+feature: compilation
+status: Active
+priority: High
+opportunity: A reused compiler now supplies its parsed pages to inline
+  collections. Measure the remaining file reads and test same-size edits and
+  changes to embedded files.
+engine: TypeScript
+median_ms: 122
+max_ms: 144.02
+measured_at: 2026-12-20T21:32:10.282Z
+latest_speed: dooc-docs/contents/speed/recompile-20261220-213210282.speed
