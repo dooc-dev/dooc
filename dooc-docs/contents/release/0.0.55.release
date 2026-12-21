@@ -1,3 +1,5 @@
 version: 0.0.55
 status: Unreleased
-summary: Changes since 0.0.54.
+summary: See merged pull request changes in the editor without reloading the page.
+changes:
+  - After a remote merge, refresh the open target branch, source, preview and sidebar when the working copy is clean. Keep local edits and unpublished commits intact.

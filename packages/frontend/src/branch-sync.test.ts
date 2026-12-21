@@ -187,6 +187,7 @@ it("only pulls a clean matching branch and rechecks editor readiness after readi
     for (const overrides of [
         { upstream: "" },
         { upstream: "origin/other" },
+        { ahead: 1 },
         { mergeHead: "pending" },
         { changes: [{ index: " ", worktree: "M", path: "file" }] },
     ]) {

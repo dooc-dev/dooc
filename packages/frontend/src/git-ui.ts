@@ -58,6 +58,7 @@ window.addEventListener("beforeunload", (event) => {
 export const mountGit = (
     host = document.getElementById("git-manager"),
     workspace = workspaceId(),
+    onMerged?: (workspace: string, base: string) => Promise<string | undefined>,
 ): (() => void) | undefined => {
     if (!host || host.dataset.mounted) return;
     const client = pageWorkspace(workspace);
@@ -373,6 +374,10 @@ export const mountGit = (
             const result = merge ? await merge() : await request<{ head?: string }>(input);
             completed = true;
             saved?.();
+            const notice =
+                merge && typeof input.base === "string"
+                    ? await onMerged?.(workspace, input.base)
+                    : undefined;
             await refreshAfterWrite();
             if (
                 pushAfterCommit &&
@@ -406,7 +411,10 @@ export const mountGit = (
                 mergePr: "Pull request merged",
                 reviewPr: "Review submitted",
             };
-            report("success", t(messages[action] ?? "Done", { path: String(input.path ?? "") }));
+            report(
+                notice ? "error" : "success",
+                notice ?? t(messages[action] ?? "Done", { path: String(input.path ?? "") }),
+            );
             const next = state;
             if (!next || disposed || next.branch !== before?.branch) return;
             if (
@@ -899,7 +907,10 @@ export const mountGit = (
                     provider && {
                         ...provider,
                         merge: (input) =>
-                            perform({ action: "mergePr" }, { merge: () => provider.merge(input) }),
+                            perform(
+                                { action: "mergePr", base: input.pullRequest.base },
+                                { merge: () => provider.merge(input) },
+                            ),
                     },
                 );
             }

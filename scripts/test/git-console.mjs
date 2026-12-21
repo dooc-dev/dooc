@@ -1858,6 +1858,123 @@ function mergeWorkspace(root, name) {
     return { repo, git, base, pr };
 }
 
+export async function testMergeRefresh(page, root, start, mode) {
+    const { repo, git, pr } = mergeWorkspace(root, `merge-refresh-${mode}`);
+    const remote = join(root, `merge-refresh-${mode}.git`);
+    git("init", "--bare", "-b", "main", remote);
+    git("remote", "add", "origin", remote);
+    git("push", "-u", "origin", "main");
+    git("switch", "-c", pr.head);
+    writeFileSync(join(repo, "guide.md"), "# Guide\n\nMerged text.\n");
+    writeFileSync(join(repo, "new.md"), "New chapter.\n");
+    writeFileSync(
+        join(repo, "dooc.yaml"),
+        "document: {title: Guide, url: guide.md, children: [{document: {title: New chapter, url: new.md}}]}\n",
+    );
+    git("add", ".");
+    git("commit", "-m", "Add chapter");
+    pr.headCommit = git("rev-parse", "HEAD");
+    git("switch", "main");
+    const calls = [];
+    globalThis.__doocRefreshOrigin = {
+        name: "Origin",
+        capabilities: ["pull", "mergePr"],
+        read: async () => ({
+            url: "",
+            defaultBranch: "main",
+            pullRequests: calls.includes("mergePr") ? [] : [pr],
+            mergeMethods: ["merge"],
+        }),
+        async execute(context, input) {
+            assert.equal(context.branch, pr.base);
+            calls.push(input.action);
+            if (input.action === "mergePr") git("push", "origin", "topic:main");
+            else if (input.action === "pull") {
+                if (mode === "offline") throw new Error("Offline");
+                git("merge", "--ff-only", "origin/main");
+            } else throw new Error("Unexpected operation");
+        },
+    };
+    const plugin = join(root, `refresh-${mode}.mjs`);
+    writeFileSync(
+        plugin,
+        "export default {plugins: [], gitOrigin: globalThis.__doocRefreshOrigin};\n",
+    );
+    try {
+        await page.goto(await start("editor", "node", repo, ["--reader-plugins", plugin]));
+        const chip = page.locator(".workspace-requests");
+        await chip.waitFor();
+        await page.evaluate((hosted) => {
+            // Snapshot checkouts do not send a list of changed paths.
+            window.__docsHmr.onContent = () => {};
+            window.originalDocument = document;
+            if (!hosted) return;
+            const { items, active } = window.__doocConnections;
+            const connection = items.get(active);
+            const { client } = connection;
+            connection.pullRequestMerge = {
+                methods: ["merge"],
+                async merge({ pullRequest, method }) {
+                    const { version } = await client.request("git", { action: "branches" });
+                    await client.request("git", {
+                        action: "mergePr",
+                        number: pullRequest.number,
+                        revision: JSON.stringify(pullRequest),
+                        method,
+                        version,
+                    });
+                },
+            };
+        }, mode === "hosted");
+        const button = { name: "Merge pull request", exact: true };
+        if (mode === "console") {
+            await page.locator("#nav-git a").click();
+            const host = page.locator("#git-manager");
+            await host.locator('[data-git-view="pull-requests"]').click();
+            await host.locator(".git-pr-open").click();
+            await host.getByRole("button", button).click();
+        } else {
+            await chip.click();
+            await page.getByRole("menuitem", { name: /#19/ }).click();
+            await page.locator(".merge-comparison").getByRole("button", button).click();
+        }
+        await page.getByRole("dialog").getByRole("button", button).click();
+        await chip.waitFor({ state: "hidden" });
+        if (mode === "offline") {
+            await page
+                .getByText(/Pull request merged.*Offline/)
+                .first()
+                .waitFor();
+            assert.equal(git("rev-parse", "HEAD"), pr.baseCommit);
+        } else {
+            await page
+                .locator("#sidebar")
+                .getByText("New chapter", { exact: true })
+                .first()
+                .waitFor();
+            if (mode === "console") await page.locator("#site-title").click();
+            await page.locator("#cm .cm-content").getByText("Merged text.").first().waitFor();
+            await page.locator("main article").getByText("Merged text.").first().waitFor();
+            assert.equal(git("rev-parse", "HEAD"), pr.headCommit);
+            // The next edit must save against the pulled source, without a conflict dialog.
+            const source = page.locator("#cm .cm-content").first();
+            await source.press("Control+End");
+            await source.press("Enter");
+            await page.keyboard.type("Later edit.");
+            await source.press("Control+s");
+            await page.locator('#save[data-state="saved"]').waitFor({ state: "attached" });
+            assert.match(
+                readFileSync(join(repo, "guide.md"), "utf8"),
+                /Merged text.\s+Later edit\./,
+            );
+        }
+        assert.deepEqual(calls, ["mergePr", "pull"]);
+        assert.equal(await page.evaluate(() => window.originalDocument === document), true);
+    } finally {
+        delete globalThis.__doocRefreshOrigin;
+    }
+}
+
 export async function testOriginPullRequests(page, root, start) {
     const { repo, git, base, pr } = mergeWorkspace(root, "origin-merge");
     git("branch", pr.head);
@@ -1868,7 +1985,7 @@ export async function testOriginPullRequests(page, root, start) {
     let merged = false;
     globalThis.__doocReviewOrigin = {
         name: "Test origin",
-        capabilities: ["push", "reviewPr", "mergePr"],
+        capabilities: ["pull", "push", "reviewPr", "mergePr"],
         read: async () => ({
             url: "",
             defaultBranch: "main",
@@ -2040,6 +2157,7 @@ export async function testOriginPullRequests(page, root, start) {
         await comparison.waitFor({ state: "detached" });
         await chip.waitFor({ state: "hidden" });
         await source.getByText("Unsaved source draft").waitFor();
+        assert.match(await page.locator("#status").innerText(), /Pull request merged.*Use Pull/);
         assert.equal(page.url(), url);
         assert.deepEqual(
             providerActions.map(({ action }) => action),

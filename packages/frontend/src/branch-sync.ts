@@ -295,7 +295,7 @@ export const pullBranch = async (
         if (automatic) return false;
         throw new Error("Save and commit changes before pulling.");
     }
-    if (automatic && state.upstream !== `origin/${branch}`) return false;
+    if (automatic && (state.ahead > 0 || state.upstream !== `origin/${branch}`)) return false;
     await client.request("git", { action: "pull", version: state.version });
     return true;
 };

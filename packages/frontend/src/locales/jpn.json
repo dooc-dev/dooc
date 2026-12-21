@@ -428,6 +428,8 @@
     "Pull request created": "プルリクエストを作成しました",
     "Pull request updated": "プルリクエストを更新しました",
     "Pull request merged": "プルリクエストをマージしました",
+    "Pull request merged. Use Pull when your working copy is clean.": "プルリクエストをマージしました。手元の変更を保存・コミットしてからプルしてください。",
+    "Pull request merged. Could not update the working copy. {error}": "プルリクエストをマージしました。作業コピーを更新できませんでした。{error}",
     "Commit and push": "コミットしてプッシュ",
     "Commit only": "コミットのみ",
     "Commit options": "コミットの選択肢",

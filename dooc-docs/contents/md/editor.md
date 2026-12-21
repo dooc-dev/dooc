@@ -79,7 +79,7 @@ const provider: PullRequestMergeProvider = {
 connection.pullRequestMerge = provider;
 ```
 
-Check the current PR, base and head commits, selected method and access rights at the write. Reject with an error if any check fails. The editor retains the comparison and decisions for retry. Resolve only after the merge succeeds. Refresh the host's remote refs without replacing local drafts. An empty `methods` array makes the connection review-only. Removing the provider restores the workspace defaults for future comparisons.
+Check the current PR, base and head commits, selected method and access rights at the write. Reject with an error if any check fails. The editor retains the comparison and decisions for retry. Resolve only after the merge succeeds. Refresh the host's remote refs without replacing local drafts. The editor then uses the workspace's normal pull operation to [update a clean target branch](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header). An empty `methods` array makes the connection review-only. Removing the provider restores the workspace defaults for future comparisons.
 
 | Provider property | What it controls |
 | --- | --- |

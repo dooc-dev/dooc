@@ -12,6 +12,7 @@ import {
     testHeaderPullRequests,
     testInjectedMerge,
     testMergeElement,
+    testMergeRefresh,
     testOriginPullRequests,
 } from "./git-console.mjs";
 import { testInteractivePreview, testLiveImageTabs } from "./interactive-preview.mjs";
@@ -71,6 +72,12 @@ browserTest("Injected PR merge applies reviewed decisions only through the host"
 );
 
 browserTest("Standalone PR merge confirms only the displayed revision once", testMergeElement);
+
+for (const mode of ["hosted", "console", "offline"]) {
+    browserTest(`Refresh the merged target without reloading (${mode})`, (page) =>
+        testMergeRefresh(page, root, start, mode),
+    );
+}
 
 browserTest("Conflict pager stays fixed across digit boundaries and accepts direct jumps", (page) =>
     testConflictPager(page, root, start),

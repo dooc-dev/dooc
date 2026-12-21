@@ -1596,8 +1596,7 @@ document.addEventListener("docs:resize-end", () => {
         invalidateWorkspaceOptions();
         // Staging and updates to another ref leave the live document untouched.
         // The status read below refreshes comparisons when this workspace's HEAD moves.
-        if (files.length && files.every((file) => file === ".git/index" || file === ".git/HEAD"))
-            return;
+        if (files.every((file) => file === ".git/index" || file === ".git/HEAD")) return;
         contentRevision++;
         renderRevision++;
         setPreviewState(
@@ -2857,6 +2856,43 @@ const autoCommit = (workspace: string, file: string, content: string) => {
 const pullReady = () => !boot.readOnly && !paneBusy && !dirty && !saveTask && !otherUnsaved();
 const pausedPulls = new Set<string>();
 let pulling = false;
+// Snapshot checkouts can replace the whole tree without reporting individual paths.
+const refreshPulledContent = () =>
+    handleContentChange([ownWatchPath(), "dooc.yaml", ...textfiles.openLocalFiles()]);
+
+/** A confirmed remote merge is already published. A failed pull must never retry the merge. */
+const refreshMergedBranch = async (workspace: string, base: string) => {
+    const current = () =>
+        workspaceId() === workspace &&
+        activePane.workspace === workspace &&
+        projectFor(workspace)?.branch === base;
+    if (!current()) return;
+    const ready = () =>
+        current() &&
+        !openingWorkspaceBranch &&
+        !commitQueues.has(workspace) &&
+        !reviewConflicts(workspace) &&
+        pullReady();
+    const deferred = t("Pull request merged. Use Pull when your working copy is clean.");
+    if (pulling || branchActions.has(workspace) || !ready()) return deferred;
+    branchActions.set(workspace, "pull");
+    syncBranchShortcuts();
+    try {
+        if (projectFor(workspace)?.pull) {
+            if (!(await pullBranch(workspace, base, ready, true))) return deferred;
+            pausedPulls.delete(workspace);
+        }
+        // Hosts may also install the new checkout as part of their merge operation.
+        if (current()) await refreshPulledContent();
+    } catch (error) {
+        return t("Pull request merged. Could not update the working copy. {error}", {
+            error: t(error instanceof Error ? error.message : String(error)),
+        });
+    } finally {
+        branchActions.delete(workspace);
+        syncBranchShortcuts();
+    }
+};
 const autoPull = async () => {
     const id = workspaceId();
     const project = projectFor(id);
@@ -2874,7 +2910,7 @@ const autoPull = async () => {
     try {
         if (await pullBranch(id, project.branch, ready, true)) {
             invalidateWorkspaceOptions();
-            if (workspaceId() === id) void handleContentChange([ownWatchPath(), "dooc.yaml"]);
+            if (workspaceId() === id) void refreshPulledContent();
         }
     } catch (error) {
         pausedPulls.add(id);
@@ -3374,6 +3410,7 @@ const showResource = (resource: ResourcePage, scrolling = false): ResourceView |
                   ? mountGit(
                         element.querySelector<HTMLElement>("#git-manager"),
                         activePane.workspace,
+                        refreshMergedBranch,
                     )
                   : mountFiles(
                         (file) => void openLibraryFile(file),
@@ -3724,7 +3761,7 @@ const runBranchAction = async (
             if (await pullBranch(from, project.branch, canPull)) {
                 pausedPulls.delete(from);
                 if (!current()) return;
-                await handleContentChange([ownWatchPath(), "dooc.yaml"]);
+                await refreshPulledContent();
                 if (current()) setStatus("Pull complete");
             }
         }
@@ -3942,6 +3979,13 @@ const selectPaneWorkspace = async (
                                           ":scope > .nav-row > a[href]",
                                       );
                             if (link) void navigateTo(workspacePath(workspaceLink(link).pathname));
+                        },
+                        onRemoteMerge: async (base) => {
+                            forgetPullRequests();
+                            const notice = await refreshMergedBranch(workspace, base);
+                            invalidateWorkspaceOptions();
+                            if (activePane.workspace === workspace)
+                                setStatus(notice ?? "Pull request merged", !!notice);
                         },
                         onApplied: (files, mergedRequest) => {
                             forgetPullRequests();

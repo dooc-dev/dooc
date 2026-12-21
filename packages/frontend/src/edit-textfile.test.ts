@@ -113,6 +113,25 @@ it("shares native drafts, respects auto-save changes and preserves edits during 
     unsubscribe();
 });
 
+it("updates clean text files after a checkout without replacing drafts", async () => {
+    let disk = "original";
+    const fetch = vi.fn(async () => Response.json({ content: disk, language: "txt" }));
+    vi.stubGlobal("__doocConnections", {
+        active: "owned",
+        items: new Map([["owned", { fetch }]]),
+    });
+    const files = createTextfileEditors([], vi.fn(), vi.fn(), "owned", () => false);
+    files.subscribe("notes.txt", vi.fn());
+    files.subscribe("draft.txt", vi.fn());
+    await vi.waitFor(() => expect(files.openLocalFiles()).toEqual(["notes.txt", "draft.txt"]));
+    files.update("draft.txt", "unsaved");
+    disk = "merged";
+    await files.reloadChanged(files.openLocalFiles());
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(files.snapshot("notes.txt")).toMatchObject({ content: "merged", dirty: false });
+    expect(files.snapshot("draft.txt")).toMatchObject({ content: "unsaved", dirty: true });
+});
+
 it("refreshes a committed text file's comparison base without saving or replacing later edits", async () => {
     let gitBase = "original";
     const request = vi.fn(async (_url: string, init?: RequestInit) => {

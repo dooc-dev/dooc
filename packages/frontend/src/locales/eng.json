@@ -428,6 +428,8 @@
     "Pull request created": "Pull request created",
     "Pull request updated": "Pull request updated",
     "Pull request merged": "Pull request merged",
+    "Pull request merged. Use Pull when your working copy is clean.": "Pull request merged. Use Pull when your working copy is clean.",
+    "Pull request merged. Could not update the working copy. {error}": "Pull request merged. Could not update the working copy. {error}",
     "Commit and push": "Commit and push",
     "Commit only": "Commit only",
     "Commit options": "Commit options",

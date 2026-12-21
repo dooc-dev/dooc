@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { createRemoteGit, type RemoteCheckout, type RemoteSession } from "./remote-git.js";
 
-function worktree() {
+function worktree(clean = false) {
     const checkout: RemoteCheckout = {
         branch: "topic",
         defaultBranch: "main",
@@ -20,7 +20,7 @@ function worktree() {
             if (args?.action === "commit") return { head: "local" } as T;
             return {
                 version: "current",
-                changes: [{ path: "page.md", index: " ", worktree: "M" }],
+                changes: clean ? [] : [{ path: "page.md", index: " ", worktree: "M" }],
             } as T;
         },
     };
@@ -91,6 +91,32 @@ it("refreshes remote tips after a confirmed merge while keeping the current work
     await expect(git({ action: "branches" })).resolves.toMatchObject({
         head: "tip",
         branchSync: { remoteChanged: true },
+    });
+});
+
+it("installs the merged files and Git metadata together on a clean post-merge pull", async () => {
+    const { git, session, send, requests } = worktree(true);
+    const refs = {
+        head: "merged",
+        branches: ["topic"],
+        origin: [{ branch: "topic", oid: "merged" }],
+    };
+    const files = { "page.md": "new text" };
+    const metadata = { HEAD: "merged" };
+    session.remote = async <T>(input: Record<string, unknown>) =>
+        (input.action === "fetch" ? refs : { ok: true }) as T;
+    session.beforePull = vi.fn(async () => {});
+    send.mockResolvedValue({ ...session.checkout, ...refs, files, metadata });
+    await git({ action: "mergePr", number: 7, revision: "reviewed", method: "merge" });
+    const state = await git<{ version: string }>({ action: "branches" });
+    expect(state).toMatchObject({ upstream: "origin/topic", branchSync: { pull: true } });
+    await git({ action: "pull", version: state.version });
+    expect(send).toHaveBeenCalledWith({ action: "pull", branch: "topic", head: "tip" });
+    expect(session.beforePull).toHaveBeenCalledOnce();
+    expect(requests.at(-1)).toEqual({ files, metadata });
+    await expect(git({ action: "branches" })).resolves.toMatchObject({
+        head: "merged",
+        branchSync: { remoteChanged: false },
     });
 });
 

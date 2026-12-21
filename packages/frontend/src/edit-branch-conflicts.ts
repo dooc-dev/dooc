@@ -187,6 +187,8 @@ interface ConflictEditor {
     onIssues: () => void;
     /** Called with the files that the merge changed in the target branch. */
     onApplied: (files: string[], mergedRequest?: boolean) => void;
+    /** The remote write has completed and the review no longer owns any drafts. */
+    onRemoteMerge: (base: string) => Promise<void>;
     /** Called with the workspace file of the change that the review now shows. */
     onLocation?: (file: string) => void;
 }
@@ -213,6 +215,7 @@ export const openBranchConflicts = (
         onDirty,
         onIssues,
         onApplied,
+        onRemoteMerge,
         onLocation,
     }: ConflictEditor,
 ) => {
@@ -958,7 +961,7 @@ export const openBranchConflicts = (
                             await operation.merge(input);
                             reset();
                             close();
-                            onApplied([], true);
+                            await onRemoteMerge(pr.base);
                         },
                     },
                 });

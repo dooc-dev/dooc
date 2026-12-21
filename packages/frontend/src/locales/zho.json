@@ -428,6 +428,8 @@
     "Pull request created": "已创建拉取请求",
     "Pull request updated": "已更新拉取请求",
     "Pull request merged": "已合并拉取请求",
+    "Pull request merged. Use Pull when your working copy is clean.": "已合并拉取请求。请在工作区干净后拉取更新。",
+    "Pull request merged. Could not update the working copy. {error}": "已合并拉取请求。无法更新工作副本。{error}",
     "Commit and push": "提交并推送",
     "Commit only": "仅提交",
     "Commit options": "提交选项",

@@ -711,6 +711,10 @@ export const createTextfileEditors = (
                 ),
             ),
         refreshGitBases,
+        openLocalFiles: () =>
+            [...drafts].flatMap(([file, draft]) =>
+                draft.state && !isRemoteTextfile(file) && !dirty(draft) ? [file] : [],
+            ),
         reloadChanged: async (files: string[]): Promise<void> => {
             if (files.includes(".git/HEAD")) await refreshGitBases();
             for (const [file, draft] of drafts) {
