@@ -2,7 +2,7 @@ import { buildBundle } from "../../dist/server/build.js";
 import { browserTest, open, root, start, urls } from "./browser-fixture.mjs";
 import { testEditorButtons } from "./editor-buttons.mjs";
 import { testEditorPresence, testWebPresence } from "./editor-presence.mjs";
-import { testFileViewers } from "./file-viewers.mjs";
+import { testFileViewers, testViewerTabs } from "./file-viewers.mjs";
 import {
     testBranchConflicts,
     testBranchMenu,
@@ -15,6 +15,10 @@ import { testInteractivePreview, testLiveImageTabs } from "./interactive-preview
 
 browserTest("File viewers preserve layout, install, update, hot swap and publish offline", (page) =>
     testFileViewers(page, root, start, open, buildBundle),
+);
+
+browserTest("Viewer tabs reload every bundled file viewer after a save", (page) =>
+    testViewerTabs(page, root, start, open),
 );
 
 browserTest("Embedded editor buttons call the host and expand within one sidebar row", (page) =>

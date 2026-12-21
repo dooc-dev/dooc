@@ -20,10 +20,13 @@ export interface GitPullRequest {
     state?: "open" | "closed" | "merged";
 }
 
+type GitMergeMethod = "merge" | "squash" | "rebase";
+
 export interface GitOriginState {
     url: string;
     defaultBranch: string;
     pullRequests: GitPullRequest[];
+    mergeMethods?: readonly GitMergeMethod[];
 }
 
 export type GitReviewTarget = Pick<GitPullRequest, "number" | "headCommit" | "base" | "baseCommit">;
@@ -58,7 +61,7 @@ export type GitOriginAction =
     | {
           action: "mergePr";
           number: number;
-          method: "merge" | "squash" | "rebase";
+          method: GitMergeMethod;
           previous: GitPullRequest;
       };
 

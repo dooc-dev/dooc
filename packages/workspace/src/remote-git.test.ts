@@ -51,6 +51,22 @@ it("loads open requests for the header and leaves ordinary reads local", async (
     expect(remote).toHaveBeenCalledTimes(1);
 });
 
+it("never opens the host PR viewer for a legacy branch comparison", async () => {
+    const { git, session, remote } = worktree();
+    session.openReview = vi.fn();
+    await expect(
+        git({
+            action: "checkConflicts",
+            compare: true,
+            branch: "feature",
+            target: "topic",
+            version: "current",
+        }),
+    ).rejects.toThrow("Git panel");
+    expect(remote).not.toHaveBeenCalled();
+    expect(session.openReview).not.toHaveBeenCalled();
+});
+
 it("keeps a commit local and retries a rejected push against the same origin head", async () => {
     const { git, send, session, requests } = worktree();
     await git({ action: "commit", all: true, version: "current", message: "Edit" });

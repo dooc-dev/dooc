@@ -1,3 +1,8 @@
 version: 0.0.53
 status: Unreleased
-summary: Changes since 0.0.52.
+summary: Preview files in separate tabs that update on save and review incoming pull requests inside the editor.
+changes:
+  - Open a whole file in a new tab from the reader or editor with any of the 15 built-in viewers or an installed viewer.
+  - Keep the original workspace open to see saved changes in the new tab, even after switching pages or workspaces. Inline examples and exported HTML keep their original content.
+  - Select an incoming pull request from the header or branch list to open a local comparison or go straight to the request in the Git panel.
+  - Review changed files and choose from the merge methods supported by your Git provider without opening a separate review window.

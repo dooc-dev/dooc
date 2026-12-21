@@ -526,21 +526,31 @@ it("makes PR creation discoverable and shows PR status without expanding a row",
     dispose?.();
 });
 
-it("opens the selected pull request through its workspace host", async () => {
+it("opens the selected request in Git even when the host supplies a popup viewer", async () => {
     const openReview = vi.fn();
     workspaces.connection.mockReturnValue({ openReview, allowDraftPr: false });
-    provider("a");
+    const { state } = provider("a");
+    const origin = state.origin;
+    const first = origin?.pullRequests[0];
+    if (!origin || !first) throw new Error("Missing test pull request");
+    origin.pullRequests.push({ ...first, number: 8, draft: false });
+    origin.capabilities = ["createPr", "reviewPr", "mergePr"];
+    origin.mergeMethods = ["squash"];
+    const { selectGitPullRequest } = await import("./git-ui.js");
+    selectGitPullRequest("a", "main", 8);
     const dispose = await mount();
     try {
-        await openPullRequests();
-        const review = button("Review changes #7");
-        expect(review.attributes.get("aria-haspopup")).toBe("dialog");
-        review.onclick?.(new Event("click"));
-        expect(openReview).toHaveBeenCalledWith(7);
-        expand("pr:7");
-        expect(
-            host.all().some((node) => node.attributes.get("aria-label") === "Merge pull request"),
-        ).toBe(false);
+        const selected = host.querySelector('[data-git-focus="pr:8"]');
+        expect(selected?.attributes.get("aria-expanded")).toBe("true");
+        expect(selected?.focus).toHaveBeenCalled();
+        expect(host.querySelector(".git-pr-open")?.attributes.get("aria-expanded")).toBe("false");
+        expect(host.querySelector(".git-pr-review")).toBeDefined();
+        expect(button("Merge method").children.map((method) => method.value)).toEqual(["squash"]);
+        expect(button("Merge pull request").disabled).toBe(false);
+        expect(host.all().some((node) => node.dataset.gitFocus === "Review changes")).toBe(false);
+        button("Create pull request").onclick?.(new Event("click"));
+        expect(host.querySelector(".git-checkbox")).toBeUndefined();
+        expect(openReview).not.toHaveBeenCalled();
     } finally {
         workspaces.connection.mockReset();
         dispose?.();

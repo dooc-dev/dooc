@@ -135,7 +135,7 @@ import { mountFileUpload } from "./file-upload.js";
 import { mountFileViewers } from "./file-viewer-host.js";
 import { mountFiles } from "./files-ui.js";
 import { manageBranches, openWorkspaceBranch, resolveWorkspaceBranch } from "./git-branches.js";
-import { mountGit } from "./git-ui.js";
+import { mountGit, selectGitPullRequest } from "./git-ui.js";
 import { mountHmr } from "./hmr-client.js";
 import { applyUiLanguage, mountUiLanguage, t } from "./i18n.js";
 import { mountIdentity } from "./identity.js";
@@ -2567,8 +2567,6 @@ const syncWorkspaceSelectors = (): void => {
                     selector.parentElement
                         ?.querySelector<HTMLElement>(".workspace-picker:popover-open")
                         ?.hidePopover();
-                    const openReview = workspaceConnection(pane.workspace)?.openReview;
-                    if (openReview) return openReview(pr.number);
                     if (projectFor(pane.workspace)?.branch !== base) {
                         selector.value = value;
                         await selectPaneWorkspace(pane, selector);
@@ -3856,10 +3854,15 @@ const selectPaneWorkspace = async (
             return;
         }
         if (action === "merge" || action === "review") {
-            const openReview = workspaceConnection(from)?.openReview;
-            if (pullRequest && openReview) return openReview(pullRequest.number);
             const target = pullRequest?.base ?? item?.mergeTarget;
             if (!target || panes.length !== 1 || boot.readOnly) return;
+            // Keep the popup PR viewer hidden for now. Origins without local branch
+            // comparisons handle reviews and merges in the editor's Git panel.
+            if (pullRequest && !item?.incoming) {
+                selectGitPullRequest(from, target, pullRequest.number);
+                await navigateTo("/_git");
+                return;
+            }
             const workspace = pullRequest
                 ? from
                 : branch === undefined
@@ -3988,7 +3991,8 @@ document.addEventListener("dooc:branch-status", (event) => {
     const detail = (event as CustomEvent<{ workspace: string; action: string }>).detail;
     if (!detail?.workspace || !detail.action) return;
     const { workspace, action } = detail;
-    if (action === "reviews") forgetPullRequests(projectFor(workspace)?.project);
+    if (action === "reviews" || action.endsWith("Pr"))
+        forgetPullRequests(projectFor(workspace)?.project);
     if (action === "commit" || action === "pull") committed(workspace);
     else invalidateWorkspaceOptions();
 });

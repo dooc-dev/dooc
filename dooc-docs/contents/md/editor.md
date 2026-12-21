@@ -50,7 +50,9 @@ The card is also available as a Web Component. Call `defineEditorButtons()` from
 
 When the host provides a Git origin, dooc manages the working tree and local commits. Push sends the commits to the host, which checks your permissions and the current branch tip. If a push stops partway through, retry it to send the remaining commits.
 
-Open the branch list and choose the count next to the target branch, such as **+1** next to **main**. Select a pull request to open the host's review without switching your working branch. You can also choose **Review changes** in the Git panel.
+In the single-pane editor, open the branch list and choose the count next to the target branch, such as **+1** next to **main**. Select a pull request. The editor switches to its target branch if needed.
+
+If the workspace supports local branch comparisons, review the changes [in the comparison view](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header). Otherwise, the editor opens the request in **Git → Pull requests** and expands **Files changed** when the provider supplies patches. The provider controls which review actions and merge methods you can use.
 
 ## Edit and save a page
 

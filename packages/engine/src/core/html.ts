@@ -494,7 +494,7 @@ const resourceExpand = (label = "Expand"): string =>
 
 const resourceTabIcon =
     '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3h6v6m0-6-8 8M8 5H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-4"/></svg>';
-const resourceTab = (file: string, external = false): string => {
+export const resourceTab = (file: string, external = false): string => {
     const label =
         'title="Open in new tab" aria-label="Open in new tab" data-i18n-title="Open in new tab" data-i18n-aria-label="Open in new tab"';
     return external
@@ -508,15 +508,22 @@ export const resourcePreviewHtml = (
         file,
         external,
         interactive,
+        expand = true,
         download = "",
     }: {
         file?: string;
         external?: boolean;
         interactive?: boolean;
+        expand?: boolean;
         download?: string;
     },
 ): string =>
-    `<div class="downloadable-resource"${interactive ? " data-resource-interactive" : ""}><div class="resource-download-tools">${resourceExpand()}${file ? resourceTab(file, external) : ""}${download}</div>${html}</div>`;
+    `<div class="downloadable-resource"${interactive ? " data-resource-interactive" : ""}><div class="resource-download-tools">${expand ? resourceExpand() : ""}${file ? resourceTab(file, external) : ""}${download}</div>${html}</div>`;
+
+// The live renderer returns a host. A published preview or a cyclic reference can be plain HTML.
+const hasFileView = (html: string) => html.startsWith("<dooc-file-view");
+export const filePreviewHtml = (html: string, file: string, expand = false) =>
+    expand || hasFileView(html) ? resourcePreviewHtml(html, { file, expand }) : html;
 
 const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
     if (
@@ -529,10 +536,11 @@ const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
         !b.subformat.resource
     ) {
         const record = b.subformat.records.find((record) => record.file === b.filename);
-        return ctx.fileView(
+        const preview = ctx.fileView(
             { file: b.filename, label: b.alt, source: record?.content, record: true },
             "",
         );
+        return filePreviewHtml(preview, b.filename);
     }
     const figure = b.type === "figureRef" ? ctx.figures.get(b.name) : undefined;
     let html = blockContentHtml(b, ctx, seg);
@@ -562,8 +570,12 @@ const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
         (b.type === "table" && b.dataSource);
     const remote = b.type === "external" ? new URL(b.url) : undefined;
     const web = remote && /^https?:$/.test(remote.protocol) && !remote.username && !remote.password;
+    const viewerFile = hasFileView(html) ? file : undefined;
     const previewable = !!figure || interactive || web;
-    if ((!ctx.downloads && !previewable) || (b.type === "code" && (b.unavailable || b.subformat)))
+    if (
+        !viewerFile &&
+        ((!ctx.downloads && !previewable) || (b.type === "code" && (b.unavailable || b.subformat)))
+    )
         return html;
     const downloadFile =
         b.sourceFile ??
@@ -571,13 +583,17 @@ const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
     const href =
         (downloadFile && ctx.downloads?.get(downloadFile.replace(/^(\.\/)+/, ""))) ??
         (ctx.downloads && web ? downloadFile : undefined);
-    if (!href && !previewable) return html;
+    if (!href && !previewable && !viewerFile) return html;
     const link = href && downloadFile ? resourceDownloadHtml(downloadFile, href) : "";
     // Code blocks carry the download beside their copy button; other blocks get a corner overlay.
     const copy = '<button class="codecopy"';
-    if (b.type === "code" && html.includes(copy)) return html.replace(copy, link + copy);
+    if (b.type === "code" && html.includes(copy)) {
+        const code = html.replace(copy, link + copy);
+        return viewerFile ? filePreviewHtml(code, viewerFile) : code;
+    }
     return resourcePreviewHtml(html, {
-        file: web ? remote.href : !ctx.minimumViewers ? figure?.file : undefined,
+        file: web ? remote.href : (viewerFile ?? (!ctx.minimumViewers ? figure?.file : undefined)),
+        expand: !!previewable || (!!href && b.type !== "code"),
         external: web,
         interactive: !!interactive,
         download: link,
@@ -687,8 +703,9 @@ const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
             // (anchor).
             return [...ctx.figures.values()]
                 .map((f) => {
-                    const preview = figureHtml(f, ctx, false);
-                    return `<h2 id="${escapeHtml(f.name)}">${escapeHtml(f.title ?? f.name)}</h2>${ctx.fileView?.({ file: f.file }, preview) ?? preview}`;
+                    const html = figureHtml(f, ctx, false);
+                    const preview = ctx.fileView?.({ file: f.file }, html) ?? html;
+                    return `<h2 id="${escapeHtml(f.name)}">${escapeHtml(f.title ?? f.name)}</h2>${filePreviewHtml(preview, f.file)}`;
                 })
                 .join("\n");
         case "schemaGraph":

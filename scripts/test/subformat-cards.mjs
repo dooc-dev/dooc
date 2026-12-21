@@ -513,8 +513,16 @@ window.testSubformatCards = async () => {
         );
         assert(
             toolOrder.join(",") ===
-                "subformat-card-file,subformat-card-toggle,subformat-card-references,subformat-card-copy,resource-download",
-            "Card tools follow filename, collapse, usage, copy, download order",
+                "subformat-card-file,subformat-card-toggle,subformat-card-references,subformat-card-copy,resource-download,resource-download resource-open-tab",
+            "Card tools follow filename, collapse, usage, copy, download, open in new tab order",
+        );
+        const openTab = card().querySelector(
+            ".subformat-card-tools button[data-resource-open-tab]",
+        );
+        assert(
+            openTab?.dataset.resourceOpenTab === collection.records[0].file &&
+                openTab.getAttribute("aria-label") === "Open in new tab",
+            "The new tab button targets the card's record file",
         );
         assert(
             card().querySelector(".subformat-card-references").textContent === "2",
@@ -621,7 +629,7 @@ window.testSubformatCards = async () => {
         const file = card().querySelector(".subformat-card-file");
         assert(
             !card().querySelector(
-                'a:not([draggable="false"]):not([data-resource-download]), [title]:not([data-resource-download])',
+                'a:not([draggable="false"]):not([data-resource-download]), [title]:not([data-resource-download], button[data-resource-open-tab])',
             ),
             "Record content has no native link drags or tooltips",
         );

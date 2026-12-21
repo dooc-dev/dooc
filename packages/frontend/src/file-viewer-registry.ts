@@ -97,28 +97,54 @@ export const mappedViewer = (workspace: string, ext: string, record: boolean, mi
         return { name, hash: release?.hash };
 };
 
+type ViewerModule = FileViewerModule & { Header?: FileViewerConstructor };
+
+/** Modules must run in the window that owns the custom element and its File. */
+export const viewerRegistry = (page: Document) => {
+    const target = page.defaultView;
+    if (!target) throw new Error("File viewer requires a window");
+    if (page === document)
+        return { target, definitions, load: (url: string): Promise<ViewerModule> => import(url) };
+    const script = page.createElement("script") as HTMLScriptElement & {
+        load: (url: string) => Promise<ViewerModule>;
+    };
+    script.textContent = "document.currentScript.load = url => import(url)";
+    page.head.append(script);
+    script.remove();
+    return { target, definitions: new Map<string, Promise<string>>(), load: script.load };
+};
+
 const register = (
-    key: string,
-    module: () => Promise<FileViewerModule & { Header?: FileViewerConstructor }>,
-    table: boolean,
+    registry: ReturnType<typeof viewerRegistry>,
+    name: string,
+    release?: InstalledViewer,
 ) => {
+    const { definitions, target, load } = registry;
+    const { customElements } = target;
+    const key = release?.hash ?? name;
     const old = definitions.get(key);
     if (old) return old;
-    const pending = module()
+    const url = release
+        ? URL.createObjectURL(new Blob([new Uint8Array(release.main)], { type: "text/javascript" }))
+        : new URL(bundledModuleUrl(name), document.baseURI).href;
+    const pending = load(url)
         .then((entry) => {
             const ctor = entry.default;
-            if (typeof ctor !== "function" || !(ctor.prototype instanceof HTMLElement))
+            if (typeof ctor !== "function" || !(ctor.prototype instanceof target.HTMLElement))
                 throw new Error("File viewer must export an HTMLElement class");
             const tag = `dooc-viewer-${key}`;
             if (!customElements.get(tag)) customElements.define(tag, ctor);
             if (
-                table &&
+                name === "table" &&
                 entry.Header &&
                 entry.Header !== ctor &&
                 !customElements.get(`${tag}-header`)
             )
                 customElements.define(`${tag}-header`, entry.Header);
             return tag;
+        })
+        .finally(() => {
+            if (release) URL.revokeObjectURL(url);
         })
         .catch((error: unknown) => {
             definitions.delete(key);
@@ -127,21 +153,6 @@ const register = (
     definitions.set(key, pending);
     return pending;
 };
-const installedTag = (name: string, release: InstalledViewer) =>
-    register(
-        release.hash,
-        async () => {
-            const url = URL.createObjectURL(
-                new Blob([new Uint8Array(release.main)], { type: "text/javascript" }),
-            );
-            try {
-                return await import(url);
-            } finally {
-                URL.revokeObjectURL(url);
-            }
-        },
-        name === "table",
-    );
 const bundledModuleUrl = (name: string) => clientPath(`/assets/viewers/${name}.js`);
 export const usesBundledMarkup = (name: string) => {
     const release = installed.get(name);
@@ -160,13 +171,15 @@ export const usesBundledMarkup = (name: string) => {
         .catch(() => false);
     return release.matchesBundle;
 };
-export const viewerTag = async (name: string, header: boolean) => {
+export const viewerTag = async (
+    registry: ReturnType<typeof viewerRegistry>,
+    name: string,
+    header: boolean,
+) => {
     const release = installed.get(name);
     if (!release && !shipped.has(name)) throw new Error("File viewer is unavailable");
-    const tag = release
-        ? await installedTag(name, release)
-        : await register(name, () => import(bundledModuleUrl(name)), name === "table");
-    return header && name === "table" && customElements.get(`${tag}-header`)
+    const tag = await register(registry, name, release);
+    return header && name === "table" && registry.target.customElements.get(`${tag}-header`)
         ? `${tag}-header`
         : tag;
 };
@@ -183,7 +196,7 @@ export const installFileViewer = async (bytes: Uint8Array, expected?: FileViewer
     const base = installed.get(pkg.name)?.hash ?? null;
     const stored = { file: pkg.name, hash, files: pkg.files };
     const next = asInstalled(stored);
-    await installedTag(pkg.name, next);
+    await register(viewerRegistry(document), pkg.name, next);
     await commitExtension(scope, pkg.name, base, stored);
     installed.set(pkg.name, next);
     notifyInstalled();

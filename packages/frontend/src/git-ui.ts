@@ -15,6 +15,7 @@ interface GitDrafts extends PullRequestView {
     branchName: string;
     files: GitFileView;
     view: "changes" | "pull-requests";
+    focusPr?: number;
 }
 
 // Keep drafts across navigation without sharing them between repositories or branches.
@@ -40,6 +41,18 @@ const draftsFor = (workspace: string, branch: string): GitDrafts => {
     }
     return drafts;
 };
+
+export const selectGitPullRequest = (workspace: string, branch: string, number: number) => {
+    const drafts = draftsFor(workspace, branch);
+    drafts.view = "pull-requests";
+    drafts.prFilter = "open";
+    drafts.prBranch = undefined;
+    drafts.opened.delete("new-pr");
+    drafts.opened.add(`pr:${number}`);
+    drafts.opened.add(`pr-files:${number}`);
+    drafts.focusPr = number;
+};
+
 window.addEventListener("beforeunload", (event) => {
     if (
         [...savedDrafts.values()].some(
@@ -65,7 +78,6 @@ export const mountGit = (
     let refreshPending = false;
     let returnFocus: HTMLElement | null = null;
     let focusNewPr = false;
-    let focusPr: number | undefined;
     let pushedBranch: string | undefined;
     let composing = false;
     let postponedRender = false;
@@ -152,9 +164,10 @@ export const mountGit = (
                 next.origin?.pullRequests.filter(
                     (pr) => (pr.state ?? "open") === "open" && fromBranch(pr, next.branch),
                 ) ?? [];
-            focusPr = matches[0]?.number;
+            currentView.focusPr = matches[0]?.number;
             if (matches.length > 1) currentView.prBranch = next.branch;
-            else if (focusPr !== undefined) currentView.opened.add(`pr:${focusPr}`);
+            else if (currentView.focusPr !== undefined)
+                currentView.opened.add(`pr:${currentView.focusPr}`);
             else {
                 currentView.opened.add("new-pr");
                 focusNewPr = true;
@@ -321,7 +334,7 @@ export const mountGit = (
         drafts.view = "pull-requests";
         drafts.prBranch = undefined;
         pushedBranch = forPush ? state.branch : undefined;
-        focusPr = undefined;
+        drafts.focusPr = undefined;
         if (forPush) {
             drafts.prFilter = "open";
             drafts.opened.delete("new-pr");
@@ -417,8 +430,9 @@ export const mountGit = (
                         !before?.origin?.pullRequests.some((old) => old.number === pr.number),
                 );
                 if (created) {
-                    draftsFor(workspace, next.branch).opened.add(`pr:${created.number}`);
-                    focusPr = created.number;
+                    const drafts = draftsFor(workspace, next.branch);
+                    drafts.opened.add(`pr:${created.number}`);
+                    drafts.focusPr = created.number;
                 }
             }
         } catch (error) {
@@ -480,8 +494,8 @@ export const mountGit = (
                 : undefined;
         const scroller = host.closest<HTMLElement>(".preview-pane") ?? host.parentElement;
         const scrollTop = scroller?.scrollTop;
+        const drafts = draftsFor(workspace, current.branch || current.head);
         try {
-            const drafts = draftsFor(workspace, current.branch || current.head);
             const act = (input: Record<string, unknown>, saved?: () => void) =>
                 perform({ version: current.version, ...input }, saved);
             const previousMessage =
@@ -641,7 +655,7 @@ export const mountGit = (
                         if (view === "changes") {
                             pushedBranch = undefined;
                             focusNewPr = false;
-                            focusPr = undefined;
+                            drafts.focusPr = undefined;
                         }
                         render();
                         if (view === "pull-requests" && current.pullRequestsLoaded === false)
@@ -878,7 +892,7 @@ export const mountGit = (
                         }
                         return data;
                     },
-                    workspaceConnection(workspace),
+                    workspaceConnection(workspace)?.allowDraftPr,
                 );
         } finally {
             showRunning();
@@ -923,9 +937,9 @@ export const mountGit = (
                 if (scrollTop !== undefined && scroller) scroller.scrollTop = scrollTop;
             }
         }
-        if (focusPr !== undefined) {
-            controls.querySelector<HTMLElement>(`[data-git-focus="pr:${focusPr}"]`)?.focus();
-            focusPr = undefined;
+        if (drafts.focusPr !== undefined && current.pullRequestsLoaded !== false) {
+            controls.querySelector<HTMLElement>(`[data-git-focus="pr:${drafts.focusPr}"]`)?.focus();
+            drafts.focusPr = undefined;
         } else if (focusNewPr && current.pullRequestsLoaded !== false) {
             const title = controls.querySelector<HTMLInputElement>(
                 `#${viewId}-pull-requests input`,

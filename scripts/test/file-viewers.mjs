@@ -4,6 +4,36 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PREVIEWERS } from "../../packages/engine/src/core/previewers.ts";
+import { openResourceTab } from "./interactive-preview.mjs";
+
+function viewerFixtures() {
+    const source = (type, file) => readFileSync(join("dooc-docs/contents", type, file), "utf8");
+    return {
+        "dooc-model-viewer": ["triangle.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", "canvas"],
+        markdown: ["sample.md", "# Heading\n\n![Missing](file.png)", "h1"],
+        table: ["data.csv", "a,b\n1,2", "table td"],
+        image: [
+            "a.svg",
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><circle r="1"/></svg>',
+            "iframe[sandbox='']",
+        ],
+        html: [
+            "widget.html",
+            "<!--fig\ntitle: Widget\n-->\n<h2>Frame</h2>",
+            "iframe[sandbox='allow-scripts']",
+        ],
+        code: ["example.ts", "const result = 5;", ".codeblk pre"],
+        video: ["clip.webm", "", "video[controls]"],
+        pdf: ["report.pdf", "%PDF-1.4", "object[type='application/pdf']"],
+        dxf: ["plate.dxf", source("dxf", "mounting-plate.dxf"), "iframe[sandbox='']"],
+        schemath: ["demo.schemath", source("schemath", "document.schemath"), "svg"],
+        graphth: ["demo.graphth", source("graphth", "workflow.graphth"), "svg"],
+        termth: ["demo.termth", source("termth", "workspace.termth"), ".terms"],
+        callouth: ["demo.callouth", source("callouth", "publish.callouth"), ".callout"],
+        mermaid: ["demo.mermaid", "flowchart LR\nA-->B", "svg"],
+        record: ["example.note", '{"title":"Demo"}', "dd"],
+    };
+}
 
 export async function testFileViewers(page, root, start, open, buildBundle) {
     const project = join(root, "file-viewers");
@@ -62,34 +92,32 @@ export async function testFileViewers(page, root, start, open, buildBundle) {
     );
     await page.locator("dooc-viewer-table-header th").filter({ hasText: "name" }).first().waitFor();
     await page.getByRole("link", { name: "Repeat", exact: true }).waitFor();
+    await page.unroute("**/assets/viewers/*.js");
+    const tableTab = await openResourceTab(
+        page,
+        page.locator('dooc-file-view[data-file="rows.csv"]').locator(".."),
+    );
+    await tableTab.locator("dooc-viewer-table-header th").filter({ hasText: "name" }).waitFor();
+    writeFileSync(join(project, "rows.csv"), "name,value\nupdated,8\n");
+    await tableTab.locator("dooc-viewer-table-header td").filter({ hasText: "updated" }).waitFor();
+    await tableTab.close();
+    const nestedTab = await openResourceTab(
+        page,
+        page
+            .locator('dooc-file-view[data-file="nested.md"][data-viewer-file]')
+            .first()
+            .locator(".."),
+    );
+    await nestedTab.locator("dooc-viewer-markdown h1").waitFor();
+    await nestedTab.locator("dooc-viewer-image img").waitFor();
+    assert.equal(await nestedTab.locator("dooc-viewer-markdown").count(), 1);
+    await nestedTab.close();
     const standalone = await page.context().newPage();
     await standalone.route("**/blank", (route) =>
         route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }),
     );
     await standalone.goto(new URL("blank", url).href);
-    const source = (type, file) => readFileSync(join("dooc-docs/contents", type, file), "utf8");
-    const fixtures = {
-        "dooc-model-viewer": ["triangle.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", "canvas"],
-        markdown: ["sample.md", "# Heading\n\n![Missing](file.png)", "h1"],
-        table: ["data.csv", "a,b\n1,2", "table td"],
-        image: [
-            "a.svg",
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><circle r="1"/></svg>',
-            "iframe[sandbox='']",
-        ],
-        html: ["example.html", "<h2>Frame</h2>", "iframe[sandbox='allow-scripts']"],
-        code: ["example.ts", "const result = 5;", ".codeblk pre"],
-        video: ["example.webm", "", "video[controls]"],
-        pdf: ["example.pdf", "%PDF-1.4", "object[type='application/pdf']"],
-        dxf: ["example.dxf", source("dxf", "mounting-plate.dxf"), "iframe[sandbox='']"],
-        schemath: ["demo.schemath", source("schemath", "document.schemath"), "svg"],
-        graphth: ["demo.graphth", source("graphth", "workflow.graphth"), "svg"],
-        termth: ["demo.termth", source("termth", "workspace.termth"), ".terms"],
-        callouth: ["demo.callouth", source("callouth", "publish.callouth"), ".callout"],
-        mermaid: ["demo.mermaid", "flowchart LR\nA-->B", "svg"],
-        record: ["example.note", '{"title":"Demo"}', "dd"],
-    };
-    for (const [name, [filename, source, selector]] of Object.entries(fixtures)) {
+    for (const [name, [filename, source, selector]] of Object.entries(viewerFixtures())) {
         await standalone.evaluate(
             async ({ name, filename, source, base }) => {
                 const cls = (await import(new URL(`assets/viewers/${name}.js`, base).href)).default;
@@ -196,11 +224,22 @@ export async function testFileViewers(page, root, start, open, buildBundle) {
     await page.locator("main").getByText("first source.note:12", { exact: true }).waitFor();
     const binary = page.locator("dooc-file-view[data-file='binary.note']");
     await binary.getByText("first binary.note:4", { exact: true }).waitFor();
+    const customTab = await openResourceTab(page, binary.locator(".."));
+    await customTab.getByText("first binary.note:4", { exact: true }).waitFor();
     assert.deepEqual(
         await binary
             .locator(":scope > *")
             .evaluate(async (el) => [...new Uint8Array(await el.file.arrayBuffer())]),
         [0, 255, 13, 10],
+    );
+    writeFileSync(join(project, "binary.note"), Buffer.from([0, 237, 255]));
+    await customTab.getByText("first binary.note:3", { exact: true }).waitFor();
+    assert.deepEqual(
+        await customTab.locator("dooc-file-view > *").evaluate(async (viewer) => {
+            if (!(viewer.file instanceof File)) throw new Error("Expected a File from this tab");
+            return [...new Uint8Array(await viewer.file.arrayBuffer())];
+        }),
+        [0, 237, 255],
     );
     const board = page.locator('[data-subformat-embed="item"]');
     await board.getByRole("button", { name: "Search records" }).click();
@@ -212,6 +251,12 @@ export async function testFileViewers(page, root, start, open, buildBundle) {
         .getByText(`first task.item:${item.length}`, { exact: true })
         .waitFor();
     assert.equal(await filter.inputValue(), "Current record");
+    const recordTab = await openResourceTab(
+        page,
+        page.locator('.subformat-card[data-record-file="task.item"]'),
+    );
+    await recordTab.getByText(`first task.item:${item.length}`, { exact: true }).waitFor();
+    await recordTab.close();
     await page.locator("#opt-autosave").evaluate((input) => {
         input.checked = false;
         input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -259,6 +304,8 @@ export async function testFileViewers(page, root, start, open, buildBundle) {
     digest = createHash("sha256").update(upgrade).digest("hex");
     await fromCatalog();
     await preview.getByText(`second floor.png:${png.length}`, { exact: true }).waitFor();
+    await customTab.getByText("second binary.note:3", { exact: true }).waitFor();
+    await customTab.close();
     await install(pack("3.0.0", "throw new Error('Invalid viewer revision')"));
     await manager
         .getByText(/Invalid viewer revision/)
@@ -382,5 +429,50 @@ export async function testFileViewers(page, root, start, open, buildBundle) {
             await frame.getByRole("img", { name: "Floor plan", exact: true }).waitFor();
         else await frame.getByText("Floor plan", { exact: true }).waitFor();
         await context.close();
+    }
+}
+
+export async function testViewerTabs(page, root, start, open) {
+    const project = join(root, "viewer-tabs");
+    mkdirSync(project);
+    const fixtures = viewerFixtures();
+    const embeds = [];
+    for (const { id } of PREVIEWERS) {
+        const [filename, contents] = fixtures[id];
+        writeFileSync(join(project, filename), contents);
+        embeds.push(`![](${filename})`);
+    }
+    writeFileSync(join(project, "home.md"), embeds.join("\n\n"));
+    writeFileSync(
+        join(project, "note.schema.json"),
+        JSON.stringify({
+            $schema: "https://json-schema.org/draft/2020-12/schema",
+            type: "object",
+            properties: { title: { type: "string" } },
+        }),
+    );
+    writeFileSync(
+        join(project, "dooc.yaml"),
+        "document: {title: Viewer tabs, url: home.md}\njson_subformats:\n  - ext: note\n    format: json\n    schema: note.schema.json\n",
+    );
+    await open(page, await start("reader", "node", project), false);
+    for (const { id } of PREVIEWERS) {
+        const [filename, contents, selector] = fixtures[id];
+        const resource = page
+            .locator(
+                `main :is(.downloadable-resource, .subformat-card):has([data-resource-open-tab="${filename}"])`,
+            )
+            .last();
+        const tab = await openResourceTab(page, resource);
+        const viewer = tab.locator(`article > dooc-file-view > dooc-viewer-${id}`);
+        const content = viewer.locator(selector).first();
+        await content.waitFor({ state: "attached" });
+        const initial = await viewer.elementHandle();
+        const next = `${contents}\n`;
+        writeFileSync(join(project, filename), next);
+        await tab.waitForFunction((node) => !node.isConnected, initial);
+        await content.waitFor({ state: "attached" });
+        assert.equal(await viewer.evaluate((node) => node.file.text()), next, filename);
+        await tab.close();
     }
 }

@@ -3,13 +3,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-async function openResourceTab(page, resource) {
-    const action = resource.locator("[data-resource-expand] + [data-resource-open-tab]");
-    const next = page.context().waitForEvent("page");
-    await action.click();
-    const tab = await next;
+export async function openResourceTab(page, resource) {
+    const action = resource.locator("[data-resource-open-tab]").first();
+    await action.waitFor({ state: "visible" });
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), action.click()]);
     assert.equal(await tab.evaluate(() => window.opener === null), true);
-    assert.equal(await tab.locator("main, #sidebar, .resource-download-tools").count(), 0);
+    assert.equal(await tab.locator("main, #sidebar, .resource-download-tools:visible").count(), 0);
     return tab;
 }
 
@@ -62,7 +61,8 @@ export async function testLiveImageTabs(page, root, start, open) {
         transport.fetch = async (input, init) => {
             const url = new URL(input, location.href);
             if (
-                url.pathname !== "/api/figure-preview" ||
+                !init?.signal ||
+                url.pathname !== "/api/viewer-file" ||
                 url.searchParams.get("file") !== "assets/photo.png"
             )
                 return fetch(input, init);
@@ -85,7 +85,7 @@ export async function testLiveImageTabs(page, root, start, open) {
     await photoTab.waitForFunction(() => document.querySelector("img")?.naturalWidth === 120);
     await reader.evaluate(() => window.releasePhoto());
     assert.equal(await reader.evaluate(() => window.firstPhoto.aborted), true);
-    assert.equal(await photoTab.locator("img").getAttribute("alt"), "Photo");
+    assert.equal(await photoTab.locator("article").getAttribute("aria-label"), "Photo");
     assert.equal(await plot.locator("rect").getAttribute("data-original"), "");
     const reads = await reader.evaluate(() => window.photoReads);
     await photoTab.close();
@@ -275,7 +275,7 @@ title: Counter
             .filter({ has: page.getByRole("img", { name: "Portrait", exact: true }) })
             .last();
         const pngTab = await openResourceTab(page, raster);
-        const photo = pngTab.locator("body > img");
+        const photo = pngTab.locator("img");
         assert.deepEqual(
             await photo.evaluate(async (img) => {
                 await img.decode();

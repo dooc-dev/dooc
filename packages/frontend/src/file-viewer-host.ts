@@ -7,6 +7,7 @@ import {
     manifestDirectory,
 } from "../../engine/src/core/files.js";
 import { textfileName } from "../../engine/src/core/textfile.js";
+import { watchWorkspaceFile } from "../../workspace/src/client.js";
 import {
     workspaceConnection,
     workspaceFetch,
@@ -16,6 +17,7 @@ import {
     loadFileViewers,
     mappedViewer,
     usesBundledMarkup,
+    viewerRegistry,
     viewerTag,
     watchViewerPreferences,
 } from "./file-viewer-registry.js";
@@ -23,22 +25,29 @@ import {
 export const viewerScope = (workspace: string, project: string) =>
     JSON.stringify([workspaceConnection(workspace)?.family ?? workspace, project]);
 
-export const mountFileViewers = () => {
-    const body = document.body as HTMLElement & { fileViewersMounted?: boolean };
+export const mountFileViewers = (page = document, tabLifetime?: AbortSignal) => {
+    const body = page.body as HTMLElement & { fileViewersMounted?: boolean };
     if (body.fileViewersMounted) return;
     body.fileViewersMounted = true;
-    class FileView extends HTMLElement {
+    const registry = viewerRegistry(page);
+    const { target } = registry;
+    class FileView extends target.HTMLElement {
         private key?: string;
         private revision = 0;
         private staticNodes?: Node[];
         private path = "";
         private workspace = "";
+        private watch?: AbortController;
+        private pending?: AbortController;
         connectedCallback() {
             void this.refresh();
         }
         disconnectedCallback() {
             this.revision++;
             this.key = undefined;
+            this.pending?.abort();
+            this.watch?.abort();
+            this.watch = undefined;
         }
         connectedMoveCallback() {}
         static get observedAttributes() {
@@ -53,13 +62,12 @@ export const mountFileViewers = () => {
         async refresh() {
             // A registered element can connect before the parser appends its static content.
             await Promise.resolve();
-            if (!this.isConnected) return;
+            if (!this.isConnected || tabLifetime?.aborted) return;
             const workspace =
                 this.closest<HTMLElement>("[data-workspace]")?.dataset.workspace ?? workspaceId();
-            this.workspace = workspace;
             const project =
                 this.closest<HTMLElement>("[data-viewer-scope]")?.dataset.viewerScope ??
-                document.body.dataset.viewerScope ??
+                page.body.dataset.viewerScope ??
                 "";
             const scope = viewerScope(workspace, project);
             const parent = this.parentElement?.closest<FileView>("dooc-file-view");
@@ -69,7 +77,12 @@ export const mountFileViewers = () => {
                           parent?.closest<HTMLElement>("[data-origin]")?.dataset.origin,
                       )
                     : "") + (this.dataset.file ?? "");
-            this.path = file;
+            if (this.workspace !== workspace || this.path !== file) {
+                this.watch?.abort();
+                this.watch = undefined;
+                this.workspace = workspace;
+                this.path = file;
+            }
             const source = this.dataset.source;
             const key = JSON.stringify([workspace, project, file, source]);
             let cyclic = false;
@@ -89,13 +102,14 @@ export const mountFileViewers = () => {
                     scope,
                     ext,
                     this.hasAttribute("data-record") ||
-                        (document.body.dataset.viewerRecords ?? "").split(",").includes(ext),
-                    !!this.closest("[data-minimum]") || document.body.hasAttribute("data-minimum"),
+                        (page.body.dataset.viewerRecords ?? "").split(",").includes(ext),
+                    !!this.closest("[data-minimum]") || page.body.hasAttribute("data-minimum"),
                 );
             const selection = JSON.stringify([key, mapped, this.hasAttribute("data-header")]);
             if (selection === this.key) return;
             this.key = selection;
             const revision = ++this.revision;
+            this.pending?.abort();
             const fallback = () =>
                 fileViewFallback(
                     {
@@ -104,15 +118,26 @@ export const mountFileViewers = () => {
                         inline: this.hasAttribute("data-inline"),
                         source: source === undefined ? undefined : JSON.parse(source),
                     },
-                    !this.hasAttribute("data-no-link"),
+                    !tabLifetime && !this.hasAttribute("data-no-link"),
                 );
             if (!this.staticNodes && this.dataset.standard) this.staticNodes = [...this.childNodes];
             if (
                 !mapped ||
                 (!this.hasAttribute("data-inline") && !localFile(file) && !isSkillFile(file))
             ) {
+                delete this.dataset.viewerFile;
                 this.innerHTML = fallback();
                 return;
+            }
+            this.dataset.viewerFile = file;
+            if (tabLifetime && !this.watch && !this.hasAttribute("data-inline")) {
+                this.watch = new AbortController();
+                watchWorkspaceFile(
+                    workspace,
+                    file,
+                    () => this.reloadFile(),
+                    AbortSignal.any([tabLifetime, this.watch.signal]),
+                );
             }
             // The deferred preview already owns the built-in viewer's request and retries.
             if (
@@ -124,29 +149,35 @@ export const mountFileViewers = () => {
             )
                 return;
             try {
+                let signal: AbortSignal | undefined;
+                if (tabLifetime) {
+                    this.pending = new AbortController();
+                    signal = AbortSignal.any([tabLifetime, this.pending.signal]);
+                }
                 const getFile = async () => {
                     if (source !== undefined)
-                        return new File([JSON.parse(source)], textfileName(file));
+                        return new target.File([JSON.parse(source)], textfileName(file));
                     const response = await workspaceFetch(
                         `/api/viewer-file?file=${encodeURIComponent(file)}`,
-                        undefined,
+                        signal ? { signal } : undefined,
                         workspace,
                     );
                     if (!response.ok) throw new Error("File preview unavailable");
-                    return new File([await response.arrayBuffer()], textfileName(file));
+                    return new target.File([await response.arrayBuffer()], textfileName(file));
                 };
                 const [tag, data, hydrate] = await Promise.all([
-                    viewerTag(mapped.name, this.hasAttribute("data-header")),
+                    viewerTag(registry, mapped.name, this.hasAttribute("data-header")),
                     getFile(),
                     mapped.name === this.dataset.standard && usesBundledMarkup(mapped.name),
                 ]);
-                if (this.revision !== revision || !this.isConnected) return;
+                if (this.revision !== revision || !this.isConnected || signal?.aborted) return;
+                this.removeAttribute("title");
                 const mounted = this.firstElementChild as FileViewerElement | null;
                 if (hydrate && this.staticNodes && mounted?.localName === tag) {
                     mounted.file = data;
                     return;
                 }
-                const viewer = document.createElement(tag) as FileViewerElement & {
+                const viewer = page.createElement(tag) as FileViewerElement & {
                     moveBefore?: (child: Node, before: Node | null) => void;
                 };
                 viewer.file = data;
@@ -159,8 +190,9 @@ export const mountFileViewers = () => {
                     for (const child of [...this.childNodes]) if (child !== viewer) child.remove();
                 } else this.replaceChildren(viewer);
             } catch (error) {
-                if (this.revision !== revision || !this.isConnected) return;
+                if (this.revision !== revision || !this.isConnected || tabLifetime?.aborted) return;
                 this.key = undefined;
+                if (tabLifetime && this.firstElementChild) return;
                 if (!this.dataset.standard || mapped.hash || mapped.name !== this.dataset.standard)
                     this.innerHTML = fallback();
                 this.title = error instanceof Error ? error.message : String(error);
@@ -173,18 +205,23 @@ export const mountFileViewers = () => {
                 this.hasAttribute("data-source")
             )
                 return;
+            this.reloadFile();
+        }
+        private reloadFile() {
             this.key = undefined;
             this.staticNodes = undefined;
             this.removeAttribute("data-standard");
-            void this.refresh();
+            if (this.hasAttribute("data-source")) this.removeAttribute("data-source");
+            else void this.refresh();
         }
     }
+    const { customElements } = target;
     if (!customElements.get("dooc-file-view")) customElements.define("dooc-file-view", FileView);
     const refresh = () => {
-        for (const slot of document.querySelectorAll<FileView>("dooc-file-view"))
-            void slot.refresh();
+        for (const slot of page.querySelectorAll<FileView>("dooc-file-view")) void slot.refresh();
     };
-    document.addEventListener("dooc:file-viewers", refresh);
+    document.addEventListener("dooc:file-viewers", refresh, { signal: tabLifetime });
+    if (tabLifetime) return;
     document.addEventListener("dooc:workspace-changed", refresh);
     document.addEventListener("dooc:content-changed", (event) => {
         const { workspace, files } = (event as CustomEvent<{ workspace: string; files: string[] }>)

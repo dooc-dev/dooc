@@ -52,8 +52,11 @@ For each whole-file preview, dooc looks up the extension and finds the active co
 | Markdown page or whole-file embed such as `![](notes/meeting.note)` | The selected document or embedded file | Path resolution, caption, accessible label and source link |
 | Library, file detail page or file link preview | The preview for that file | File list, search, filters and navigation |
 | Subformat | The body of an individual record card when the extension is a registered Subformat | Record parsing, schema validation, references, collection layout, editing and saving |
+| **Open in new tab** in the editor or reader | An independent instance of the selected viewer | The original workspace, file updates and viewer selection |
 
 Nested Markdown embeds use the same lookup. The host resolves each target against its owning manifest. A reference that would repeat a file in the active embed chain stops at its source link.
+
+Keep the original dooc tab and workspace open for live updates. When the file changes, dooc creates a new component, assigns its `file` before connection and disconnects the previous instance. A viewer can release resources in `disconnectedCallback()`. Both shipped and installed viewers receive these updates automatically. An inline fence opens with a snapshot of its source because it has no file on disk.
 
 ### Explicit views and inline sources
 

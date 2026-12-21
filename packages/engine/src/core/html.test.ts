@@ -3,6 +3,7 @@ import { parseDoc } from "../compiler/dialect.js";
 import { toBlocks } from "../compiler/from-mdast.js";
 import type { Block } from "./blocks.js";
 import type { FigureEntry } from "./content-types.js";
+import { fileViewHtml } from "./file-view.js";
 import { blocksHtml, docHtml, type RenderCtx, termsHtml } from "./html.js";
 import type { SchemaGraphClientData } from "./schema-graph.js";
 
@@ -100,6 +101,21 @@ describe("blocksHtml", () => {
         expect(blocksHtml(local, { ...CTX, minimumViewers: true })).not.toContain(
             "data-resource-open-tab",
         );
+    });
+    it("offers a tab for a whole-file host independently of the viewer's output", () => {
+        const blocks: Block[] = [
+            { type: "code", filename: "data.custom", lines: ["content"] },
+            { type: "code", filename: "part.ts", range: "L1-L2", lines: ["a", "b"] },
+            { type: "code", inlineFile: { name: "inline.csv", source: "a,b" }, lines: ["a,b"] },
+            { type: "code", lines: ["literal"] },
+        ];
+        const rendered = blocksHtml(blocks, { ...CTX, fileView: fileViewHtml });
+        expect(rendered.match(/data-resource-open-tab="[^"]+"/g)).toEqual([
+            'data-resource-open-tab="data.custom"',
+            'data-resource-open-tab="inline.csv"',
+        ]);
+        const published = blocksHtml(blocks, { ...CTX, fileView: (_, html) => html });
+        expect(published).not.toContain("data-resource-open-tab");
     });
     it("renders Markdown emphasis, nested formatting, links and literal escapes", () => {
         const source =

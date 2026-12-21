@@ -65,7 +65,7 @@ The editor supports UTF-8 text conflicts up to 1 MiB per file and 4 MiB per revi
 
 ## Pull requests in the header
 
-With a pull-request provider, a request can be opened and merged from the branch selector and the editor.
+Use the single-pane editor to review incoming pull requests. Steps 3 and 4 cover workspaces that can compare branches locally. In other workspaces, selecting a request opens it in [**Git → Pull requests**](dooc-docs/contents/md/workspaces.md#git-console). The editor expands **Files changed** when available and offers the review actions and merge methods the provider supports.
 
 1. Open the branch you worked on. Select the pull-request icon beside the branch name. It lists the branches you can request a merge into, the default branch first. A target that already has a request from this branch shows its number and title, and choosing it brings that request up to date. When the branch has several commits to request, a second list follows: its first row, **Latest**, is the normal choice, and an earlier commit publishes the branch only up to that commit. The editor saves the page, commits pending changes (for **Latest**), pushes the branch and opens a request into the target. Its title is the branch name. You can also highlight a target in the branch selector and choose **PR** at the bottom, or press **Shift+Enter**. Workspaces kept in the browser always request the latest commit.
 

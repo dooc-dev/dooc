@@ -2,10 +2,11 @@ This guide explains how to work on dooc from a source checkout. To run the edito
 
 Feature records describe implemented work and open gaps. [Performance](dooc-docs/contents/md/performance.md) shows where time goes and how to repeat the measurements. [Release](dooc-docs/contents/md/release.md) describes publication and distribution checks.
 
-## Changes in 0.0.42 through 0.0.52
+## Changes in 0.0.42 through 0.0.53
 
 | Version | What to try |
 | --- | --- |
+| 0.0.53 | Open a CSV table or a [custom file viewer](dooc-docs/contents/md/file-viewer-plugins.md) in a new tab, then save the file to see the preview update. Select an incoming [pull request](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header) to review changes in the editor. |
 | 0.0.52 | Open an [image](dooc-docs/contents/md/media.md) in another tab and update the file while the reader or editor is open. Visit [Performance](dooc-docs/contents/md/performance.md) to review compiler and workspace timings and look up a migration task by number. |
 | 0.0.51 | In a [hosted workspace](dooc-docs/contents/md/editor.md#review-changes-in-a-hosted-workspace), open an incoming pull request from its target branch. You can retry an interrupted push without losing local commits. |
 | 0.0.50 | Edit a page and choose the amber [Commit](dooc-docs/contents/md/workspaces.md#workspaces-and-branches) button. Start typing while the editor checks Git. Confirm the scope and watch the ring spin around the commit icon. With **Auto push** off, **Push** turns blue until you publish the commit. |
@@ -51,7 +52,7 @@ Set [`system.gitignore`](dooc-docs/contents/md/manifest.md#ignore-file) to choos
 
 The standalone `dooc-loading.svg` in the repository root includes a static reduced-motion state. The applications keep their own loading cards.
 
-## Feature board on 2026-12-20
+## Feature board on 2026-12-21
 
 The **Specification → Feature gaps** board lists 34 records. It marks 18 as shipped, 5 as planned and 11 as missing. The table lists all open records by area. Bold entries have high priority.
 

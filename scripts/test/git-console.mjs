@@ -1638,6 +1638,12 @@ export async function testHeaderPullRequests(page, root, start) {
         const chip = page.locator(".workspace-requests");
         await chip.waitFor();
         assert.equal(await chip.innerText(), "+1");
+        await page.evaluate(() => {
+            const { items, active } = window.__doocConnections;
+            items.get(active).openReview = () => {
+                throw new Error("The host PR viewer must stay hidden");
+            };
+        });
         await chip.click();
         await menu.getByRole("menuitem", { name: /#3/ }).click();
         const comparison = page.locator(".merge-comparison");
@@ -1756,6 +1762,37 @@ export async function testHeaderPullRequests(page, root, start) {
         assert.equal(git("ls-tree", "HEAD", "extra.md"), "");
         assert.equal(git("status", "--porcelain"), "");
         assert.equal(git("--git-dir", remote, "rev-parse", "main"), git("rev-parse", "HEAD"));
+
+        // A snapshot origin can review files but cannot compare local branches.
+        await page.evaluate(() => {
+            const { items, active } = window.__doocConnections;
+            const { client } = items.get(active);
+            const request = client.request;
+            client.request = async (op, input, signal) => {
+                if (op === "git" && input.action === "prFiles")
+                    return { files: [{ path: "guide.md", additions: 1, deletions: 0 }] };
+                const result = await request(op, input, signal);
+                if (op === "git" && input.action === "branches") result.localCapabilities = [];
+                if (op === "git" && input.action === "read" && result.origin)
+                    result.origin.canReadFiles = true;
+                return result;
+            };
+            document.dispatchEvent(
+                new CustomEvent("dooc:branch-status", {
+                    detail: { workspace: active, action: "reviews" },
+                }),
+            );
+        });
+        await page.locator("#editor-header-workspace option[data-merge-target]").first().waitFor({
+            state: "detached",
+        });
+        await trigger.click();
+        await popup.locator("button.branch-requests").click();
+        await menu.getByRole("menuitem", { name: /#3/ }).click();
+        const row = page.locator('#git-manager [data-git-key="pr:3"]');
+        await row.locator(".git-pr-files[open]").getByText("guide.md").waitFor();
+        assert.equal(await row.locator(".git-pr-open").getAttribute("aria-expanded"), "true");
+        assert.equal(await page.locator("dialog[open]").count(), 0);
     } finally {
         publish.resolve();
         delete globalThis.__doocHeaderOrigin;

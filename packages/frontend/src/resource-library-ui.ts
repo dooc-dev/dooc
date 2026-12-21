@@ -101,6 +101,9 @@ export const mountResourceLibrary = (openSource?: (file: string, line: number) =
             !target.matches("[data-resource-search], [data-resource-filter], [data-subformat-page]")
         )
             return;
+        // Input already filtered the cards. Rebuilding on blur removes the pressed action before click.
+        if (event.type === "change" && event.isTrusted && target.matches("[data-resource-search]"))
+            return;
         const root = target.closest<HTMLElement>("[data-resource-results], [data-subformat-embed]");
         if (!root) return;
         const query = searchWords(root);

@@ -122,11 +122,11 @@ import {
     blocksHtml,
     docHtml,
     escapeHtml,
+    filePreviewHtml,
     pageDownloadButton,
     pageHtmlFilename,
     type RenderCtx,
     resourceDownloadHtml,
-    resourcePreviewHtml,
     termsHtml,
 } from "../../engine/src/core/html.js";
 import {
@@ -1987,8 +1987,11 @@ body[data-download="normal"] a[download], body[data-download="block"] a[download
 .resource-expand, .resource-open-tab { padding: 0; border: 0; background: none; cursor: pointer; }
 .downloadable-resource:has(.figure-placeholder) > .resource-download-tools > .resource-expand,
 .subformat-card:has(> .format-preview .figure-placeholder) > :is(.format-card-header, .subformat-card-tools) .resource-expand,
-.downloadable-resource:not(:has(img, video, iframe[data-doc-figure-frame], object[type="application/pdf"])) > .resource-download-tools > button.resource-open-tab,
-.subformat-card:not(:has(> .format-preview :is(img, video, iframe[data-doc-figure-frame], object[type="application/pdf"]))) > :is(.format-card-header, .subformat-card-tools) button.resource-open-tab { display: none; }
+.downloadable-resource:has(> dooc-file-view:not([data-viewer-file])) > .resource-download-tools > button.resource-open-tab,
+.subformat-card:has(dooc-file-view):not(:has(dooc-file-view[data-viewer-file])) .subformat-card-tools button.resource-open-tab { display: none; }
+.downloadable-resource:has(> dooc-file-view > * > .codeblk) > .resource-download-tools { top: -8px; right: 10px; }
+.downloadable-resource:has(> dooc-file-view > * > .codeblk) > .resource-download-tools .resource-download { width: 16px; height: 16px; }
+.downloadable-resource:has(> .resource-download-tools > .resource-open-tab) > dooc-file-view > * > .codeblk > .codeblk-head { padding-right: 24px; }
 :is(.resource-modal, .codeblk):popover-open {
   --window-width: clamp(min(var(--preview-min-width, 248px), 100vw - 16px), var(--preview-width, min(78vw, 960px)), 100vw - 16px);
   --window-height: clamp(min(var(--preview-min-height, 140px), 100dvh - 16px), var(--preview-height, min(76dvh, 720px)), 100dvh - 16px);
@@ -2167,7 +2170,7 @@ ${READER_CODE_FRAME_CSS}
 .textfile.unavailable .codeblk-head { cursor: default; }
 .codeblk .codecopy.ok .ic-ok { display: block; color: var(--doc-ok); }
 ${READER_TABLE_CSS}
-.data-table { position: relative; min-width: 0; width: 100%; margin: 12px 0; }
+.data-table { position: relative; isolation: isolate; min-width: 0; width: 100%; margin: 12px 0; }
 .data-table button { color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .data-table button:focus-visible, .data-table-scroll:focus-visible { outline: 2px solid var(--doc-accent); outline-offset: -2px; }
 .data-table-scroll { overflow: auto; max-height: min(480px, 65vh); border: 1px solid var(--doc-border); border-radius: 8px; box-sizing: border-box; }
@@ -3945,13 +3948,14 @@ body.edit .nav-row { cursor: grab; }
         const viewer = defaultViewerMap.get(fileExtension(file));
         let preview = "";
         let sourceFile: string | undefined;
+        const figurePreview = /\.(pdf|dxf|html?)$/i.test(file);
         if (/\.(svg|png|jpe?g|gif|webp)$/i.test(file)) {
             const extension = file.split(".").pop()?.toLowerCase();
             const mime = extension === "svg" ? "svg+xml" : extension === "jpg" ? "jpeg" : extension;
             preview = `<img alt="" src="data:image/${mime};base64,${content.toString("base64")}">`;
             if (extension === "svg") sourceFile = file;
-        } else if (/\.(pdf|dxf|html?)$/i.test(file)) {
-            preview = formatPreview(staticSite, [file])(file);
+        } else if (figurePreview) {
+            preview = formatPreview(site, [file])(file);
             if (!/\.pdf$/i.test(file)) sourceFile = file;
         } else if (/\.(mp4|webm|ogg)$/i.test(file)) {
             preview = `<video data-dooc-video controls playsinline preload="metadata" aria-label="Video preview" src="data:video/${file.split(".").pop()};base64,${content.toString("base64")}"></video>`;
@@ -3970,9 +3974,12 @@ body.edit .nav-row { cursor: grab; }
                 preview = BOX_ICON;
             }
         }
-        preview = site.ctx.fileView?.({ file }, viewer === "markdown" ? "" : preview) ?? preview;
-        if (!site.ctx.minimumViewers && (viewer === "image" || viewer === "video"))
-            preview = resourcePreviewHtml(preview, { file });
+        if (!figurePreview) {
+            preview =
+                site.ctx.fileView?.({ file }, viewer === "markdown" ? "" : preview) ?? preview;
+            const expand = !site.ctx.minimumViewers && (viewer === "image" || viewer === "video");
+            preview = filePreviewHtml(preview, file, expand);
+        }
         return {
             title: file,
             sourceFile,
@@ -3991,16 +3998,18 @@ body.edit .nav-row { cursor: grab; }
                     ...site.ctx,
                     figures,
                 });
+            let html = "";
             try {
-                const html = textfilePreviewHtml(
+                html = textfilePreviewHtml(
                     { ...site, ctx: { ...site.ctx, fileView: undefined } },
                     file,
                     readTextfile(site.root ?? root, file),
                 );
-                return site.ctx.fileView?.({ file }, html) ?? html;
             } catch {
-                return site.ctx.fileView?.({ file }, "") ?? "";
+                // Binary viewers receive the original File from the live host.
             }
+            const preview = site.ctx.fileView?.({ file }, html) ?? html;
+            return filePreviewHtml(preview, file);
         };
     };
 
@@ -4275,9 +4284,8 @@ body.edit .nav-row { cursor: grab; }
                           .join(", "),
             ],
         ];
-        let preview = resourcePreview(site, r);
-        if (!site.ctx.minimumViewers && (fig || k === "icons"))
-            preview = resourcePreviewHtml(preview, { file: r.path });
+        const expand = !site.ctx.minimumViewers && (!!fig || k === "icons");
+        const preview = filePreviewHtml(resourcePreview(site, r), r.path, expand);
         return {
             title: `${r.file} — Files`,
             ...(/\.(?:svg|html|termth|md|markdown)$/i.test(r.path) ? { sourceFile: r.path } : {}),

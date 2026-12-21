@@ -19,9 +19,10 @@ export interface WorkspaceConnection {
     /** The connected file service offers the in-tab tool catalog for this workspace. */
     serverWebMcp?: boolean;
     readonly branches?: readonly string[];
-    /** Trusted host callbacks are never read from a document. */
+    /** Legacy host callback. PR reviews stay in the editor while the popup viewer is disabled. */
     openReview?(number: number): void;
     allowDraftPr?: boolean;
+    /** Trusted host callbacks are never read from a document. */
     openWorkspace?(): void;
     /** Resolves once this document owns the page and the scripts are ready. */
     mounted?(editor?: WorkspaceEditor, error?: unknown): void;

@@ -4,9 +4,9 @@ Uploaded SVGs and other visual files preview automatically when they enter the v
 
 **Expand** opens a floating preview. Drag its title bar to move it or its lower-right corner to resize it. You can also focus either handle and use the arrow keys. Images open in a window fitted to their proportions. Scroll the wheel over the image to zoom around the pointer and drag with the middle mouse button to pan when zoomed. You can keep editing the document while the preview is open. Select the close button or press **Esc** inside the preview to close it.
 
-Select **Open in new tab** next to **Expand** to view an image, HTML figure, video or PDF on its own. An HTML figure starts a new instance in the tab and keeps the entries and selections in the original figure.
+Select **Open in new tab** to view a file on its own. The tab runs a separate instance of the selected [file viewer](dooc-docs/contents/md/file-viewer-plugins.md). For example, opening an HTML figure leaves the entries and selections in the original figure intact.
 
-Keep the editor or reader open to see saved changes to an image in its tab. The tab follows the original file even if you switch pages or workspaces. Images opened from an exported HTML document stay as they were at export.
+Keep the editor or reader and its workspace open to see saved changes in the new tab. The tab follows the original file even if you switch pages or workspaces. Media opened from an exported HTML document stays as it was at export.
 
 ## Images
 

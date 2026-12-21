@@ -2,7 +2,11 @@ import { escapeHtml } from "../../engine/src/core/escape-html.js";
 import { fileViewHtml } from "../../engine/src/core/file-view.js";
 import { isDocumentFileName, localFile } from "../../engine/src/core/files.js";
 import { inFormatFolder } from "../../engine/src/core/format-collections.js";
-import { resourceDownloadHtml, subformatTableHtml } from "../../engine/src/core/html.js";
+import {
+    resourceDownloadHtml,
+    resourceTab,
+    subformatTableHtml,
+} from "../../engine/src/core/html.js";
 import { CHECK_ICON, FOLDER_ICON_PATH, SUBFORMATS_ICON } from "../../engine/src/core/icons.js";
 import { subformatSchemaPath } from "../../engine/src/core/routing.js";
 import {
@@ -1969,6 +1973,8 @@ const render = (
             }
             const copy = card.querySelector(".subformat-card-copy") as HTMLButtonElement;
             const tools = card.querySelector(".subformat-card-tools") as HTMLElement;
+            if (!collection.resource && !published)
+                tools.insertAdjacentHTML("beforeend", resourceTab(record.file));
             let heading = card.querySelector("h3, th[scope=row]") as HTMLElement;
             if (gallery) {
                 const header = document.createElement("header");

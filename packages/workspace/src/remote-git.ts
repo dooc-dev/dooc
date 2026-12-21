@@ -48,6 +48,7 @@ export interface RemoteSession<Checkout extends RemoteCheckout, Delta> {
     beforePull?(): Promise<void>;
     checkpoint?(files: Files): Promise<void>;
     onFetch?(listing: RemoteRefs): void;
+    /** Older hosts supply this callback. Keep the popup PR viewer disabled for now. */
     openReview?(number: number): void;
 }
 export interface SnapshotCodec<Delta> {
@@ -105,7 +106,6 @@ type Status = {
     changes: { path: string; index: string; worktree: string }[];
     mergeHead?: string;
 };
-type Review = { base: string; head: string; number: number; forkHead?: string; state?: string };
 const changed = () => new Error("Repository changed. Reload before continuing.");
 const indexChanged = ({ index }: { index: string }) => index !== " " && index !== "?";
 
@@ -311,26 +311,8 @@ export function createRemoteGit<Checkout extends RemoteCheckout, Delta>(
             if (action === "createPr") checkout.reviewOpen = true;
             return result;
         }
-        // Older clients request a comparison when opening an incoming PR.
-        if (
-            action === "checkConflicts" &&
-            input.compare === true &&
-            session.openReview &&
-            input.target === branch
-        ) {
-            await status(input.version);
-            const { pullRequests } = await origin<{ pullRequests: Review[] }>({
-                action: "pulls",
-                openOnly: true,
-            });
-            const matches = pullRequests.filter(
-                (pr) => pr.base === branch && pr.head === input.branch && !pr.forkHead,
-            );
-            if (matches.length !== 1 || !matches[0])
-                throw new Error("Open the pull request from its origin to review it.");
-            session.openReview(matches[0].number);
-            return { files: [], alreadyMerged: false } as T;
-        }
+        if (action === "checkConflicts" && input.compare === true)
+            throw new Error("Open the Git panel to review this pull request.");
         if (!["read", "branches", "diff", "diffReport", "stage", "unstage"].includes(action))
             throw new Error("Unsupported Git operation");
         const result = await worker.request<T>("git", input);
