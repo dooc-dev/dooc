@@ -78,3 +78,6 @@ Thumbs.db
 /.vscode
 /.zprofile
 /.zshrc
+
+# Rust compiler outputs and local build staging.
+/rust/target/

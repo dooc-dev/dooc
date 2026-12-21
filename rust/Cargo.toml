@@ -1,0 +1,22 @@
+[workspace]
+members = ["engine", "native", "wasm"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+dooc-engine = { path = "engine" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+panic = "abort"
