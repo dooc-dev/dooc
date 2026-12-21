@@ -64,6 +64,7 @@ export function speedData(file: string, report: Report, result: Measurement) {
         class: file,
         label: report.label,
         engine: result.engine,
+        implementation: result.implementation,
         median_ms: result.median_ms,
         max_ms: result.max_ms,
         bytes: result.bytes,

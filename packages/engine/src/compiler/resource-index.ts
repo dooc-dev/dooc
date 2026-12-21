@@ -1,11 +1,9 @@
-import type { Root } from "mdast";
-import { visit } from "unist-util-visit";
 import { flattenTree, isContentPage } from "../core/content-metadata.js";
 import { parseFileEmbed } from "../core/file-embed.js";
 import { docFile, fileExtension, localFile } from "../core/files.js";
 import { formatReference, inFormatFolder } from "../core/format-collections.js";
 import { fenceFormat, fileFormat, REFERENCE_LIBRARIES } from "../core/formats.js";
-import { parseMdast } from "../core/markdown.js";
+import { type ResourceEvent, resourceEvents } from "../core/markdown-resources.js";
 import type { SchemaModel } from "../core/schema-graph.js";
 import { subformatReferences } from "../core/subformat-references.js";
 import type { SubformatCollection } from "../core/subformats.js";
@@ -182,13 +180,9 @@ const indexResources = (
             ),
         );
     };
-    const scan = (tree: Root, file: string, offset = 0): void => {
-        const definitions = new Map<string, string>();
-        visit(tree, "definition", (node) => {
-            definitions.set(node.identifier, node.url);
-        });
-        visit(tree, (node) => {
-            const source = { file, line: offset + (node.position?.start.line ?? 1) };
+    const scan = (events: ResourceEvent[], file: string, offset = 0): void => {
+        events.forEach((node) => {
+            const source = { file, line: offset + node.line };
             if (node.type === "code") {
                 const language = node.lang?.toLowerCase() || "text";
                 const format = formats.get(language.replace(/^\./, ""));
@@ -208,18 +202,12 @@ const indexResources = (
                     });
                 if (language === "termth")
                     validateTerms(node.value, { ...source, line: source.line + 1 });
-                if (language === "callouth") scan(parseMdast(node.value), file, source.line);
+                if (language === "callouth") scan(resourceEvents(node.value), file, source.line);
                 return;
             }
             if (inlineFolder) return;
-            const target =
-                node.type === "link" || node.type === "image"
-                    ? node.url
-                    : node.type === "linkReference" || node.type === "imageReference"
-                      ? definitions.get(node.identifier)
-                      : undefined;
+            const { url: target, preview } = node;
             if (!target) return;
-            const preview = node.type === "image" || node.type === "imageReference";
             if (!/^(?:[a-z][a-z\d+.-]*:|[/#])/i.test(target)) {
                 try {
                     const ref = parseFileEmbed(
@@ -327,11 +315,11 @@ const indexResources = (
                 const source = rebaseFileLinks(raw, sourceOrigin(manifest, file));
                 // Inline collections can reuse the compiler's trees. A standalone index only
                 // needs the original text for its source blocks once the scan is complete.
-                const tree = inlineFolder ? markdownTree(source) : parseMdast(source);
-                scan(tree, file);
+                const events = resourceEvents(inlineFolder ? markdownTree(source) : source);
+                scan(events, file);
                 if (inlineFolder) continue;
                 if (collected.has(file)) documents.set(file, raw);
-                for (const ref of subformatReferences(tree)) {
+                for (const ref of subformatReferences(events)) {
                     if (!formats.has(fileExtension(ref.file))) continue;
                     const sources = references.get(ref.file) ?? [];
                     sources.push({ file, line: ref.line });

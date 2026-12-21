@@ -1,5 +1,6 @@
 // Markdown inline content, with file-backed term labels resolved from source files.
 import type { RootContent } from "mdast";
+import { compute, engineEnabled } from "./compute.js";
 import type { TermEntry } from "./content-types.js";
 import { parseMdast } from "./markdown.js";
 import { parseTermReference } from "./term-reference.js";
@@ -18,8 +19,20 @@ export interface InlineContext {
     terms?: readonly TermEntry[];
 }
 
-export const inlineSegmenter = (ctx: InlineContext = {}): ((text: string) => InlineSegment[]) => {
+export const inlineParser = (ctx: InlineContext = {}) => {
     const terms = termMap(ctx.terms ?? []);
+    const resolveLink = (url: string, text: string, children?: InlineSegment[]): InlineSegment => {
+        let id: string | undefined;
+        try {
+            id = parseTermReference(url);
+        } catch {
+            /* The compiler reports invalid paths. */
+        }
+        const formatted = children?.some((child) => child.kind !== "text") ? { children } : {};
+        return id
+            ? { kind: "term", id, text: text || terms.get(id)?.name || url, ...formatted }
+            : { kind: "link", text, url, ...formatted };
+    };
     const segments = (nodes: readonly RootContent[]): InlineSegment[] =>
         nodes.flatMap((node): InlineSegment[] => {
             if (node.type === "inlineCode") return [{ kind: "code", text: node.value }];
@@ -30,27 +43,26 @@ export const inlineSegmenter = (ctx: InlineContext = {}): ((text: string) => Inl
             if (node.type === "strong" || node.type === "emphasis")
                 return [{ kind: node.type, text, children }];
             if (node.type === "link") {
-                let id: string | undefined;
-                try {
-                    id = parseTermReference(node.url);
-                } catch {
-                    /* The compiler reports invalid paths. */
-                }
-                const formatted = children.some((child) => child.kind !== "text")
-                    ? { children }
-                    : {};
-                return [
-                    id
-                        ? {
-                              kind: "term",
-                              id,
-                              text: text || terms.get(id)?.name || node.url,
-                              ...formatted,
-                          }
-                        : { kind: "link", text, url: node.url, ...formatted },
-                ];
+                return [resolveLink(node.url, text, children)];
             }
             return children;
         });
-    return (text) => segments(parseMdast(text).children);
+    const resolve = (part: InlineSegment): InlineSegment => {
+        if (part.kind === "link") return resolveLink(part.url, part.text, part.children);
+        if (part.kind === "strong" || part.kind === "emphasis") {
+            const children = part.children.map(resolve);
+            return { ...part, children, text: children.map((c) => c.text).join("") };
+        }
+        return part;
+    };
+    const segment = (text: string) => {
+        if (engineEnabled("inline")) {
+            const parts = compute<InlineSegment[]>("inline", text);
+            if (parts) return parts.map(resolve);
+        }
+        return segments(parseMdast(text).children);
+    };
+    return { segment, resolve };
 };
+
+export const inlineSegmenter = (ctx: InlineContext = {}) => inlineParser(ctx).segment;

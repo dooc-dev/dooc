@@ -4,12 +4,14 @@
 
 import type { Heading, Table as MdTable, Root, RootContent } from "mdast";
 import { type Block, slugify, type TocEntry } from "../core/blocks.js";
+import { compute, engineEnabled } from "../core/compute.js";
 import { parseFileEmbed } from "../core/file-embed.js";
 import { inlineSegmenter } from "../core/inline.js";
-import { inlineToText, listItems, standaloneImages } from "../core/markdown.js";
+import { inlineToText, listItems, markdownAnalysis, standaloneImages } from "../core/markdown.js";
 import type { PreviewSettings } from "../core/previewers.js";
 import { textfileName } from "../core/textfile.js";
 import { parseContentCode } from "./code-blocks.js";
+import { plannedBlocks } from "./markdown-plan.js";
 
 const tableBlock = (t: MdTable): Block => {
     const [head, ...rows] = t.children;
@@ -38,10 +40,17 @@ export const markdownBlocks = (
 ): { blocks: Block[]; toc: TocEntry[]; lines: number[] } => {
     const toc: TocEntry[] = [];
     const lines: number[] = [];
-    const lastSuffix = new Map<string, number>();
-    let unslugged = 0;
-
     const inline = inlineSegmenter();
+    const headings: Extract<Block, { type: "h" }>[] = [];
+    const heading = (level: Heading["depth"], text: string): Block => {
+        const label = inline(text)
+            .map((part) => part.text)
+            .join("");
+        const block = { type: "h" as const, level, text, slug: "" };
+        headings.push(block);
+        toc.push({ depth: level, text: label, slug: "" });
+        return block;
+    };
     const convert = (nodes: RootContent[], topLevel = false): Block[] => {
         const blocks: Block[] = [];
         for (const n of nodes) {
@@ -53,25 +62,9 @@ export const markdownBlocks = (
             switch (n.type) {
                 case "yaml":
                     break;
-                case "heading": {
-                    const h = n as Heading;
-                    const depth = h.depth;
-                    const text = inlineToText(h.children);
-                    // Headings with no ASCII slug (e.g. all-Japanese text) are numbered per doc.
-                    const label = inline(text)
-                        .map((part) => part.text)
-                        .join("");
-                    const base = slugify(label) || `section-${++unslugged}`;
-                    // A generated slug can itself be the base of a later heading.
-                    let slug = base;
-                    let suffix = lastSuffix.get(base) ?? 0;
-                    while (lastSuffix.has(slug)) slug = `${base}-${++suffix}`;
-                    lastSuffix.set(base, suffix);
-                    if (slug !== base) lastSuffix.set(slug, 0);
-                    toc.push({ depth, text: label, slug });
-                    add({ type: "h", level: depth, text, slug });
+                case "heading":
+                    add(heading(n.depth, inlineToText(n.children)));
                     break;
-                }
                 case "blockquote":
                     add({ type: "quote", blocks: convert(n.children) });
                     break;
@@ -178,5 +171,33 @@ export const markdownBlocks = (
         }
         return blocks;
     };
-    return { blocks: convert(root.children, true), toc, lines };
+    const analysis = markdownAnalysis(root);
+    const blocks = analysis
+        ? plannedBlocks(analysis, lines, heading, convert)
+        : convert(root.children, true);
+    const anchors =
+        toc.length && engineEnabled("anchors")
+            ? compute<string[]>(
+                  "anchors",
+                  toc.map((t) => t.text),
+              )
+            : undefined;
+    const lastSuffix = new Map<string, number>();
+    let unslugged = 0;
+    toc.forEach((entry, index) => {
+        let slug = anchors?.[index];
+        if (!slug) {
+            // A generated slug can itself be the base of a later heading.
+            const base = slugify(entry.text) || `section-${++unslugged}`;
+            slug = base;
+            let suffix = lastSuffix.get(base) ?? 0;
+            while (lastSuffix.has(slug)) slug = `${base}-${++suffix}`;
+            lastSuffix.set(base, suffix);
+            if (slug !== base) lastSuffix.set(slug, 0);
+        }
+        entry.slug = slug;
+        const block = headings[index];
+        if (block) block.slug = slug;
+    });
+    return { blocks, toc, lines };
 };

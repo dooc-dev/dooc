@@ -1,4 +1,5 @@
 import { type StructuredPatchHunk, structuredPatch } from "diff";
+import { compute, engineEnabled } from "../core/compute.js";
 import type { ParsedManifest } from "../core/content-metadata.js";
 import { fileExtension } from "../core/files.js";
 import { FORMAT_TRAITS } from "../core/format-collections.js";
@@ -61,17 +62,27 @@ const unmatched = (one: DiffSnapshot, other: DiffSnapshot) => {
     return paths;
 };
 
-export const compareDocuments = (
-    manifest: string,
-    from: DiffEndpoint,
-    before: DiffSnapshot,
-    to: DiffEndpoint,
-    after: DiffSnapshot,
-) => {
+type ChangePair = [from: string | null, to: string | null];
+
+const changePairs = (before: DiffSnapshot, after: DiffSnapshot): ChangePair[] => {
+    if (engineEnabled("changes")) {
+        const metadata = (snapshot: DiffSnapshot) =>
+            Array.from(snapshot.files, ([path, { hash, mode, link }]) => ({
+                path,
+                hash,
+                mode,
+                link,
+            }));
+        const pairs = compute<ChangePair[]>("changes", {
+            before: metadata(before),
+            after: metadata(after),
+        });
+        if (pairs) return pairs;
+    }
     const removed = unmatched(before, after);
     const added = unmatched(after, before);
     const paths = [...new Set([...before.files.keys(), ...after.files.keys()])].sort();
-    const changes = [];
+    const pairs: ChangePair[] = [];
     for (const path of paths) {
         const old = before.files.get(path);
         const current = after.files.get(path);
@@ -87,10 +98,30 @@ export const compareDocuments = (
             continue;
         const rename =
             old && !current && removed.get(old.hash) === path ? added.get(old.hash) : undefined;
-        const next = rename ? after.files.get(rename) : current;
-        const fromPath = old ? path : null;
-        const toPath = rename || (next ? path : null);
-        const kind = rename ? "renamed" : !old ? "added" : !next ? "deleted" : "modified";
+        pairs.push([old ? path : null, rename || (current ? path : null)]);
+    }
+    return pairs;
+};
+
+export const compareDocuments = (
+    manifest: string,
+    from: DiffEndpoint,
+    before: DiffSnapshot,
+    to: DiffEndpoint,
+    after: DiffSnapshot,
+) => {
+    const changes = [];
+    for (const [fromPath, toPath] of changePairs(before, after)) {
+        const path = (fromPath ?? toPath) as string;
+        const old = fromPath === null ? undefined : before.files.get(fromPath);
+        const next = toPath === null ? undefined : after.files.get(toPath);
+        const kind = !old
+            ? "added"
+            : !next
+              ? "deleted"
+              : fromPath === toPath
+                ? "modified"
+                : "renamed";
         const left = diffFileText(old, path);
         const right = diffFileText(next, toPath ?? path);
         const binary = left === null || right === null;

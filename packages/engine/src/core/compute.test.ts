@@ -1,0 +1,177 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+    type Adapter,
+    compute,
+    configureEngine,
+    engineEnabled,
+    loadedEngine,
+    observeEngine,
+    protocolVersion,
+} from "./compute.js";
+import { parseMdast } from "./markdown.js";
+import { wasmBinding } from "./wasm.js";
+
+const encode = (obj: unknown) => new TextEncoder().encode(JSON.stringify(obj));
+const decode = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes));
+const adapter = (overrides: Partial<Adapter> = {}): Adapter => ({
+    target: "native",
+    toolchain: "test",
+    profile: "native",
+    digest: "test",
+    version: () => protocolVersion,
+    execute(input) {
+        const { v, id, op } = decode(input);
+        return encode({ v, id, result: op.anchors });
+    },
+    ...overrides,
+});
+
+afterEach(() => {
+    observeEngine();
+    configureEngine("typescript", adapter);
+});
+
+describe("optional engine", () => {
+    it("never probes an unselected binding or an operation outside the allowlist", () => {
+        const load = vi.fn(() => adapter());
+        configureEngine("typescript", load);
+        expect(compute("anchors", ["a"])).toBeUndefined();
+        configureEngine("native", load, ["anchors"]);
+        expect(engineEnabled("anchors")).toBe(true);
+        expect(compute("markdown", [])).toBeUndefined();
+        expect(load).not.toHaveBeenCalled();
+        expect(compute("anchors", ["a"])).toEqual(["a"]);
+        expect(compute("anchors", ["b"])).toEqual(["b"]);
+        expect(load).toHaveBeenCalledOnce();
+        expect(loadedEngine()?.target).toBe("native");
+        expect(() => configureEngine("other", load)).toThrow(/selection/);
+        expect(() => configureEngine("auto", load, ["no-such-op"])).toThrow(/selection/);
+    });
+
+    it.each([
+        ["version", () => adapter({ version: () => 7 })],
+        ["target", () => adapter({ target: "wasm" })],
+        [
+            "unavailable",
+            () => {
+                throw new Error("module missing");
+            },
+        ],
+        [
+            "execution",
+            () =>
+                adapter({
+                    execute() {
+                        throw new Error("trap");
+                    },
+                }),
+        ],
+        ["execution", () => adapter({ execute: () => new Uint8Array([255]) })],
+        ["response", () => adapter({ execute: () => encode({ v: 1, id: -1, result: [] }) })],
+        [
+            "response",
+            () => adapter({ execute: (bytes) => encode({ ...decode(bytes), result: [] }) }),
+        ],
+        [
+            "response",
+            () => adapter({ execute: (bytes) => encode({ ...decode(bytes), result: null }) }),
+        ],
+    ] as const)("keeps strict failures visible (%s)", (code, load) => {
+        const record = vi.fn();
+        observeEngine(record);
+        configureEngine("native", load);
+        expect(() => compute("anchors", ["a"])).toThrow(new RegExp(code));
+        expect(loadedEngine()).toBeUndefined();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it("discards a failed instance and never retries a side effect", () => {
+        const execute = vi.fn(() => {
+            throw new Error("trap");
+        });
+        const load = vi.fn(() => adapter({ execute }));
+        const record = vi.fn();
+        const save = vi.fn();
+        observeEngine(record);
+        configureEngine("auto", load);
+        save(parseMdast("# Hello"));
+        expect(save).toHaveBeenCalledOnce();
+        expect(save.mock.calls[0]?.[0].children[0].type).toBe("heading");
+        expect(loadedEngine()).toBeUndefined();
+        expect(record.mock.calls[0]?.[0]).toMatchObject({
+            target: "typescript",
+            fallback: "execution",
+        });
+        expect(parseMdast("another").children[0]?.type).toBe("paragraph");
+        expect(load).toHaveBeenCalledOnce();
+        expect(execute).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        [{ id: "1", root: { type: "root", children: [] } }],
+        [{ id: "0", root: { type: "broken" } }],
+    ])("recovers from an invalid tree or document identifier", (doc) => {
+        configureEngine("auto", () =>
+            adapter({ execute: (input) => encode({ ...decode(input), result: [doc] }) }),
+        );
+        expect(parseMdast("# Title").children[0]?.type).toBe("heading");
+        expect(loadedEngine()).toBeUndefined();
+    });
+
+    it("falls back on an input limit without poisoning subsequent requests", () => {
+        const original = adapter();
+        const execute = vi
+            .fn(original.execute)
+            .mockReturnValueOnce(encode({ v: 1, error: "limit" }));
+        const engine = adapter({ execute });
+        configureEngine("auto", () => engine);
+        expect(compute("anchors", ["a"])).toBeUndefined();
+        expect(loadedEngine()).toBe(engine);
+        expect(compute("anchors", ["b"])).toEqual(["b"]);
+    });
+
+    it("propagates cancellation before loading and after a call", () => {
+        const controller = new AbortController();
+        const load = vi.fn(() =>
+            adapter({
+                execute(bytes) {
+                    controller.abort();
+                    return adapter().execute(bytes);
+                },
+            }),
+        );
+        configureEngine("auto", load);
+        expect(() => compute("anchors", [], AbortSignal.abort())).toThrow(/cancelled/);
+        expect(load).not.toHaveBeenCalled();
+        expect(() => compute("anchors", [], controller.signal)).toThrow(/cancelled/);
+        expect(load).toHaveBeenCalledOnce();
+    });
+
+    it("reacquires Wasm memory after growth and releases buffers on success and traps", () => {
+        const memory = new WebAssembly.Memory({ initial: 1 });
+        const release = vi.fn();
+        const execute = vi.fn(() => {
+            memory.grow(1);
+            new Uint8Array(memory.buffer, 100000, 2).set([12, 13]);
+            return 100000;
+        });
+        const binding = wasmBinding({
+            exports: {
+                memory,
+                release,
+                execute,
+                reserve: () => 4,
+                length: () => 2,
+                version: () => 1,
+            },
+        });
+        const output = binding.execute(new Uint8Array([1]));
+        new Uint8Array(memory.buffer).fill(0);
+        expect([...output]).toEqual([12, 13]);
+        execute.mockImplementationOnce(() => {
+            throw new Error("trap");
+        });
+        expect(() => binding.execute(new Uint8Array([1]))).toThrow(/trap/);
+        expect(release).toHaveBeenCalledTimes(2);
+    });
+});

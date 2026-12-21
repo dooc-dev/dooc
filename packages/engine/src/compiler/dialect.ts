@@ -1,10 +1,10 @@
 // Validate authored Markdown, front matter, semantic code fences, and file references.
-import type { Image, Link, Node, Parent, Root } from "mdast";
+import type { Image, Link, Node, Parent, Root, RootContent } from "mdast";
 import { visit } from "unist-util-visit";
 import type { TermEntry } from "../core/content-types.js";
 import { parseFigureLink, parseFileEmbed } from "../core/file-embed.js";
 import { formatReference } from "../core/format-collections.js";
-import { contentLinks, embeddedImages, parseMdast } from "../core/markdown.js";
+import { analyzeMdast, contentLinks, embeddedImages, markdownAnalysis } from "../core/markdown.js";
 import type { PreviewSettings } from "../core/previewers.js";
 import { isReferenceUrl, parseDocLink } from "../core/routing.js";
 import { parseTermReference } from "../core/term-reference.js";
@@ -77,41 +77,23 @@ const checkLink = (n: Link, errors: string[]): void => {
 export const markdownTree = (input: string | ParsedDoc): Root => {
     const source = typeof input === "string" ? input : input.source;
     return withinRead(`markdown\0${source}`, () =>
-        typeof input === "string" ? parseMdast(source) : input.root,
+        typeof input === "string" ? analyzeMdast(source) : input.root,
     );
 };
 
 export const parseDoc = (raw: string, settings?: PreviewSettings, file?: string): ParsedDoc => {
     const errors: string[] = [];
     const root = markdownTree(raw);
-    const embeds = new Set(embeddedImages(root));
+    const analysis = markdownAnalysis(root);
+    const embeds = analysis ? undefined : new Set(embeddedImages(root));
     const terms: TermEntry[] = [];
 
-    // Titles live in the manifest; a leading YAML block would otherwise render as stray text.
-    if (root.children[0]?.type === "yaml")
-        errors.push("front-matter (---) is not supported; set the title in dooc.yaml");
-
-    visit(root, (node, _index, parent) => {
-        if (
-            node.type === "text" &&
-            /(?:^|\n)[ \t]*:{2,}[a-z]+\b/.test(
-                raw.slice(node.position?.start.offset, node.position?.end.offset),
-            )
-        )
-            errors.push(
-                `${line(node)}: removed directive; use Markdown file links or callouth / schemath / graphth / termth code fences`,
-            );
-        if (!ALLOWED_TYPES.has(node.type)) {
-            const hint =
-                node.type === "html" ? ' (put "<" inside backticks or escape it as "\\<")' : "";
-            errors.push(`${line(node)}: ${node.type} is outside the dialect${hint}`);
-            return;
-        }
+    const checkNode = (node: Root | RootContent, top: boolean) => {
         switch (node.type) {
             case "code": {
                 const parsed = parseContentCode(node, raw, file);
                 if (!parsed) break;
-                if (parent?.type !== "root") {
+                if (!top) {
                     errors.push(`${line(node)}: ${node.lang} must be a top-level code block`);
                     break;
                 }
@@ -124,7 +106,7 @@ export const parseDoc = (raw: string, settings?: PreviewSettings, file?: string)
                 break;
             }
             case "image": {
-                if (!embeds.has(node as Image)) {
+                if (embeds && !embeds.has(node as Image)) {
                     errors.push(`${line(node)}: file previews must occupy a standalone paragraph`);
                     break;
                 }
@@ -145,7 +127,36 @@ export const parseDoc = (raw: string, settings?: PreviewSettings, file?: string)
             default:
                 break;
         }
-    });
+    };
+    if (analysis) {
+        for (const check of analysis.checks) {
+            if (typeof check === "string") errors.push(check);
+            else checkNode(analysis.nodes[check.index] as RootContent, check.top);
+        }
+    } else {
+        // Titles live in the manifest; a leading YAML block would otherwise render as stray text.
+        if (root.children[0]?.type === "yaml")
+            errors.push("front-matter (---) is not supported; set the title in dooc.yaml");
+
+        visit(root, (node, _index, parent) => {
+            if (
+                node.type === "text" &&
+                /(?:^|\n)[ \t]*:{2,}[a-z]+\b/.test(
+                    raw.slice(node.position?.start.offset, node.position?.end.offset),
+                )
+            )
+                errors.push(
+                    `${line(node)}: removed directive; use Markdown file links or callouth / schemath / graphth / termth code fences`,
+                );
+            if (!ALLOWED_TYPES.has(node.type)) {
+                const hint =
+                    node.type === "html" ? ' (put "<" inside backticks or escape it as "\\<")' : "";
+                errors.push(`${line(node)}: ${node.type} is outside the dialect${hint}`);
+                return;
+            }
+            checkNode(node, parent?.type === "root");
+        });
+    }
 
     return { source: raw, root, errors, terms };
 };

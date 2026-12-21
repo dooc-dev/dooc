@@ -5,7 +5,9 @@ import remarkParse from "remark-parse";
 import remarkStringify from "remark-stringify";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
+import type { BlockPlan } from "../compiler/markdown-plan.js";
 import type { Block, ListItem } from "./blocks.js";
+import { compute, EngineError, engineEnabled } from "./compute.js";
 import { parseFigureLink } from "./file-embed.js";
 import { parseDocLink } from "./routing.js";
 import { parseTermReference, termFileUrl } from "./term-reference.js";
@@ -14,7 +16,81 @@ const processor = unified().use(remarkParse).use(remarkFrontmatter).use(remarkGf
 const createInlinePrinter = () => unified().use(remarkGfm).use(remarkStringify);
 let inlinePrinter: ReturnType<typeof createInlinePrinter> | undefined;
 
-export const parseMdast = (raw: string): Root => processor.parse(raw);
+type MarkdownNode = Root | RootContent;
+
+interface Analysis {
+    count: number;
+    blocks: BlockPlan[];
+    checks: (string | { index: number; top: boolean })[];
+    embeds: number[];
+    links: number[];
+    prose: (number | { text: string; line: number; column: number })[];
+}
+
+// Only compiler-owned read-only trees carry this plan. Mutable trees used by
+// editors and formatters never expose stale references after a change.
+const plans = new WeakMap<Root, Analysis & { nodes: MarkdownNode[] }>();
+export const markdownAnalysis = (root: Root) => plans.get(root);
+
+// The Rust mdast serializer omits absent fields that remark exposes as null.
+function restoreFields(node: MarkdownNode, nodes?: MarkdownNode[]) {
+    nodes?.push(node);
+    switch (node.type) {
+        case "code":
+            node.lang ??= null;
+            node.meta ??= null;
+            break;
+        case "list":
+            node.start ??= null;
+            break;
+        case "listItem":
+            node.checked ??= null;
+            break;
+        case "link":
+        case "image":
+        case "definition":
+            node.title ??= null;
+            break;
+    }
+    if ("children" in node) for (const child of node.children) restoreFields(child, nodes);
+}
+
+interface ParsedTree {
+    id: string;
+    root: Root;
+    analysis?: Analysis;
+}
+
+function parseTree(raw: string, analyze: boolean) {
+    if (engineEnabled("markdown")) {
+        const result = compute<ParsedTree[]>(
+            "markdown",
+            [{ id: "0", text: raw, analyze }],
+            undefined,
+            ([item]) => {
+                if (
+                    item?.root?.type !== "root" ||
+                    !Array.isArray(item.root.children) ||
+                    !!item.analysis !== analyze
+                )
+                    throw new EngineError("response", "Invalid Markdown tree");
+                const { root, analysis } = item;
+                const nodes: MarkdownNode[] | undefined = analysis ? [] : undefined;
+                restoreFields(root, nodes);
+                if (analysis && nodes) {
+                    if (nodes.length !== analysis.count)
+                        throw new EngineError("response", "Invalid Markdown plan");
+                    plans.set(root, { ...analysis, nodes });
+                }
+            },
+        );
+        if (result?.[0]) return result[0].root;
+    }
+    return processor.parse(raw);
+}
+
+export const parseMdast = (raw: string): Root => parseTree(raw, false);
+export const analyzeMdast = (raw: string): Root => parseTree(raw, true);
 
 const recentTrees: { raw: string; tree: Root }[] = [];
 
@@ -41,6 +117,8 @@ export const standaloneImages = (node: RootContent): Image[] =>
         : [];
 
 export const embeddedImages = (root: Root): Image[] => {
+    const analysis = markdownAnalysis(root);
+    if (analysis) return analysis.embeds.map((index) => analysis.nodes[index] as Image);
     const images: Image[] = [];
     visit(root, "paragraph", (node, _index, parent) => {
         if (parent?.type === "root" || parent?.type === "blockquote")
@@ -178,7 +256,7 @@ export const listItems = (n: MdList, convert?: (nodes: RootContent[]) => Block[]
 /** Links inside callouts are authored Markdown; other code fences remain opaque. */
 export const contentLinks = (root: Root): Link[] => {
     const links: Link[] = [];
-    visit(root, (node) => {
+    const collect = (node: MarkdownNode) => {
         if (node.type === "link") links.push(node);
         if (node.type === "code" && node.lang === "callouth") {
             for (const link of contentLinks(parseMdast(node.value))) {
@@ -189,6 +267,10 @@ export const contentLinks = (root: Root): Link[] => {
                 links.push(link);
             }
         }
-    });
+    };
+    const analysis = markdownAnalysis(root);
+    if (analysis) {
+        for (const index of analysis.links) collect(analysis.nodes[index] as MarkdownNode);
+    } else visit(root, collect);
     return links;
 };

@@ -15,6 +15,7 @@ export type Engine = "TypeScript" | "Rust Native" | "Wasm";
 
 export interface Measurement {
     engine: Engine;
+    implementation?: { profile: string; toolchain: string; digest: string; operations: string[] };
     median_ms: number;
     max_ms: number;
     bytes?: number;
@@ -59,7 +60,11 @@ export function summary(report: Report, previous?: Report, explicitBaseline = fa
           })
         : [];
     const differentEngine = (id: string) =>
-        !explicitBaseline && previous?.cases[id] && previous.cases[id].engine !== cases[id]?.engine;
+        !explicitBaseline &&
+        previous?.cases[id] &&
+        (previous.cases[id].engine !== cases[id]?.engine ||
+            previous.cases[id].implementation?.operations.join() !==
+                cases[id]?.implementation?.operations.join());
     const lines = [
         "## dooc performance",
         "",

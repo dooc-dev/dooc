@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
     existsSync,
-    lstatSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -22,10 +20,12 @@ import {
     subformatDirectory,
     validateSubformatRecord,
 } from "../../dist/engine/compiler/subformats.js";
-import { handbookSources } from "../../dist/server/handbook-sources.js";
-import { isolatedGitEnv, sourceFiles } from "../dev-workspace.ts";
+import { loadedEngine, observeEngine } from "../../dist/engine/core/compute.js";
+import { isolatedGitEnv } from "../dev-workspace.ts";
 import { browserTrials } from "./browser.mjs";
 import { measure, measuredFields, retire, selectClasses, speedData } from "./classes.ts";
+import { observeTrial } from "./engine.ts";
+import { fixtures } from "./fixtures.mjs";
 import { summarize, summary } from "./report.ts";
 import { nodeTrials } from "./workloads.mjs";
 
@@ -61,7 +61,6 @@ function collection(ext) {
 }
 const benchmarks = collection("performance");
 const speeds = collection("speed");
-const migrationFolder = subformatDirectory(manifest, "migration");
 
 function readReport(file) {
     const source = readFileSync(file, "utf8");
@@ -116,7 +115,11 @@ for (const file of readdirSync(benchmarks.folder)) {
     classes.set(id, { file: path, source, data });
 }
 const { selected, retired } = selectClasses(classes, values.class);
-const latest = "build/performance/latest.json";
+const selection = process.env.DOOC_ENGINE ?? "typescript";
+const latest =
+    selection === "typescript"
+        ? "build/performance/latest.json"
+        : `build/performance/latest-${selection}.json`;
 const baseline = values.baseline ?? (existsSync(latest) ? latest : undefined);
 
 function checkChanges(changes) {
@@ -154,29 +157,6 @@ function retireClasses() {
     }
 }
 
-// Build the same two source trees regardless of previous measurements and ignored reports.
-function fixtures(temp) {
-    const hash = createHash("sha256");
-    const sample = "sample/dooc-sample-project";
-    for (const file of sourceFiles(root, [...handbookSources, sample]).sort()) {
-        if (
-            [benchmarks.folder, speeds.folder, migrationFolder].some((folder) =>
-                file.startsWith(`${folder}/`),
-            )
-        )
-            continue;
-        assert.ok(lstatSync(file).isFile(), `Expected a regular input file: ${file}`);
-        const target = file.startsWith(`${sample}/`)
-            ? join(temp, "project", file.slice(sample.length + 1))
-            : join(temp, "handbook", file);
-        const data = readFileSync(file);
-        hash.update(`${file}\0${data.length}\0`).update(data);
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, data);
-    }
-    return hash.digest("hex");
-}
-
 async function collect(temp) {
     process.env = {
         ...isolatedGitEnv(),
@@ -198,16 +178,39 @@ async function collect(temp) {
         git: git("--version"),
     };
     const times = new Map();
-    async function time(id, operation, engine = "TypeScript") {
+    async function time(id, operation) {
         if (!selected.has(id)) return operation();
-        const start = performance.now();
-        const value = await operation();
-        const ms = performance.now() - start;
-        if (!times.has(id)) times.set(id, { engine, durations: [] });
-        const trial = times.get(id);
-        assert.equal(engine, trial.engine, `Engine changed between trials for ${id}`);
-        trial.durations.push(ms);
-        return value;
+        const observation = observeTrial();
+        observeEngine(observation.record);
+        try {
+            const start = performance.now();
+            const value = await operation();
+            const ms = performance.now() - start;
+            const { engine, implementation, stats } = observation.result(loadedEngine());
+            // The first compile fills caches. Its operation set can be larger
+            // than a warm recompile, so keep it out of the measured cohort.
+            if (!times.has(id)) {
+                times.set(id, {
+                    warmup: { engine, implementation, stats },
+                    durations: [],
+                    stats: [],
+                });
+                return value;
+            }
+            const trial = times.get(id);
+            if (!trial.durations.length) Object.assign(trial, { engine, implementation });
+            assert.equal(engine, trial.engine, `Engine changed between trials for ${id}`);
+            assert.deepEqual(
+                implementation,
+                trial.implementation,
+                `Operations changed between trials for ${id}`,
+            );
+            trial.durations.push(ms);
+            if (stats) trial.stats.push(stats);
+            return value;
+        } finally {
+            observeEngine();
+        }
     }
     const bytes = await nodeTrials(temp, samples + 1, time, selected);
     const chromium = await browserTrials(join(temp, "handbook"), samples + 1, time, selected);
@@ -217,10 +220,13 @@ async function collect(temp) {
         "Each active class must have a measured workload",
     );
     const cases = {};
-    for (const [id, { engine, durations }] of times) {
-        const trials = durations.slice(1);
+    for (const [id, { engine, durations: trials, implementation, stats, warmup }] of times) {
         assert.equal(trials.length, samples, id);
         cases[id] = summarize(trials, engine, bytes[id]);
+        if (implementation) {
+            cases[id].implementation = implementation;
+            cases[id].boundary = { warmup, trials: stats };
+        }
     }
     return {
         measured_at,

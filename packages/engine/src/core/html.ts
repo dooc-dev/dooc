@@ -18,9 +18,10 @@ import {
     layoutGraph,
 } from "./graph.js";
 import { CHECK_ICON, OPENAPI_ICON, SEARCH_ICON_PATH } from "./icons.js";
-import { type InlineSegment, inlineSegmenter, termMap } from "./inline.js";
+import { type InlineSegment, inlineParser, termMap } from "./inline.js";
 import { type LanguageAdapter, termComparator } from "./language.js";
 import { isOpenApiSource } from "./openapi.js";
+import { renderStatic } from "./render-static.js";
 import { isReferenceUrl, parseDocLink } from "./routing.js";
 import {
     layoutSchemaGraph,
@@ -69,7 +70,7 @@ export interface RenderCtx {
 
 export const emptyCtx: RenderCtx = { figures: new Map(), terms: [] };
 
-type Segmenter = (text: string) => ReturnType<ReturnType<typeof inlineSegmenter>>;
+type Segmenter = (text: string) => InlineSegment[];
 
 // File links open their resource page; figures and terms carry reusable hover previews.
 const segmentsHtml = (text: string, ctx: RenderCtx, seg: Segmenter): string =>
@@ -725,11 +726,18 @@ const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
 };
 
 export const blocksHtml = (blocks: Block[], ctx: RenderCtx = emptyCtx): string => {
-    const seg = inlineSegmenter({
-        terms: ctx.terms,
-    });
+    const { segment, resolve } = inlineParser(ctx);
+    const rendered = renderStatic(blocks, ctx.sectionUrl !== undefined);
     return blocks
-        .map((b) => blockHtml(b, ctx, seg))
+        .map((b) => {
+            const pieces = rendered?.get(b);
+            if (!pieces) return blockHtml(b, ctx, segment);
+            return pieces
+                .map((piece) =>
+                    typeof piece === "string" ? piece : inlineHtml([resolve(piece)], ctx),
+                )
+                .join("");
+        })
         .filter((h) => h !== "")
         .join("\n");
 };

@@ -2,6 +2,13 @@
 // dependency.
 // shortcut: no ZIP64 support = can't handle more than 4GB / 65535 entries; switch to a library if
 // the docs root outgrows that.
+import {
+    EngineError,
+    engineEnabled,
+    exchange,
+    maxInput,
+    protocolVersion,
+} from "../core/compute.js";
 import { crc32, deflateRawSync } from "./host.js";
 
 export interface ZipEntry {
@@ -13,7 +20,50 @@ export interface ZipEntry {
 // Fixed date (1980-01-01 00:00) = the same input yields the same zip (reproducible).
 const DOS_DATE = (0 << 9) | (1 << 5) | 1;
 
+function zipRequest(entries: readonly ZipEntry[], id: number) {
+    let length = 16;
+    if (entries.length > 65535) throw new EngineError("limit", "ZIP entry count");
+    for (const { name, data } of entries) {
+        const size = Buffer.byteLength(name);
+        length += 6 + size + data.byteLength;
+        if (size > 65535 || length > maxInput) throw new EngineError("limit", "ZIP request size");
+    }
+    const input = Buffer.allocUnsafe(length);
+    input.write("DOCZ");
+    input.writeUInt32LE(protocolVersion, 4);
+    input.writeUInt32LE(id, 8);
+    input.writeUInt32LE(entries.length, 12);
+    let offset = 16;
+    for (const { name, data } of entries) {
+        const size = input.write(name, offset + 6, "utf8");
+        input.writeUInt16LE(size, offset);
+        input.writeUInt32LE(data.length, offset + 2);
+        offset += 6 + size;
+        input.set(data, offset);
+        offset += data.length;
+    }
+    return input;
+}
+
 export const zip = (entries: readonly ZipEntry[]): Buffer => {
+    if (engineEnabled("zip")) {
+        const archive = exchange(
+            "zip",
+            (id) => zipRequest(entries, id),
+            (output, id) => {
+                const bytes = Buffer.from(output.buffer, output.byteOffset, output.length);
+                if (
+                    bytes.length < 34 ||
+                    bytes.toString("ascii", 0, 4) !== "DOCZ" ||
+                    bytes.readUInt32LE(4) !== protocolVersion ||
+                    bytes.readUInt32LE(8) !== id
+                )
+                    throw new EngineError("response", "Invalid ZIP response");
+                return bytes.subarray(12);
+            },
+        );
+        if (archive) return archive;
+    }
     const locals: Buffer[] = [];
     const centrals: Buffer[] = [];
     let offset = 0;

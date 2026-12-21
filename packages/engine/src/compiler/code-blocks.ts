@@ -1,6 +1,7 @@
 import type { Code } from "mdast";
 import { visit } from "unist-util-visit";
 import type { Block, CalloutItem } from "../core/blocks.js";
+import { compute, engineEnabled } from "../core/compute.js";
 import { parseFigureLink } from "../core/file-embed.js";
 import { parseGraphSource } from "../core/graph.js";
 import { inlineToText, listItems, parseMdast } from "../core/markdown.js";
@@ -11,6 +12,11 @@ import { parseTermReference } from "../core/term-reference.js";
 import { parseTermSource } from "./terms.js";
 
 const delimitedRows = (source: string, separator: string): string[][] => {
+    if (engineEnabled("delimited")) {
+        const result = compute<string[][] | string>("delimited", { text: source, separator });
+        if (typeof result === "string") throw new Error(result);
+        if (result) return result;
+    }
     const rows: string[][] = [];
     let row: string[] = [];
     let cell = "";

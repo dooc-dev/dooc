@@ -1,0 +1,300 @@
+import assert from "node:assert/strict";
+import { unzipSync } from "fflate";
+import { francAll } from "franc";
+import { checkProse, markdownProse } from "../../dist/engine/compiler/check-prose.js";
+import { parseContentSource } from "../../dist/engine/compiler/code-blocks.js";
+import { collectRefs, parseDoc } from "../../dist/engine/compiler/dialect.js";
+import { compareDocuments, diffHash } from "../../dist/engine/compiler/document-diff.js";
+import { formatMarkdown } from "../../dist/engine/compiler/format.js";
+import { toBlocks } from "../../dist/engine/compiler/from-mdast.js";
+import { rankProse } from "../../dist/engine/compiler/language-ranking.js";
+import { zip } from "../../dist/engine/compiler/zip.js";
+import { compute, EngineError, loadedEngine } from "../../dist/engine/core/compute.js";
+import { parseVersionSelection, selectVersions } from "../../dist/engine/core/document-version.js";
+import { blocksHtml } from "../../dist/engine/core/html.js";
+import { inlineSegmenter } from "../../dist/engine/core/inline.js";
+import { resourceEvents } from "../../dist/engine/core/markdown-resources.js";
+
+const examples = [
+    "",
+    "\uFEFF# Title",
+    "\tindented",
+    "a\0b",
+    "😀\tfoo [a](b)\r\n\r\n- list\r\n",
+    "# hi\r# there",
+    "---\na\n...\n",
+    "+++\na\n+++\n",
+    "[]()",
+    "![]()",
+    "[link][id]\n\n![alt][id]\n\n[id]: /path",
+    "<http://a.com>",
+    "https://abc.com/test",
+    "www.a.com",
+    "[Go to www.a.com here](b) and [**www.a.com**](x)",
+    "[www.a.com][id]\n\n[id]: /x",
+    "[www.a.com][id] here",
+    "[a@a.com] ok",
+    "[test **www.a.com**]",
+    "[<http://example.com>](b)",
+    "a@a.com",
+    "Hello.\tHere.",
+    "> hello\r\n> world",
+    "2. [x] done",
+    "- [ ] ok",
+    "[^a]\n\n[^a]: yo",
+    "| 1 | 2 |\r\n|---|---|\r\n| 甲 | 乙 |",
+    "\n\n",
+    "~~~csv\r\na,b\r\n~~~",
+    "[**term**](v.termth) **[](v.termth)**",
+    'A <script>alert(0)</script> & " \'"\n\n[bad](javascript:void)\n\n::old',
+    "- first\n\n  next\n\n  1. sub\n\n- second\n\n# end",
+    "- para\n  > quote\n  > - inner\n  >   - child\n\n- more\n",
+    "~~~callouth Title\n> quote\n\n[Click](book.md)\n~~~",
+    "# 甲\n# 乙\n# Section-1\n# Café\n# cafe\n# Cafe-1\n# Ｃafe\n",
+    ":::alert\n\n- # title\n\n  ~~~csv\n  a,b\n  ~~~\n\n---\n\n~~deleted~~",
+    "![a](a.png) ![b](b.png)\n\n> ![c](c.png)",
+    "## **Example** with *markup* &amp; [nested *emphasis*](page.md#foo)",
+];
+
+export function verifyArchive(entries, archive) {
+    assert.deepEqual(zip(entries), archive);
+    assert.equal(archive.readUInt32LE(archive.length - 22), 0x06054b50);
+    assert.equal(archive.readUInt16LE(archive.length - 12), entries.length);
+    let offset = archive.readUInt32LE(archive.length - 6);
+    const extracted = unzipSync(archive);
+    for (const { name, data } of entries) {
+        assert.equal(archive.readUInt32LE(offset), 0x02014b50);
+        assert.equal(archive.readUInt16LE(offset + 8), 0x0800);
+        assert.equal(archive.readUInt16LE(offset + 10), 8);
+        assert.equal(archive.readUInt16LE(offset + 12), 0);
+        assert.equal(archive.readUInt16LE(offset + 14), 33);
+        assert.equal(archive.readUInt32LE(offset + 38) >>> 16, 0o100644);
+        const end = offset + 46 + archive.readUInt16LE(offset + 28);
+        assert.equal(archive.toString("utf8", offset + 46, end), name);
+        assert.deepEqual(Buffer.from(extracted[name]), data);
+        offset = end;
+    }
+    assert.equal(offset, archive.length - 22);
+}
+
+export function cases(capture) {
+    const host = process.env.DOOC_ENGINE;
+    if (host !== "typescript") {
+        const text = "日😀\r\nA";
+        const points = compute("positions", [
+            { id: "mixed", text, bytes: [0, 3, 7, 9, 10], utf16: [0, 1, 3, 5, 6] },
+        ]);
+        assert.equal(points[0].id, "mixed");
+        assert.deepEqual(points[0].points.slice(0, 5), points[0].points.slice(5));
+        assert.deepEqual(points[0].points[3], { line: 2, column: 1, offset: 5, byte: 9 });
+        assert.throws(
+            () => compute("positions", [{ id: "bad", text, bytes: [], utf16: [2] }]),
+            (error) => error instanceof EngineError && error.code === "position",
+        );
+        assert.throws(
+            () => compute("positions", [], AbortSignal.abort()),
+            (error) => error.code === "cancelled",
+        );
+        const batch = examples.map((text, i) => ({ id: String(i), text }));
+        const docs = compute("markdown", batch);
+        assert.deepEqual(
+            docs.map((d) => d.id),
+            batch.map((d) => d.id),
+        );
+        const binding = loadedEngine();
+        assert.equal(binding.target, host);
+        assert.equal(binding.version(), 1);
+        if (host === "wasm") {
+            const previous = binding.memory();
+            for (let i = 0; i < 20; i++) compute("markdown", batch);
+            assert.ok(binding.memory() <= previous + 2 * 1024 * 1024);
+        }
+    }
+    const segment = inlineSegmenter({
+        terms: [{ id: "v.termth", name: "Value", definition: "Meaning" }],
+    });
+    for (const [index, raw] of examples.entries()) {
+        const doc = parseDoc(raw);
+        const blocks = toBlocks(doc.root, raw, undefined, "edge.md", true);
+        capture(`markdown-${index}`, {
+            doc,
+            blocks,
+            html: blocksHtml(blocks.blocks),
+            prose: markdownProse(doc.root),
+            refs: collectRefs(doc.root),
+            events: resourceEvents(raw),
+            inline: segment(raw),
+            format: formatMarkdown(raw),
+        });
+    }
+    const hostile = '><" & <script> 日本語';
+    const content = [
+        { type: "h", level: 3, slug: hostile, text: "**Hello** [**go**](book.md)" },
+        { type: "p", text: `[](v.termth) [click](javascript:hello) ${hostile}` },
+        {
+            type: "table",
+            headers: [hostile],
+            rows: [["**[](v.termth)**"]],
+            caption: hostile,
+            collapsible: true,
+        },
+        { type: "table", headers: [], rows: [], caption: hostile },
+        {
+            type: "callout",
+            title: hostile,
+            alt: hostile,
+            body: [
+                {
+                    type: "list",
+                    ordered: true,
+                    items: [
+                        {
+                            text: "go",
+                            children: ["**wow**", { blocks: [{ type: "p", text: "more" }] }],
+                        },
+                    ],
+                },
+                { type: "p", text: hostile },
+            ],
+        },
+        {
+            type: "quote",
+            blocks: [
+                { type: "code", lines: [hostile] },
+                { type: "p", text: "text" },
+            ],
+        },
+    ];
+    const ctx = {
+        figures: new Map(),
+        terms: [{ id: "v.termth", name: hostile, definition: "Meaning" }],
+    };
+    capture("dynamic-markup", [
+        blocksHtml(content, ctx),
+        blocksHtml(content, { ...ctx, sectionUrl: hostile, linkHref: (url) => url + hostile }),
+    ]);
+    const history = [
+        "1.3.4",
+        "1.2.5",
+        "1.3.4",
+        "2.0.0",
+        "1.0.3",
+        "0.0.0",
+        "2.0.10",
+        "9007199254740991.0.1",
+    ].map((version, id) => ({ version, id }));
+    for (const query of [
+        "latest",
+        "*",
+        "*.latest.latest",
+        "1.*.latest",
+        ">=1.0.0 <2.0.10",
+        "=1.3.4",
+        "*.0.*",
+        "<0.0.0",
+    ]) {
+        const selected = selectVersions(history, parseVersionSelection(query));
+        assert.ok(selected.every((row) => history.includes(row)));
+        capture(`history-${query}`, selected);
+    }
+    const snapshot = (files) => ({
+        contentHash: diffHash(JSON.stringify(files)),
+        files: new Map(
+            files.map(([path, text, mode = "100644", link]) => [
+                path,
+                { data: Buffer.from(text), hash: diffHash(text), mode, link },
+            ]),
+        ),
+    });
+    const endpoint = (revision) => ({ selector: revision, revision });
+    capture(
+        "document-changes",
+        compareDocuments(
+            "dooc.yaml",
+            endpoint("v1"),
+            snapshot([
+                ["old.md", "same"],
+                ["d", "repeated"],
+                ["e", "repeated"],
+                ["link", "x", "120000", "a"],
+                ["lib", "x"],
+                ["edit.md", "a\nb\n"],
+                ["static", "x"],
+                ["binary", "\0a"],
+            ]),
+            endpoint("v2"),
+            snapshot([
+                ["new.md", "same"],
+                ["😀", "repeated"],
+                ["\uE000", "repeated"],
+                ["link", "x", "120000", "b"],
+                ["lib", "x", "100755"],
+                ["edit.md", "a\nc\n"],
+                ["static", "x"],
+                ["binary", "\0b"],
+            ]),
+        ),
+    );
+    const samples = [
+        "",
+        "a",
+        "0123456789",
+        "🌐".repeat(80),
+        "abc".repeat(900),
+        "Hello there, this is a short test sentence.",
+        "Русский текст для проверки оценки языка.",
+        "هل أنت بخير اليوم",
+        "日本語の文です",
+        "漢字の混ざった文章です。",
+        "हिन्दी में लिखी गई यह एक पंक्ति है",
+        "זו דוגמה לשפה",
+        "Γεια σου κόσμε",
+        "한국어를 확인하는 문장입니다",
+        `${"a".repeat(2047)}😀`,
+        "مرحبا بك",
+        "ဤသည်မှာ စမ်းသပ်မှုတစ်ခုဖြစ်သည်။",
+        "ሰላም ለሁላችሁ",
+        "   a A !? \n 🐾   ",
+    ];
+    const inputs = Array.from({ length: 300 }, (_, i) => ({
+        text: samples[i % samples.length],
+        minimum: i % 2 ? 1 : 10,
+    }));
+    const rankings = rankProse(inputs);
+    for (const [i, { text, minimum }] of inputs.entries())
+        assert.deepEqual(rankings[i], francAll(text, { minLength: minimum }));
+    const segments = samples.map((text, i) => ({ text, line: i + 1, column: i + 5 }));
+    for (const language of ["eng", "ara", "zho", "mon", "jpn", "fas"])
+        capture(`language-${language}`, checkProse(segments, language));
+    const csv = [
+        "",
+        "\r\n\n",
+        '""',
+        'a,"b""c"\r\n,d\r\n',
+        'a,"b\rc"\r\n',
+        'a,"b"c',
+        "a,b\n1",
+        '\uFEFFa,"b',
+        ",",
+        "日,😀\n1,2\n",
+    ];
+    for (const lang of ["csv", "tsv"])
+        capture(
+            lang,
+            csv.map((text) =>
+                parseContentSource(
+                    lang,
+                    lang === "tsv" ? text.replaceAll(",", "\t") : text,
+                    "fixture",
+                ),
+            ),
+        );
+    for (const entries of [
+        [],
+        [
+            { name: "日本語/🚀.txt", data: Buffer.from("abc") },
+            { name: "empty", data: Buffer.alloc(0) },
+        ],
+    ])
+        verifyArchive(entries, zip(entries));
+}

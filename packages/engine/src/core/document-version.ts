@@ -1,3 +1,5 @@
+import { compute, engineEnabled } from "./compute.js";
+
 export type VersionPart = number | "git" | "hash";
 
 export interface VersionConfig {
@@ -106,6 +108,13 @@ export const selectVersions = <T extends { version: string }>(
     selection: VersionSelection,
 ): T[] => {
     let rows = entries.map((entry) => ({ entry, parts: parseDocumentVersion(entry.version) }));
+    if (rows.length && engineEnabled("versions")) {
+        const indices = compute<number[]>("versions", {
+            versions: rows.map(({ parts }) => parts),
+            selection,
+        });
+        if (indices) return indices.map((index) => entries[index] as T);
+    }
     if ("comparisons" in selection) {
         rows = rows.filter(({ parts }) =>
             selection.comparisons.every(({ operator, version }) => {

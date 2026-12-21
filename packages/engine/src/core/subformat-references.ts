@@ -1,33 +1,27 @@
 import type { Root } from "mdast";
-import { visit } from "unist-util-visit";
 import { localFile } from "./files.js";
-import { parseMdast } from "./markdown.js";
+import { type ResourceEvent, resourceEvents } from "./markdown-resources.js";
 import { parseFileReference } from "./textfile.js";
 
-export const subformatReferences = (tree: Root): { file: string; line: number }[] => {
+export const subformatReferences = (
+    tree: Root | ResourceEvent[],
+): { file: string; line: number }[] => {
     const references: { file: string; line: number }[] = [];
-    const definitions = new Map<string, string>();
-    visit(tree, "definition", (node) => {
-        definitions.set(node.identifier, node.url);
-    });
-    visit(tree, (node) => {
-        if (node.type === "code" && node.lang?.toLowerCase() === "callouth") {
-            for (const ref of subformatReferences(parseMdast(node.value)))
-                references.push({ ...ref, line: ref.line + (node.position?.start.line ?? 1) });
+    for (const node of Array.isArray(tree) ? tree : resourceEvents(tree)) {
+        if (node.type === "code") {
+            if (node.lang?.toLowerCase() === "callouth")
+                for (const ref of subformatReferences(resourceEvents(node.value)))
+                    references.push({ ...ref, line: ref.line + node.line });
+            continue;
         }
-        const target =
-            node.type === "link" || node.type === "image"
-                ? node.url
-                : node.type === "linkReference" || node.type === "imageReference"
-                  ? definitions.get(node.identifier)
-                  : undefined;
-        if (!target || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(target)) return;
+        const target = node.url;
+        if (!target || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(target)) continue;
         try {
             const file = parseFileReference(target, true).file.replace(/^(\.\/)+/, "");
-            if (localFile(file)) references.push({ file, line: node.position?.start.line ?? 1 });
+            if (localFile(file)) references.push({ file, line: node.line });
         } catch {
             // Invalid references are reported by the compiler.
         }
-    });
+    }
     return references;
 };

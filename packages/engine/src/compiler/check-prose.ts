@@ -1,9 +1,9 @@
-import { francAll } from "franc";
-import type { Root } from "mdast";
+import type { Root, RootContent } from "mdast";
 import { visit } from "unist-util-visit";
-import { parseMdast } from "../core/markdown.js";
+import { analyzeMdast, markdownAnalysis } from "../core/markdown.js";
 import type { CheckDiagnostic } from "./check-types.js";
 import { parseContentSource } from "./code-blocks.js";
+import { rankProse, type Sample } from "./language-ranking.js";
 
 export interface ProseSegment {
     text: string;
@@ -14,7 +14,7 @@ export interface ProseSegment {
 /** Extract rendered prose, leaving code examples, and URLs out. */
 export const markdownProse = (root: Root, lineOffset = 0): ProseSegment[] => {
     const segments: ProseSegment[] = [];
-    visit(root, (node) => {
+    const extract = (node: Root | RootContent) => {
         const line = (node.position?.start.line ?? 1) + lineOffset;
         const column = node.position?.start.column ?? 1;
         if (["paragraph", "heading", "tableCell"].includes(node.type)) {
@@ -31,7 +31,7 @@ export const markdownProse = (root: Root, lineOffset = 0): ProseSegment[] => {
         if (node.type !== "code") return;
         if (node.lang === "callouth") {
             if (node.meta) segments.push({ text: node.meta, line, column });
-            segments.push(...markdownProse(parseMdast(node.value), line));
+            segments.push(...markdownProse(analyzeMdast(node.value), line));
             return;
         }
         const parsed = parseContentSource(node.lang ?? "", node.value, "check");
@@ -53,14 +53,21 @@ export const markdownProse = (root: Root, lineOffset = 0): ProseSegment[] => {
                 );
             if (parts.length) segments.push({ text: parts.join(" "), line: line + 1, column: 1 });
         }
-    });
+    };
+    const analysis = markdownAnalysis(root);
+    if (analysis) {
+        for (const part of analysis.prose) {
+            if (typeof part === "number") extract(analysis.nodes[part] as RootContent);
+            else segments.push({ ...part, line: part.line + lineOffset });
+        }
+    } else visit(root, extract);
     return segments;
 };
 
 export const assetProse = (file: string, raw: string): ProseSegment[] | undefined => {
-    if (/\.(md|callouth)$/.test(file)) return markdownProse(parseMdast(raw));
+    if (/\.(md|callouth)$/.test(file)) return markdownProse(analyzeMdast(raw));
     const language = /\.(termth|graphth|schemath)$/.exec(file)?.[1];
-    if (language) return markdownProse(parseMdast(`\`\`\`${language}\n${raw}\n\`\`\``), -1);
+    if (language) return markdownProse(analyzeMdast(`\`\`\`${language}\n${raw}\n\`\`\``), -1);
     if (/\.(txt|html|svg)$/.test(file)) {
         // shortcut: markup text is heuristic, use an XML/HTML parser if exact element ranges are needed.
         const text = file.endsWith(".txt")
@@ -96,7 +103,8 @@ export const checkProse = (
 ): Omit<CheckDiagnostic, "file" | "check">[] => {
     const findings: Omit<CheckDiagnostic, "file" | "check">[] = [];
     let checked = 0;
-    const inspect = ({ text, line, column }: ProseSegment): void => {
+    const samples: (ProseSegment & Sample)[] = [];
+    const prepare = ({ text, line, column }: ProseSegment): void => {
         const clean = text
             .replace(/https?:\/\/\S+/g, " ")
             .replace(/\s+/g, " ")
@@ -106,37 +114,51 @@ export const checkProse = (
             /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(clean)
                 ? 10
                 : 40;
-        if (letters < minimum) return;
-        const ranked = francAll(clean, { minLength: minimum });
-        const detected = ranked[0]?.[0];
-        if (!detected || detected === "und") return;
-        checked++;
-        const matches = (code: string) => code === language || macroLanguages[code] === language;
-        if (matches(detected)) return;
-        // Distance scores are relative rankings, not probabilities; near ties are inconclusive.
-        if (ranked.some(([code, score]) => matches(code) && score >= 0.9)) return;
-        findings.push({
-            code: "LANGUAGE_SUSPECT",
-            severity: "warning",
-            message: `Prose appears to be ${macroLanguages[detected] ?? detected}; expected ${language}. Language detection is heuristic.`,
-            line,
-            column,
+        if (letters >= minimum) samples.push({ text: clean, line, column, minimum });
+    };
+    const matches = (code: string) => code === language || macroLanguages[code] === language;
+    const inspect = () => {
+        const rankings = rankProse(samples, [
             language,
-            detectedLanguage: macroLanguages[detected] ?? detected,
+            ...Object.keys(macroLanguages).filter(matches),
+        ]);
+        rankings.forEach((ranked, index) => {
+            const { line, column } = samples[index] as ProseSegment;
+            const detected = ranked[0]?.[0];
+            if (!detected || detected === "und") return;
+            checked++;
+            if (matches(detected)) return;
+            // Distance scores are relative rankings, not probabilities; near ties are inconclusive.
+            if (ranked.some(([code, score]) => matches(code) && score >= 0.9)) return;
+            findings.push({
+                code: "LANGUAGE_SUSPECT",
+                severity: "warning",
+                message: `Prose appears to be ${macroLanguages[detected] ?? detected}; expected ${language}. Language detection is heuristic.`,
+                line,
+                column,
+                language,
+                detectedLanguage: macroLanguages[detected] ?? detected,
+            });
         });
+        samples.length = 0;
     };
     const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
     // Franc samples at most 2048 characters; bounded chunks also check the end of long prose.
     for (const segment of segments)
         for (const sentence of sentences.segment(segment.text))
-            for (const text of sentence.segment.match(/[\s\S]{1,1024}/g) ?? [])
-                inspect({ ...segment, text });
-    if (!checked && segments.length)
-        inspect({
+            for (const text of sentence.segment.match(/[\s\S]{1,1024}/g) ?? []) {
+                prepare({ ...segment, text });
+                if (samples.length >= 256) inspect();
+            }
+    if (samples.length) inspect();
+    if (!checked && segments.length) {
+        prepare({
             text: segments.map((s) => s.text).join(" "),
             line: segments[0]?.line ?? 1,
             column: 1,
         });
+        inspect();
+    }
     if (!checked)
         findings.push({
             code: "LANGUAGE_UNDETERMINED",
