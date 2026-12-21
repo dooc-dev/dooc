@@ -17,8 +17,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
       - run: pnpm install --frozen-lockfile
@@ -31,7 +31,7 @@ jobs:
           restore-keys: dooc-performance-
       - run: pnpm run performance
       - run: cat build/performance/*/summary.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: performance-${{ github.sha }}
           path: build/performance/

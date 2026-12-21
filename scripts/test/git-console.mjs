@@ -111,6 +111,9 @@ export async function testGitConsole(page, root, start) {
         "export default {plugins: [], gitOrigin: globalThis.__doocConsoleOrigin};\n",
     );
     try {
+        // Keep the header badge in one cache window until the explicit refresh below.
+        const startedAt = Date.now();
+        await page.clock.setFixedTime(new Date(startedAt));
         await page.goto(await start("editor", "node", repo, ["--reader-plugins", plugin]));
         await page.locator("#cm .cm-content").first().waitFor({ state: "attached" });
         await page.locator("#nav-git a").click();
@@ -285,7 +288,7 @@ export async function testGitConsole(page, root, start) {
         const previousFetches = fetches;
         git("push", remote, `${updated}:refs/heads/docs/release`);
         prs[0].headCommit = updated;
-        await page.clock.setFixedTime(new Date(Date.now() + 125_000));
+        await page.clock.setFixedTime(new Date(startedAt + 125_000));
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         await row.getByText("Page 1", { exact: true }).waitFor();
         await host.locator(".git-tracking").getByText("1 behind", { exact: true }).waitFor();

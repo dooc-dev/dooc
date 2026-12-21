@@ -178,3 +178,75 @@ it.each([
     await expect(release(target, "patch", command)).rejects.toThrow("Expected dooc or dooc-plugin");
     expect(command).not.toHaveBeenCalled();
 });
+
+describe("macOS runner capacity", () => {
+    const reason = "The job was not acquired by Runner of type hosted even after multiple attempts";
+    const prepare = { name: "prepare", conclusion: "success", steps: [] };
+    const mac = {
+        databaseId: 123,
+        name: "binaries / build (macos-15, darwin-arm64, bun-darwin-arm64)",
+        conclusion: "cancelled",
+        steps: [],
+    };
+    const publish = { name: "release", conclusion: "skipped", steps: [] };
+    const stopped = { status: "completed", conclusion: "failure", jobs: [prepare, mac, publish] };
+
+    function attempt(results: object[], annotation = reason, target = "dooc") {
+        const success = fixture(target, "completed", "success");
+        return vi.fn((args: string[]) => {
+            if (args[0] === "api") return annotation;
+            if (args[1] === "rerun") return "";
+            if (args[1] === "view" && results.length) return JSON.stringify(results.shift());
+            return success(args);
+        });
+    }
+
+    it("reuses the original run and waits for the previous result to clear", async () => {
+        const command = attempt([stopped, stopped]);
+        const pause = vi.fn(async () => {});
+        const result = await release("dooc", "patch", command, pause);
+        expect(result.url).toBe("https://example.com/run/42");
+        expect(pause).toHaveBeenCalledTimes(2);
+        expect(command.mock.calls.filter(([args]) => args[0] === "workflow")).toHaveLength(1);
+        expect(command).toHaveBeenCalledWith([
+            "api",
+            "repos/dooc-dev/dooc/check-runs/123/annotations",
+            "--jq",
+            expect.any(String),
+        ]);
+        expect(command.mock.calls.filter(([args]) => args[1] === "rerun")).toEqual([
+            [["run", "rerun", "42", "--failed"]],
+        ]);
+    });
+
+    it("stops after a second unassigned runner", async () => {
+        const again = { ...stopped, jobs: [prepare, { ...mac, databaseId: 456 }, publish] };
+        const command = attempt([stopped, again]);
+        await expect(release("dooc", "patch", command, async () => {})).rejects.toThrow(
+            "did not finish publishing",
+        );
+        expect(command.mock.calls.filter(([args]) => args[1] === "rerun")).toHaveLength(1);
+    });
+
+    it.each([
+        ["manual cancellation", {}, "Cancelled by user"],
+        ["another failure", { jobs: [{ ...prepare, conclusion: "failure" }, mac, publish] }],
+        [
+            "started test",
+            { jobs: [prepare, { ...mac, steps: [{ name: "Run pnpm test:binary" }] }, publish] },
+        ],
+        ["publishing failure", { jobs: [prepare, mac, { ...publish, conclusion: "failure" }] }],
+        ["cancelled workflow", { conclusion: "cancelled" }],
+        ["plugin release", {}, reason, "dooc-plugin"],
+        [
+            "different platform",
+            { jobs: [prepare, { ...mac, name: "binaries / build (ubuntu-24.04)" }, publish] },
+        ],
+    ] as const)("does not retry a %s", async (_, change, annotation = reason, target: string = "dooc") => {
+        const command = attempt([{ ...stopped, ...change }], annotation, target);
+        await expect(release(target, "patch", command, async () => {})).rejects.toThrow(
+            "did not finish publishing",
+        );
+        expect(command.mock.calls.some(([args]) => args[1] === "rerun")).toBe(false);
+    });
+});

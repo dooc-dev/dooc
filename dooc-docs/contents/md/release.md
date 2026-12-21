@@ -50,7 +50,9 @@ gh auth status
 mise run release dooc patch
 ```
 
-The command dispatches the workflow on `main`, prints the run URL, and waits up to 30 minutes. It reports `status: success` with the new version once the GitHub release (or, for `dooc-plugin`, the npm package) is published. The **Run workflow** button in GitHub Actions starts the same workflow.
+The command dispatches the workflow on `main`, prints the run URL, and waits up to 30 minutes per attempt. It reports `status: success` with the new version once the GitHub release (or, for `dooc-plugin`, the npm package) is published. The **Run workflow** button in GitHub Actions starts the same workflow.
+
+If GitHub cannot assign a hosted macOS runner, the `dooc` command retries the failed job once in the same run. The retry requires a runner allocation error before the first step, successful checks on every other platform and a skipped publishing job. Test failures, manual cancellations and publishing errors require inspection. Releases started in the GitHub UI use the same checks and require a manual retry.
 
 If the command times out or is interrupted, the workflow keeps running. Inspect that run before dispatching again; a second dispatch publishes a second version.
 

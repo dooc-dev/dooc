@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 
 const repo = "dooc-dev/dooc";
 const gh = (args: string[]): string =>
-    execFileSync("gh", [...args, "--repo", repo], {
+    execFileSync("gh", args[0] === "api" ? args : [...args, "--repo", repo], {
         encoding: "utf8",
         timeout: 30_000,
         stdio: ["ignore", "pipe", "inherit"],
@@ -19,7 +19,40 @@ interface Run {
 interface Progress {
     status: string;
     conclusion: string;
-    jobs: { steps: { name: string; status: string; conclusion: string }[] }[];
+    jobs: {
+        databaseId: number;
+        name: string;
+        conclusion: string;
+        steps: { name: string; status: string; conclusion: string }[];
+    }[];
+}
+
+function unassignedMacJob(progress: Progress, command: typeof gh) {
+    if (progress.conclusion !== "failure") return;
+    const publish = progress.jobs.find((job) => job.name === "release");
+    if (publish?.conclusion !== "skipped" || publish.steps.length) return;
+    const pending = progress.jobs.filter((job) => job !== publish && job.conclusion !== "success");
+    const job = pending[0];
+    if (
+        pending.length !== 1 ||
+        !job?.name.startsWith("binaries / build (macos-") ||
+        job.conclusion !== "cancelled" ||
+        job.steps.length
+    )
+        return;
+
+    // Manual cancellations have the same job conclusion. Require GitHub's runner diagnosis.
+    const reason = command([
+        "api",
+        `repos/${repo}/check-runs/${job.databaseId}/annotations`,
+        "--jq",
+        '.[] | select(.annotation_level == "failure") | .message',
+    ]);
+    if (
+        reason.trim() ===
+        "The job was not acquired by Runner of type hosted even after multiple attempts"
+    )
+        return job.databaseId;
 }
 
 export async function release(
@@ -39,7 +72,9 @@ export async function release(
             : /^Publish npm package (v\d+\.\d+\.\d+)$/;
     const requestId = randomUUID();
     const title = `Release ${target} ${bump} ${requestId}`;
-    const deadline = now() + 30 * 60_000;
+    const timeout = 30 * 60_000;
+    let deadline = now() + timeout;
+    let retriedJob: number | undefined;
     command([
         "workflow",
         "run",
@@ -91,10 +126,28 @@ export async function release(
                     return { version, url: run.url };
                 }
             }
-            if (progress.status === "completed")
-                throw new Error(
-                    `Release did not finish publishing (${progress.conclusion}): ${run.url}`,
-                );
+            if (progress.status === "completed") {
+                // The previous attempt can still be visible just after GitHub accepts a rerun.
+                if (
+                    retriedJob !== undefined &&
+                    progress.jobs.some((job) => job.databaseId === retriedJob)
+                ) {
+                    await pause();
+                    continue;
+                }
+                const retry =
+                    target === "dooc" && retriedJob === undefined
+                        ? unassignedMacJob(progress, command)
+                        : undefined;
+                if (retry === undefined)
+                    throw new Error(
+                        `Release did not finish publishing (${progress.conclusion}): ${run.url}`,
+                    );
+                command(["run", "rerun", String(run.databaseId), "--failed"]);
+                retriedJob = retry;
+                deadline = now() + timeout;
+                console.error(`No hosted macOS runner was assigned. Retrying once in ${run.url}`);
+            }
         }
         await pause();
     }

@@ -34,8 +34,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
       - uses: oven-sh/setup-bun@v2
@@ -56,7 +56,7 @@ jobs:
         run: tar -czf "build/dooc-$PLATFORM.tar.gz" LICENSE -C build/bin dooc
         env:
           PLATFORM: ${{ matrix.platform }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: dooc-${{ matrix.platform }}
           path: build/dooc-${{ matrix.platform }}.tar.gz
