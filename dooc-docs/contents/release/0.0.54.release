@@ -1,5 +1,9 @@
 version: 0.0.54
-status: Unreleased
+status: Released
+date: 2026-12-21
+tag: dooc-v0.0.54
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.54
+commit: ee17d0229d11dc314e4d52eddacc65898827d9ca
 summary: Review incoming pull requests in the editor and use the same merge confirmation across workspaces.
 changes:
   - Open a pull request from the header or branch list to review its files beside the document, including in hosted workspaces.
@@ -7,3 +11,17 @@ changes:
   - Confirm the source commit, target branch and merge method in the same dialog from the editor and Git console.
   - Use the origin's pull request merge operation when available. If it rejects the merge, the comparison stays open and dooc never retries with a direct push.
   - Supply merge methods, comparisons and a merge operation through the workspace connection. Hosts can also reuse the confirmation as a Web Component.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.54
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.54
+  integrity: sha512-BoLpkeJwy2DpHpN609ZPh02l4NCZTnqR8ouetbfJjVp01V470lpLMOlCQ6oNAGsE6gzZDzIshR3akmRErtZBlA==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: 67ca8282f3c47af381f91dc2f87755c5338d9329521cfbf86d5fed7673252b38
+  - file: dooc-darwin-x64.tar.gz
+    sha256: 6609d46088136156874aefb3ca5efe3c3bea8242a58ab723945e2dd1d0f864d7
+  - file: dooc-linux-arm64.tar.gz
+    sha256: 289e9a9696a428bdd4ac8fef1c541482986437ea6b63d5296aadebbe99b8eed0
+  - file: dooc-linux-x64.tar.gz
+    sha256: 8680cfa5f9754ad028186103ef923482190b99bb6d5ae9122c36b15f2143daa9
