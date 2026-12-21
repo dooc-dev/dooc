@@ -9,6 +9,7 @@ import {
     readPullRequests,
     requestPullRequest,
     requestsInto,
+    reviewRequest,
 } from "./branch-pull-requests.js";
 
 vi.mock("../../workspace/src/client.js", () => ({ pageWorkspace: vi.fn() }));
@@ -68,6 +69,18 @@ const actions = (request: ReturnType<typeof connect>) =>
     request.mock.calls
         .map(([, input]) => input)
         .filter(({ action }) => action !== "read" && action !== "branches");
+
+it("opens only the selected request into the host's current branch without writing", async () => {
+    const target = { ...project, branch: "release/v2" };
+    const selected = pr({ number: 8, base: target.branch });
+    const request = connect([pr(), selected, pr({ ...selected, number: 9, state: "closed" })], {
+        branch: target.branch,
+    });
+    expect(await reviewRequest("id", target, 8)).toEqual(selected);
+    for (const number of [7, 9, 10])
+        await expect(reviewRequest("id", target, number)).rejects.toThrow("Repository changed");
+    expect(actions(request)).toEqual([]);
+});
 
 it("commits pending work, pushes and opens one request per branch pair", async () => {
     const request = connect([pr({ base: "release" }), pr({ forkHead: "fork:topic", number: 8 })], {

@@ -51,6 +51,14 @@ export const readPullRequests = (workspace: string, project: string) => {
     return task;
 };
 
+/** Resolve a host's selection against the same open requests as the branch picker. */
+export const reviewRequest = async (workspace: string, project: BranchProject, number: number) => {
+    const found = await readPullRequests(workspace, project.project);
+    const request = requestsInto(found, project.branch).find((pr) => pr.number === number);
+    if (!request) throw new Error(t("Repository changed. Reload before continuing."));
+    return request;
+};
+
 const current = async (workspace: string, project: BranchProject) => {
     const state = await pageWorkspace(workspace).request<GitState>("git", { action: "branches" });
     if (

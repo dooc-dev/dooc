@@ -54,6 +54,10 @@ In the single-pane editor, open the branch list and choose the count next to the
 
 The [comparison](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header) opens in the source pane beside your document. Use the arrows to move between files or choose **Overview** to see the file list and available review actions. Choose **Merge pull request** from the overview or the header. Select the method in the confirmation dialog and check the commit and target branch. Close the comparison to return to your draft.
 
+### Open a specific pull request from the host
+
+Open the target branch in a single editor pane. The editor passed to the workspace's `mounted` callback exposes `await editor.openPullRequest(number)`. Pass the positive PR number selected in the host. The editor looks it up among open requests into the active branch and starts the same comparison as the branch picker. If the request was closed, retargeted or cannot be loaded, handle the rejection by refreshing the list. Opening a comparison keeps the merge decision with the reviewer.
+
 ## Supply a pull request merge operation
 
 A trusted host can set `pullRequestMerge` on each workspace connection before handing the connection to the editor. The workspace still supplies the PR list through its Git client. The editor owns the review controls and confirmation. The host chooses the available methods, checks permissions and performs the write. The same provider handles the editor and the Git console.

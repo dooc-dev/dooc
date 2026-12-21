@@ -5,6 +5,8 @@ import type { PullRequestMergeProvider } from "./pull-request-merge.js";
 export interface WorkspaceEditor {
     flushEdits(): Promise<void>;
     canPull(): boolean;
+    /** Open an existing review on the active target branch. */
+    openPullRequest(number: number): Promise<void>;
 }
 
 export interface WorkspaceConnection {

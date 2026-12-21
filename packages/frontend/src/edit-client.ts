@@ -68,6 +68,7 @@ import {
     readRequestCommits,
     requestPullRequest,
     requestsInto,
+    reviewRequest,
 } from "./branch-pull-requests.js";
 import {
     type BranchAction,
@@ -2252,6 +2253,29 @@ const otherUnsaved = (): boolean =>
 if (globalThis.__doocConnections) {
     globalThis.__doocConnections.editor = {
         canPull: () => pullReady(),
+        async openPullRequest(number) {
+            const pane = activePane;
+            const workspace = pane.workspace;
+            const changed = () => new Error(t("Repository changed. Reload before continuing."));
+            if (boot.readOnly || !Number.isSafeInteger(number) || number < 1) throw changed();
+            await refreshWorkspaceOptions(pane);
+            const project = projectFor(workspace);
+            if (!project) throw changed();
+            const request = await reviewRequest(workspace, project, number);
+            const selector = workspacePickers.get(pane.id)?.selector;
+            if (
+                pane !== activePane ||
+                pane.workspace !== workspace ||
+                panes.length !== 1 ||
+                paneBusy ||
+                !selector ||
+                selector.disabled ||
+                selector.value !== workspace ||
+                projectFor(workspace)?.branch !== request.base
+            )
+                throw changed();
+            await selectPaneWorkspace(pane, selector, "review", request);
+        },
         async flushEdits() {
             await saveTask;
             if (dirty || fileEditor) await save("manual");
