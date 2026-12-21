@@ -1,8 +1,26 @@
 version: 0.0.53
-status: Unreleased
+status: Released
+date: 2026-12-21
+tag: dooc-v0.0.53
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.53
+commit: d214b788108aa8e149eb60fb32fdf9c78daaf15c
 summary: Preview files in separate tabs that update on save and review incoming pull requests inside the editor.
 changes:
   - Open a whole file in a new tab from the reader or editor with any of the 15 built-in viewers or an installed viewer.
   - Keep the original workspace open to see saved changes in the new tab, even after switching pages or workspaces. Inline examples and exported HTML keep their original content.
   - Select an incoming pull request from the header or branch list to open a local comparison or go straight to the request in the Git panel.
   - Review changed files and choose from the merge methods supported by your Git provider without opening a separate review window.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.53
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.53
+  integrity: sha512-Gz3Stbu0WVo8g16yb6Pt4Hetu2k2S3Jum4gv1ZVNvW+cJn2rtUD006fn8VaRseYZ/TvVZoQs+mtWkYAEQ7lNFg==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: 794bf8fe59fb6f420c7536064705bcab388222688e36f09bcce4d068155131eb
+  - file: dooc-darwin-x64.tar.gz
+    sha256: e2a9a176892ca76dc8fc0991ac0c4b00e6ff21b1aea97edbeac962e667c23eda
+  - file: dooc-linux-arm64.tar.gz
+    sha256: ff0f581061ae7280a069498b1fda39324c49873c211762dffd569f558ddb748c
+  - file: dooc-linux-x64.tar.gz
+    sha256: e1f7bd4752e89c8dd4c3f22b1eb032a17d81a3977da13b91c3ff5a738937b39f
