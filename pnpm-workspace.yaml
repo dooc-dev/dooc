@@ -1,3 +1,10 @@
 packages:
   - "packages/*"
   - "plugins"
+
+onlyBuiltDependencies:
+  - esbuild@0.28.2
+
+# The default vue-demi bridge already targets the Vue 3 installed here.
+ignoredBuiltDependencies:
+  - vue-demi

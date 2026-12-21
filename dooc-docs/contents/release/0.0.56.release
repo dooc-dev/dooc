@@ -3,3 +3,5 @@ status: Unreleased
 summary: Open a selected pull request directly in the hosted editor.
 changes:
   - Hosts can open a comparison by PR number on its target branch. The editor checks that the request is still open and targets the active branch before showing the changes.
+  - Updated the HTML parser to parse5 8.1.1 to handle malformed Unicode input safely.
+  - Updated the WebSocket dependency and the sanitizer used in Mermaid diagrams.

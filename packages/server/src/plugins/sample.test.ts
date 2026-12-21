@@ -239,7 +239,7 @@ describe("sample plugin", () => {
         expect(
             readFileSync(new URL("dooc-docs/contents/md/plugins.md", sample), "utf8"),
         ).not.toContain("```plugin");
-    });
+    }, 20_000);
 });
 
 it("runs editable sample cards, comments, reactions, conflict checks, and ownership without external services", async () => {

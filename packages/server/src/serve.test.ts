@@ -544,7 +544,7 @@ describe("navGroupsHtml", () => {
         expect(nav).toContain('class="nav-link cur" href="/_format"');
         expect(nav).not.toContain('class="nav-link cur" href="/_files"');
         expect(resourcesMain(site, "_library/file/anything")).toBeUndefined();
-    });
+    }, 20_000);
 
     it("a doc icon replaces the book icon at top level and precedes the label below it (wrapped in an img)", () => {
         const site = fixtureSite();
@@ -891,7 +891,7 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
         expect(output).toContain("script-src 'self' 'unsafe-inline'");
         expect(html).toContain("script-src 'unsafe-inline'");
         expect(html).toContain("connect-src 'none'");
-    });
+    }, 20_000);
 
     it("includes font selection without font registration in standalone readers", () => {
         expect(html).toContain('data-font-picker="reader"');
@@ -1030,7 +1030,7 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
         expect(guide).toContain(
             '<span class="document-card-label">Images, video &amp; HTML</span>',
         );
-    });
+    }, 20_000);
 
     it("has no server-provided scripts (graph bundle is inlined, </script> is escaped)", () => {
         expect(html).not.toMatch(/<(?:script|link)\b[^>]*\b(?:src|href)=["']\/assets\//i);

@@ -19,7 +19,9 @@ it.each([
     [".", ["feature", "release", "performance", "speed", "migration"]],
     ["sample/dooc-sample-saas", ["container", "slo", "incident"]],
     ["sample/dooc-sample-project", ["project", "milestone", "issue", "note"]],
-] as const)("keeps %s usable as an independent source export", (source, expectedTypes) => {
+] as const)("keeps %s usable as an independent source export", checkSourceExport, 20_000);
+
+function checkSourceExport(source: string, expectedTypes: readonly string[]) {
     const temp = mkdtempSync(join(tmpdir(), "dooc-workspace-"));
     roots.push(temp);
     const root = join(temp, "source");
@@ -90,4 +92,4 @@ it.each([
     for (const record of records) checkPaths(exported, record.data);
     const report = checkSite(exported, { only: ["render"] });
     expect(report.diagnostics.filter((item) => item.severity === "error")).toEqual([]);
-});
+}

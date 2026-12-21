@@ -150,7 +150,8 @@
         "three": "0.187.0",
         "tsx": "^4.19.2",
         "typescript": "^5.8.3",
-        "vitest": "^2.1.9"
+        "vite": "^7.3.8",
+        "vitest": "^4.1.12"
     },
     "dependencies": {
         "@clack/prompts": "1.9.0",
@@ -169,7 +170,7 @@
         "ignore": "^7.0.14",
         "image-size": "^2.3.0",
         "iso-639-3": "^3.0.1",
-        "parse5": "8.0.0",
+        "parse5": "8.1.1",
         "postcss": "8.5.32",
         "postcss-value-parser": "4.2.0",
         "remark-frontmatter": "^5.0.0",
@@ -185,12 +186,13 @@
         "unist-util-visit": "^5.0.0",
         "vscode-json-languageservice": "5.7.2",
         "vscode-languageserver-textdocument": "1.0.16",
-        "ws": "^8.22.2",
+        "ws": "^8.23.4",
         "yaml": "^2.7.0"
     },
     "pnpm": {
         "overrides": {
-            "mermaid@12.3.0>elkjs": "-"
+            "mermaid@12.3.0>elkjs": "-",
+            "textlint@15.8.0>glob": "14.0.9"
         },
         "patchedDependencies": {
             "mermaid@12.3.0": "patches/mermaid@12.3.0.patch"

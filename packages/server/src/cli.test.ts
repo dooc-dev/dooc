@@ -54,6 +54,10 @@ const cli = (...args: string[]) => {
     const exit = vi.spyOn(process, "exit").mockImplementation(() => {
         throw new Error("CLI exit");
     });
+    // A test may run several commands against the same process and console spies.
+    stdout.mockClear();
+    stderr.mockClear();
+    exit.mockClear();
     return { stdout, stderr, exit, run: () => import("./cli.js") };
 };
 

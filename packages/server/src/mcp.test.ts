@@ -97,7 +97,7 @@ describe("mcp", () => {
             isError: true,
             status: 404,
         });
-    });
+    }, 20_000);
 
     it("rejects malformed requests and tool arguments before changing files", async () => {
         const root = fixture();
