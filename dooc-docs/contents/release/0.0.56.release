@@ -1,7 +1,25 @@
 version: 0.0.56
-status: Unreleased
+status: Released
+date: 2026-12-21
+tag: dooc-v0.0.56
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.56
+commit: 6daf5571a91da0dc739853c41bd55735d8b3b35c
 summary: Open a selected pull request directly in the hosted editor.
 changes:
   - Hosts can open a comparison by PR number on its target branch. The editor checks that the request is still open and targets the active branch before showing the changes.
   - Updated the HTML parser to parse5 8.1.1 to handle malformed Unicode input safely.
   - Updated the WebSocket dependency and the sanitizer used in Mermaid diagrams.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.56
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.56
+  integrity: sha512-BZGJnyIHSOFFEZ9bC85B1tvPYvtO1DJhnLot3JmiapHBZSwKPqvJghW8P1bbFHtkLkVFQ9gyCZvxmBfAlVM7NQ==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: 9b2020758532a348f67cdbc295d509706c2d653a350617699fc35ddb7aee7279
+  - file: dooc-darwin-x64.tar.gz
+    sha256: 600530efbf1089848c74a491581db5864ee83d9141ca61a49d2df6abe727789f
+  - file: dooc-linux-arm64.tar.gz
+    sha256: 6acd29431fe0c1f4339c9afd58ce4726802456b403139441fa9320c944d15bcf
+  - file: dooc-linux-x64.tar.gz
+    sha256: ad2cc36be96be78dcad33740f44fcbbbfc561e092a6a6e76b942bf65d726b471
