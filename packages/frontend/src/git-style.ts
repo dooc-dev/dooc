@@ -15,7 +15,7 @@ ${stateOn("branch-conflicts", 0, 2)} #panel #phead {
 .merge-comparison .pbtn:enabled:is(:hover,:focus-visible) { color: var(--c-fg); background: transparent; }
 .merge-comparison .pbtn:focus-visible, .merge-diff:focus-visible { outline: 1px solid currentColor; }
 .merge-pager > .pbtn svg { width: 15px; height: 15px; }
-.merge-pager > .pbtn:disabled { color: var(--c-fg-faint); opacity: .5; cursor: default; }
+.merge-tools .pbtn:disabled { color: var(--c-fg-faint); opacity: .5; cursor: default; }
 .merge-diff { flex: none; display: inline-flex; gap: 4px; align-items: center; height: 22px; padding: 0 7px 0 1px; border: 0; background: transparent; color: var(--c-fg-muted); font: 500 11px var(--font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
 .merge-diff .added { color: var(--c-ok); }
 .merge-diff .removed { color: var(--c-danger); }
@@ -84,7 +84,7 @@ ${stateOn("branch-conflicts", 0, 2)} #panel #phead {
 .merge-overview-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/1.4 var(--doc-mono); }
 .merge-overview-list button:has(.skip) .merge-overview-path { color: var(--c-fg-muted); text-decoration: line-through; }
 .merge-file-heading { display: none; }
-.merge-file-diff:not([data-skipped]) > .merge-file-heading { display: block; padding: 6px 10px; color: var(--c-fg-muted); }
+.merge-file-diff:not([data-skipped]) > .merge-file-heading:not(:empty) { display: block; padding: 6px 10px; color: var(--c-fg-muted); }
 .merge-decision { flex: none; display: flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: 39px; padding: 5px 8px; border-bottom: 1px solid var(--c-line); background: var(--c-bg1); }
 /* Every choice has one size, whether it shows a branch with its commit time or a single word:
    equal columns as wide as the widest label, which stays on one line in every language. */
@@ -149,12 +149,13 @@ body.git-labels .workspace-open-request > .git-label { min-width: 16px; }
 }
 .merge-request { order: -1; flex: none; padding: 0 4px; color: var(--c-accent); font: 500 11px var(--font-sans); font-variant-numeric: tabular-nums; text-decoration: none; }
 .merge-request[href]:is(:hover,:focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
-.merge-request-confirm input { width: 100%; margin-bottom: 18px; }
+dooc-pull-request-merge { display: block; }
+.merge-request-confirm :is(input,select) { width: 100%; margin-bottom: 18px; }
 .branch-commit { display: grid; gap: 8px; margin-bottom: 18px; }
 .branch-commit small { color: var(--c-fg-muted); overflow-wrap: anywhere; font-size: 12px; }
 .app-dialog .branch-commit textarea { min-width: 0; resize: vertical; }
-.app-dialog .branch-commit textarea, .merge-request-confirm input { box-sizing: border-box; padding: 8px 10px; color: var(--c-fg); background: var(--c-bg0); border: 1px solid var(--c-line); border-radius: 5px; font: inherit; }
-.branch-commit textarea:focus, .merge-request-confirm input:focus { outline: 1px solid var(--c-fg-muted); }
+.app-dialog .branch-commit textarea, .merge-request-confirm :is(input,select) { box-sizing: border-box; padding: 8px 10px; color: var(--c-fg); background: var(--c-bg0); border: 1px solid var(--c-line); border-radius: 5px; font: inherit; }
+.branch-commit textarea:focus, .merge-request-confirm :is(input,select):focus { outline: 1px solid var(--c-fg-muted); }
 .app-dialog:has(.branch-commit, .merge-request-confirm) .dialog-actions button:last-child { color: var(--c-bg0); background: var(--c-fg); }
 .app-dialog:has(.branch-commit) .dialog-actions button:disabled { opacity: .45; cursor: default; }
 .workspace-select .workspace-requests { width: auto; min-width: 22px; padding: 0 4px; color: var(--c-ok); font: 600 11px var(--font-sans); font-variant-numeric: tabular-nums; }
@@ -260,12 +261,12 @@ body.edit${stateOn("git-page", 1, 4)} #panel { display: none; }
 .git-report-actions { inset-inline-end: 12px; padding-inline: 3px; }
 .git-report-actions :is(a,button) { display: grid; place-items: center; width: 30px; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
 .git-report-actions :is(a,button):is(:hover,:focus-visible) { background: var(--c-raised); color: var(--c-fg); }
-.git-page .git-button, .git-new-branch > summary { display: inline-flex; box-sizing: border-box; align-items: center; justify-content: center; gap: 5px;
+:is(.git-page, .pull-request-review) .git-button, .git-new-branch > summary { display: inline-flex; box-sizing: border-box; align-items: center; justify-content: center; gap: 5px;
   min-height: 32px; padding: 4px 10px; border: 1px solid var(--c-line); border-radius: 5px; color: var(--c-fg); background: var(--c-bg0); font: 500 12px/1.4 var(--font-sans); cursor: pointer; }
-.git-page .git-button:not(:disabled):hover, .git-new-branch > summary:hover { background: var(--c-raised); }
-.git-page .git-button:disabled { color: var(--c-fg-muted); background: var(--c-bg1); opacity: .65; cursor: default; }
-.git-page :is(button,summary,a,input,textarea,select,pre):focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
-.git-page :is(input:not([type=checkbox]),textarea,select) { box-sizing: border-box; min-width: 0; max-width: 100%; margin: 0; border: 1px solid var(--c-line);
+:is(.git-page, .pull-request-review) .git-button:not(:disabled):hover, .git-new-branch > summary:hover { background: var(--c-raised); }
+:is(.git-page, .pull-request-review) .git-button:disabled { color: var(--c-fg-muted); background: var(--c-bg1); opacity: .65; cursor: default; }
+:is(.git-page, .pull-request-review) :is(button,summary,a,input,textarea,select,pre):focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+:is(.git-page, .pull-request-review) :is(input:not([type=checkbox]),textarea,select) { box-sizing: border-box; min-width: 0; max-width: 100%; margin: 0; border: 1px solid var(--c-line);
   border-radius: 5px; padding: 6px 9px; background: var(--c-bg0); color: var(--c-fg); font: 13px/1.5 var(--font-sans); }
 .git-page :is(input,textarea)::placeholder { color: var(--c-fg-faint); opacity: 1; }
 .git-page select option { background: var(--c-bg0); color: var(--c-fg); }
@@ -326,7 +327,7 @@ body.edit${stateOn("git-page", 1, 4)} #panel { display: none; }
 .git-line.del { background: color-mix(in srgb,var(--c-danger) 12%,var(--c-bg0)); }
 .git-more { margin: 8px 12px; }
 .git-page .git-clean { padding: 24px 16px; border-block: 1px solid var(--c-line); color: var(--c-ok); font-weight: 550; }
-.git-page .git-hint, .git-page .git-tracking { margin: 0; color: var(--c-fg-muted); font: 12px/1.5 var(--font-sans); overflow-wrap: anywhere; }
+:is(.git-page, .pull-request-review) .git-hint, .git-page .git-tracking { margin: 0; color: var(--c-fg-muted); font: 12px/1.5 var(--font-sans); overflow-wrap: anywhere; }
 .git-form { display: grid; gap: 10px; }
 .git-commit { gap: 7px; }
 .git-commit-actions { align-items: flex-start; gap: 4px; }
@@ -341,10 +342,10 @@ body.edit${stateOn("git-page", 1, 4)} #panel { display: none; }
 .git-field { display: grid; gap: 5px; min-width: 0; color: var(--c-fg-muted); font: 500 12px/1.5 var(--font-sans); }
 .git-field textarea { width: 100%; resize: vertical; }
 .git-commit textarea { width: 100%; min-height: 60px; resize: vertical; }
-.git-page .git-primary { min-height: 36px; }
-.git-page .git-primary:not(:disabled) { color: var(--doc-accent-fg); border-color: transparent; background: color-mix(in srgb,var(--c-accent) 85%,black); }
-.git-page .git-primary:not(:disabled):hover { background: color-mix(in srgb,var(--c-accent) 75%,black); }
-.git-page .git-primary:disabled { background: var(--c-raised); opacity: 1; }
+:is(.git-page, .pull-request-review) .git-primary { min-height: 36px; }
+:is(.git-page, .pull-request-review) .git-primary:not(:disabled) { color: var(--doc-accent-fg); border-color: transparent; background: color-mix(in srgb,var(--c-accent) 85%,black); }
+:is(.git-page, .pull-request-review) .git-primary:not(:disabled):hover { background: color-mix(in srgb,var(--c-accent) 75%,black); }
+:is(.git-page, .pull-request-review) .git-primary:disabled { background: var(--c-raised); opacity: 1; }
 .git-sync, .git-stash { display: grid; justify-items: start; gap: 8px; padding: 0 1px; }
 .git-stash .git-button { border-color: transparent; color: var(--c-fg-muted); }
 .git-page .git-upstream { display: block; max-width: 100%; padding: 0; background: none; overflow-wrap: anywhere; }
@@ -376,7 +377,11 @@ body.edit${stateOn("git-page", 1, 4)} #panel { display: none; }
 .git-review-file .git-filename { flex: 1; overflow-wrap: anywhere; }
 .git-added { color: color-mix(in srgb,var(--c-ok) 85%,var(--c-fg)); }
 .git-deleted { color: color-mix(in srgb,var(--c-danger) 85%,var(--c-fg)); }
-.git-merge { border-top: 1px solid var(--c-line-soft); padding-top: 10px; }
+.git-pr-body > .git-merge { border-top: 1px solid var(--c-line-soft); padding-top: 10px; }
+.pull-request-review :is(h3,p) { margin: 0; }
+.pull-request-review .git-pr-title { font-size: 15px; }
+.pull-request-review .merge-overview-path { flex: 1; }
+.pull-request-review .git-group .git-button { margin: 8px 12px; }
 .git-review-link { grid-area: link; display: inline-flex; align-items: center; justify-self: start; padding: 10px 0 2px; color: var(--c-info); font-size: 13px; text-underline-offset: 3px; overflow-wrap: anywhere; }
 .git-prs .git-checkbox { color: var(--c-fg-muted); font-size: 13px; }
 .git-page #git-manager > .git-feedback[hidden] { display: flex !important; visibility: hidden; }
@@ -408,8 +413,8 @@ body.edit${stateOn("git-page", 1, 4)} #panel { display: none; }
   body.edit${stateOn("git-page", 1, 4)} { grid-template-rows: minmax(0,1fr) 0; }
 }
 @media (pointer: coarse) {
-  .git-page :is(.git-button, .git-file-open, .git-pr-open, .git-review-link, summary, select, .git-tabs a) { min-height: 44px; }
-  .git-page :is(input:not([type=checkbox]),textarea,select) { font-size: 16px; }
+  :is(.git-page, .pull-request-review) :is(.git-button, .git-file-open, .git-pr-open, .git-review-link, summary, select, .git-tabs a) { min-height: 44px; }
+  :is(.git-page, .pull-request-review) :is(input:not([type=checkbox]),textarea,select) { font-size: 16px; }
   .git-page .git-file > .git-button, .git-commit-options > summary { min-width: 44px; }
 }
 `;

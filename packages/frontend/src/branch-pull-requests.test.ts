@@ -1,9 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { pageWorkspace } from "../../workspace/src/client.js";
+import { registerWorkspace, workspaceConnection } from "../../workspace/src/connection.js";
 import type { GitPullRequest, GitState } from "../../workspace/src/git-types.js";
 import {
     forgetPullRequests,
     preparePullRequest,
+    readProviderReview,
     readPullRequests,
     requestPullRequest,
     requestsInto,
@@ -12,6 +14,7 @@ import {
 vi.mock("../../workspace/src/client.js", () => ({ pageWorkspace: vi.fn() }));
 vi.mock("./i18n.js", () => ({ t: (key: string) => key }));
 afterEach(() => {
+    globalThis.__doocConnections = undefined;
     vi.clearAllMocks();
     forgetPullRequests();
 });
@@ -136,4 +139,109 @@ it("tracks the requested head only at the requested commit", async () => {
         preparePullRequest("id", pr({ forkHead: "fork:topic" }), "GitHub"),
     ).rejects.toThrow("forks");
     expect(actions(local)).toEqual([]);
+});
+
+it("reads provider patches against the current revision of the selected request", async () => {
+    const current = pr({ baseCommit: "base", headCommit: "updated" });
+    const request = connect([pr({ number: 6 }), current], { branch: "main" });
+    const review = await readProviderReview("id", pr());
+    expect(review.pr).toEqual(current);
+    await review.read(2);
+    expect(actions(request)).toEqual([
+        {
+            action: "prFiles",
+            version: "v0",
+            number: 7,
+            base: "main",
+            baseCommit: "base",
+            headCommit: "updated",
+            page: 2,
+        },
+    ]);
+});
+
+it("rejects missing, closed or retargeted requests before reading their files", async () => {
+    for (const found of [
+        [],
+        [pr({ state: "merged" })],
+        [pr({ state: "closed" })],
+        [pr({ head: "another" })],
+        [pr({ base: "release" })],
+        [pr({ forkHead: "fork:topic" })],
+    ]) {
+        const request = connect(found, { branch: "main" });
+        await expect(readProviderReview("id", pr())).rejects.toThrow("Repository changed");
+        expect(actions(request)).toEqual([]);
+    }
+    connect([pr()], { branch: "other" });
+    await expect(readProviderReview("id", pr())).rejects.toThrow("Repository changed");
+    connect([], { branch: "main", originError: "Offline" });
+    await expect(readProviderReview("id", pr())).rejects.toThrow("Offline");
+});
+
+it("binds the injected merge to the reviewed workspace and checks revoked methods", async () => {
+    const pullRequest = pr({ baseCommit: "base" });
+    const request = connect([pullRequest], { branch: "main" });
+    const merge = vi.fn(async () => {});
+    const methods = ["queue"];
+    registerWorkspace({
+        id: "id",
+        label: "main",
+        client: pageWorkspace("id"),
+        fetch,
+        pullRequestMerge: { methods, merge },
+    });
+    const { provider } = await readProviderReview("id", pullRequest);
+    if (!provider) throw new Error("Missing merge provider");
+    const input = { pullRequest, method: "queue", skip: [], resolutions: [] };
+    await expect(provider.merge({ ...input, skip: ["guide.md"] })).rejects.toThrow(
+        "Invalid merge resolution",
+    );
+    await expect(provider.merge({ ...input, pullRequest: pr({ draft: true }) })).rejects.toThrow(
+        "Pull request changed",
+    );
+    await provider.merge(input);
+    expect(merge).toHaveBeenCalledWith(input);
+    methods.length = 0;
+    await expect(provider.merge(input)).rejects.toThrow("Invalid merge method");
+    expect((await readProviderReview("id", pullRequest)).provider?.methods).toEqual([]);
+    delete workspaceConnection("id")?.pullRequestMerge;
+    await expect(provider.merge(input)).rejects.toThrow("Repository changed");
+    expect(merge).toHaveBeenCalledTimes(1);
+    expect(actions(request)).toEqual([]);
+});
+
+it("passes only the confirmed revision and allowed method to a standard origin", async () => {
+    const pullRequest = pr({ baseCommit: "base" });
+    const request = connect([pullRequest], {
+        branch: "main",
+        localCapabilities: ["checkConflicts"],
+        origin: {
+            name: "Origin",
+            url: "",
+            defaultBranch: "main",
+            capabilities: ["push", "mergePr"],
+            mergeMethods: ["squash"],
+            pullRequests: [pullRequest],
+        },
+    });
+    const { provider } = await readProviderReview("id", pullRequest);
+    if (!provider) throw new Error("Missing merge provider");
+    const input = { pullRequest, method: "squash", skip: [], resolutions: [] };
+    await expect(provider.merge({ ...input, method: "rebase" })).rejects.toThrow(
+        "Invalid merge method",
+    );
+    await expect(
+        provider.merge({ ...input, resolutions: [{ path: "guide.md", text: "change" }] }),
+    ).rejects.toThrow("Invalid merge resolution");
+    await provider.merge(input);
+    expect(actions(request)).toEqual([
+        {
+            action: "mergePr",
+            number: 7,
+            version: "v0",
+            method: "squash",
+            revision: JSON.stringify(pullRequest),
+        },
+    ]);
 });

@@ -52,7 +52,53 @@ When the host provides a Git origin, dooc manages the working tree and local com
 
 In the single-pane editor, open the branch list and choose the count next to the target branch, such as **+1** next to **main**. Select a pull request. The editor switches to its target branch if needed.
 
-If the workspace supports local branch comparisons, review the changes [in the comparison view](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header). Otherwise, the editor opens the request in **Git → Pull requests** and expands **Files changed** when the provider supplies patches. The provider controls which review actions and merge methods you can use.
+The [comparison](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header) opens in the source pane beside your document. Use the arrows to move between files or choose **Overview** to see the file list and available review actions. Choose **Merge pull request** from the overview or the header. Select the method in the confirmation dialog and check the commit and target branch. Close the comparison to return to your draft.
+
+## Supply a pull request merge operation
+
+A trusted host can set `pullRequestMerge` on each workspace connection before handing the connection to the editor. The workspace still supplies the PR list through its Git client. The editor owns the review controls and confirmation. The host chooses the available methods, checks permissions and performs the write. The same provider handles the editor and the Git console.
+
+For example, the following host delegates a whole-request merge to an existing authenticated service. Supply the connection and the service function for the same repository.
+
+```ts
+import type { PullRequestMergeProvider } from "@dooc-dev/dooc/pull-request-merge";
+
+const provider: PullRequestMergeProvider = {
+    methods: ["squash", "merge"],
+    async merge({ pullRequest, method }) {
+        await mergeReviewedRequest({
+            number: pullRequest.number,
+            base: pullRequest.base,
+            baseCommit: pullRequest.baseCommit,
+            headCommit: pullRequest.headCommit,
+            method,
+        });
+    },
+};
+
+connection.pullRequestMerge = provider;
+```
+
+Check the current PR, base and head commits, selected method and access rights at the write. Reject with an error if any check fails. The editor retains the comparison and decisions for retry. Resolve only after the merge succeeds. Refresh the host's remote refs without replacing local drafts. An empty `methods` array makes the connection review-only. Removing the provider restores the workspace defaults for future comparisons.
+
+| Provider property | What it controls |
+| --- | --- |
+| `methods` | Method names in display order. The first is initially selected. |
+| `allowSkip` | Show **Skip** when the host can keep the target version of each path in `skip`. |
+| `commitMessage` | Show an optional commit message field and pass its value or the suggested message in `message`. |
+| `compare(pullRequest)` | Supply a complete `BranchConflicts` comparison with `incoming` equal to `pullRequest.headCommit`. The editor uses its ordinary conflict controls. Without this callback the editor reads paged patches through `prFiles`. |
+| `merge(input)` | Receive the reviewed `pullRequest`, chosen `method`, skipped paths, resolved files in `resolutions` as `{ path, text }`, and optional `message`. An empty list of skipped paths includes all files. |
+
+To use the same confirmation outside the editor, import `definePullRequestMerge` from the same module and set the Web Component's `options` property. Call `confirm()` on the detached element. It opens a dialog, returns `false` on cancellation and returns `true` after the provider completes. Handle rejections in the host.
+
+```ts
+import { definePullRequestMerge } from "@dooc-dev/dooc/pull-request-merge";
+
+definePullRequestMerge();
+const confirmation = document.createElement("dooc-pull-request-merge");
+confirmation.options = { pullRequest, provider };
+await confirmation.confirm();
+```
 
 ## Edit and save a page
 

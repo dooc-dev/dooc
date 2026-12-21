@@ -13,6 +13,20 @@ const fixture = {
     base: { ref: "main" },
 };
 const context = { root: "/repo", branch: "feature", head: "abc" };
+it("offers only the merge methods enabled by the repository", async () => {
+    const request = vi.fn(async (path: string) =>
+        path.includes("/pulls?")
+            ? [fixture]
+            : {
+                  html_url: "",
+                  default_branch: "main",
+                  allow_merge_commit: false,
+                  allow_rebase_merge: false,
+              },
+    );
+    const origin = createGithubOrigin("owner/repo", request as never, vi.fn());
+    expect((await origin.read(context, true)).mergeMethods).toEqual(["squash"]);
+});
 it("qualifies a fork branch with the same name as a branch in the origin repository", async () => {
     const base = { ...fixture.base, repo: { id: 1 } };
     const head = { ...fixture.head, label: "contributor:feature", repo: { id: 2 } };
@@ -61,7 +75,8 @@ it("requires a pushed head to create a PR and pins the reviewed head when mergin
                 ? {}
                 : fixture,
     );
-    const origin = createGithubOrigin("owner/repo", request as never, vi.fn());
+    const sync = vi.fn().mockRejectedValue(new Error("Offline"));
+    const origin = createGithubOrigin("owner/repo", request as never, sync);
     await expect(
         origin.execute(context, {
             action: "createPr",
@@ -83,7 +98,9 @@ it("requires a pushed head to create a PR and pins the reviewed head when mergin
         status: "Open",
         state: "open" as const,
     };
-    await origin.execute(context, { action: "mergePr", number: 7, method: "squash", previous });
+    const target = { ...context, branch: "main" };
+    await origin.execute(target, { action: "mergePr", number: 7, method: "squash", previous });
+    expect(sync).toHaveBeenCalledWith("fetch", target);
     expect(request).toHaveBeenLastCalledWith("repos/owner/repo/pulls/7/merge", "PUT", {
         sha: "abc",
         merge_method: "squash",

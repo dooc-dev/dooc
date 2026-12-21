@@ -62,9 +62,45 @@ it("never opens the host PR viewer for a legacy branch comparison", async () => 
             target: "topic",
             version: "current",
         }),
-    ).rejects.toThrow("Git panel");
+    ).rejects.toThrow("Unsupported Git operation");
     expect(remote).not.toHaveBeenCalled();
     expect(session.openReview).not.toHaveBeenCalled();
+});
+
+it("refreshes remote tips after a confirmed merge while keeping the current worktree", async () => {
+    const { git, session, send, requests } = worktree();
+    const action = { action: "mergePr", number: 7, revision: "reviewed", method: "squash" };
+    const calls: Record<string, unknown>[] = [];
+    session.remote = async <T>(input: Record<string, unknown>) => {
+        calls.push(input);
+        if (input.action === "fetch")
+            return {
+                head: "merged",
+                branches: ["topic"],
+                origin: [{ branch: "topic", oid: "merged" }],
+            } as T;
+        return { ok: true } as T;
+    };
+    await git(action);
+    expect(calls).toEqual([
+        { ...action, branch: "topic", head: "tip" },
+        { action: "fetch", branch: "topic", head: "tip" },
+    ]);
+    expect(send).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+    await expect(git({ action: "branches" })).resolves.toMatchObject({
+        head: "tip",
+        branchSync: { remoteChanged: true },
+    });
+});
+
+it("reports a completed merge even if the subsequent fetch is offline", async () => {
+    const { git, session } = worktree();
+    session.remote = async <T>(input: Record<string, unknown>) => {
+        if (input.action === "fetch") throw new Error("Offline");
+        return { ok: true } as T;
+    };
+    await expect(git({ action: "mergePr" })).resolves.toEqual({ ok: true });
 });
 
 it("keeps a commit local and retries a rejected push against the same origin head", async () => {

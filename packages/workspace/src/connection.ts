@@ -1,5 +1,6 @@
 import type { DocumentRevision } from "../../engine/src/core/document-version.js";
 import type { WorkspaceClient } from "./client.js";
+import type { PullRequestMergeProvider } from "./pull-request-merge.js";
 
 export interface WorkspaceEditor {
     flushEdits(): Promise<void>;
@@ -19,6 +20,8 @@ export interface WorkspaceConnection {
     /** The connected file service offers the in-tab tool catalog for this workspace. */
     serverWebMcp?: boolean;
     readonly branches?: readonly string[];
+    /** Trusted, workspace-scoped implementation of the editor's PR merge operation. */
+    pullRequestMerge?: PullRequestMergeProvider;
     /** Legacy host callback. PR reviews stay in the editor while the popup viewer is disabled. */
     openReview?(number: number): void;
     allowDraftPr?: boolean;

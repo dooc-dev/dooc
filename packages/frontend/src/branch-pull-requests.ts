@@ -1,5 +1,16 @@
 import { pageWorkspace } from "../../workspace/src/client.js";
-import type { GitBranchCommit, GitPullRequest, GitState } from "../../workspace/src/git-types.js";
+import { workspaceConnection } from "../../workspace/src/connection.js";
+import type {
+    GitBranchCommit,
+    GitPullRequest,
+    GitReviewFiles,
+    GitState,
+} from "../../workspace/src/git-types.js";
+import { gitMergeMethods } from "../../workspace/src/git-types.js";
+import {
+    checkMerge,
+    type PullRequestMergeProvider,
+} from "../../workspace/src/pull-request-merge.js";
 import type { BranchAction, BranchProject } from "./branch-sync.js";
 import { element, gitIcon, gitLabel } from "./git-controls.js";
 import { t } from "./i18n.js";
@@ -143,6 +154,69 @@ export const preparePullRequest = async (
         );
     await client.request("git", { action: "trackBranch", version: state.version, ...tip });
     return read();
+};
+
+/** Resolve once per comparison. A rejected merge never falls back to a direct push. */
+export const mergeProvider = (
+    workspace: string,
+    { origin, version }: GitState,
+): PullRequestMergeProvider | undefined => {
+    const injected = workspaceConnection(workspace)?.pullRequestMerge;
+    if (!injected && !origin?.capabilities.includes("mergePr")) return;
+    const client = pageWorkspace(workspace);
+    const methods = injected ? injected.methods : (origin?.mergeMethods ?? gitMergeMethods);
+    const provider: PullRequestMergeProvider = {
+        methods: [...methods],
+        allowSkip: injected?.allowSkip,
+        commitMessage: injected?.commitMessage,
+        compare: injected?.compare?.bind(injected),
+        async merge(input) {
+            if (
+                pageWorkspace(workspace) !== client ||
+                workspaceConnection(workspace)?.pullRequestMerge !== injected
+            )
+                throw new Error("Repository changed. Reload before continuing.");
+            checkMerge(injected ?? provider, input);
+            if (injected) return injected.merge(input);
+            const { pullRequest: pr, method } = input;
+            await client.request("git", {
+                action: "mergePr",
+                version,
+                number: pr.number,
+                revision: JSON.stringify(pr),
+                method,
+            });
+        },
+    };
+    return provider;
+};
+
+/** Read the current revision and capabilities together before preparing any local branch. */
+export const readProviderReview = async (workspace: string, selected: GitPullRequest) => {
+    const client = pageWorkspace(workspace);
+    const state = await client.request<GitState>("git", {
+        action: "read",
+        includePullRequests: true,
+        openPullRequestsOnly: true,
+    });
+    if (state.originError) throw new Error(state.originError);
+    const { origin, version } = state;
+    const pr = origin?.pullRequests.find((item) => item.number === selected.number);
+    if (
+        !origin ||
+        !pr ||
+        (pr.state ?? "open") !== "open" ||
+        state.branch !== selected.base ||
+        pr.base !== selected.base ||
+        pr.head !== selected.head ||
+        pr.forkHead !== selected.forkHead
+    )
+        throw new Error(t("Repository changed. Reload before continuing."));
+    const { number, headCommit, base, baseCommit } = pr;
+    const target = { number, headCommit, base, baseCommit };
+    const read = (page: number) =>
+        client.request<GitReviewFiles>("git", { action: "prFiles", version, ...target, page });
+    return { pr, origin, version, target, read, provider: mergeProvider(workspace, state) };
 };
 
 const describe = (pr: GitPullRequest) => `#${pr.number} ${pr.title} · ${pr.forkHead ?? pr.head}`;

@@ -20,7 +20,17 @@ export interface GitPullRequest {
     state?: "open" | "closed" | "merged";
 }
 
-type GitMergeMethod = "merge" | "squash" | "rebase";
+export const gitMergeMethods = ["merge", "squash", "rebase"] as const;
+type GitMergeMethod = (typeof gitMergeMethods)[number];
+
+export function gitMergeMethod(
+    value: unknown,
+    allowed: readonly GitMergeMethod[] = gitMergeMethods,
+) {
+    const method = gitMergeMethods.find((entry) => entry === value && allowed.includes(entry));
+    if (!method) throw new Error("Invalid merge method");
+    return method;
+}
 
 export interface GitOriginState {
     url: string;

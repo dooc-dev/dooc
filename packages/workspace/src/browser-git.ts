@@ -12,6 +12,7 @@ import {
     type GitOriginAction,
     type GitState,
     gitDiffSide,
+    gitMergeMethod,
     selectedBranchTip,
 } from "./git-types.js";
 import { createGithubOrigin, githubFetch, githubRepository } from "./github.js";
@@ -400,25 +401,17 @@ export const createBrowserGit = (
         } else if (["fetch", "pull", "push"].includes(String(input.action)))
             await sync(input.action as "fetch" | "pull" | "push");
         else if (origin && ["createPr", "updatePr", "mergePr"].includes(String(input.action))) {
-            const previous =
+            const snapshot =
                 input.action === "createPr"
                     ? undefined
-                    : (
-                          await origin.read(
-                              { root, branch: current.branch, head: current.head },
-                              true,
-                          )
-                      ).pullRequests.find((pr) => pr.number === input.number);
+                    : await origin.read({ root, branch: current.branch, head: current.head }, true);
+            const previous = snapshot?.pullRequests.find((pr) => pr.number === input.number);
             if (
                 input.action !== "createPr" &&
                 (!previous || JSON.stringify(previous) !== input.revision)
             )
                 throw new Error("Pull request changed. Reload before continuing.");
-            if (
-                input.action === "mergePr" &&
-                !["merge", "squash", "rebase"].includes(String(input.method))
-            )
-                throw new Error("Invalid merge method");
+            if (input.action === "mergePr") gitMergeMethod(input.method, snapshot?.mergeMethods);
             if (
                 input.action === "createPr" &&
                 (typeof input.base !== "string" ||

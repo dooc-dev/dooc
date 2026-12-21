@@ -16,6 +16,10 @@
             "types": "./dist/workspace/remote-git.d.ts",
             "default": "./dist/workspace/remote-git.js"
         },
+        "./pull-request-merge": {
+            "types": "./dist/frontend/pull-request-merge.d.ts",
+            "default": "./dist/frontend/pull-request-merge.js"
+        },
         "./download-html": {
             "types": "./dist/frontend/document-download-html.d.ts",
             "default": "./dist/frontend/document-download-html.js"

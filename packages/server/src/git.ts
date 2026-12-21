@@ -14,7 +14,7 @@ import type {
     GitOriginAction,
     GitState,
 } from "../../workspace/src/git-types.js";
-import { gitDiffSide, selectedBranchTip } from "../../workspace/src/git-types.js";
+import { gitDiffSide, gitMergeMethod, selectedBranchTip } from "../../workspace/src/git-types.js";
 import { createDocumentVersions } from "./document-versions.js";
 import { branchConflicts } from "./git-conflicts.js";
 import { nativeGitOrigin } from "./git-origin.js";
@@ -658,9 +658,8 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 } else if (input.action === "updatePr" || input.action === "mergePr") {
                     if (!Number.isSafeInteger(input.number) || Number(input.number) < 1)
                         throw new Error("Invalid pull request number");
-                    const previous = (await origin.read(context, true)).pullRequests.find(
-                        (pr) => pr.number === input.number,
-                    );
+                    const { pullRequests, mergeMethods } = await origin.read(context, true);
+                    const previous = pullRequests.find((pr) => pr.number === input.number);
                     if (!previous || JSON.stringify(previous) !== input.revision)
                         throw new Error("Pull request changed. Reload before continuing.");
                     if (input.action === "updatePr") {
@@ -672,14 +671,14 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                             body: text(input.body, 65_536, true),
                         };
                     } else {
-                        if (!["merge", "squash", "rebase"].includes(String(input.method)))
-                            throw new Error("Invalid merge method");
                         if (previous.draft) throw new Error("Draft pull requests cannot be merged");
+                        if (previous.state && previous.state !== "open")
+                            throw new Error("This pull request is closed");
                         request = {
                             action: "mergePr",
                             number: previous.number,
                             previous,
-                            method: input.method as "merge" | "squash" | "rebase",
+                            method: gitMergeMethod(input.method, mergeMethods),
                         };
                     }
                 } else throw new Error("Invalid Git action");

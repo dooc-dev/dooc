@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { build } from "esbuild";
 
 export async function testGitConsole(page, root, start) {
     const repo = join(root, "field-guide");
@@ -309,9 +310,12 @@ export async function testGitConsole(page, root, start) {
         await row.getByRole("button", { name: "Submit review" }).click();
         await host.getByText("Review submitted", { exact: true }).waitFor();
         assert.equal(review.event, "APPROVE");
-        await row.getByLabel("Merge method").selectOption("squash");
         await row.getByRole("button", { name: "Merge pull request" }).click();
         const dialog = page.getByRole("dialog", { name: "Merge pull request" });
+        await dialog
+            .locator("dooc-pull-request-merge")
+            .getByLabel("Merge method")
+            .selectOption("squash");
         assert.match(
             await dialog.innerText(),
             new RegExp(`${review.headCommit.slice(0, 7)}.*main.*squash`),
@@ -320,6 +324,7 @@ export async function testGitConsole(page, root, start) {
         assert.equal(prs[0].state, "open");
         assert.equal(git("--git-dir", remote, "rev-parse", "main").trim(), prs[0].baseCommit);
         await row.getByRole("button", { name: "Merge pull request" }).click();
+        await dialog.getByLabel("Merge method").selectOption("squash");
         await dialog.getByRole("button", { name: "Merge pull request" }).click();
         await host.getByText("Pull request merged", { exact: true }).waitFor();
         await host.getByLabel("Pull request state").selectOption("merged");
@@ -1672,7 +1677,7 @@ export async function testHeaderPullRequests(page, root, start) {
         const bar = panel.locator(".merge-decision");
         assert.equal(await choice("Take", "extra.md").getAttribute("aria-pressed"), "false");
         assert.equal(await choice("Skip", "extra.md").getAttribute("aria-pressed"), "false");
-        assert.equal(await bar.getByRole("button", { name: "Merge and push" }).count(), 0);
+        assert.equal(await bar.getByRole("button", { name: "Merge pull request" }).count(), 0);
         const first = await bar.locator("button").first().boundingBox();
         await choice("Skip", "extra.md").click();
         assert.equal(await choice("Take", "guide.md").getAttribute("aria-pressed"), "false");
@@ -1711,10 +1716,13 @@ export async function testHeaderPullRequests(page, root, start) {
         assert.equal(await overview.getByRole("button", { name: "Undo · guide.md" }).count(), 0);
         // The merge stays on the overview but waits for the open change, and the overview
         // does not offer itself.
-        assert.equal(await bar.getByRole("button", { name: "Merge and push" }).isDisabled(), true);
         assert.equal(
-            await bar.getByRole("button", { name: "Merge and push" }).getAttribute("title"),
-            "Merge and push · Resolved · Undecided · 1",
+            await bar.getByRole("button", { name: "Merge pull request" }).isDisabled(),
+            true,
+        );
+        assert.equal(
+            await bar.getByRole("button", { name: "Merge pull request" }).getAttribute("title"),
+            "Merge pull request · Resolved · Undecided · 1",
         );
         assert.equal(await bar.getByRole("button", { name: "Overview" }).isVisible(), false);
         await overview.getByRole("button", { name: "Undecided · guide.md" }).click();
@@ -1734,7 +1742,7 @@ export async function testHeaderPullRequests(page, root, start) {
         // Pressing the chosen button again keeps the choice and moves on; on the last change it
         // ends on the overview. The button at the right end of the bar opens the overview too.
         await overview.getByRole("button", { name: "Skip · extra.md" }).click();
-        assert.equal(await bar.getByRole("button", { name: "Merge and push" }).count(), 0);
+        assert.equal(await bar.getByRole("button", { name: "Merge pull request" }).count(), 0);
         await choice("Skip", "extra.md").click();
         assert.equal(await choice("Take", "guide.md").getAttribute("aria-pressed"), "true");
         const openOverview = bar.getByRole("button", { name: "Overview" });
@@ -1750,9 +1758,15 @@ export async function testHeaderPullRequests(page, root, start) {
             "Skip\nextra.md",
             "Take\nguide.md",
         ]);
-        const merge = bar.getByRole("button", { name: "Merge and push" });
+        const merge = bar.getByRole("button", { name: "Merge pull request" });
         assert.deepEqual(await merge.boundingBox().then(({ x, y }) => [x, y]), [first.x, first.y]);
         await merge.click();
+        const dialog = page.getByRole("dialog", { name: "Merge pull request" });
+        const confirmation = dialog.locator("dooc-pull-request-merge");
+        assert.equal(await confirmation.getByLabel("Merge method").inputValue(), "merge");
+        assert.match(await confirmation.innerText(), /Skipped files \(1\)/);
+        assert.equal(git("rev-parse", "HEAD"), base);
+        await dialog.getByRole("button", { name: "Merge pull request" }).click();
         await comparison.waitFor({ state: "detached" });
         assert.equal(
             git("log", "-1", "--format=%P %s"),
@@ -1762,19 +1776,186 @@ export async function testHeaderPullRequests(page, root, start) {
         assert.equal(git("ls-tree", "HEAD", "extra.md"), "");
         assert.equal(git("status", "--porcelain"), "");
         assert.equal(git("--git-dir", remote, "rev-parse", "main"), git("rev-parse", "HEAD"));
+    } finally {
+        publish.resolve();
+        delete globalThis.__doocHeaderOrigin;
+    }
+}
 
-        // A snapshot origin can review files but cannot compare local branches.
+export async function testMergeElement(page) {
+    const bundle = await build({
+        entryPoints: ["@dooc-dev/dooc/pull-request-merge"],
+        bundle: true,
+        write: false,
+        format: "iife",
+        globalName: "doocMerge",
+    });
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    const results = await page.evaluate(async () => {
+        doocMerge.definePullRequestMerge();
+        const form = document.createElement("dooc-pull-request-merge");
+        const calls = [];
+        const provider = {
+            methods: ["merge"],
+            async merge(input) {
+                calls.push(input.pullRequest.headCommit);
+            },
+        };
+        const pullRequest = { number: 4, head: "topic", base: "main", headCommit: "reviewed" };
+        form.options = { provider, pullRequest };
+        const submit = () => document.querySelector("dialog button:last-child").click();
+        const pending = form.confirm();
+        const duplicate = await form.confirm();
+        form.options = { provider, pullRequest };
+        submit();
+        const replaced = await pending;
+        const confirmed = form.confirm();
+        pullRequest.headCommit = "newer";
+        submit();
+        const merged = await confirmed;
+        provider.methods = [];
+        const disabled = await form.confirm();
+        return { duplicate, replaced, merged, disabled, calls };
+    });
+    assert.deepEqual(results, {
+        duplicate: false,
+        replaced: false,
+        merged: true,
+        disabled: false,
+        calls: ["reviewed"],
+    });
+    assert.equal(await page.locator("dialog").count(), 0);
+}
+
+function mergeWorkspace(root, name) {
+    const repo = join(root, name);
+    mkdirSync(repo);
+    const git = (...args) =>
+        execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: "pipe" }).trim();
+    git("init", "-b", "main");
+    git("config", "user.name", "Editor");
+    git("config", "user.email", "editor@example.invalid");
+    git("config", "commit.gpgSign", "false");
+    git("config", "core.hooksPath", "/dev/null");
+    writeFileSync(join(repo, "dooc.yaml"), "document: {title: Guide, url: guide.md}\n");
+    writeFileSync(join(repo, "guide.md"), "# Guide\n");
+    git("add", ".");
+    git("commit", "-m", "base");
+    const base = git("rev-parse", "HEAD");
+    const pr = {
+        number: 19,
+        title: "Proposed changes",
+        body: "",
+        head: "topic",
+        headCommit: "b".repeat(40),
+        base: "main",
+        baseCommit: base,
+        state: "open",
+        status: "Open",
+        draft: false,
+        url: "",
+    };
+    return { repo, git, base, pr };
+}
+
+export async function testOriginPullRequests(page, root, start) {
+    const { repo, git, base, pr } = mergeWorkspace(root, "origin-merge");
+    git("branch", pr.head);
+    pr.draft = true;
+    pr.url = "https://example.invalid/pulls/19";
+    const providerActions = [];
+    let filesOffline = false;
+    let merged = false;
+    globalThis.__doocReviewOrigin = {
+        name: "Test origin",
+        capabilities: ["push", "reviewPr", "mergePr"],
+        read: async () => ({
+            url: "",
+            defaultBranch: "main",
+            pullRequests: merged ? [] : [pr],
+            mergeMethods: ["squash"],
+        }),
+        async readFiles(_context, target, page) {
+            if (filesOffline) throw new Error("Provider is offline");
+            assert.equal(target.headCommit, pr.headCommit);
+            assert.equal(target.baseCommit, pr.baseCommit);
+            if (page === 2) return { files: [{ path: "image.png", additions: 0, deletions: 0 }] };
+            return {
+                files: [
+                    {
+                        path: "guide.md",
+                        additions: 1,
+                        deletions: 1,
+                        patch: "@@ -1 +1 @@\n-Old text\n+Proposed text",
+                    },
+                ],
+                nextPage: 2,
+            };
+        },
+        async execute(_context, input) {
+            providerActions.push(input);
+            if (input.action === "mergePr") merged = true;
+        },
+    };
+    const plugin = join(root, "review-origin.mjs");
+    writeFileSync(
+        plugin,
+        "export default {plugins: [], gitOrigin: globalThis.__doocReviewOrigin};\n",
+    );
+    try {
+        await page.goto(await start("editor", "node", repo, ["--reader-plugins", plugin]));
+        const trigger = page.locator(".workspace-picker-input");
+        const popup = page.locator(".workspace-picker:popover-open");
+        const chip = page.locator(".workspace-requests");
+        await chip.waitFor();
+        const menu = page.getByRole("menu", { name: "Pull requests into main" });
+        const comparison = page.locator(".merge-comparison");
+        const headerMerge = comparison.getByRole("button", { name: "Merge pull request" });
+        const panel = page.locator(".branch-conflicts");
+        const choice = (name, path) =>
+            panel.getByRole("button", { name: `${name} this change · ${path}`, exact: true });
+        const bar = panel.locator(".merge-decision");
+        const overview = panel.locator(".merge-overview");
+        const openOverview = bar.getByRole("button", { name: "Overview" });
+        const merge = bar.getByRole("button", { name: "Merge pull request" });
+        const dialog = page.getByRole("dialog", { name: "Merge pull request" });
+        const confirmation = dialog.locator("dooc-pull-request-merge");
+
+        // The origin merge API takes precedence even with a local clone.
+        const url = page.url();
+        const source = page.locator("#cm .cm-content").first();
+        await page.locator("#opt-autosave").evaluate((input) => {
+            input.checked = false;
+            input.dispatchEvent(new Event("change"));
+        });
+        await source.fill("Unsaved source draft");
+        await chip.click();
+        await menu.getByRole("menuitem", { name: /#19/ }).click();
+        const patch = panel.locator(".merge-file-patch");
+        await patch.getByText("Proposed text", { exact: true }).waitFor();
+        assert.equal(await headerMerge.isDisabled(), true);
+        await comparison.getByRole("button", { name: "Remove comparison" }).click();
+
+        // A snapshot origin provides the same patches and merge workflow.
         await page.evaluate(() => {
             const { items, active } = window.__doocConnections;
             const { client } = items.get(active);
             const request = client.request;
             client.request = async (op, input, signal) => {
-                if (op === "git" && input.action === "prFiles")
-                    return { files: [{ path: "guide.md", additions: 1, deletions: 0 }] };
+                if (
+                    op === "git" &&
+                    [
+                        "checkConflicts",
+                        "resolveConflicts",
+                        "mergeHistory",
+                        "commit",
+                        "push",
+                    ].includes(input.action)
+                )
+                    throw new Error("Local merge unavailable");
                 const result = await request(op, input, signal);
-                if (op === "git" && input.action === "branches") result.localCapabilities = [];
-                if (op === "git" && input.action === "read" && result.origin)
-                    result.origin.canReadFiles = true;
+                if (op === "git" && ["branches", "read"].includes(input.action))
+                    result.localCapabilities = [];
                 return result;
             };
             document.dispatchEvent(
@@ -1788,13 +1969,182 @@ export async function testHeaderPullRequests(page, root, start) {
         });
         await trigger.click();
         await popup.locator("button.branch-requests").click();
-        await menu.getByRole("menuitem", { name: /#3/ }).click();
-        const row = page.locator('#git-manager [data-git-key="pr:3"]');
-        await row.locator(".git-pr-files[open]").getByText("guide.md").waitFor();
-        assert.equal(await row.locator(".git-pr-open").getAttribute("aria-expanded"), "true");
+        await menu.getByRole("menuitem", { name: /#19/ }).click();
+        await patch.getByText("Proposed text", { exact: true }).waitFor();
+        assert.equal(page.url(), url);
+        assert.equal(await page.locator("#git-manager").count(), 0);
+        assert.equal(await comparison.locator(".merge-request").innerText(), "#19");
+        assert.equal(await headerMerge.isDisabled(), true);
+        assert.equal(await choice("Take", "guide.md").isEnabled(), true);
+        assert.equal(await choice("Skip", "guide.md").count(), 0);
+        await openOverview.click();
+        assert.equal(await merge.isDisabled(), true);
+        await comparison.getByRole("button", { name: "Remove comparison" }).click();
+        await source.getByText("Unsaved source draft").waitFor();
+
+        pr.draft = false;
+        filesOffline = true;
+        await chip.click();
+        await menu.getByRole("menuitem", { name: /#19/ }).click();
+        await overview.getByText("Provider is offline").waitFor();
+        filesOffline = false;
+        await overview.getByRole("button", { name: "Retry" }).click();
+        await overview.getByRole("button", { name: /guide.md/ }).click();
+        assert.equal(await headerMerge.isEnabled(), true);
+        await choice("Take", "guide.md").click();
+        assert.equal(await merge.isDisabled(), true);
+        await overview.getByRole("button", { name: "Show more files" }).click();
+        await overview.getByRole("button", { name: /image.png/ }).click();
+        await patch.getByText("Open the provider review to inspect this file.").waitFor();
+        await comparison.getByRole("button", { name: "Previous change" }).click();
+        await patch.getByText("Proposed text", { exact: true }).waitFor();
+        await openOverview.click();
+        await overview.getByText("Write a review").click();
+        await overview.getByLabel("Review comment").fill("Reviewed in the editor");
+        await overview.getByRole("button", { name: "Submit review" }).click();
+        await overview.getByText("Review submitted").waitFor();
+        assert.equal(providerActions[0].body, "Reviewed in the editor");
+        assert.equal(providerActions[0].headCommit, pr.headCommit);
+        await headerMerge.click();
+        assert.deepEqual(
+            await confirmation.getByLabel("Merge method").locator("option").allTextContents(),
+            ["squash"],
+        );
+        assert.match(await dialog.innerText(), /Merge #19 .* into main using squash/);
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        assert.equal(providerActions.length, 1);
+
+        // A concurrent push must invalidate the confirmation without replacing the editor.
+        await headerMerge.click();
+        await dialog.waitFor();
+        pr.headCommit = "a".repeat(40);
+        await dialog.getByRole("button", { name: "Merge pull request" }).click();
+        const notice = page.getByRole("dialog", { name: "Notice" });
+        assert.match(await notice.innerText(), /Pull request changed/);
+        await notice.getByRole("button", { name: "OK" }).click();
+        assert.equal(providerActions.length, 1);
+        await comparison.getByRole("button", { name: "Remove comparison" }).click();
+        await chip.click();
+        await menu.getByRole("menuitem", { name: /#19/ }).click();
+        await choice("Take", "guide.md").click();
+        await overview.getByRole("button", { name: "Show more files" }).click();
+        await overview.getByRole("button", { name: "Undecided · image.png" }).click();
+        await choice("Take", "image.png").click();
+        assert.equal(
+            await overview.getByRole("button", { name: "Undo · guide.md" }).isVisible(),
+            true,
+        );
+        await merge.click();
+        assert.match(await dialog.innerText(), /aaaaaaa/);
+        await dialog.getByRole("button", { name: "Merge pull request" }).click();
+        await comparison.waitFor({ state: "detached" });
+        await chip.waitFor({ state: "hidden" });
+        await source.getByText("Unsaved source draft").waitFor();
+        assert.equal(page.url(), url);
+        assert.deepEqual(
+            providerActions.map(({ action }) => action),
+            ["reviewPr", "mergePr"],
+        );
+        assert.equal(providerActions[1].method, "squash");
+        assert.equal(providerActions[1].previous.headCommit, "a".repeat(40));
         assert.equal(await page.locator("dialog[open]").count(), 0);
+        assert.equal(git("rev-parse", "HEAD"), base);
     } finally {
-        publish.resolve();
-        delete globalThis.__doocHeaderOrigin;
+        delete globalThis.__doocReviewOrigin;
+    }
+}
+
+export async function testInjectedMerge(page, root, start) {
+    const { repo, git, base, pr } = mergeWorkspace(root, "injected-merge");
+    const originCalls = [];
+    globalThis.__doocInjectedOrigin = {
+        name: "Origin",
+        capabilities: ["push", "mergePr"],
+        read: async () => ({
+            url: "",
+            defaultBranch: "main",
+            pullRequests: [pr],
+            mergeMethods: ["merge"],
+        }),
+        execute: async (_, input) => {
+            originCalls.push(input.action);
+            throw new Error("The injected provider owns the merge");
+        },
+    };
+    const plugin = join(root, "injected-origin.mjs");
+    writeFileSync(
+        plugin,
+        "export default {plugins: [], gitOrigin: globalThis.__doocInjectedOrigin};\n",
+    );
+    try {
+        await page.goto(await start("editor", "node", repo, ["--reader-plugins", plugin]));
+        const chip = page.locator(".workspace-requests");
+        await chip.waitFor();
+        const url = page.url();
+        await page.evaluate(() => {
+            const { items, active } = window.__doocConnections;
+            window.mergeCalls = [];
+            items.get(active).pullRequestMerge = {
+                methods: ["squash", "queue"],
+                allowSkip: true,
+                async compare(pr) {
+                    return {
+                        incoming: pr.headCommit,
+                        files: [
+                            {
+                                path: "guide.md",
+                                text: "<<<<<<< main\nOld\n=======\nNew\n>>>>>>> topic\n",
+                            },
+                        ],
+                        diff: {
+                            additions: 1,
+                            deletions: 0,
+                            files: 1,
+                            changes: [{ path: "extra.md", kind: "new", start: 0, end: 20 }],
+                            patch: "@@ -0,0 +1 @@\n+Extra",
+                        },
+                    };
+                },
+                async merge(input) {
+                    window.mergeCalls.push(input);
+                    if (window.mergeCalls.length === 1) throw new Error("Approval required");
+                },
+            };
+        });
+        await chip.click();
+        await page.getByRole("menuitem", { name: /#19/ }).click();
+        const panel = page.locator(".branch-conflicts");
+        const comparison = page.locator(".merge-comparison");
+        const action = (name) => panel.getByRole("button", { name, exact: true });
+        await action("Use topic").click();
+        await action("Skip this change · extra.md").click();
+        await action("Merge pull request").click();
+        const dialog = page.getByRole("dialog", { name: "Merge pull request" });
+        const method = dialog.locator("dooc-pull-request-merge").getByLabel("Merge method");
+        assert.deepEqual(await method.locator("option").allTextContents(), ["squash", "queue"]);
+        await method.selectOption("queue");
+        const submit = dialog.getByRole("button", { name: "Merge pull request" });
+        await submit.click();
+        const notice = page.getByRole("dialog", { name: "Notice" });
+        assert.match(await notice.innerText(), /Approval required/);
+        await notice.getByRole("button", { name: "OK" }).click();
+        await panel.getByRole("button", { name: "Skip · extra.md", exact: true }).waitFor();
+        await comparison.getByRole("button", { name: "Merge pull request" }).click();
+        await method.selectOption("queue");
+        await submit.click();
+        await comparison.waitFor({ state: "detached" });
+        const expected = {
+            pullRequest: pr,
+            method: "queue",
+            skip: ["extra.md"],
+            resolutions: [{ path: "guide.md", text: "New\n" }],
+        };
+        assert.deepEqual(await page.evaluate(() => window.mergeCalls), [expected, expected]);
+        assert.deepEqual(originCalls, []);
+        assert.equal(git("rev-parse", "HEAD"), base);
+        assert.equal(git("status", "--porcelain"), "");
+        assert.equal(page.url(), url);
+    } finally {
+        delete globalThis.__doocInjectedOrigin;
     }
 }

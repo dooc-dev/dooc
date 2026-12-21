@@ -64,7 +64,6 @@ import {
     mountRequestChip,
     type OpenRequests,
     openRequestMenu,
-    preparePullRequest,
     readPullRequests,
     readRequestCommits,
     requestPullRequest,
@@ -135,7 +134,7 @@ import { mountFileUpload } from "./file-upload.js";
 import { mountFileViewers } from "./file-viewer-host.js";
 import { mountFiles } from "./files-ui.js";
 import { manageBranches, openWorkspaceBranch, resolveWorkspaceBranch } from "./git-branches.js";
-import { mountGit, selectGitPullRequest } from "./git-ui.js";
+import { mountGit } from "./git-ui.js";
 import { mountHmr } from "./hmr-client.js";
 import { applyUiLanguage, mountUiLanguage, t } from "./i18n.js";
 import { mountIdentity } from "./identity.js";
@@ -2570,6 +2569,8 @@ const syncWorkspaceSelectors = (): void => {
                     if (projectFor(pane.workspace)?.branch !== base) {
                         selector.value = value;
                         await selectPaneWorkspace(pane, selector);
+                        // Opening a new branch dispatches its workspace switch asynchronously.
+                        if (paneBusy) await paneIdle;
                         if (!panes.includes(pane)) return;
                         await refreshWorkspaceOptions(pane);
                         if (projectFor(pane.workspace)?.branch !== base) return;
@@ -3856,13 +3857,6 @@ const selectPaneWorkspace = async (
         if (action === "merge" || action === "review") {
             const target = pullRequest?.base ?? item?.mergeTarget;
             if (!target || panes.length !== 1 || boot.readOnly) return;
-            // Keep the popup PR viewer hidden for now. Origins without local branch
-            // comparisons handle reviews and merges in the editor's Git panel.
-            if (pullRequest && !item?.incoming) {
-                selectGitPullRequest(from, target, pullRequest.number);
-                await navigateTo("/_git");
-                return;
-            }
             const workspace = pullRequest
                 ? from
                 : branch === undefined
@@ -3870,6 +3864,7 @@ const selectPaneWorkspace = async (
                   : (await resolveWorkspaceBranch(branch, false, source ?? from)).id;
             if (pane !== activePane || pane.workspace !== from || paneBusy) return;
             if (!pullRequest) await changeWorkspace(workspace, pane);
+            else if (resourceView || fileEditor) await navigateTo(currentPath);
             if (
                 pane !== activePane ||
                 pane.workspace !== workspace ||
@@ -3882,28 +3877,28 @@ const selectPaneWorkspace = async (
             // A request shows where its decisions will be made before its branch is prepared.
             const opened = pullRequest ? openingReview() : undefined;
             try {
-                let state = await pageWorkspace(workspace).request<GitState>("git", {
+                const state = await pageWorkspace(workspace).request<GitState>("git", {
                     action: "branches",
                 });
                 if (state.branch !== target)
                     throw new Error(t("Repository changed. Reload before continuing."));
-                if (pullRequest)
-                    state = await preparePullRequest(
-                        workspace,
-                        pullRequest,
-                        pullRequestsFor(workspace)?.provider ?? "Git",
-                    );
+                const branches = incomingBranches(workspace, state);
+                if (pullRequest && !branches.includes(pullRequest.head))
+                    branches.push(pullRequest.head);
                 if (
                     pane !== activePane ||
                     pane.workspace !== workspace ||
                     paneBusy ||
+                    resourceView ||
+                    fileEditor ||
+                    boot.readOnly ||
                     panes.length !== 1
                 )
                     return;
                 openBranchConflicts(
                     {
                         target: state.branch,
-                        branches: incomingBranches(workspace, state),
+                        branches,
                         defaultBranch: state.branchSync?.defaultBranch,
                         preferred:
                             pullRequest?.head ??
@@ -3948,9 +3943,11 @@ const selectPaneWorkspace = async (
                                       );
                             if (link) void navigateTo(workspacePath(workspaceLink(link).pathname));
                         },
-                        onApplied: (files) => {
+                        onApplied: (files, mergedRequest) => {
                             forgetPullRequests();
                             invalidateWorkspaceOptions();
+                            if (mergedRequest && activePane.workspace === workspace)
+                                setStatus("Pull request merged");
                             // Only what the merge changed is shown again; a merge that does not
                             // touch this document leaves the page, its navigation and editor alone.
                             if (activePane.workspace === workspace && files.length)

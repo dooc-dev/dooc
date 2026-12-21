@@ -10,6 +10,9 @@ import {
     testGitConsole,
     testHeaderCommit,
     testHeaderPullRequests,
+    testInjectedMerge,
+    testMergeElement,
+    testOriginPullRequests,
 } from "./git-console.mjs";
 import { testInteractivePreview, testLiveImageTabs } from "./interactive-preview.mjs";
 
@@ -58,6 +61,16 @@ browserTest(
     "Header pull requests open with one press and merge selected changes in the editor",
     (page) => testHeaderPullRequests(page, root, start),
 );
+
+browserTest("Origin PR merges stay inline across local and snapshot workspaces", (page) =>
+    testOriginPullRequests(page, root, start),
+);
+
+browserTest("Injected PR merge applies reviewed decisions only through the host", (page) =>
+    testInjectedMerge(page, root, start),
+);
+
+browserTest("Standalone PR merge confirms only the displayed revision once", testMergeElement);
 
 browserTest("Conflict pager stays fixed across digit boundaries and accepts direct jumps", (page) =>
     testConflictPager(page, root, start),

@@ -1,10 +1,12 @@
 import type { BranchChange } from "../../workspace/src/git-conflicts.js";
+import type { GitReviewFiles } from "../../workspace/src/git-types.js";
 import { element, gitIcon, gitLabel } from "./git-controls.js";
 import { t } from "./i18n.js";
 import { mountSelectPickers } from "./language-picker.js";
 
 export type ReviewLocation =
     | BranchChange
+    | ({ kind: "review" } & GitReviewFiles["files"][number])
     | { kind: "conflict"; path: string; from: number; line?: number };
 
 const kinds = ["new", "conflict", "updated", "deleted"] as const;
@@ -83,7 +85,7 @@ export const createBranchPager = (
         const enabled = new Set(
             filters.filter(({ checkbox }) => checkbox.checked).map(({ kind }) => kind),
         );
-        locations = all.filter(({ kind }) => enabled.has(kind));
+        locations = all.filter(({ kind }) => kind === "review" || enabled.has(kind));
         position.classList.toggle("filtered", enabled.size < kinds.length);
         pager.hidden = !all.length;
         previous.disabled = next.disabled = locations.length < 2;
@@ -163,7 +165,9 @@ export const createBranchPager = (
         update(spots: ReviewLocation[]) {
             all = spots;
             const totals = { new: 0, conflict: 0, updated: 0, deleted: 0 };
-            for (const spot of all) totals[spot.kind]++;
+            // Providers give us patches without the local change classifications.
+            menu.hidden = spots.every((spot) => spot.kind === "review");
+            for (const spot of all) if (spot.kind !== "review") totals[spot.kind]++;
             for (const { kind, count } of filters) count.textContent = String(totals[kind]);
             refresh();
         },

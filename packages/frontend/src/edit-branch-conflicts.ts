@@ -9,15 +9,18 @@ import {
     conflictBlocks,
 } from "../../workspace/src/git-conflicts.js";
 import type { GitPullRequest, GitState } from "../../workspace/src/git-types.js";
+import { preparePullRequest, readProviderReview } from "./branch-pull-requests.js";
 import { createBranchPager, type ReviewLocation } from "./edit-branch-pager.js";
 import { confirmDialog, showDialog, showNotice } from "./edit-dialog.js";
 import { issueLines } from "./edit-issue-lines.js";
+import { requestDetails, reviewPatches } from "./edit-provider-review.js";
 import { editorSetup } from "./edit-setup.js";
 import { element, gitIcon, gitLabel } from "./git-controls.js";
 import { showBranchChange, showPatch } from "./git-patch.js";
 import { t } from "./i18n.js";
 import { mountSelectPickers } from "./language-picker.js";
 import { mergeCommitList } from "./merge-history.js";
+import { confirmPullRequestMerge, type PullRequestMergeProvider } from "./pull-request-merge.js";
 
 const control = (label: string, action: () => void, caption = label) => {
     const button = element("button", "", caption);
@@ -183,7 +186,7 @@ interface ConflictEditor {
     onDirty: () => void;
     onIssues: () => void;
     /** Called with the files that the merge changed in the target branch. */
-    onApplied: (files: string[]) => void;
+    onApplied: (files: string[], mergedRequest?: boolean) => void;
     /** Called with the workspace file of the change that the review now shows. */
     onLocation?: (file: string) => void;
 }
@@ -222,8 +225,8 @@ export const openBranchConflicts = (
     }
     const client = pageWorkspace(workspace);
     const panel = element("section", "branch-conflicts");
-    panel.setAttribute("aria-label", t("Check branch conflicts"));
-    panel.dataset.i18nAriaLabel = "Check branch conflicts";
+    panel.dataset.i18nAriaLabel = pullRequest ? "Review changes" : "Check branch conflicts";
+    panel.setAttribute("aria-label", t(panel.dataset.i18nAriaLabel));
     const header = element("div", "merge-comparison");
     const direction = gitIcon("Incoming");
     direction.title = `${t("Target branch")} · ${target}`;
@@ -243,6 +246,7 @@ export const openBranchConflicts = (
     const summary = control(
         t("Branch diff"),
         () => {
+            if (patches || provider) return showOverview();
             if (!preview?.diff) return;
             const diff = preview.diff;
             const body = element("div", "branch-diff-preview");
@@ -313,6 +317,10 @@ export const openBranchConflicts = (
     let view: EditorView | undefined;
     let version = "";
     let preview: BranchConflicts | undefined;
+    let provider: PullRequestMergeProvider | undefined;
+    let patches: Awaited<ReturnType<typeof reviewPatches>> | undefined;
+    let details: ReturnType<typeof requestDetails> | undefined;
+    const local = () => !provider && !patches;
     let directory = "";
     let selected = "";
     let branch = incoming.value;
@@ -370,6 +378,7 @@ export const openBranchConflicts = (
             ? !!states.get(spot.path)?.field(conflicts).blocks.length
             : !decided.has(spot.path);
     const changedPaths = () => {
+        if (patches) return patches.files.map(({ path }) => path);
         const conflicted = new Set(preview?.files.map(({ path }) => path));
         return (preview?.diff?.changes ?? [])
             .map(({ path }) => path)
@@ -441,13 +450,24 @@ export const openBranchConflicts = (
             })),
         ];
         const list = element("ol", "merge-overview-list");
+        const files = new Map(patches?.files.map((file) => [file.path, file]));
         for (const { path, status, kind } of rows) {
             // A row returns to its change, where the decision can be revised.
             const row = control(`${t(status)} · ${path}`, () => pager.show(path), "");
+            const file = files.get(path);
             row.append(
                 element("span", `merge-overview-status ${kind}`, t(status)),
-                element("span", "merge-overview-path", path),
+                element(
+                    "span",
+                    "merge-overview-path",
+                    file?.previousPath ? `${file.previousPath} → ${path}` : path,
+                ),
             );
+            if (file)
+                row.append(
+                    element("span", "git-added", `+${file.additions}`),
+                    element("span", "git-deleted", `−${file.deletions}`),
+                );
             const item = element("li");
             item.append(row);
             if (kind !== "open" && kind !== "conflict") {
@@ -463,27 +483,43 @@ export const openBranchConflicts = (
         const title = element("h3", "git-group-title", t("Changes"));
         title.append(element("span", "git-count", String(rows.length)));
         changes.append(title, list);
-        overview.replaceChildren(changes);
-        if (preview) {
+        if (patches) changes.append(patches.footer);
+        overview.replaceChildren();
+        if (details) overview.append(details.details);
+        overview.append(changes);
+        if (preview && local()) {
             history ??= commitList(preview.incoming);
             overview.append(history);
         }
         overview.hidden = false;
         editor.hidden = fileDiff.hidden = unsupported.hidden = true;
-        selected = "";
+        // Keep the current file selected when the overview loads another page of patches.
+        if (!patches) selected = "";
         shown = undefined;
         showDecision();
         overview.scrollTo(0, 0);
     };
     const showDecision = () => {
         const spot = shown;
+        const name = spot
+            ? spot.kind === "conflict" && spot.line
+                ? `${spot.path}:${spot.line}`
+                : spot.path
+            : "";
+        pathLabel.replaceChildren(element("bdi", "", name));
+        pathLabel.title = name;
+        const list = control(t("Overview"), () => showOverview());
+        list.className = "merge-overview-open";
+        list.hidden = !overview.hidden;
+        decision.hidden = false;
         const parts: HTMLElement[] = [];
-        const done = ready && !changedPaths().some((path) => !decided.has(path));
+        const done =
+            ready && !patches?.pending && !changedPaths().some((path) => !decided.has(path));
         // The merge is offered on the overview, the last page, and nowhere else. It is always
         // there: while a change is still open it cannot be pressed and says what is missing.
         if (!overview.hidden) {
             const pr = requested();
-            const name = t(pr ? "Merge and push" : "Merge and stage");
+            const name = t(pr ? "Merge pull request" : "Merge and stage");
             const merge = control(name, () => apply(true), name);
             merge.className = "merge-finish";
             if (done) {
@@ -575,6 +611,7 @@ export const openBranchConflicts = (
             }
         } else if (spot) {
             for (const name of ["Take", "Skip"] as const) {
+                if (name === "Skip" && !local() && !provider?.allowSkip) continue;
                 const skip = name === "Skip";
                 const button = control(
                     `${t(skip ? "Skip this change" : "Take this change")} · ${spot.path}`,
@@ -589,14 +626,6 @@ export const openBranchConflicts = (
                 parts.push(button);
             }
         }
-        // The file on display is named in the header, left of the branches.
-        const name = spot
-            ? spot.kind === "conflict" && spot.line
-                ? `${spot.path}:${spot.line}`
-                : spot.path
-            : "";
-        pathLabel.replaceChildren(element("bdi", "", name));
-        pathLabel.title = name;
         // One group, so that every button takes the width of the widest label.
         const group = element("div", "merge-decision-buttons");
         group.append(...parts);
@@ -610,14 +639,7 @@ export const openBranchConflicts = (
         revert.append(gitIcon("Undo"));
         revert.disabled = !spot || !revertible(spot.path);
         revert.hidden = !spot;
-        // Always at the right end: the list of every change and its decision.
-        const list = control(t("Overview"), () => showOverview(), t("Overview"));
-        list.className = "merge-overview-open";
-        // The overview does not offer itself.
-        list.hidden = !overview.hidden;
         decision.replaceChildren(group, revert, list);
-        // The bar keeps its place for the whole review, also on the overview.
-        decision.hidden = false;
     };
     const continueReview = (state: EditorState, last = false) => {
         const { blocks } = state.field(conflicts);
@@ -645,6 +667,23 @@ export const openBranchConflicts = (
                 });
                 if (focus) view.focus();
             }
+        } else if (spot?.kind === "review") {
+            fileHeading.textContent = spot.previousPath
+                ? `${spot.previousPath} → ${spot.path}`
+                : "";
+            if (spot.patch) showPatch(filePatch, spot.patch, false, true);
+            else
+                filePatch.replaceChildren(
+                    element(
+                        "p",
+                        "git-hint",
+                        t(
+                            requestLink.href
+                                ? "Open the provider review to inspect this file."
+                                : "Preview unavailable",
+                        ),
+                    ),
+                );
         } else if (spot) {
             fileDiff.dataset.skipped = String(skipped.has(spot.path));
             fileHeading.replaceChildren(element("span", "merge-file-path", spot.path));
@@ -657,7 +696,7 @@ export const openBranchConflicts = (
         syncPosition();
         shown = spot;
         showDecision();
-        if (spot)
+        if (spot && !panel.hidden)
             onLocation?.(
                 selected.startsWith(directory) ? selected.slice(directory.length) : selected,
             );
@@ -671,6 +710,12 @@ export const openBranchConflicts = (
         originals.clear();
         choices.clear();
         history = undefined;
+        provider = undefined;
+        details = undefined;
+        patches = undefined;
+        offered = 0;
+        incoming.disabled = false;
+        panel.classList.remove("pull-request-review");
         overview.replaceChildren();
         overview.hidden = true;
         shown = undefined;
@@ -703,14 +748,26 @@ export const openBranchConflicts = (
     submit.className = "pbtn";
     submit.append(gitIcon("Merge"), gitLabel("Merge"));
     const syncPosition = () => pager.sync(selected, states.get(selected)?.selection.main.head ?? 0);
+    const showSummary = (files: number, added: number, removed: number, limited?: boolean) => {
+        summary.hidden = false;
+        summary.title = t("{files} files · {added} additions · {removed} deletions", {
+            files,
+            added,
+            removed,
+        });
+        summary.replaceChildren(
+            element("span", "added", `+${added}`),
+            element("span", "removed", `−${removed}`),
+        );
+        if (limited) summary.append("…");
+    };
     const update = () => {
-        const diff = preview?.diff;
-        if (diff)
-            summary.title = t("{files} files · {added} additions · {removed} deletions", {
-                files: diff.files,
-                added: diff.additions,
-                removed: diff.deletions,
-            });
+        if (patches?.files.length) {
+            const { files, more } = patches;
+            const added = files.reduce((sum, file) => sum + file.additions, 0);
+            const removed = files.reduce((sum, file) => sum + file.deletions, 0);
+            showSummary(files.length, added, removed, more);
+        }
         let total = 0;
         let incomplete = false;
         let blocked = false;
@@ -742,12 +799,19 @@ export const openBranchConflicts = (
                 );
             }
         }
-        remaining.hidden = total > 0;
-        ready = !total && clean && !preview?.alreadyMerged;
-        if (!total && clean && !preview?.alreadyMerged) remaining.replaceChildren(submit);
+        const pr = requested();
+        const permitted = local() || !!provider?.methods.length;
+        remaining.hidden = total > 0 || !permitted;
+        ready = !total && clean && !preview?.alreadyMerged && !pr?.draft && permitted;
+        submit.disabled = !ready;
+        if (!total && clean && !preview?.alreadyMerged && permitted)
+            remaining.replaceChildren(submit);
         else remaining.textContent = total ? "" : "✓";
         toolbar.title = [
             total ? t("{count} unresolved", { count: total }) : t("Resolved"),
+            pr?.draft && t("Mark this draft ready in the review before merging."),
+            !permitted && t("Review changes"),
+            patches?.pending && t("Show more files"),
             incomplete && t("Incomplete markers"),
             blocked && t("Git required"),
             !clean && !preview?.alreadyMerged && t("A clean working tree is required to merge."),
@@ -760,6 +824,7 @@ export const openBranchConflicts = (
         for (const change of preview?.diff?.changes ?? []) {
             if (!conflictPaths.has(change.path)) locations.push(change);
         }
+        if (patches) locations.push(...patches.files);
         pager.update(locations);
         syncPosition();
         showDecision();
@@ -791,104 +856,144 @@ export const openBranchConflicts = (
         decision.hidden = false;
         header.dataset.applying = "true";
     };
-    /** Apply the merge. The decision bar applies directly; the header asks first. */
+    const submitReview = (input: Record<string, unknown>, saved: () => void) =>
+        run(async () => {
+            if (panel.hidden || input.number !== requested()?.number) return;
+            await client.request("git", input);
+            saved();
+            document.dispatchEvent(
+                new CustomEvent("dooc:branch-status", {
+                    detail: { workspace, action: input.action },
+                }),
+            );
+        });
+    const resolutions = () =>
+        [...states].map(([path, state]) => ({ path, text: state.sliceDoc() }));
+    const applyLocal = async (message?: string) => {
+        if (!preview || !canApply()) throw new Error("Save your edits before merging.");
+        const pr = requested();
+        if (pr) {
+            const latest = await readProviderReview(workspace, pr);
+            if (
+                latest.provider ||
+                latest.pr.draft ||
+                latest.pr.headCommit !== pr.headCommit ||
+                latest.pr.baseCommit !== pr.baseCommit ||
+                !latest.origin.capabilities.includes("push") ||
+                latest.origin.mergeMethods?.includes("merge") === false
+            )
+                throw new Error("Pull request changed. Reload before continuing.");
+        }
+        progress("Merging…");
+        // The merge decides exactly which files change: only those need to be shown again.
+        const merged = [
+            ...new Set([
+                ...preview.files.map(({ path }) => path),
+                ...(preview.diff?.changes ?? []).map(({ path }) => path),
+            ]),
+        ].filter((path) => !skipped.has(path));
+        const source = await mergeSource(workspace, branch);
+        if (!canApply()) throw new Error("Save your edits before merging.");
+        await client.request("git", {
+            action: "resolveConflicts",
+            target,
+            branch,
+            version,
+            source,
+            incoming: preview.incoming,
+            resolutions: resolutions(),
+            skip: [...skipped],
+        });
+        let failure: unknown;
+        if (pr) {
+            // A push-only origin publishes the completed local merge.
+            try {
+                const read = () => client.request<GitState>("git", { action: "branches" });
+                progress("Committing…");
+                await client.request("git", {
+                    action: "commit",
+                    version: (await read()).version,
+                    message,
+                });
+                const committed = await read();
+                if (committed.branchSync?.push) {
+                    progress("Pushing…");
+                    await client.request("git", { action: "push", version: committed.version });
+                }
+            } catch (error) {
+                failure = error;
+            }
+        }
+        reset();
+        close();
+        onApplied(merged, !!pr && !failure);
+        if (failure)
+            throw new Error(
+                t("The merge is kept locally but is not finished. Check Git. {error}", {
+                    error: failure instanceof Error ? t(failure.message) : String(failure),
+                }),
+            );
+    };
     const apply = (direct = false) =>
         void run(async () => {
-            if (!preview || preview.alreadyMerged || !clean || review.counts.size) return;
-            if (!canApply()) throw new Error("Save your edits before merging.");
+            if (!ready || !preview || panel.hidden) return;
             const pr = requested();
-            const kept =
-                skipped.size &&
-                t("Skipped files ({count}) keep the {target} version and will not merge later.", {
-                    count: skipped.size,
-                    target,
+            if (pr) {
+                const operation = provider;
+                await confirmPullRequestMerge({
+                    pullRequest: pr,
+                    skip: [...skipped],
+                    resolutions: operation ? resolutions() : [],
+                    provider: {
+                        ...(operation ?? {
+                            methods: ["merge"],
+                            allowSkip: true,
+                            commitMessage: true,
+                        }),
+                        async merge(input) {
+                            if (panel.hidden || !ready || requested() !== pr)
+                                throw new Error("Repository changed. Reload before continuing.");
+                            if (!operation) return applyLocal(input.message);
+                            progress("Merging…");
+                            await operation.merge(input);
+                            reset();
+                            close();
+                            onApplied([], true);
+                        },
+                    },
                 });
-            const message = element("input");
-            if (pr) message.placeholder = `Merge pull request #${pr.number} from ${branch}`;
-            // A direct merge was already confirmed by deciding every change on the overview.
+                return;
+            }
             if (!direct) {
                 const body = element("div", "merge-request-confirm");
-                const question = pr
-                    ? t("Merge #{number} from {branch} into {target}, commit and push {target}?", {
-                          number: pr.number,
-                          branch,
-                          target,
-                      })
-                    : t(
-                          "Merge {branch} into {target} and stage all changes, including automatically merged files? You can review them before committing.",
-                          { branch, target },
-                      );
-                body.append(element("p", "", question));
-                if (kept) body.append(element("p", "", kept));
-                if (pr) {
-                    message.type = "text";
-                    message.maxLength = 256;
-                    message.autocomplete = "off";
-                    message.setAttribute("aria-label", t("Commit message"));
-                    body.append(message);
-                }
-                const answer = await showDialog(
-                    t(pr ? "Merge pull request" : "Merge and stage"),
-                    body,
-                    [
-                        { value: "", label: t("Cancel") },
-                        { value: "merge", label: t(pr ? "Merge and push" : "Merge and stage") },
-                    ],
+                body.append(
+                    element(
+                        "p",
+                        "",
+                        t(
+                            "Merge {branch} into {target} and stage all changes, including automatically merged files? You can review them before committing.",
+                            { branch, target },
+                        ),
+                    ),
                 );
+                if (skipped.size)
+                    body.append(
+                        element(
+                            "p",
+                            "",
+                            t(
+                                "Skipped files ({count}) keep the {target} version and will not merge later.",
+                                { count: skipped.size, target },
+                            ),
+                        ),
+                    );
+                const answer = await showDialog(t("Merge and stage"), body, [
+                    { value: "", label: t("Cancel") },
+                    { value: "merge", label: t("Merge and stage") },
+                ]);
                 if (answer !== "merge") return;
             }
-            progress("Merging…");
-            // The merge decides exactly which files change: only those need to be shown again.
-            const merged = [
-                ...new Set([
-                    ...preview.files.map(({ path }) => path),
-                    ...(preview.diff?.changes ?? []).map(({ path }) => path),
-                ]),
-            ].filter((path) => !skipped.has(path));
-            const source = await mergeSource(workspace, branch);
-            if (!canApply()) throw new Error("Save your edits before merging.");
-            await client.request("git", {
-                action: "resolveConflicts",
-                target,
-                branch,
-                version,
-                source,
-                incoming: preview.incoming,
-                resolutions: [...states].map(([path, state]) => ({
-                    path,
-                    text: state.sliceDoc(),
-                })),
-                skip: [...skipped],
-            });
-            let failure: unknown;
-            if (pr) {
-                // dooc owns the merge. The provider closes the request once its head is pushed.
-                try {
-                    const read = () => client.request<GitState>("git", { action: "branches" });
-                    progress("Committing…");
-                    await client.request("git", {
-                        action: "commit",
-                        version: (await read()).version,
-                        message: message.value.trim() || message.placeholder,
-                    });
-                    const committed = await read();
-                    if (committed.branchSync?.push) {
-                        progress("Pushing…");
-                        await client.request("git", { action: "push", version: committed.version });
-                    }
-                } catch (error) {
-                    failure = error;
-                }
-            }
-            reset();
-            close();
-            onApplied(merged);
-            if (failure)
-                throw new Error(
-                    t("The merge is kept locally but is not finished. Check Git. {error}", {
-                        error: failure instanceof Error ? t(failure.message) : String(failure),
-                    }),
-                );
+            await applyLocal();
         });
     const check = () =>
         void run(async () => {
@@ -913,16 +1018,50 @@ export const openBranchConflicts = (
             }
             const loaded = await load().catch((error) => {
                 panel.remove();
+                if (requested()) close();
                 throw error;
             });
             if (!loaded) panel.remove();
         });
     /** Read the comparison and build its review. False when there is nothing to review. */
     const load = async () => {
-        {
-            const state = await client.request<GitState>("git", { action: "branches" });
+        const selectedRequest = requested();
+        let state = await client.request<GitState>("git", { action: "branches" });
+        if (state.branch !== target)
+            throw new Error("Repository changed. Reload before continuing.");
+        directory = manifestDirectory(state.branchWorkspaces?.manifest);
+        if (selectedRequest) {
+            const review = await readProviderReview(workspace, selectedRequest);
+            request = review.pr;
+            showRequest();
+            panel.classList.add("pull-request-review");
+            provider = review.provider;
+            const useLocal =
+                !provider &&
+                state.localCapabilities?.includes("checkConflicts") &&
+                review.origin.capabilities.includes("push") &&
+                review.origin.mergeMethods?.includes("merge") !== false;
+            incoming.disabled = !useLocal;
+            if (useLocal) {
+                state = await preparePullRequest(workspace, review.pr, review.origin.name);
+                review.version = state.version;
+            }
+            details = requestDetails(workspace, review, submitReview);
+            if (provider?.compare) {
+                preview = await provider.compare(review.pr);
+                if (!preview) throw new Error("Repository changed. Reload before continuing.");
+            } else if (!useLocal) {
+                const current = details;
+                patches = await reviewPatches(review, () => {
+                    if (details !== current) return;
+                    update();
+                    if (!overview.hidden) showOverview();
+                });
+                preview = { incoming: review.pr.headCommit, files: [] };
+            }
+        }
+        if (!preview) {
             version = state.version;
-            directory = manifestDirectory(state.branchWorkspaces?.manifest);
             const source = await mergeSource(workspace, branch);
             preview = await client.request<BranchConflicts>("git", {
                 action: "checkConflicts",
@@ -932,71 +1071,69 @@ export const openBranchConflicts = (
                 source,
                 compare: true,
             });
-            const diff = preview.diff;
-            if (diff && (diff.files || !preview.alreadyMerged)) {
-                summary.hidden = false;
-                summary.replaceChildren(
-                    element("span", "added", `+${diff.additions}`),
-                    element("span", "removed", `−${diff.deletions}`),
-                );
-                if (diff.limited) summary.append("…");
-            }
-            clean = !state.changes.length && !state.mergeHead;
-            if (!preview.files.length && !diff?.changes?.length) {
-                update();
-                return false;
-            }
-            conflicts = conflictField();
-            for (const { path, text } of preview.files) {
-                if (text === null) continue;
-                const separator = text.includes("\r\n") ? "\r\n" : "\n";
-                originals.set(path, text.replaceAll("\r\n", "\n"));
-                states.set(
-                    path,
-                    EditorState.create({
-                        doc: text.replaceAll("\r\n", "\n").replaceAll("\n", separator),
-                        extensions: [
-                            EditorState.lineSeparator.of(separator),
-                            keymap.of([
-                                {
-                                    key: "Mod-s",
-                                    preventDefault: true,
-                                    run: () => {
-                                        apply();
-                                        return true;
-                                    },
-                                },
-                            ]),
-                            editorSetup,
-                            theme,
-                            conflicts,
-                            EditorView.contentAttributes.of({ "aria-label": path }),
-                            EditorView.updateListener.of((updateView) => {
-                                states.set(path, updateView.state);
-                                if (updateView.docChanged) {
-                                    reconcile(path);
-                                    if (!review.dirty) {
-                                        review.dirty = true;
-                                        onDirty();
-                                    }
-                                    update();
-                                } else if (updateView.selectionSet) syncPosition();
-                            }),
-                        ],
-                    }),
-                );
-            }
-            document.getElementById("cm")?.before(panel);
-            const current = directory + currentFile();
-            const start = preview.files.findIndex((item) => item.path === current);
-            if (start > 0) preview.files.push(...preview.files.splice(0, start));
-            update();
-            pager.first();
-            return true;
         }
+        if (requested() && preview.incoming !== requested()?.headCommit)
+            throw new Error("Pull request changed. Reload before continuing.");
+        const diff = preview.diff;
+        if (diff && (diff.files || !preview.alreadyMerged))
+            showSummary(diff.files, diff.additions, diff.deletions, diff.limited);
+        clean = !local() || (!state.changes.length && !state.mergeHead);
+        if (!preview.files.length && !diff?.changes?.length && !patches?.files.length) {
+            update();
+            if (details) showOverview();
+            return !!details;
+        }
+        conflicts = conflictField();
+        for (const { path, text } of preview.files) {
+            if (text === null) continue;
+            const separator = text.includes("\r\n") ? "\r\n" : "\n";
+            originals.set(path, text.replaceAll("\r\n", "\n"));
+            states.set(
+                path,
+                EditorState.create({
+                    doc: text.replaceAll("\r\n", "\n").replaceAll("\n", separator),
+                    extensions: [
+                        EditorState.lineSeparator.of(separator),
+                        keymap.of([
+                            {
+                                key: "Mod-s",
+                                preventDefault: true,
+                                run: () => {
+                                    apply();
+                                    return true;
+                                },
+                            },
+                        ]),
+                        editorSetup,
+                        theme,
+                        conflicts,
+                        EditorView.contentAttributes.of({ "aria-label": path }),
+                        EditorView.updateListener.of((updateView) => {
+                            states.set(path, updateView.state);
+                            if (updateView.docChanged) {
+                                reconcile(path);
+                                if (!review.dirty) {
+                                    review.dirty = true;
+                                    onDirty();
+                                }
+                                update();
+                            } else if (updateView.selectionSet) syncPosition();
+                        }),
+                    ],
+                }),
+            );
+        }
+        document.getElementById("cm")?.before(panel);
+        const current = directory + currentFile();
+        const start = preview.files.findIndex((item) => item.path === current);
+        if (start > 0) preview.files.push(...preview.files.splice(0, start));
+        update();
+        pager.first();
+        return true;
     };
     incoming.onchange = check;
     review.request = (pr) => {
+        if (busy) return;
         request = pr;
         if (![...incoming.options].some((option) => option.value === pr.head))
             incoming.add(new Option(pr.head, pr.head));
@@ -1029,6 +1166,11 @@ export const openBranchConflicts = (
         submit.title = submit.ariaLabel = t(requested() ? "Merge pull request" : "Merge and stage");
         closeButton.title = closeButton.ariaLabel = t("Remove comparison");
         history = undefined;
+        details?.render();
+        patches?.render();
+        const diff = preview?.diff;
+        if (diff && !summary.hidden)
+            showSummary(diff.files, diff.additions, diff.deletions, diff.limited);
         if (!overview.hidden) showOverview();
         showDecision();
         if (!selected) fileHeading.textContent = t("No results");

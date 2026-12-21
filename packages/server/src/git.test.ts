@@ -355,6 +355,7 @@ it("delegates origin actions without credentials, validates PR revisions and sup
             url: "https://example.com",
             defaultBranch: "main",
             pullRequests: [pr],
+            mergeMethods: ["squash"] as const,
         })),
         execute: vi.fn(async () => {}),
     };
@@ -394,6 +395,7 @@ it("delegates origin actions without credentials, validates PR revisions and sup
         { number: -1 },
         { number: 7, revision: "old" },
         { number: 7, revision: JSON.stringify(pr), method: "--admin" },
+        { number: 7, revision: JSON.stringify(pr), method: "rebase" },
     ])
         await expect(act("mergePr", input)).rejects.toThrow();
     pr.draft = true;

@@ -1,5 +1,5 @@
 import type { GitPullRequest, GitState } from "../../workspace/src/git-types.js";
-import { confirmDialog } from "./edit-dialog.js";
+import { confirmDialog, showNotice } from "./edit-dialog.js";
 import { actionButton, button, disclosure, element, input } from "./git-controls.js";
 import {
     type GitReviewDrafts,
@@ -9,6 +9,7 @@ import {
     reviewForm,
 } from "./git-pr-review.js";
 import { t } from "./i18n.js";
+import { confirmPullRequestMerge, type PullRequestMergeProvider } from "./pull-request-merge.js";
 
 export interface PullRequestView {
     pullRequests: Map<
@@ -62,6 +63,7 @@ export const showPullRequests = (
     reload: () => void,
     readFiles: ReadReviewFiles,
     allowDraftPr = true,
+    provider?: PullRequestMergeProvider,
 ) => {
     const { origin } = state;
     if (state.originError) {
@@ -350,51 +352,26 @@ export const showPullRequests = (
                 edit.append(element("summary", "", t("Edit details")), formFor(pr));
                 body.append(edit);
             }
-            const methods = origin.mergeMethods ?? ["merge", "squash", "rebase"];
-            if (!origin.capabilities.includes("mergePr") || !methods.length) return;
-            const merge = element("div", "git-actions git-merge");
-            const method = element("select");
-            method.setAttribute("aria-label", t("Merge method"));
-            method.dataset.gitFocus = "Merge method";
-            for (const value of methods) {
-                const option = element("option", "", value);
-                option.value = value;
-                method.append(option);
+            if (provider?.methods.length) {
+                const actions = element("div", "git-actions git-merge");
+                const merge = async () => {
+                    try {
+                        await confirmPullRequestMerge({ pullRequest: pr, provider });
+                    } catch (error) {
+                        await showNotice(t(error instanceof Error ? error.message : String(error)));
+                    }
+                };
+                actions.append(button("Merge pull request", merge, pr.draft));
+                if (pr.draft)
+                    actions.append(
+                        element(
+                            "p",
+                            "git-hint",
+                            t("Mark this draft ready in the review before merging."),
+                        ),
+                    );
+                body.append(actions);
             }
-            const submit = button(
-                "Merge pull request",
-                async () => {
-                    const selected = method.value;
-                    if (
-                        await confirmDialog(
-                            t("Merge #{number} ({commit}) into {base} using {method}?", {
-                                number: pr.number,
-                                commit: pr.headCommit.slice(0, 7),
-                                base: pr.base,
-                                method: selected,
-                            }),
-                            t("Merge pull request"),
-                        )
-                    )
-                        await act({
-                            action: "mergePr",
-                            number: pr.number,
-                            revision: JSON.stringify(pr),
-                            method: selected,
-                        });
-                },
-                pr.draft,
-            );
-            merge.append(method, submit);
-            if (pr.draft)
-                merge.append(
-                    element(
-                        "p",
-                        "git-hint",
-                        t("Mark this draft ready in the review before merging."),
-                    ),
-                );
-            body.append(merge);
         };
         row.append(body);
         summary.onclick = () => {

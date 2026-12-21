@@ -2,6 +2,7 @@ import { pageWorkspace, type WorkspaceClient } from "../../workspace/src/client.
 import { workspaceConnection, workspaceId } from "../../workspace/src/connection.js";
 import { defaultCommitMessage } from "../../workspace/src/git-sync.js";
 import type { GitReviewFiles, GitState } from "../../workspace/src/git-types.js";
+import { mergeProvider } from "./branch-pull-requests.js";
 import { branchPreferences, branchControls as createBranchControls } from "./branch-sync.js";
 import { showDialog } from "./edit-dialog.js";
 import { openWorkspaceBranch, updateWorkspaceLocation } from "./git-branches.js";
@@ -42,16 +43,8 @@ const draftsFor = (workspace: string, branch: string): GitDrafts => {
     return drafts;
 };
 
-export const selectGitPullRequest = (workspace: string, branch: string, number: number) => {
-    const drafts = draftsFor(workspace, branch);
-    drafts.view = "pull-requests";
-    drafts.prFilter = "open";
-    drafts.prBranch = undefined;
-    drafts.opened.delete("new-pr");
-    drafts.opened.add(`pr:${number}`);
-    drafts.opened.add(`pr-files:${number}`);
-    drafts.focusPr = number;
-};
+export const reviewDraftsFor = (workspace: string, branch: string) =>
+    draftsFor(workspace, branch).reviews;
 
 window.addEventListener("beforeunload", (event) => {
     if (
@@ -352,8 +345,15 @@ export const mountGit = (
         );
     const perform = async (
         input: Record<string, unknown>,
-        saved?: () => void,
-        pushAfterCommit = false,
+        {
+            saved,
+            pushAfterCommit,
+            merge,
+        }: {
+            saved?: () => void;
+            pushAfterCommit?: boolean;
+            merge?: () => Promise<void>;
+        } = {},
     ) => {
         if (busy || disposed) return;
         let action = String(input.action);
@@ -370,7 +370,7 @@ export const mountGit = (
             return load();
         };
         try {
-            const result = await request<{ head?: string }>(input);
+            const result = merge ? await merge() : await request<{ head?: string }>(input);
             completed = true;
             saved?.();
             await refreshAfterWrite();
@@ -497,7 +497,7 @@ export const mountGit = (
         const drafts = draftsFor(workspace, current.branch || current.head);
         try {
             const act = (input: Record<string, unknown>, saved?: () => void) =>
-                perform({ version: current.version, ...input }, saved);
+                perform({ version: current.version, ...input }, { saved });
             const previousMessage =
                 messageOwner === drafts
                     ? controls.querySelector<HTMLTextAreaElement>(".git-commit textarea")
@@ -699,11 +699,13 @@ export const mountGit = (
                 if (!save.disabled)
                     void perform(
                         { action: "commit", version: current.version, message: submitted },
-                        () => {
-                            if (drafts.message === submitted) drafts.message = "";
-                            drafts.opened.delete("commit-options");
+                        {
+                            pushAfterCommit: push,
+                            saved() {
+                                if (drafts.message === submitted) drafts.message = "";
+                                drafts.opened.delete("commit-options");
+                            },
                         },
-                        push,
                     );
             };
             const commitActions = element("div", "git-actions git-commit-actions");
@@ -865,7 +867,8 @@ export const mountGit = (
                     );
                 if (current.stash || hasChanges) rail.append(stash);
             }
-            if (!reviewing)
+            if (!reviewing) {
+                const provider = mergeProvider(workspace, current);
                 showPullRequests(
                     pullRequestsPanel,
                     tabs,
@@ -893,7 +896,13 @@ export const mountGit = (
                         return data;
                     },
                     workspaceConnection(workspace)?.allowDraftPr,
+                    provider && {
+                        ...provider,
+                        merge: (input) =>
+                            perform({ action: "mergePr" }, { merge: () => provider.merge(input) }),
+                    },
                 );
+            }
         } finally {
             showRunning();
             if (active) {

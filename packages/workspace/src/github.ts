@@ -6,6 +6,7 @@ import type {
     GitPullRequest,
     GitReviewTarget,
 } from "./git-types.js";
+import { gitMergeMethods } from "./git-types.js";
 
 export const githubRepository = (url: string): string | undefined =>
     /^(?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url)?.[1];
@@ -73,7 +74,18 @@ export const createGithubOrigin = (
         name: "GitHub",
         capabilities: ["fetch", "pull", "push", "createPr", "updatePr", "reviewPr", "mergePr"],
         async read(_context, openOnly = false): Promise<GitOriginState> {
-            const info = await request<{ html_url: string; default_branch: string }>(prefix);
+            const info = await request<{
+                html_url: string;
+                default_branch: string;
+                allow_merge_commit?: boolean;
+                allow_squash_merge?: boolean;
+                allow_rebase_merge?: boolean;
+            }>(prefix);
+            const allowed = {
+                merge: info.allow_merge_commit,
+                squash: info.allow_squash_merge,
+                rebase: info.allow_rebase_merge,
+            };
             const pullRequests: GitPullRequest[] = [];
             for (let page = 1; ; page++) {
                 const items = await request<PullRequest[]>(
@@ -110,7 +122,12 @@ export const createGithubOrigin = (
                 pullRequests.push(...rows);
                 if (items.length < 100) break;
             }
-            return { url: info.html_url, defaultBranch: info.default_branch, pullRequests };
+            return {
+                url: info.html_url,
+                defaultBranch: info.default_branch,
+                pullRequests,
+                mergeMethods: gitMergeMethods.filter((method) => allowed[method] !== false),
+            };
         },
         async readFiles(_context, target, page) {
             const size = 20;
@@ -194,6 +211,8 @@ export const createGithubOrigin = (
                 );
                 if (!result.merged)
                     throw new Error(result.message || "Pull request could not be merged");
+                // A failed refresh must not report the completed PR as a failed merge.
+                if (current.base === context.branch) await sync("fetch", context).catch(() => {});
             }
         },
     };

@@ -1,3 +1,9 @@
 version: 0.0.54
 status: Unreleased
-summary: Changes since 0.0.53.
+summary: Review incoming pull requests in the editor and use the same merge confirmation across workspaces.
+changes:
+  - Open a pull request from the header or branch list to review its files beside the document, including in hosted workspaces.
+  - Step through changes, undo decisions and submit reviews in the comparison. Skip individual files when the merge service supports it.
+  - Confirm the source commit, target branch and merge method in the same dialog from the editor and Git console.
+  - Use the origin's pull request merge operation when available. If it rejects the merge, the comparison stays open and dooc never retries with a direct push.
+  - Supply merge methods, comparisons and a merge operation through the workspace connection. Hosts can also reuse the confirmation as a Web Component.

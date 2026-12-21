@@ -1,5 +1,7 @@
 // Snapshot remotes keep the Git index in the browser and authorize publication on the host.
 // The adapter supplies storage and the origin transport, never editor controls or credentials.
+export type { PullRequestMergeInput, PullRequestMergeProvider } from "./pull-request-merge.js";
+
 type Files = Record<string, string>;
 type WorkerClient = { request<T>(op: string, args?: Record<string, unknown>): Promise<T> };
 export type RemoteRefs = {
@@ -309,10 +311,11 @@ export function createRemoteGit<Checkout extends RemoteCheckout, Delta>(
             }
             const result = await origin<T>(input);
             if (action === "createPr") checkout.reviewOpen = true;
+            // Surface the new target tip for Pull without replacing local files. A failed
+            // refresh after a successful merge can wait for the next background fetch.
+            if (action === "mergePr") await fetchOrigin().catch(() => {});
             return result;
         }
-        if (action === "checkConflicts" && input.compare === true)
-            throw new Error("Open the Git panel to review this pull request.");
         if (!["read", "branches", "diff", "diffReport", "stage", "unstage"].includes(action))
             throw new Error("Unsupported Git operation");
         const result = await worker.request<T>("git", input);
