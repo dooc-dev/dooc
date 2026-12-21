@@ -1,5 +1,23 @@
 version: 0.0.55
-status: Unreleased
+status: Released
+date: 2026-12-21
+tag: dooc-v0.0.55
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.55
+commit: e8532ef42d4269b38069403f7e7228408e84e578
 summary: See merged pull request changes in the editor without reloading the page.
 changes:
   - After a remote merge, refresh the open target branch, source, preview and sidebar when the working copy is clean. Keep local edits and unpublished commits intact.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.55
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.55
+  integrity: sha512-sQIiIqnCGenHMNluA6p9OLMJupbCGQvAd+SqF3D8v/l7cp7ZfO/IS792hFKPGCGO9W/UhD9RgZu+rPOABHaTbQ==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: 2e7e08499d33e3df3f6cca7c5e3688be102dc3217d72f5d308369a3a99dd5357
+  - file: dooc-darwin-x64.tar.gz
+    sha256: 91e147b8b05a727d740ba0a5254e2cdde4c04217b15a9df858ace5a5de4de3df
+  - file: dooc-linux-arm64.tar.gz
+    sha256: 71d7a178a7e70d77824b432fe1fef5f9f3b95c69d34aecc8a78e8bccba0f2308
+  - file: dooc-linux-x64.tar.gz
+    sha256: 8e36e88e325ff089702de2a15eb4c4dbd0c1517d048ed93bf3f07c386c288971
