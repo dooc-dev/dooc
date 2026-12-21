@@ -1,0 +1,6 @@
+name: CSV and TSV parsing
+area: Compiler
+feature: tables
+status: Active
+priority: Normal
+opportunity: Parse 5000 rows per delimiter with escaped quotes and embedded newlines. Check the final cells and row count.

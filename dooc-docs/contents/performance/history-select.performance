@@ -1,0 +1,6 @@
+name: Document version selection
+area: Workspace
+feature: versions
+status: Active
+priority: Normal
+opportunity: Resolve the newest patch per parent across 10000 revisions. Retain stable ordering and revision identity.

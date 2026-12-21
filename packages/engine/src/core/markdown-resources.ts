@@ -1,7 +1,7 @@
 import type { Root } from "mdast";
 import { visit } from "unist-util-visit";
 import { compute, engineEnabled } from "./compute.js";
-import { parseMdast } from "./markdown.js";
+import { parseMdast, rustMarkdownSupported } from "./markdown.js";
 
 export type ResourceEvent =
     | { type: "code"; line: number; lang?: string | null; meta?: string | null; value: string }
@@ -10,7 +10,7 @@ export type ResourceEvent =
 // Scans of an already compiled page use its tree. A standalone scan can keep
 // the tree in Rust and transfer only the events needed by the resource index.
 export function resourceEvents(source: string | Root): ResourceEvent[] {
-    if (typeof source === "string" && engineEnabled("resources")) {
+    if (typeof source === "string" && engineEnabled("resources") && rustMarkdownSupported(source)) {
         const events = compute<ResourceEvent[]>("resources", source);
         if (events) return events;
     }

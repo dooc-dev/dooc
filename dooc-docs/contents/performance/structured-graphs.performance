@@ -1,0 +1,6 @@
+name: Structured graphs and schemas
+area: Compiler
+feature: graphs
+status: Active
+priority: Normal
+opportunity: Parse linked graphth and schemath sources, including forward references and unique constraints. Exclude layout.

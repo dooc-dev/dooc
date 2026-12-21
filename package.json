@@ -100,6 +100,7 @@
         "dooc": "cd \"$INIT_CWD\" && node --import tsx \"$PNPM_SCRIPT_SRC_DIR/packages/server/src/cli.ts\"",
         "test": "vitest run",
         "performance": "pnpm run build && node --import tsx scripts/performance/run.mjs",
+        "performance:resources": "node --import tsx scripts/performance/resources.mjs",
         "test:browser": "node --import tsx --test --test-concurrency=4 scripts/test/application-html.mjs scripts/test/*.browser.mjs",
         "test:browser:smoke": "node --import tsx --test scripts/test/application-html.mjs",
         "test:binary": "node scripts/test/binary.mjs",

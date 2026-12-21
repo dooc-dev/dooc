@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { isolatedGitEnv } from "../dev-workspace.ts";
 import { fixtures } from "../performance/fixtures.mjs";
 
+const { values, positionals: hosts } = parseArgs({
+    allowPositionals: true,
+    options: { capture: { type: "boolean" }, reference: { type: "string" } },
+});
+assert.ok(!values.capture || !values.reference, "Choose --capture or --reference");
 const temp = mkdtempSync(join(tmpdir(), "dooc-engine-"));
-const hosts = process.argv.slice(2);
 try {
     const digest = fixtures(temp);
     console.log(`Inputs ${digest} on ${process.platform}-${process.arch} ${process.version}`);
@@ -65,12 +72,50 @@ try {
             },
             stdio: "inherit",
         });
-        return JSON.parse(readFileSync(file, "utf8"));
+        // A recorded check includes its absolute workspace root. Only the
+        // private test directory is process-specific.
+        return JSON.parse(
+            readFileSync(file, "utf8").replaceAll(JSON.stringify(temp).slice(1, -1), "<workspace>"),
+        );
     }
-    const reference = run("typescript");
-    console.log(`Captured ${Object.keys(reference).length} TypeScript results`);
-    for (const host of hosts.length ? hosts : ["native", "wasm"]) {
-        const actual = run(host);
+    const environment = {
+        platform: `${process.platform}-${process.arch}`,
+        node: process.version,
+        inputs: digest,
+        fixtures: createHash("sha256")
+            .update(JSON.stringify(inputs))
+            .update(readFileSync("scripts/test/engine-cases.mjs"))
+            .digest("hex"),
+    };
+    const portable = run("typescript");
+    let reference = portable;
+    if (values.reference) {
+        const saved = JSON.parse(gunzipSync(readFileSync(values.reference)).toString("utf8"));
+        assert.deepEqual(saved.environment, environment, "Different reference inputs or runtime");
+        reference = saved.results;
+        console.log(`Replaying TypeScript reference from ${saved.revision}`);
+    }
+    console.log(`Captured ${Object.keys(portable).length} TypeScript results`);
+    if (values.capture) {
+        const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+        const dirty = !!execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim();
+        const folder = "build/engine";
+        mkdirSync(folder, { recursive: true });
+        const file = join(
+            folder,
+            `reference-${new Date().toISOString().replaceAll(":", "-")}.json.gz`,
+        );
+        writeFileSync(
+            file,
+            gzipSync(JSON.stringify({ environment, revision, dirty, results: portable })),
+            { flag: "wx" },
+        );
+        console.log(`Saved ${file}`);
+    }
+    const targets = new Set(["typescript", ...(hosts.length ? hosts : ["native", "wasm"])]);
+    for (const host of targets) {
+        if (host === "typescript" && portable === reference) continue;
+        const actual = host === "typescript" ? portable : run(host);
         assert.deepEqual(Object.keys(actual), Object.keys(reference));
         for (const [key, value] of Object.entries(reference)) {
             try {
@@ -80,7 +125,7 @@ try {
                 throw error;
             }
         }
-        console.log(`${host} matches TypeScript`);
+        console.log(`${host} matches the TypeScript reference`);
     }
 } finally {
     rmSync(temp, { recursive: true, force: true });

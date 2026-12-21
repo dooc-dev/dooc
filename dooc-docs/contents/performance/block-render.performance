@@ -1,0 +1,6 @@
+name: Static block markup
+area: Compiler
+feature: rendering
+status: Active
+priority: High
+opportunity: Render a mixed page of headings, inline formatting, links, lists and tables. Verify escaping and link handling.

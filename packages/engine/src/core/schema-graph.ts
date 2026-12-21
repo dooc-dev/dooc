@@ -38,6 +38,7 @@
 // in ascending level; groups of the same level stack top → bottom in declaration order (a band
 // may hold several groups).
 
+import { compute, engineEnabled } from "./compute.js";
 import { depthLevels, hashId, orthPath, round1, splitByHeight, textW } from "./graph-common.js";
 import { scanSchemaComments } from "./schema-comments.js";
 
@@ -140,6 +141,10 @@ const parseEnumToken = (token: string): { label: string; content: string } | und
  */
 export const parseSchemaSource = (source: string): SchemaParseResult => {
     const scanned = scanSchemaComments(source);
+    if (engineEnabled("schema")) {
+        const result = compute<SchemaParseResult[]>("schema", [scanned.source])?.[0];
+        if (result) return { model: result.model, errors: [...scanned.errors, ...result.errors] };
+    }
     const errors: SchemaParseError[] = [...scanned.errors];
     const tables: SchemaTable[] = [];
     const groups: SchemaGroup[] = [];

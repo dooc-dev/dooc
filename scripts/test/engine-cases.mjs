@@ -11,9 +11,18 @@ import { rankProse } from "../../dist/engine/compiler/language-ranking.js";
 import { zip } from "../../dist/engine/compiler/zip.js";
 import { compute, EngineError, loadedEngine } from "../../dist/engine/core/compute.js";
 import { parseVersionSelection, selectVersions } from "../../dist/engine/core/document-version.js";
+import { graphUid, parseGraphSource } from "../../dist/engine/core/graph.js";
 import { blocksHtml } from "../../dist/engine/core/html.js";
 import { inlineSegmenter } from "../../dist/engine/core/inline.js";
+import { rustMarkdownSupported } from "../../dist/engine/core/markdown.js";
 import { resourceEvents } from "../../dist/engine/core/markdown-resources.js";
+import { documentPathErrors, documentRoutes } from "../../dist/engine/core/routing.js";
+import { parseSchemaSource, schemaGraphUid } from "../../dist/engine/core/schema-graph.js";
+import {
+    filterSubformatRecords,
+    matchesSubformatRecord,
+    sortSubformatRecords,
+} from "../../dist/engine/core/subformats.js";
 
 const examples = [
     "",
@@ -54,6 +63,23 @@ const examples = [
     ":::alert\n\n- # title\n\n  ~~~csv\n  a,b\n  ~~~\n\n---\n\n~~deleted~~",
     "![a](a.png) ![b](b.png)\n\n> ![c](c.png)",
     "## **Example** with *markup* &amp; [nested *emphasis*](page.md#foo)",
+    "  - parent\n    - \\*child 日本語😀\n\n  - next",
+    "  ## Offset\r\n\r\n  > - quoted\r\n  >\r\n  > end",
+    "   [Guide chapter]: page.md\nContents\n===\n[Guide chapter]",
+    "![*Wide* name][]\n\n[*Wide* name]: chart.png",
+    "[*Doc* heading]\n\n[*Doc* heading]: book.md",
+    "Use \u0060\r\nsample 🚀\r\n\u0060 and \u0060 \n \u0060.",
+    "  | Code | Name |\r\n  | --- | --- |\r\n  | \\| | 😀 |",
+];
+
+// These forms deliberately use remark. Include every downstream consumer
+// in the same comparison, and ensure the next Rust request still succeeds.
+const hostExamples = [
+    "[section][part \n  one]\n\n[part one]: book.md",
+    "[escaped \\* value]\n\n[escaped \\* value]: book.md",
+    "![Icon ![label](small.svg)](large.svg)",
+    "- nested\n  - <code>\n\n  - next",
+    "1.\t\tindented example",
 ];
 
 export function verifyArchive(entries, archive) {
@@ -78,6 +104,70 @@ export function verifyArchive(entries, archive) {
 }
 
 export function cases(capture) {
+    const pages = [
+        { id: "root", root: true, url: "redirect:first" },
+        { id: "first", name: "東京 👋", parent: "root" },
+        { id: "repeat", name: "東京 👋", parent: "root" },
+        { id: "missing", parent: "unknown" },
+        { id: "loop-a", parent: "loop-b" },
+        { id: "loop-b", parent: "loop-a" },
+        { id: "api" },
+        { id: "sub", parent: "first", subformat: { ext: "test" } },
+        { id: "redirect", url: "/missing?foo=1#token" },
+    ];
+    const routes = documentRoutes(pages);
+    capture("routes", {
+        errors: documentPathErrors(pages),
+        values: pages.map(({ id }) => [
+            routes.path(id),
+            routes.ancestors(id),
+            routes.resolve(routes.path(id)),
+            routes.href(id),
+        ]),
+    });
+    const fields = [
+        { name: "date", format: "date" },
+        { name: "count", type: "number" },
+    ];
+    const records = [
+        { date: "2020-01-01", count: 12, value: "ＦＯＯ" },
+        { date: "invalid", count: 2, value: ["a", false, 2, null, {}] },
+        { date: "2010-01-01", count: 0, value: [] },
+        { value: null },
+        { value: false },
+        {},
+        { value: "" },
+        { value: {} },
+        { value: 0.00000001 },
+    ].map((data, i) => ({ file: `test${i}.row`, content: JSON.stringify(data), data }));
+    const queries = [
+        { q: " test   foo " },
+        { filters: [["value", "foo", "contains"]] },
+        {
+            filters: [
+                ["count", "1", "gt"],
+                ["date", "2019-01-01", "gte"],
+            ],
+        },
+        { filters: [["date", "invalid", "lte"]] },
+        { filters: [["value", "false", "contains"]] },
+        ...["eq", "ne", "in", "empty", "contains"].flatMap((op) =>
+            ["true", "false", "null", "1e-8", "false, null", ""].map((v) => ({
+                filters: [["value", v, op]],
+            })),
+        ),
+    ];
+    capture(
+        "collections",
+        queries.map((options) => {
+            const filtered = filterSubformatRecords(records, options, fields);
+            assert.deepEqual(
+                filtered,
+                records.filter((record) => matchesSubformatRecord(record, options, fields)),
+            );
+            return sortSubformatRecords(filtered, fields[1], true);
+        }),
+    );
     const host = process.env.DOOC_ENGINE;
     if (host !== "typescript") {
         const text = "日😀\r\nA";
@@ -96,6 +186,12 @@ export function cases(capture) {
             (error) => error.code === "cancelled",
         );
         const batch = examples.map((text, i) => ({ id: String(i), text }));
+        assert.ok(examples.every(rustMarkdownSupported));
+        assert.ok(hostExamples.every((source) => !rustMarkdownSupported(source)));
+        assert.throws(
+            () => compute("markdown", [{ id: "complex-label", text: hostExamples[0] }]),
+            (error) => error instanceof EngineError && error.code === "invalid",
+        );
         const docs = compute("markdown", batch);
         assert.deepEqual(
             docs.map((d) => d.id),
@@ -113,7 +209,7 @@ export function cases(capture) {
     const segment = inlineSegmenter({
         terms: [{ id: "v.termth", name: "Value", definition: "Meaning" }],
     });
-    for (const [index, raw] of examples.entries()) {
+    for (const [index, raw] of [...examples, ...hostExamples].entries()) {
         const doc = parseDoc(raw);
         const blocks = toBlocks(doc.root, raw, undefined, "edge.md", true);
         capture(`markdown-${index}`, {
@@ -173,6 +269,23 @@ export function cases(capture) {
         blocksHtml(content, ctx),
         blocksHtml(content, { ...ctx, sectionUrl: hostile, linkHref: (url) => url + hostile }),
     ]);
+    for (const [i, text] of [
+        "[A]-->[B] -- [C]\n[A] @web\n[B]: label @web\n[C]: 東京 🚀\n[B] -- [A]: name\n[C] -> [B]",
+        "[]\n[A]: \n[B]->[C]:\n[B]--[C]\n[C]--[B]\n[A]->[A]\n[A] -> [B] --> [C]: chain",
+        "not a graph\r\n[ui]: app @front\r\n[db] @back\n[ui] -> unknown\n[ui] -> [db]\n[ui] --> [db]\n[ui]",
+    ].entries()) {
+        const value = parseGraphSource(text);
+        capture(`graph-${i}`, { ...value, uid: graphUid(value.model) });
+    }
+    for (const [i, text] of [
+        'unique(T.b)\nT:\n  a: string\n  b: fk[](T|T|x)\n  pk(a,b)\n  unique(b,a)\n  unique(b)\n  state: enum(On|"Off")',
+        '### 日本語\nuser:\n  id: pk\n  tags: fk[](tag)\n  st: "a" | "b"\n  unique(user.tags)\n###\ntag:\n  title: string // value\n  note 🚀\n',
+        'unique(a,b)\nunique(a.b,c.d)\nT:\n  pk(a)\n  pk(a,b)\n  a: number\n  b: fk()\n  bad: enum(a|"a")\n  unique(x.a)\n/* unclosed',
+        "  no table\nwrong name:\n  ignored: pk\nT:\n  id: pk\n  id: bool\n  x: unknown\nT:\n  other: pk\nempty:\n",
+    ].entries()) {
+        const value = parseSchemaSource(text);
+        capture(`schema-${i}`, { ...value, uid: schemaGraphUid(value.model) });
+    }
     const history = [
         "1.3.4",
         "1.2.5",

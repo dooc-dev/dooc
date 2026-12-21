@@ -1,0 +1,87 @@
+name: Rust engine
+
+on:
+  pull_request:
+    paths:
+      - 'rust/**'
+      - 'packages/**'
+      - 'scripts/build/**'
+      - 'scripts/performance/**'
+      - 'scripts/test/engine*'
+      - 'dooc-docs/contents/migration/**'
+      - 'dooc-docs/contents/performance/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/rust-engine.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  adapter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [native, wasm]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install the pinned toolchain
+        working-directory: rust
+        run: |
+          rustup show active-toolchain
+          rustup component add rustfmt clippy
+          if [ "${{ matrix.engine }}" = wasm ]; then
+            rustup target add wasm32-unknown-unknown
+          fi
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: engine-${{ runner.os }}-${{ runner.arch }}-node22-${{ matrix.engine }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/**/Cargo.toml', 'rust/Cargo.lock', 'pnpm-lock.yaml') }}-${{ hashFiles('rust/**/*.rs') }}
+          restore-keys: |
+            engine-${{ runner.os }}-${{ runner.arch }}-node22-${{ matrix.engine }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/**/Cargo.toml', 'rust/Cargo.lock', 'pnpm-lock.yaml') }}-
+      - name: Check shared code
+        working-directory: rust
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+      - run: pnpm run build:${{ matrix.engine }}
+      - run: node scripts/build/profile.mjs ${{ matrix.engine }} --verify
+      - run: pnpm run test:engine ${{ matrix.engine }}
+      - run: pnpm run test:engine-package
+      - run: pnpm run performance:resources --samples 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: rust-engine-${{ matrix.engine }}-${{ github.sha }}
+          path: build/performance/*/resources.json
+          if-no-files-found: error
+      - run: pnpm exec vitest run packages/engine scripts/performance
+        env:
+          DOOC_ENGINE: ${{ matrix.engine }}
+      - if: matrix.engine == 'wasm'
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+          node --import tsx --test scripts/test/application-html.mjs scripts/test/engine.browser.mjs
+      - name: Check the portable rollback
+        run: |
+          pnpm run build
+          node scripts/build/profile.mjs typescript --verify
+          pnpm run test:engine-package

@@ -1,3 +1,4 @@
+import { engineEnabled, selectRows } from "../core/compute.js";
 import { flattenTree, isContentPage } from "../core/content-metadata.js";
 import { docFile, localFile } from "../core/files.js";
 import { DEFAULT_LANG } from "../core/language.js";
@@ -39,14 +40,24 @@ const messageOf = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
 type Context = Pick<CheckDiagnostic, "documentId" | "sourceFile" | "language" | "theme">;
 
-const finish = (report: CheckReport, options: CheckOptions): CheckReport => {
+const orderedFindings = (findings: CheckDiagnostic[]): CheckDiagnostic[] => {
     const key = (d: CheckDiagnostic) =>
         JSON.stringify([d.file, d.line ?? 0, d.code, d.language, d.theme, d.message]);
-    report.diagnostics = [...new Map(report.diagnostics.map((d) => [key(d), d])).values()];
+    if (findings.length > 1 && engineEnabled("diagnostics")) {
+        const ordered = selectRows("diagnostics", findings, {
+            rows: findings.map((d) => [d.file, d.line ?? 0, key(d)]),
+        });
+        if (ordered) return ordered;
+    }
+    const unique = [...new Map(findings.map((d) => [key(d), d])).values()];
     const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-    report.diagnostics.sort((a, b) => {
+    return unique.sort((a, b) => {
         return compare(a.file, b.file) || (a.line ?? 0) - (b.line ?? 0) || compare(key(a), key(b));
     });
+};
+
+const finish = (report: CheckReport, options: CheckOptions): CheckReport => {
+    report.diagnostics = orderedFindings(report.diagnostics);
     for (const diagnostic of report.diagnostics) {
         if (diagnostic.severity === "error") report.summary.errors++;
         else if (diagnostic.severity === "warning") report.summary.warnings++;

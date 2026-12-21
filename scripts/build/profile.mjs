@@ -18,9 +18,18 @@ import {
 import { join, relative } from "node:path";
 import { buildRust, digest } from "./rust.mjs";
 
-const [profile = "typescript", flag] = process.argv.slice(2);
+const [requested = "typescript", flag] = process.argv.slice(2);
+assert.ok(!flag || flag === "--verify" || flag === "--supports", "Invalid verification mode");
+const profile =
+    flag === "--supports"
+        ? JSON.parse(readFileSync("dist/build-profile.json", "utf8")).profile
+        : requested;
 assert.ok(["typescript", "native", "wasm", "combined"].includes(profile), "Invalid build profile");
-assert.ok(!flag || flag === "--verify", "Expected --verify");
+if (flag === "--supports")
+    assert.ok(
+        profile === requested || (profile === "combined" && ["native", "wasm"].includes(requested)),
+        `Build ${profile} does not support ${requested}`,
+    );
 const sources = [
     "package.json",
     "pnpm-lock.yaml",

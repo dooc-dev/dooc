@@ -3,8 +3,11 @@
 
 mod analysis;
 mod blocks;
+mod collection;
 mod coordinates;
 mod delimited;
+mod graph;
+mod index;
 mod inline;
 mod labels;
 mod language;
@@ -12,14 +15,26 @@ mod markdown;
 mod render;
 mod resources;
 mod revisions;
+mod schema;
 mod zip;
 
 use serde::{Deserialize, Serialize};
+use std::io::{self, Write};
 
 pub const VERSION: u32 = 1;
 pub const MAX_INPUT: usize = 32 << 20;
 const MAX_OUTPUT: usize = 64 << 20;
 type Result<T> = std::result::Result<T, &'static str>;
+
+fn whitespace(ch: char) -> bool {
+    ch == '\u{feff}' || (ch != '\u{85}' && ch.is_whitespace())
+}
+
+#[derive(Serialize)]
+pub(crate) struct Diagnostic {
+    pub(crate) line: usize,
+    pub(crate) message: String,
+}
 
 #[derive(Deserialize)]
 struct Request {
@@ -32,6 +47,12 @@ struct Request {
 #[serde(rename_all = "camelCase")]
 enum Operation {
     Anchors(Vec<String>),
+    Graph(Vec<String>),
+    Routes(Vec<index::Page>),
+    Inventory(Vec<Vec<u32>>),
+    Diagnostics(index::Findings),
+    Collection(collection::Query),
+    Schema(Vec<String>),
     Inline(String),
     Render(Vec<render::Block>),
     Resources(String),
@@ -50,17 +71,36 @@ struct Reply<T> {
     result: T,
 }
 
-fn reply(id: u32, result: impl Serialize) -> Result<Vec<u8>> {
-    let bytes = serde_json::to_vec(&Reply {
-        v: VERSION,
-        id,
-        result,
-    })
-    .map_err(|_| "encode")?;
-    if bytes.len() > MAX_OUTPUT {
-        return Err("limit");
+// Stop during serialization. A compact request can expand into many
+// source spans, repeated labels or escaped HTML strings.
+struct Output<const LIMIT: usize>(Vec<u8>);
+
+impl<const LIMIT: usize> Write for Output<LIMIT> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > LIMIT - self.0.len() {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
     }
-    Ok(bytes)
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn reply(id: u32, result: impl Serialize) -> Result<Vec<u8>> {
+    let mut output = Output::<MAX_OUTPUT>(Vec::new());
+    serde_json::to_writer(
+        &mut output,
+        &Reply {
+            v: VERSION,
+            id,
+            result,
+        },
+    )
+    .map_err(|error| if error.is_io() { "limit" } else { "encode" })?;
+    Ok(output.0)
 }
 
 fn dispatch(input: &[u8]) -> Result<Vec<u8>> {
@@ -76,6 +116,12 @@ fn dispatch(input: &[u8]) -> Result<Vec<u8>> {
     }
     match op {
         Operation::Anchors(labels) => reply(id, blocks::anchors(labels)),
+        Operation::Schema(batch) => reply(id, schema::batch(&batch)?),
+        Operation::Graph(batch) => reply(id, graph::batch(&batch)?),
+        Operation::Routes(pages) => reply(id, index::routes(&pages)?),
+        Operation::Inventory(paths) => reply(id, index::inventory(&paths)),
+        Operation::Diagnostics(findings) => reply(id, index::diagnostics(&findings)),
+        Operation::Collection(query) => reply(id, collection::select(query)?),
         Operation::Inline(text) => reply(id, inline::parse(text)?),
         Operation::Render(blocks) => reply(id, render::render(blocks)?),
         Operation::Resources(text) => reply(id, resources::scan(text)?),
@@ -96,6 +142,14 @@ pub fn execute(input: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stops_writing_at_the_response_limit() {
+        let mut output = Output::<4>(Vec::new());
+        output.write_all(b"1234").unwrap();
+        assert!(serde_json::to_writer(&mut output, &42).unwrap_err().is_io());
+        assert_eq!(output.0, b"1234");
+    }
 
     #[test]
     fn rejects_unknown_protocol_and_invalid_messages() {

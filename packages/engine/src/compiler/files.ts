@@ -1,5 +1,6 @@
 import { visit } from "unist-util-visit";
 import { Document, isSeq, parseDocument } from "yaml";
+import { engineEnabled, selectRows } from "../core/compute.js";
 import {
     type DocNode,
     flattenTree,
@@ -107,6 +108,25 @@ const compareFilePaths = (a: string, b: string): number => {
     return left.length - right.length;
 };
 
+function sortedPaths(paths: string[]): string[] {
+    if (paths.length > 1 && engineEnabled("inventory")) {
+        // Establish an exact locale rank once per unique segment. The engine
+        // then orders whole paths with directory precedence at each level.
+        const parts = paths.map((path) => path.split("/"));
+        const namesInOrder = [...new Set(parts.flat())].sort(
+            (a, b) => names.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0),
+        );
+        const ranks = new Map(namesInOrder.map((name, index) => [name, index]));
+        const sorted = selectRows(
+            "inventory",
+            paths,
+            parts.map((row) => row.map((name) => ranks.get(name))),
+        );
+        if (sorted) return sorted;
+    }
+    return paths.sort(compareFilePaths);
+}
+
 export const completeFilePaths = (
     root: string,
     prefix: unknown,
@@ -135,10 +155,7 @@ export const completeFilePaths = (
         )
         .map((entry) => directory + entry.name + (entry.isDirectory() ? "/" : ""));
     const ignored = ignoredFiles(root, entries);
-    return entries
-        .filter((file) => !ignored.has(file))
-        .sort(compareFilePaths)
-        .slice(0, 200);
+    return sortedPaths(entries.filter((file) => !ignored.has(file))).slice(0, 200);
 };
 export const projectFiles = (root: string): ProjectFile[] => [
     ...withinRead(`files\0${root}\0${manifestFile(root)}`, () => walkProjectFiles(root)),
@@ -160,14 +177,11 @@ const walkProjectFiles = (root: string): ProjectFile[] => {
     const excluded = ignored ? undefined : ignoredFiles(root, paths);
     // The walk skips symbolic links, so every listed path resolves to itself under the root.
     const base = realpathSync(root);
-    return paths
-        .filter((path) => !excluded?.has(path))
-        .sort(compareFilePaths)
-        .map((path) => ({
-            path,
-            size: statSync(join(base, path)).size,
-            extension: fileExtension(path),
-        }));
+    return sortedPaths(paths.filter((path) => !excluded?.has(path))).map((path) => ({
+        path,
+        size: statSync(join(base, path)).size,
+        extension: fileExtension(path),
+    }));
 };
 
 /** Whether `projectFiles` lists this file, answered without walking the other folders. */

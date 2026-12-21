@@ -1,0 +1,6 @@
+name: Markdown tree and positions
+area: Compiler
+feature: markdown
+status: Active
+priority: High
+opportunity: Compare the complete syntax tree and source spans for a large linked table, a nested list and an unfinished fence.

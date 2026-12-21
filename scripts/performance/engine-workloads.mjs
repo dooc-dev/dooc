@@ -1,0 +1,230 @@
+// Construct deterministic inputs once. Time public operations including the
+// host boundary, and check the result outside the timed section.
+import assert from "node:assert/strict";
+import { parseContentSource } from "../../dist/engine/compiler/code-blocks.js";
+import { compareDocuments, diffHash } from "../../dist/engine/compiler/document-diff.js";
+import { formatMarkdown } from "../../dist/engine/compiler/format.js";
+import { rankProse } from "../../dist/engine/compiler/language-ranking.js";
+import { parseVersionSelection, selectVersions } from "../../dist/engine/core/document-version.js";
+import { parseGraphSource } from "../../dist/engine/core/graph.js";
+import { blocksHtml } from "../../dist/engine/core/html.js";
+import { parseMdast } from "../../dist/engine/core/markdown.js";
+import { parseSchemaSource } from "../../dist/engine/core/schema-graph.js";
+import { filterSubformatRecords, sortSubformatRecords } from "../../dist/engine/core/subformats.js";
+
+const range = (n, generate) => Array.from({ length: n }, (_, i) => generate(i));
+
+export function engineWorkloads(selected) {
+    const workloads = [];
+    function add(id, prepare) {
+        if (!selected.has(id)) return;
+        const { run, check } = prepare();
+        workloads.push(async (time) => check(await time(id, run)));
+    }
+    add("markdown-parse", () => {
+        const table = [
+            "| Code | Description |",
+            "| --- | --- |",
+            ...range(480, (i) => `| ${i} | [**日本語 🚀**](book-${i}.md) |`),
+        ].join("\r\n");
+        const text = [
+            "---",
+            "title: Pilot",
+            "---",
+            "# Example",
+            table,
+            "",
+            "> 1. first",
+            ">    * child",
+            "",
+            "~~~csv",
+            "unclosed",
+        ].join("\r\n");
+        return {
+            run: () => parseMdast(text),
+            check(root) {
+                assert.equal(root.position.end.offset, text.length);
+                assert.deepEqual(
+                    root.children.map((n) => n.type),
+                    ["yaml", "heading", "table", "blockquote", "code"],
+                );
+                assert.equal(root.children[2].children.length, 481);
+            },
+        };
+    });
+    add("language-ranking", () => {
+        const sentences = [
+            "Short sentence.",
+            "日本語の文章を確認します。",
+            "У этого текста есть несколько предложений.",
+            "A longer document with repeated words and punctuation. ".repeat(48),
+            "資料と English words. This document mixes languages.",
+            "أي لغة تستخدم في هذا الدليل؟",
+        ];
+        const inputs = range(300, (i) => ({ text: sentences[i % sentences.length], minimum: 10 }));
+        return {
+            run: () => rankProse(inputs),
+            check(rows) {
+                assert.equal(rows.length, inputs.length);
+                assert.ok(rows.every((row) => row[0]?.[0] && Number.isFinite(row[0][1])));
+            },
+        };
+    });
+    add("table-parse", () => {
+        const data = [",", "\t"].map((separator) =>
+            range(5000, (i) =>
+                [String(i), '"a,b"', '"日\n本"', '"say ""hello"""'].join(separator),
+            ).join("\r\n"),
+        );
+        return {
+            run: () =>
+                data.map((text, i) => parseContentSource(i === 0 ? "csv" : "tsv", text, "table")),
+            check(results) {
+                for (const { blocks, errors } of results) {
+                    assert.deepEqual(errors, []);
+                    assert.equal(blocks[0].rows.length, 4999);
+                    assert.deepEqual(blocks[0].rows.at(-1), [
+                        "4999",
+                        "a,b",
+                        "日\n本",
+                        'say "hello"',
+                    ]);
+                }
+            },
+        };
+    });
+    add("block-render", () => {
+        const blocks = range(120, (i) => [
+            { type: "h", slug: `section-${i}`, level: 2, text: `Page ${i}` },
+            { type: "p", text: "A **bold** label and a [link](book.md) with <script>." },
+            { type: "list", items: ["A *nested* item", { text: "more", children: ["日本語 🚀"] }] },
+            { type: "table", headers: ["Name", "Type"], rows: [["A & B", "**Text**"]] },
+        ]).flat();
+        return {
+            run: () => blocksHtml(blocks),
+            check(html) {
+                assert.equal(html.match(/<h2 /g).length, 120);
+                assert.ok(html.includes("&lt;script&gt;") && !html.includes("<script>"));
+            },
+        };
+    });
+    add("format-markdown", () => {
+        const source = [
+            "---",
+            "id: sample",
+            "---",
+            "# Edited",
+            "# Next",
+            "",
+            "<!-- keep -->",
+            "",
+            ...range(120, (i) => `*   **Item ${i}** [page](doc-${i}.md)`),
+            "",
+            "~~~csv",
+            "a,b",
+            "1,2",
+            "~~~",
+            "",
+        ].join("\r\n");
+        return {
+            run: () => {
+                const clean = formatMarkdown(source);
+                return [clean, formatMarkdown(clean)];
+            },
+            check([first, second]) {
+                assert.equal(first, second);
+                assert.ok(first.includes("<!-- keep -->") && first.includes("~~~csv"));
+            },
+        };
+    });
+    add("document-diff", () => {
+        const files = range(2400, (i) => {
+            const data = Buffer.from(`# Page ${i}\n`);
+            return [`page-${i}.md`, { data, mode: "100644", hash: diffHash(data) }];
+        });
+        const endpoint = (revision) => ({ selector: revision, revision });
+        const before = { files: new Map(files), contentHash: diffHash("before") };
+        const after = {
+            files: new Map(
+                files.map(([path, f], i) => [i % 4 === 0 ? `book/${path}` : path, f]).reverse(),
+            ),
+            contentHash: diffHash("after"),
+        };
+        const data = Buffer.from("# Edited\n");
+        after.files.set("page-1.md", { data, mode: "100644", hash: diffHash(data) });
+        return {
+            run: () =>
+                compareDocuments("dooc.yaml", endpoint("first"), before, endpoint("last"), after),
+            check(report) {
+                assert.equal(report.changes.length, 601);
+                assert.equal(report.changes.filter((c) => c.kind === "renamed").length, 600);
+                assert.equal(report.changes.filter((c) => c.hunks.length).length, 1);
+            },
+        };
+    });
+    add("structured-graphs", () => {
+        const size = 320;
+        const graph = range(size, (i) => `[T${i}]: Table ${i}\n[T${i}]->[T${(i + 1) % size}]`).join(
+            "\n",
+        );
+        const schema = range(
+            size,
+            (i) =>
+                `T${i}:\n  id: pk\n  name: string\n  next: fk(T${(i + 1) % size})\n  unique(name)`,
+        ).join("\n");
+        return {
+            run: () => [parseGraphSource(graph), parseSchemaSource(schema)],
+            check([links, tables]) {
+                assert.deepEqual(links.errors, []);
+                assert.deepEqual(tables.errors, []);
+                assert.equal(links.model.nodes.length, size);
+                assert.equal(links.model.edges.length, size);
+                assert.equal(tables.model.tables.length, size);
+                assert.equal(tables.model.edges.at(-1).to, "T0");
+            },
+        };
+    });
+    add("collection-query", () => {
+        const fields = [{ name: "rank", type: "number" }];
+        const records = range(6000, (rank) => ({
+            file: `docs/${rank}.entry`,
+            content: "Ｔｅｓｔ 日本語",
+            data: { rank, tags: [rank % 3 ? "review" : "open", "doc"] },
+        }));
+        const query = {
+            q: "test 日本語",
+            filters: [
+                ["tags", "open", "contains"],
+                ["rank", "3000", "gte"],
+            ],
+        };
+        return {
+            run: () =>
+                sortSubformatRecords(
+                    filterSubformatRecords(records, query, fields),
+                    fields[0],
+                    true,
+                ),
+            check(rows) {
+                assert.equal(rows.length, 1000);
+                assert.equal(rows[0], records[5997]);
+                assert.equal(rows.at(-1), records[3000]);
+            },
+        };
+    });
+    add("history-select", () => {
+        const versions = range(10000, (i) => ({
+            version: `${Math.floor(i / 1000)}.${Math.floor(i / 10) % 100}.${i % 10}`,
+        }));
+        const selection = parseVersionSelection("*.*.latest");
+        return {
+            run: () => selectVersions(versions, selection),
+            check(rows) {
+                assert.equal(rows.length, 1000);
+                assert.equal(rows[0], versions.at(-1));
+                assert.equal(rows.at(-1), versions[9]);
+            },
+        };
+    });
+    return workloads;
+}

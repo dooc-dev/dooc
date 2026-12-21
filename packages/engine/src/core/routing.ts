@@ -5,6 +5,7 @@
 // Page URLs follow the manifest hierarchy, independently of source folders.
 // Body links reference source files, and heading fragments stay separate.
 
+import { compute, EngineError, engineEnabled, validateIndices } from "./compute.js";
 import { isDocId, pageUrlKind } from "./content-metadata.js";
 import type { CompiledDoc } from "./content-types.js";
 import { fileDocumentId, localFile } from "./files.js";
@@ -65,8 +66,26 @@ export const childrenOf = <D extends DocRef>(docs: readonly D[], parent?: string
 /** DOM anchor id for a heading — namespaced by doc id. */
 export const headingAnchor = (docId: string, slug: string): string => `${docId}__${slug}`;
 
-/** Share lookups while rendering or validating one snapshot of the manifest. */
-export const documentRoutes = <D extends DocRef>(docs: readonly D[]) => {
+function routeSegment(item: DocRef): string {
+    const file = item.sourceFile ?? item.file;
+    const name =
+        item.name ??
+        item.library ??
+        item.format ??
+        (typeof item.subformat === "string" ? item.subformat : item.subformat?.ext) ??
+        (file && fileDocumentId(file) === item.id
+            ? file.slice(file.lastIndexOf("/") + 1, -3)
+            : item.id);
+    return encodeURIComponent(name);
+}
+
+interface Route {
+    path: string;
+    parents: number[];
+    ambiguous: boolean;
+}
+
+const buildRoutes = <D extends DocRef>(docs: readonly D[], bulk: boolean) => {
     const byId = new Map<string, D>();
     const children = new Map<string | undefined, D[]>();
     for (const doc of docs) {
@@ -76,8 +95,35 @@ export const documentRoutes = <D extends DocRef>(docs: readonly D[]) => {
         children.set(doc.parent, siblings);
     }
 
+    // Single-link helpers do not need to materialize the entire route index.
+    const planned =
+        bulk && docs.length && engineEnabled("routes")
+            ? compute<Route[]>(
+                  "routes",
+                  docs.map((doc) => ({
+                      id: doc.id,
+                      parent: doc.parent,
+                      segment: doc.root ? undefined : routeSegment(doc),
+                  })),
+                  undefined,
+                  (routes) => {
+                      for (const route of routes) {
+                          if (
+                              typeof route?.path !== "string" ||
+                              typeof route.ambiguous !== "boolean"
+                          )
+                              throw new EngineError("response", "Invalid route");
+                          validateIndices(route.parents, docs.length);
+                      }
+                  },
+              )
+            : undefined;
+    const paths = planned && new Map(docs.map((doc, i) => [doc.id, planned[i] as Route]));
+
     /** Ancestors (ordered top level → parent, excluding self). For breadcrumbs. */
     const ancestors = (id: string): D[] => {
+        const route = paths?.get(id);
+        if (route) return route.parents.map((index) => docs[index] as D);
         const out: D[] = [];
         const seen = new Set<string>([id]);
         for (let p = byId.get(id)?.parent; p != null && !seen.has(p); p = byId.get(p)?.parent) {
@@ -93,21 +139,12 @@ export const documentRoutes = <D extends DocRef>(docs: readonly D[]) => {
 
     /** File stems and declared views form the URL segments; legacy IDs keep their authored names. */
     const path = (id: string): string => {
+        const route = paths?.get(id);
+        if (route) return route.path;
         const doc: DocRef = byId.get(id) ?? { id };
         return `/${[...ancestors(id), doc]
             .filter((item) => !item.root)
-            .map((item) => {
-                const file = item.sourceFile ?? item.file;
-                const name =
-                    item.name ??
-                    item.library ??
-                    item.format ??
-                    (typeof item.subformat === "string" ? item.subformat : item.subformat?.ext) ??
-                    (file && fileDocumentId(file) === item.id
-                        ? file.slice(file.lastIndexOf("/") + 1, -3)
-                        : item.id);
-                return encodeURIComponent(name);
-            })
+            .map(routeSegment)
             .join("/")}`;
     };
 
@@ -118,7 +155,10 @@ export const documentRoutes = <D extends DocRef>(docs: readonly D[]) => {
             byPath = new Map();
             for (const { id } of docs) {
                 const route = path(id);
-                byPath.set(route, byPath.has(route) ? undefined : id);
+                byPath.set(
+                    route,
+                    (paths?.get(id)?.ambiguous ?? byPath.has(route)) ? undefined : id,
+                );
             }
         }
         return byPath.get(value);
@@ -172,14 +212,17 @@ export const documentRoutes = <D extends DocRef>(docs: readonly D[]) => {
     return { byId, children, ancestors, path, resolve, href, resolveHref };
 };
 
+/** Share lookups while rendering or validating one snapshot of the manifest. */
+export const documentRoutes = <D extends DocRef>(docs: readonly D[]) => buildRoutes(docs, true);
+
 export const ancestorsOf = <D extends DocRef>(docs: readonly D[], id: string): D[] =>
-    documentRoutes(docs).ancestors(id);
+    buildRoutes(docs, false).ancestors(id);
 
 export const docPath = (docs: readonly DocRef[], id: string): string =>
-    documentRoutes(docs).path(id);
+    buildRoutes(docs, false).path(id);
 
 export const docHref = (docs: readonly DocRef[], id: string, inline = false): string =>
-    documentRoutes(docs).href(id, inline);
+    buildRoutes(docs, false).href(id, inline);
 
 export const resolveDocPath = (docs: readonly DocRef[], path: string): string | undefined =>
     documentRoutes(docs).resolve(path);

@@ -15,6 +15,7 @@ import { createGitHandler } from "../../dist/server/git.js";
 import { clientAssets } from "../../dist/server/static-client.js";
 import { createNodeDocumentApplication } from "../../dist/server/workspace-server.js";
 import { initDevRepository } from "../dev-workspace.ts";
+import { engineWorkloads } from "./engine-workloads.mjs";
 
 export async function nodeTrials(temp, trials, time, selected) {
     const root = join(temp, "handbook");
@@ -32,7 +33,9 @@ export async function nodeTrials(temp, trials, time, selected) {
     const file = "dooc-docs/contents/md/workspaces.md";
     const raw = has("draft") && readFileSync(join(root, file), "utf8");
     const bytes = {};
+    const operations = engineWorkloads(selected);
     for (let i = 0; i < trials; i++) {
+        for (const measure of operations) await measure(time);
         if (has("cli-version")) {
             const version = await time("cli-version", () =>
                 execFileSync(process.execPath, ["dist/server/cli.js", "--version"], {

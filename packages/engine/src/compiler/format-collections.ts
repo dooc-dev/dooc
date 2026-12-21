@@ -9,7 +9,7 @@ import {
 import { fenceFormat, fileFormat } from "../core/formats.js";
 import { isFigureFile } from "../core/previewers.js";
 import {
-    matchesSubformatRecord,
+    filterSubformatRecords,
     type SubformatCollection,
     type SubformatEmbedOptions,
     type SubformatRecord,
@@ -43,7 +43,8 @@ export const readFormatCollection = (
         !paths.some((file) => fileFormat(file) === selector)
             ? alias
             : selector;
-    const records: SubformatRecord[] = [];
+    const candidates: SubformatRecord[] = [];
+    const sources = new Map<SubformatRecord, string | undefined>();
     const add = (
         file: string,
         format: string,
@@ -68,7 +69,21 @@ export const readFormatCollection = (
             line,
         };
         const record: SubformatRecord = { file, data, content: JSON.stringify(data) };
-        if (!matchesSubformatRecord(record, options, FORMAT_META_FIELDS)) return;
+        candidates.push(record);
+        if (inline) sources.set(record, source);
+    };
+    const files =
+        selector && selector !== "all" ? paths : (index.files ?? []).map((item) => item.file);
+    for (const file of files) add(file, fileFormat(file), 1, false);
+    for (const block of index.codeblocks)
+        if (block.inline !== false)
+            add(block.source.file, block.format, block.source.line, true, block.content);
+    const records = filterSubformatRecords(candidates, options, FORMAT_META_FIELDS);
+    for (const record of records) {
+        const { file } = record;
+        const format = record.data.format as string;
+        const inline = sources.has(record);
+        const source = sources.get(record);
         if (!inline && isFigureFile(file)) {
             record.preview = [{ type: "figureRef", name: figureName(file) }];
         } else {
@@ -92,14 +107,7 @@ export const readFormatCollection = (
                 }
             }
         } else if (!record.preview) record.preview = [{ type: "code", filename: file, lines: [] }];
-        records.push(record);
-    };
-    const files =
-        selector && selector !== "all" ? paths : (index.files ?? []).map((item) => item.file);
-    for (const file of files) add(file, fileFormat(file), 1, false);
-    for (const block of index.codeblocks)
-        if (block.inline !== false)
-            add(block.source.file, block.format, block.source.line, true, block.content);
+    }
     return {
         ext: `format/${selector || "all"}`,
         schema: `format/${selector || "all"}.schema.json`,

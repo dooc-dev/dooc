@@ -32,6 +32,7 @@ import {
     type NodeLabel as DagreNodeLabel,
     default as dagre,
 } from "@dagrejs/dagre";
+import { compute, engineEnabled } from "./compute.js";
 import { hashId, orthPath, round1, textW } from "./graph-common.js";
 
 /** Edge kind = line style. solid / dashed are directed (with arrow); undirected has no arrow. */
@@ -109,6 +110,10 @@ const edgeKey = (e: GraphEdge): string =>
  * there are errors (so the preview can show "validation errors + as much as can be drawn" at once).
  */
 export const parseGraphSource = (source: string): GraphParseResult => {
+    if (engineEnabled("graph")) {
+        const graphs = compute<GraphParseResult[]>("graph", [source]);
+        if (graphs?.[0]) return graphs[0];
+    }
     const errors: GraphParseError[] = [];
     const nodes: GraphNode[] = [];
     const edges: GraphEdge[] = [];

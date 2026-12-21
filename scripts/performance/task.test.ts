@@ -80,6 +80,8 @@ it("builds once, runs checks in order and labels only the linked active classes"
 it("keeps missing workloads and incompatible options from starting the full suite", () => {
     for (const options of [
         { record: true },
+        { engine: "auto" },
+        { engine: "release" },
         { bench: true, samples: "0" },
         { "reuse-build": true },
         { verify: true, bench: true, "reuse-build": true },
@@ -92,4 +94,19 @@ it("keeps missing workloads and incompatible options from starting the full suit
         { classes: ["old"] },
     ])
         expect(() => planTask({ ...task, ...changes }, classes, { bench: true })).toThrow();
+});
+
+it.each([
+    "native",
+    "wasm",
+])("plans a verified %s build and checks the loaded implementation", (engine) => {
+    const plan = planTask(task, classes, { engine, verify: true, bench: true });
+    expect(plan).toContainEqual(["pnpm", "run", `build:${engine}`]);
+    expect(plan).toContainEqual(["pnpm", "run", "test:engine", engine]);
+    expect(plan).toContainEqual(["pnpm", "run", "test:engine-package"]);
+    expect(plan.flat()).not.toContain("check:build");
+    const reuse = planTask(task, classes, { engine, bench: true, "reuse-build": true });
+    expect(reuse).toHaveLength(2);
+    expect(reuse[0]).toEqual(["node", "scripts/build/profile.mjs", engine, "--supports"]);
+    expect(reuse[1]).toEqual(plan.at(-1));
 });

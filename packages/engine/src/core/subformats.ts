@@ -1,3 +1,4 @@
+import { engineEnabled, selectRows } from "./compute.js";
 import { localFile } from "./files.js";
 
 export const SUBFORMAT_SCHEMA_VERSION = "https://json-schema.org/draft/2020-12/schema";
@@ -214,6 +215,54 @@ export interface SubformatRecord {
     preview?: import("./blocks.js").Block[];
     change?: "added" | "modified";
     references?: { file: string; line: number; href?: string }[];
+}
+
+// Each predicate sees only the field it reads. Keep JavaScript's date and
+// number conversions, and never send a record's previews or live objects.
+export function filterSubformatRecords(
+    records: SubformatRecord[],
+    options: SubformatEmbedOptions,
+    fields: SubformatField[],
+): SubformatRecord[] {
+    if (!records.length || (!options.q && !options.filters?.length)) return records;
+    if (engineEnabled("collection")) {
+        const scalar = (v: unknown) =>
+            v === null || ["string", "number", "boolean"].includes(typeof v) ? String(v) : null;
+        const columns = (options.filters ?? []).map(([name, expected, op = "eq"]) => {
+            const date = !!fields.find((field) => field.name === name)?.format;
+            const number = date ? Date.parse(expected) : Number(expected);
+            const read = ({ data }: SubformatRecord) => {
+                if (!Object.hasOwn(data, name)) return null;
+                const item = data[name];
+                switch (op) {
+                    case "empty":
+                        if (Array.isArray(item)) return item.length ? [null] : [];
+                        return item != null && typeof item === "object" ? {} : item;
+                    case "contains":
+                        if (Array.isArray(item)) return item.map(scalar);
+                        return typeof item === "string" ? item : null;
+                    case "eq":
+                    case "ne":
+                    case "in":
+                        return scalar(item);
+                    default:
+                        if (date && typeof item === "string") return Date.parse(item);
+                        return typeof item === "number" ? item : null;
+                }
+            };
+            return { filter: { op, expected, number }, read };
+        });
+        const filtered = selectRows("collection", records, {
+            query: options.q ?? "",
+            filters: columns.map((c) => c.filter),
+            rows: records.map((record) => ({
+                text: options.q ? `${record.file} ${record.content}` : undefined,
+                cells: columns.map((c) => c.read(record)),
+            })),
+        });
+        if (filtered) return filtered;
+    }
+    return records.filter((record) => matchesSubformatRecord(record, options, fields));
 }
 
 export interface SubformatCollection extends Subformat {

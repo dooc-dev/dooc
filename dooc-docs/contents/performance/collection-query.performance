@@ -1,0 +1,6 @@
+name: Collection query
+area: Compiler
+feature: collections
+status: Active
+priority: Normal
+opportunity: Filter six thousand records by normalized full text, tags and a numeric range. Include transfers and a descending sort. Retain the original record objects.

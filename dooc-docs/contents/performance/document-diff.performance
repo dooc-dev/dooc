@@ -1,0 +1,6 @@
+name: Document comparison
+area: Workspace
+feature: versions
+status: Active
+priority: Normal
+opportunity: Compare reordered snapshots with 600 renames and a single changed line. Match the change types and text hunks.

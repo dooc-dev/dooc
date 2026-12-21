@@ -14,6 +14,12 @@ export const operations = [
     "changes",
     "language",
     "delimited",
+    "graph",
+    "schema",
+    "routes",
+    "inventory",
+    "diagnostics",
+    "collection",
     "zip",
 ] as const;
 export type Operation = (typeof operations)[number];
@@ -93,6 +99,28 @@ export function observeEngine(callback?: typeof observer) {
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
+
+export function validateIndices(indices: number[], size: number) {
+    if (
+        !Array.isArray(indices) ||
+        indices.length > size ||
+        indices.some((index) => !Number.isInteger(index) || index < 0 || index >= size) ||
+        (indices.length > 1 && new Set(indices).size !== indices.length)
+    )
+        throw new EngineError("response", "Invalid selection indices");
+}
+
+/** Keep object identity in the host and resolve only against the request's snapshot. */
+export function selectRows<T>(
+    operation: "inventory" | "diagnostics" | "versions" | "collection",
+    rows: readonly T[],
+    payload: unknown,
+) {
+    const indices = compute<number[]>(operation, payload, undefined, (indices) =>
+        validateIndices(indices, rows.length),
+    );
+    return indices?.map((index) => rows[index] as T);
+}
 
 // The response belongs to this call only. A worker can discard a stale reply
 // before exposing it even when a future adapter completes asynchronously.

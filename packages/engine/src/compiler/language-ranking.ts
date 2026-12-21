@@ -1,7 +1,13 @@
 import { francAll } from "franc";
 import { data } from "franc/data.js";
 import { expressions } from "franc/expressions.js";
-import { type Adapter, compute, engineEnabled, loadedEngine } from "../core/compute.js";
+import {
+    type Adapter,
+    compute,
+    EngineError,
+    engineEnabled,
+    loadedEngine,
+} from "../core/compute.js";
 
 export interface Sample {
     text: string;
@@ -9,7 +15,7 @@ export interface Sample {
 }
 
 const scripts = Object.entries(expressions);
-let trained: Adapter | undefined;
+const trained = new WeakSet<Adapter>();
 
 // Keep script detection and Unicode casing on the same JS version as franc.
 // Its trigram window, punctuation removal and length use UTF-16 code units.
@@ -42,8 +48,9 @@ export function rankProse(samples: Sample[], keep?: string[]): [string, number][
     if (engineEnabled("language") && samples.length) {
         const ranked: [string, number][][] = [];
         for (let start = 0; start < samples.length; start += 256) {
+            const binding = loadedEngine();
             const models =
-                trained && trained === loadedEngine()
+                binding && trained.has(binding)
                     ? undefined
                     : Object.fromEntries(
                           Object.entries(data).map(([script, languages]) => [
@@ -51,13 +58,23 @@ export function rankProse(samples: Sample[], keep?: string[]): [string, number][
                               Object.entries(languages),
                           ]),
                       );
-            const result = compute<[string, number][][]>("language", {
-                models,
-                keep,
-                samples: samples.slice(start, start + 256).map(prepare),
-            });
+            const batch = samples.slice(start, start + 256).map(prepare);
+            const result = compute<[string, number][][]>(
+                "language",
+                {
+                    models,
+                    keep,
+                    samples: batch,
+                },
+                undefined,
+                (rows) => {
+                    if (rows.length !== batch.length || !rows.every(Array.isArray))
+                        throw new EngineError("response", "Invalid ranking batch");
+                },
+            );
             if (!result) break;
-            trained = loadedEngine();
+            const active = loadedEngine();
+            if (active) trained.add(active);
             ranked.push(...result);
         }
         if (ranked.length === samples.length) return ranked;

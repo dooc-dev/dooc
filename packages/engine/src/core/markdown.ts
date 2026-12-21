@@ -61,8 +61,26 @@ interface ParsedTree {
     analysis?: Analysis;
 }
 
+// The two tokenizers disagree on these constructs outside the dooc dialect.
+// Decide before dispatch so all consumers of a source see the same tree.
+export function rustMarkdownSupported(text: string): boolean {
+    if (/[\uD800-\uDFFF]/u.test(text)) return false;
+    if (text.includes("[")) {
+        if (/\[[^[\]\r\n]*[\r\n]/.test(text) && (text.includes("][") || text.includes("]:")))
+            return false;
+        if (/!\[[^[\]\r\n]*!\[/.test(text)) return false;
+        if (text.includes("]:") && /\[[^[\]\r\n]*[\\&]/.test(text)) return false;
+    }
+    if (text.includes("<")) {
+        if (/^[\t >]*(?:[-+*]|\d{1,9}[.)])[\t ]+</m.test(text)) return false;
+        if (text.includes("\\") && text.includes("@")) return false;
+    }
+    if (text.includes("\t\t") && /^[\t >]*(?:>|[-+*]|\d{1,9}[.)])[\t ]/m.test(text)) return false;
+    return true;
+}
+
 function parseTree(raw: string, analyze: boolean) {
-    if (engineEnabled("markdown")) {
+    if (engineEnabled("markdown") && rustMarkdownSupported(raw)) {
         const result = compute<ParsedTree[]>(
             "markdown",
             [{ id: "0", text: raw, analyze }],

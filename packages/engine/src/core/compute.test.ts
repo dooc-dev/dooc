@@ -7,6 +7,7 @@ import {
     loadedEngine,
     observeEngine,
     protocolVersion,
+    selectRows,
 } from "./compute.js";
 import { parseMdast } from "./markdown.js";
 import { wasmBinding } from "./wasm.js";
@@ -32,6 +33,31 @@ afterEach(() => {
 });
 
 describe("optional engine", () => {
+    it.each([
+        [[-1]],
+        [[1.5]],
+        [[2]],
+        [[0, 0]],
+        [["0"]],
+    ])("rejects invalid or repeated result indices %j before mapping a snapshot", (result) => {
+        const load = () => adapter({ execute: (input) => encode({ ...decode(input), result }) });
+        configureEngine("native", load);
+        expect(() => selectRows("versions", ["a", "b"], {})).toThrow(/response/);
+        configureEngine("auto", load);
+        expect(selectRows("versions", ["a", "b"], {})).toBeUndefined();
+        expect(loadedEngine()).toBeUndefined();
+    });
+
+    it("retains the canonical parser for multiline references and incomplete surrogate pairs", () => {
+        const load = vi.fn(() => adapter());
+        configureEngine("native", load);
+        expect(parseMdast("[x][guide\n  part]\n\n[guide part]: /chapter").children[0]?.type).toBe(
+            "paragraph",
+        );
+        expect(parseMdast("editing \uD800").children[0]?.type).toBe("paragraph");
+        expect(load).not.toHaveBeenCalled();
+    });
+
     it("never probes an unselected binding or an operation outside the allowlist", () => {
         const load = vi.fn(() => adapter());
         configureEngine("typescript", load);

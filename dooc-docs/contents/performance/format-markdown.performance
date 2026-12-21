@@ -1,0 +1,6 @@
+name: Format and reapply Markdown
+area: Compiler
+feature: formatting
+status: Active
+priority: Normal
+opportunity: Format a draft with front matter, a comment, links and a semantic fence. Format again and verify stable output.

@@ -8,7 +8,7 @@ publish.workspace = true
 [dependencies]
 markdown = { version = "1.0.0", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 crc32fast = "1"
 miniz_oxide = "0.8"
 unicode-normalization = "0.1"

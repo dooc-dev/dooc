@@ -2,6 +2,33 @@
 //! remark discovers those URLs in a later text transform, without source spans.
 use markdown::mdast::Node;
 
+// Shortcut and collapsed references keep the label's Markdown spelling
+// even when children are rendered as formatted text or image alt text.
+pub(crate) fn shortcut(raw: &str) -> Option<String> {
+    let raw = raw.strip_prefix('!').unwrap_or(raw).strip_prefix('[')?;
+    Some(
+        raw.strip_suffix("[]")
+            .unwrap_or(raw)
+            .strip_suffix(']')?
+            .to_owned(),
+    )
+}
+
+pub(crate) fn identifier(value: &mut String, label: Option<&str>) {
+    if let Some(s) = label
+        && s.contains([' ', '\t', '\r', '\n'])
+    {
+        *value = s
+            .split([' ', '\t', '\r', '\n'])
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+            .to_uppercase()
+            .to_lowercase();
+    }
+}
+
 pub(crate) fn in_link(children: &mut Vec<Node>) {
     for child in children.iter_mut() {
         if let Node::Link(link) = child

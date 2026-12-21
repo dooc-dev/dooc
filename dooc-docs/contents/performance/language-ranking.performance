@@ -1,0 +1,6 @@
+name: Mixed language ranking
+area: Validation
+feature: validation
+status: Active
+priority: High
+opportunity: Rank 300 short, long and mixed-script samples. Compare score order and the cost of returning all scores.

@@ -78,6 +78,7 @@ export function validateTasks(
 }
 
 interface Options {
+    engine?: string;
     verify?: boolean;
     bench?: boolean;
     record?: boolean;
@@ -91,6 +92,8 @@ export function planTask(
     options: Options,
 ) {
     const { verify, bench, samples, record } = options;
+    const engine = options.engine ?? "typescript";
+    assert.ok(["typescript", "native", "wasm"].includes(engine), "Unknown benchmark engine");
     const reuse = options["reuse-build"];
     assert.ok(
         bench || (!record && samples === undefined),
@@ -107,13 +110,27 @@ export function planTask(
         assert.ok(!["Deferred", "Retired"].includes(task.status), `${task.id} is ${task.status}`);
     if (bench) assert.ok(active.length, `No active benchmark classes for ${task.id}`);
     const preview = !verify && !bench;
-    const scripts =
-        verify || preview
-            ? ["check:build", ...task.checks.flatMap((check) => checks[check])]
-            : !reuse
-              ? ["build"]
-              : [];
-    const commands = scripts.map((script) => ["pnpm", "run", script]);
+    const commands: string[][] = [];
+    const checking = verify || preview;
+    if (engine === "typescript") {
+        if (!reuse) commands.push(["pnpm", "run", checking ? "check:build" : "build"]);
+    } else {
+        if (checking)
+            commands.push(
+                ["pnpm", "exec", "biome", "check", "."],
+                ["pnpm", "exec", "tsc", "--noEmit"],
+            );
+        if (!reuse) commands.push(["pnpm", "run", `build:${engine}`]);
+        commands.push(["node", "scripts/build/profile.mjs", engine, "--supports"]);
+        if (checking) commands.push(["pnpm", "run", "test:engine", engine]);
+    }
+    if (checking) {
+        for (const check of task.checks) {
+            for (const script of checks[check]) commands.push(["pnpm", "run", script]);
+            if (engine !== "typescript" && check === "Packages")
+                commands.push(["pnpm", "run", "test:engine-package"]);
+        }
+    }
     if (bench || (preview && active.length))
         commands.push([
             "node",
@@ -133,6 +150,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const { values, positionals } = parseArgs({
         allowPositionals: true,
         options: {
+            engine: { type: "string" },
             verify: { type: "boolean" },
             bench: { type: "boolean" },
             "reuse-build": { type: "boolean" },
@@ -153,9 +171,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const execute = values.verify || values.bench;
     if (!execute) console.log("Plan only. Use --verify for checks and --bench for timings.");
     const commands = planTask(task, classes, values);
+    const engine = values.engine ?? "typescript";
+    console.log(`Selected engine · ${engine}`);
     for (const [program, ...args] of commands) {
         assert.ok(program);
         console.log([program, ...args].join(" "));
-        if (execute) execFileSync(program, args, { stdio: "inherit" });
+        if (execute) {
+            // Standalone binaries keep their own portable host. Benchmark and
+            // unit processes must explicitly select the requested implementation.
+            const portable = args.some((arg) => arg.endsWith(":binary"));
+            execFileSync(program, args, {
+                stdio: "inherit",
+                env: {
+                    ...process.env,
+                    DOOC_ENGINE: portable ? "typescript" : engine,
+                },
+            });
+        }
     }
 }

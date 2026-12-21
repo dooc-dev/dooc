@@ -2,7 +2,7 @@
 import type { RootContent } from "mdast";
 import { compute, engineEnabled } from "./compute.js";
 import type { TermEntry } from "./content-types.js";
-import { parseMdast } from "./markdown.js";
+import { parseMdast, rustMarkdownSupported } from "./markdown.js";
 import { parseTermReference } from "./term-reference.js";
 
 export type InlineSegment =
@@ -56,7 +56,7 @@ export const inlineParser = (ctx: InlineContext = {}) => {
         return part;
     };
     const segment = (text: string) => {
-        if (engineEnabled("inline")) {
+        if (engineEnabled("inline") && rustMarkdownSupported(text)) {
             const parts = compute<InlineSegment[]>("inline", text);
             if (parts) return parts.map(resolve);
         }

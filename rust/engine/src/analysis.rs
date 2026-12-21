@@ -1,7 +1,9 @@
 //! One preorder pass over a read-only document. Indices point into the mdast
 //! returned with this plan. They never escape the host tree's lifetime.
+use crate::whitespace;
 use crate::{Result, coordinates::Index};
 use markdown::mdast::Node;
+
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -76,10 +78,6 @@ fn prose(node: &Node, parts: &mut Vec<String>) {
             }
         }
     }
-}
-
-fn whitespace(ch: char) -> bool {
-    ch == '\u{feff}' || (ch != '\u{85}' && ch.is_whitespace())
 }
 
 pub(crate) fn standalone(node: &Node) -> bool {

@@ -19,7 +19,7 @@ import {
 import { type DocRef, documentRoutes, parseDocLink } from "../core/routing.js";
 import { subformatReferences } from "../core/subformat-references.js";
 import {
-    matchesSubformatRecord,
+    filterSubformatRecords,
     type SubformatRecord,
     sortSubformatRecords,
     validateSubformatOptions,
@@ -348,9 +348,7 @@ const resolveFiles = (
                                 : (textfiles?.get(path) ?? subformatText(root, path));
                         const data = parseSubformatRecord(content, config.format);
                         validateSubformatRecord(loaded, data);
-                        const record = { file: path, content, data };
-                        if (matchesSubformatRecord(record, b.embed ?? {}, loaded.fields))
-                            records.push(record);
+                        records.push({ file: path, content, data });
                     } catch (error) {
                         if (!schema) throw error;
                         errors.push(`${path}: ${error instanceof Error ? error.message : error}`);
@@ -368,7 +366,7 @@ const resolveFiles = (
                         ...config,
                         fields: loaded.fields,
                         records: sortSubformatRecords(
-                            records,
+                            filterSubformatRecords(records, b.embed ?? {}, loaded.fields),
                             loaded.fields.find(
                                 (field) =>
                                     field.name === (b.embed?.sort_by ?? config.layouts?.sort_by),
