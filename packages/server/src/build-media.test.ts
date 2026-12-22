@@ -78,7 +78,9 @@ it.skipIf(!ffmpeg)(
                 ],
                 { maxBuffer: 2 * 1024 * 1024 },
             );
-        expect(pixels(output)).toEqual(pixels(input));
+        const original = pixels(input);
+        expect(original.length).toBe(512 * 512 * 4);
+        expect(pixels(output).equals(original), "Decoded RGBA pixels must match").toBe(true);
     },
 );
 

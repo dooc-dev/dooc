@@ -67,8 +67,10 @@ export async function testLiveImageTabs(page, root, start, open) {
             )
                 return fetch(input, init);
             window.photoReads++;
+            window.lastPhoto = init.signal;
             const response = await fetch(input, init);
-            if (window.photoReads === 1) {
+            // Duplicate file notifications can cancel a request before its response arrives.
+            if (!window.releasePhoto && !init.signal.aborted) {
                 window.firstPhoto = init.signal;
                 await new Promise((resolve) => {
                     window.releasePhoto = resolve;
@@ -78,7 +80,7 @@ export async function testLiveImageTabs(page, root, start, open) {
         };
     });
     await plot.locator("rect").evaluate((rect) => rect.setAttribute("data-original", ""));
-    // Hold the first read until the second save has already reached the tab.
+    // Hold the first live response until the second save has already reached the tab.
     writeFileSync(photo, await pngImage(page, 100, 50));
     await reader.waitForFunction(() => !!window.releasePhoto);
     writeFileSync(photo, await pngImage(page, 120, 40));
@@ -87,8 +89,10 @@ export async function testLiveImageTabs(page, root, start, open) {
     assert.equal(await reader.evaluate(() => window.firstPhoto.aborted), true);
     assert.equal(await photoTab.locator("article").getAttribute("aria-label"), "Photo");
     assert.equal(await plot.locator("rect").getAttribute("data-original"), "");
-    const reads = await reader.evaluate(() => window.photoReads);
     await photoTab.close();
+    // A watcher can still request the file while the tab is closing.
+    const reads = await reader.evaluate(() => window.photoReads);
+    assert.equal(await reader.evaluate(() => window.lastPhoto.aborted), true);
     writeFileSync(photo, await pngImage(page, 60, 90));
     await reader.waitForFunction(
         () => document.querySelector("main article img")?.naturalWidth === 60,
