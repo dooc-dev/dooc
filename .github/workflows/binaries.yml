@@ -27,8 +27,7 @@ jobs:
           - runner: macos-15-intel
             platform: darwin-x64
             target: bun-darwin-x64
-          # Cross-build 0.0.60 while hosted Apple Silicon runners are unavailable.
-          - runner: macos-15-intel
+          - runner: macos-15
             platform: darwin-arm64
             target: bun-darwin-arm64
     runs-on: ${{ matrix.runner }}
@@ -53,23 +52,6 @@ jobs:
         env:
           BUN_TARGET: ${{ matrix.target }}
       - run: pnpm test:binary
-        if: matrix.platform != 'darwin-arm64'
-      - name: Verify the cross-built macOS ARM64 executable for 0.0.60
-        if: matrix.platform == 'darwin-arm64'
-        run: |
-          test "$(node -p 'require("./package.json").version')" = 0.0.60
-          test -x build/bin/dooc
-          test "$(lipo -archs build/bin/dooc)" = arm64
-          codesign --verify --verbose=2 build/bin/dooc
-          node -e '
-            const { readFileSync } = require("node:fs");
-            const binary = readFileSync("build/bin/dooc");
-            for (const name of ["engine.wasm", "manifest.json", "LICENSES.txt"]) {
-              if (!binary.includes(readFileSync("dist/engine/rust/" + name))) {
-                throw new Error("Missing embedded file: " + name);
-              }
-            }
-          '
       - name: Package executable
         run: tar -czf "build/dooc-$PLATFORM.tar.gz" LICENSE -C build/bin dooc
         env:
