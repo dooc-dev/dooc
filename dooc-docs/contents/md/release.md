@@ -98,7 +98,7 @@ The pull brings in the release and completion commits, the formula and the next 
 
 ## When a release fails
 
-Inspect the run, version tag, npm package and GitHub assets first. Once the tag exists, never rerun the job named `release` or the whole workflow. That job creates the tag and publishes the npm package.
+Check the workflow logs, Git tag, npm registry and GitHub downloads before retrying. Once the tag exists, do not rerun the entire workflow or the `release` job. Both would attempt to create the same version again.
 
 | Failure | Recovery |
 | --- | --- |
