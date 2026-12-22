@@ -24,6 +24,7 @@ work: Benchmark batched archive assembly and compression against the existing na
 acceptance: Preserve UTF-8 names, permissions, order, fixed timestamps, integrity and uncompressed
   bytes. Verify repeatability, supported size limits, memory and final archive size.
 resolution: The Rust writer produces reproducible ZIPs with fixed metadata, compression and
-  CRCs. Large entries use bounded chunks. Tests compare extracted names and contents and
-  repeatability, including entries larger than the binding limit. Earlier trials took 28 to 34
-  ms in Rust against 25 to 27 ms in TypeScript.
+  CRCs. Large entries use bounded chunks. Large PNG and JPEG streams use a faster compression
+  level. Tests compare extracted names and contents and repeatability, including entries
+  larger than the binding limit. Earlier trials took 28 to 34 ms in Rust against 25 to 27 ms
+  in TypeScript.

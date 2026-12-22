@@ -18,6 +18,18 @@ fn read32(input: &mut &[u8]) -> Result<u32> {
     Ok(u32::from_le_bytes(take(input, 4)?.try_into().unwrap()))
 }
 
+// Recompressing large PNG and JPEG streams with a deep match search costs
+// more than it saves. Keep the full search for sources and viewer scripts.
+fn level(data: &[u8]) -> u8 {
+    if data.len() >= 64 << 10
+        && (data.starts_with(b"\x89PNG\r\n\x1a\n") || data.starts_with(b"\xff\xd8\xff"))
+    {
+        1
+    } else {
+        6
+    }
+}
+
 // No mutable state crosses calls. A non-final slice ends on a byte boundary.
 // The next compressor starts with an empty dictionary, so all distances are
 // local to its slice and the concatenation is one valid raw DEFLATE stream.
@@ -30,9 +42,10 @@ fn block(mut data: &[u8], mut out: Vec<u8>) -> Result<Vec<u8>> {
     crc.update(data);
     out.extend_from_slice(&crc.finalize().to_le_bytes());
     if last == 1 {
-        out.extend_from_slice(&compress_to_vec(data, 6));
+        out.extend_from_slice(&compress_to_vec(data, level(data)));
     } else {
-        let mut compressor = CompressorOxide::new(create_comp_flags_from_zip_params(6, 0, 0));
+        let mut compressor =
+            CompressorOxide::new(create_comp_flags_from_zip_params(level(data).into(), 0, 0));
         let base = out.len();
         out.resize(base + data.len() + data.len() / 8 + 65536, 0);
         let result = deflate(&mut compressor, data, &mut out[base..], MZFlush::Sync);
@@ -73,7 +86,7 @@ pub(crate) fn archive(input: &[u8]) -> Result<Vec<u8>> {
             (read32(&mut data)?, read32(&mut data)?, Vec::new())
         } else {
             let file = take(&mut data, size as usize)?;
-            let body = compress_to_vec(file, 6);
+            let body = compress_to_vec(file, level(file));
             (crc32fast::hash(file), body.len() as u32, body)
         };
         if out.len() + directory.len() + body.len() + 2 * name.len() + 76 + 22 > MAX_OUTPUT {
