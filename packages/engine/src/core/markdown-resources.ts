@@ -1,7 +1,16 @@
-import type { Root } from "mdast";
 import { visit } from "unist-util-visit";
-import { compute, EngineError, engineEnabled, validateIndices } from "./compute.js";
-import { contentLinks, embeddedImages, parseMdast, rustMarkdownSupported } from "./markdown.js";
+import { compute, EngineError, engineEnabled } from "./compute.js";
+import {
+    contentLinks,
+    embeddedImages,
+    type MarkdownPage,
+    parseMdast,
+    rustMarkdownSupported,
+} from "./markdown.js";
+
+import { type ResourceEvent, type ResourceScan, validateScan } from "./resource-scan.js";
+
+export type { ResourceEvent, ResourceScan } from "./resource-scan.js";
 
 interface Sources {
     images: string[];
@@ -9,49 +18,22 @@ interface Sources {
     embeds: string[];
 }
 
-export type ResourceEvent =
-    | { type: "code"; line: number; lang?: string | null; meta?: string | null; value: string }
-    | { type: "reference"; line: number; url: string; preview: boolean; alt?: string | null };
-
-export interface ResourceScan {
-    events: ResourceEvent[];
-    direct: number[];
-    embeds: number[];
-}
-
 export function scanResources(source: string) {
     if (!engineEnabled("resources") || !rustMarkdownSupported(source)) return;
     return compute<ResourceScan[]>("resources", source, undefined, (scans) => {
         const [scan] = scans;
-        if (scans.length !== 1 || !scan || !Array.isArray(scan.events))
-            throw new EngineError("response", "Invalid resource scan");
-        const { events, direct, embeds } = scan;
-        validateIndices(direct, events.length);
-        validateIndices(embeds, events.length);
-        for (const event of events) {
-            if (
-                !event ||
-                !Number.isSafeInteger(event.line) ||
-                event.line < 1 ||
-                !(event.type === "code"
-                    ? typeof event.value === "string" && event.value.length < source.length
-                    : event.type === "reference" &&
-                      typeof event.url === "string" &&
-                      typeof event.preview === "boolean")
-            )
-                throw new EngineError("response", "Invalid resource event");
-        }
-        for (const i of embeds) {
-            const event = events[i];
-            if (event?.type !== "reference" || !event.preview)
-                throw new EngineError("response", "Invalid preview reference");
-        }
+        if (scans.length !== 1 || !scan) throw new EngineError("response", "Invalid resource scan");
+        validateScan(scan, source);
     })?.[0];
 }
 
-type Input = string | Root | ResourceScan;
+type Input = string | MarkdownPage | ResourceScan;
 const read = (source: Input) =>
-    typeof source === "string" ? (scanResources(source) ?? parseMdast(source)) : source;
+    typeof source === "string"
+        ? (scanResources(source) ?? parseMdast(source))
+        : "type" in source && source.type === "plan"
+          ? source.scan
+          : source;
 
 /** Only callout links escape their fences. The host resolves each URL
  * against the owning manifest and checks its access policy. */

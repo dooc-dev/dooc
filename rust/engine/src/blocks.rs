@@ -80,14 +80,19 @@ impl<'a> Entry<'a> {
         Self { node, id, children }
     }
 
-    fn inline(&self) -> Inline {
-        self.node
+    fn inline(&self, keep: &mut [bool]) -> Inline {
+        if let Some(text) = self
+            .node
             .children()
             .and_then(|nodes| crate::phrasing::print(nodes))
-            .map_or(Inline::Print(self.id), Inline::Plain)
+        {
+            return Inline::Plain(text);
+        }
+        keep[self.id] = true;
+        Inline::Print(self.id)
     }
 
-    fn items(&self) -> Vec<Item> {
+    fn items(&self, keep: &mut [bool]) -> Vec<Item> {
         self.children
             .iter()
             .map(|item| {
@@ -97,7 +102,7 @@ impl<'a> Entry<'a> {
                     .any(|c| matches!(c.node, Node::Blockquote(_)))
                 {
                     return Item::Blocks {
-                        blocks: item.blocks(),
+                        blocks: item.blocks(keep),
                     };
                 }
                 let mut text = Vec::new();
@@ -105,10 +110,10 @@ impl<'a> Entry<'a> {
                 let mut ordered = None;
                 for child in &item.children {
                     match child.node {
-                        Node::Paragraph(_) => text.push(child.inline()),
+                        Node::Paragraph(_) => text.push(child.inline(keep)),
                         Node::List(list) => {
                             ordered.get_or_insert(list.ordered);
-                            children.extend(child.items());
+                            children.extend(child.items(keep));
                         }
                         _ => {}
                     }
@@ -122,31 +127,34 @@ impl<'a> Entry<'a> {
             .collect()
     }
 
-    fn blocks(&self) -> Vec<Block> {
+    fn blocks(&self, keep: &mut [bool]) -> Vec<Block> {
         let mut result = Vec::new();
         for child in &self.children {
             let line = child.node.position().map_or(1, |span| span.start.line);
             let content = match child.node {
                 Node::Heading(h) => Content::H {
                     level: h.depth,
-                    text: child.inline(),
+                    text: child.inline(keep),
                 },
                 Node::Blockquote(_) => Content::Quote {
-                    blocks: child.blocks(),
+                    blocks: child.blocks(keep),
                 },
                 Node::Paragraph(_) if !standalone(child.node) => Content::P {
-                    text: child.inline(),
+                    text: child.inline(keep),
                 },
-                Node::Paragraph(_) | Node::Code(_) => Content::Host { index: child.id },
+                Node::Paragraph(_) | Node::Code(_) => {
+                    keep[child.id] = true;
+                    Content::Host { index: child.id }
+                }
                 Node::List(list) => Content::List {
-                    items: child.items(),
+                    items: child.items(keep),
                     ordered: list.ordered,
                 },
                 Node::Table(_) => {
                     let mut rows = child
                         .children
                         .iter()
-                        .map(|row| row.children.iter().map(Self::inline).collect());
+                        .map(|row| row.children.iter().map(|cell| cell.inline(keep)).collect());
                     Content::Table {
                         headers: rows.next().unwrap_or_default(),
                         rows: rows.collect(),
@@ -160,8 +168,8 @@ impl<'a> Entry<'a> {
     }
 }
 
-pub(crate) fn plan(root: &Node) -> Vec<Block> {
-    Entry::new(root, &mut 0).blocks()
+pub(crate) fn plan(root: &Node, keep: &mut [bool]) -> Vec<Block> {
+    Entry::new(root, &mut 0).blocks(keep)
 }
 
 fn slugify(label: &str) -> String {

@@ -2,12 +2,12 @@
 // outside the publish surface). The consumer contract (Block / TocEntry / slugify) lives in
 // blocks.ts; validation is handled by dialect.ts.
 
-import type { Heading, Table as MdTable, Root, RootContent } from "mdast";
+import type { Heading, Table as MdTable, RootContent } from "mdast";
 import { type Block, slugify, type TocEntry } from "../core/blocks.js";
 import { compute, engineEnabled } from "../core/compute.js";
 import { parseFileEmbed } from "../core/file-embed.js";
 import { visibleText } from "../core/inline.js";
-import { inlineToText, listItems, markdownAnalysis, standaloneImages } from "../core/markdown.js";
+import { inlineToText, listItems, type MarkdownPage, standaloneImages } from "../core/markdown.js";
 import type { PreviewSettings } from "../core/previewers.js";
 import { textfileName } from "../core/textfile.js";
 import { parseContentCode } from "./code-blocks.js";
@@ -31,7 +31,7 @@ const tableBlock = (t: MdTable): Block => {
  * is unaffected).
  */
 export const markdownBlocks = (
-    root: Root,
+    root: MarkdownPage,
     raw: string,
     settings?: PreviewSettings,
     file?: string,
@@ -165,10 +165,10 @@ export const markdownBlocks = (
         }
         return blocks;
     };
-    const analysis = markdownAnalysis(root);
-    const blocks = analysis
-        ? plannedBlocks(analysis, lines, heading, convert)
-        : convert(root.children, true);
+    const blocks =
+        root.type === "plan"
+            ? plannedBlocks(root, lines, heading, convert)
+            : convert(root.children, true);
     const labels = visibleText({})(headings.map((h) => h.text));
     const toc = headings.map(({ level }, i) => ({
         depth: level,

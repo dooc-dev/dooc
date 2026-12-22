@@ -12,7 +12,7 @@ import {
 } from "./compute.js";
 import { parseTable } from "./delimited.js";
 import { inlineSegmenter } from "./inline.js";
-import { parseMdast } from "./markdown.js";
+import { analyzeMdast, parseMdast } from "./markdown.js";
 import { dependencyUrls } from "./markdown-resources.js";
 import { renderStatic } from "./render-static.js";
 import { wasmBinding } from "./wasm.js";
@@ -241,6 +241,45 @@ describe("optional engine", () => {
             adapter({ execute: (input) => encode({ ...decode(input), result: [doc] }) }),
         );
         expect(parseMdast("# Title").children[0]?.type).toBe("heading");
+        expect(loadedEngine()).toBeUndefined();
+    });
+
+    it.each([
+        { count: 100_001 },
+        { fragments: [[3, { type: "text", value: "out of bounds" }]] },
+        {
+            fragments: [
+                [1, { type: "paragraph", children: [{ type: "text", value: "p" }] }],
+                [2, { type: "image", url: "duplicate" }],
+            ],
+        },
+        { blocks: [{ type: "p", line: 1, text: 1 }] },
+        { checks: [{ index: 2, top: true }] },
+        { embeds: [1] },
+        { links: [1] },
+        { prose: [1] },
+        { scan: { events: [], direct: [0], embeds: [] } },
+    ])("rejects an inconsistent compiler plan %j before consuming it", (change) => {
+        const analysis = {
+            count: 3,
+            fragments: [],
+            blocks: [],
+            checks: [],
+            links: [],
+            embeds: [],
+            prose: [],
+            scan: { events: [], direct: [], embeds: [] },
+            ...change,
+        };
+        const result = [{ id: "0", analysis }];
+        const load = () => adapter({ execute: (input) => encode({ ...decode(input), result }) });
+        configureEngine("native", load);
+        expect(() => analyzeMdast("text")).toThrow(/response/);
+        configureEngine("auto", load);
+        expect(analyzeMdast("text")).toMatchObject({
+            type: "root",
+            children: [{ type: "paragraph" }],
+        });
         expect(loadedEngine()).toBeUndefined();
     });
 

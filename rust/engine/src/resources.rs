@@ -30,8 +30,11 @@ pub(crate) struct Scan {
 }
 
 pub(crate) fn scan(text: String) -> Result<[Scan; 1]> {
-    let root = parse_root(&text)?;
-    let mut stack = vec![(&root, false, false)];
+    Ok([project(&parse_root(&text)?)?])
+}
+
+pub(crate) fn project(root: &Node) -> Result<Scan> {
+    let mut stack = vec![(root, false, false)];
     let mut definitions = HashMap::new();
     let mut nodes = Vec::new();
     while let Some((node, container, embed)) = stack.pop() {
@@ -100,7 +103,7 @@ pub(crate) fn scan(text: String) -> Result<[Scan; 1]> {
             });
         }
     }
-    Ok([scan])
+    Ok(scan)
 }
 
 #[cfg(test)]

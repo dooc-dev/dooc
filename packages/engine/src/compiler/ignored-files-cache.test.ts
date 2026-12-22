@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { checkSite } from "./check.js";
 import { createCompiler } from "./compile.js";
-import { markdownResources, markdownTree, parseDoc } from "./dialect.js";
+import { markdownResources, markdownTree, parseDoc, parsePage } from "./dialect.js";
 import { exportEntries } from "./export.js";
 import * as host from "./host.js";
 import { ignoredFiles, withIgnoredFilesCache } from "./ignored-files.js";
@@ -21,6 +21,22 @@ it("shares exact Markdown sources only during the current read", () => {
         expect(markdownTree("[A](nested/a.md)")).not.toBe(original.root);
     });
     expect(markdownTree(original.source)).not.toBe(original.root);
+});
+
+it("keeps compiler plans out of callers that need the complete syntax tree", () => {
+    const raw = "# Hello\n\n- One\n- Two\n\n[Guide](guide.md)";
+    withIgnoredFilesCache(() => {
+        const page = parsePage(raw);
+        expect(markdownResources(raw)).toBe(page.root);
+        const parsed = parseDoc(raw);
+        expect(parsed.root.children.map((node) => node.type)).toEqual([
+            "heading",
+            "list",
+            "paragraph",
+        ]);
+        expect(parsePage(raw).root).toBe(parsed.root);
+        expect(markdownResources(raw)).toBe(parsed.root);
+    });
 });
 
 it("shares a resource projection only for identical text in the same synchronous read", () => {

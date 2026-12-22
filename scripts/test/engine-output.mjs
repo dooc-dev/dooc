@@ -16,7 +16,7 @@ import { observeEngine, operations } from "../../dist/engine/core/compute.js";
 import { blocksHtml } from "../../dist/engine/core/html.js";
 import { createMcpOperations } from "../../dist/frontend/mcp-operations.js";
 import { searchIndex, searchSections } from "../../dist/frontend/search.js";
-import { cases, extensionCases, outlineCases, verifyArchive } from "./engine-cases.mjs";
+import { cases, checkPage, extensionCases, outlineCases, verifyArchive } from "./engine-cases.mjs";
 
 const [temp, target] = process.argv.slice(2);
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -48,6 +48,7 @@ for (const folder of ["handbook", "project", "edge"]) {
     for (const file of files.filter((path) => path.endsWith(".md"))) {
         const raw = readFileSync(join(root, file), "utf8");
         const doc = parseDoc(raw);
+        checkPage(doc, file);
         const prose = markdownProse(doc.root);
         const blocks = toBlocks(doc.root, raw);
         capture(`${folder}/${file}`, {

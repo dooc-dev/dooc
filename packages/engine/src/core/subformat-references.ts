@@ -1,10 +1,10 @@
-import type { Root } from "mdast";
 import { localFile } from "./files.js";
+import type { MarkdownPage } from "./markdown.js";
 import { type ResourceEvent, resourceEvents } from "./markdown-resources.js";
 import { parseFileReference } from "./textfile.js";
 
 export const subformatReferences = (
-    tree: Root | ResourceEvent[],
+    tree: MarkdownPage | ResourceEvent[],
 ): { file: string; line: number }[] => {
     const references: { file: string; line: number }[] = [];
     for (const node of Array.isArray(tree) ? tree : resourceEvents(tree)) {

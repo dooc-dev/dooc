@@ -1,22 +1,10 @@
-import type { Heading, Paragraph, Root, RootContent, TableCell } from "mdast";
+import type { Heading, Paragraph, RootContent, TableCell } from "mdast";
 import type { Block, ListItem } from "../core/blocks.js";
 import { inlineToText } from "../core/markdown.js";
-
-// Numbers refer to the original node when inline content needs the canonical
-// printer. File embeds and semantic fences retain the host's existing policy.
-type Inline = number | string;
-type Item = { blocks: BlockPlan[] } | { text: Inline[]; children: Item[]; ordered: boolean };
-export type BlockPlan = { line: number } & (
-    | { type: "host"; index: number }
-    | { type: "p"; text: Inline }
-    | { type: "h"; level: Heading["depth"]; text: Inline }
-    | { type: "list"; items: Item[]; ordered: boolean }
-    | { type: "quote"; blocks: BlockPlan[] }
-    | { type: "table"; headers: Inline[]; rows: Inline[][] }
-);
+import type { BlockPlan, Inline, Item, MarkdownPlan } from "../core/markdown-plan.js";
 
 export function plannedBlocks(
-    plan: { blocks: BlockPlan[]; nodes: (Root | RootContent)[] },
+    plan: MarkdownPlan,
     lines: number[],
     heading: (depth: Heading["depth"], text: string) => Block,
     host: (nodes: RootContent[], topLevel: boolean) => Block[],

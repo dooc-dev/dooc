@@ -1,7 +1,6 @@
 // Reads dooc.yaml and source files into validated, in-memory content for the reader and HTML
 // bundles. createCompiler caches unchanged files; compileSite performs a one-shot compilation.
 
-import type { Root } from "mdast";
 import { type Block, type ListItem, type TocEntry, walkBlocks } from "../core/blocks.js";
 import { docIdOfFile, flattenTree, isContentPage, pageUrlKind } from "../core/content-metadata.js";
 import type { CompiledDoc, FigureEntry, TermEntry } from "../core/content-types.js";
@@ -9,7 +8,7 @@ import { formatReference } from "../core/format-collections.js";
 import { termMap } from "../core/inline.js";
 import { DEFAULT_LANG, isLangTag } from "../core/language.js";
 import { missingLibrarySource } from "../core/library-reference.js";
-import { contentLinks, parseMdast } from "../core/markdown.js";
+import { contentLinks, type MarkdownPage, parseMdast } from "../core/markdown.js";
 import {
     defaultPreviewSettings,
     type PreviewSettings,
@@ -28,7 +27,7 @@ import type { Frontmatter } from "../core/taxonomy.js";
 import { isTermFile } from "../core/term-reference.js";
 import { isRemoteTextfile } from "../core/textfile.js";
 import { parseContentSource } from "./code-blocks.js";
-import { collectRefs, markdownTree, type ParsedDoc, parseDoc } from "./dialect.js";
+import { collectRefs, markdownTree, type ParsedDoc, parsePage } from "./dialect.js";
 import { figureName, isProjectFigure, loadFigures } from "./figures.js";
 import { createSigCache, dirSig, fileSig } from "./file-cache.js";
 import { projectFilePath, projectFiles, rebaseFileLinks } from "./files.js";
@@ -62,7 +61,7 @@ export type {
 } from "../core/content-types.js";
 
 /** Authored links, including callout bodies; code examples do not create references. */
-const documentLinks = (root: Root): { url: string; file: string }[] =>
+const documentLinks = (root: MarkdownPage): { url: string; file: string }[] =>
     contentLinks(root).flatMap(({ url }) => {
         try {
             const target = parseDocLink(url);
@@ -167,7 +166,7 @@ interface ParsedFile {
     origin?: string;
     raw: string;
     referencedFiles: string[];
-    parsed: ParsedDoc;
+    parsed: ParsedDoc<MarkdownPage>;
     blocks: Block[];
     toc: TocEntry[];
     lines: number[];
@@ -184,7 +183,7 @@ const parseFile = (
     origin?: string,
 ): ParsedFile => {
     const source = rebaseFileLinks(raw, origin);
-    const parsed = parseDoc(source, previews, file);
+    const parsed = parsePage(source, previews, file);
     const { blocks, toc, lines } = toBlocks(parsed.root, parsed.source, previews, file, true);
     const refs = collectRefs(parsed.root, previews);
     const figureFiles = refs.figures;

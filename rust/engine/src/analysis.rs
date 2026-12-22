@@ -1,5 +1,5 @@
-//! One preorder pass over a read-only document. Indices point into the mdast
-//! returned with this plan. They never escape the host tree's lifetime.
+//! Preorder indices let all consumers of one plan share the same nodes. Only
+//! return subtrees used by host checks, semantic blocks or the inline printer.
 use crate::whitespace;
 use crate::{Result, coordinates::Index};
 use markdown::mdast::Node;
@@ -32,6 +32,40 @@ pub(crate) struct Analysis {
     prose: Vec<Prose>,
     count: usize,
     blocks: Vec<crate::blocks::Block>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Page {
+    #[serde(flatten)]
+    analysis: Analysis,
+    scan: crate::resources::Scan,
+    fragments: Vec<(usize, Node)>,
+}
+
+// Descendants of a retained node already travel with it. Skip their indices
+// without cloning or emitting the same link or image twice.
+fn collect(node: Node, keep: &[bool], next: &mut usize, out: &mut Vec<(usize, Node)>) {
+    fn count(node: &Node) -> usize {
+        1 + node
+            .children()
+            .into_iter()
+            .flatten()
+            .map(count)
+            .sum::<usize>()
+    }
+    let index = *next;
+    if keep[index] {
+        *next += count(&node);
+        out.push((index, node));
+    } else {
+        *next += 1;
+        let mut node = node;
+        if let Some(children) = node.children_mut() {
+            for child in children.drain(..) {
+                collect(child, keep, next, out);
+            }
+        }
+    }
 }
 
 fn line(node: &Node) -> usize {
@@ -86,9 +120,9 @@ pub(crate) fn standalone(node: &Node) -> bool {
     }) && p.children.iter().any(|child|matches!(child,Node::Image(_))))
 }
 
-impl Analysis {
-    pub(crate) fn new(root: &Node, text: &str, index: &Index) -> Result<Self> {
-        let mut plan = Self::default();
+impl Page {
+    pub(crate) fn new(root: Node, text: &str, index: &Index) -> Result<Self> {
+        let mut plan = Analysis::default();
         if matches!(
             root.children().and_then(|nodes| nodes.first()),
             Some(Node::Yaml(_))
@@ -97,11 +131,26 @@ impl Analysis {
                 "front-matter (---) is not supported; set the title in dooc.yaml".into(),
             ));
         }
-        plan.walk(root, None, false, text, index)?;
-        plan.blocks = crate::blocks::plan(root);
-        Ok(plan)
+        plan.walk(&root, None, false, text, index)?;
+        let mut keep = vec![false; plan.count];
+        for check in &plan.checks {
+            if let Check::Host { index, .. } = check {
+                keep[*index] = true;
+            }
+        }
+        plan.blocks = crate::blocks::plan(&root, &mut keep);
+        let scan = crate::resources::project(&root)?;
+        let mut fragments = Vec::new();
+        collect(root, &keep, &mut 0, &mut fragments);
+        Ok(Self {
+            analysis: plan,
+            scan,
+            fragments,
+        })
     }
+}
 
+impl Analysis {
     fn walk(
         &mut self,
         node: &Node,

@@ -15,7 +15,7 @@ import {
 } from "./check-types.js";
 import { parseContentSource } from "./code-blocks.js";
 import { compileSite, linkedMarkdownFile } from "./compile.js";
-import { collectRefs, markdownTree, parseDoc } from "./dialect.js";
+import { collectRefs, markdownTree, parsePage } from "./dialect.js";
 import { rebaseFileLinks } from "./files.js";
 import { formatFiles } from "./format-files.js";
 import { createHash, existsSync, readdirSync, readFileSync, resolve, statSync } from "./host.js";
@@ -463,7 +463,7 @@ const checkSources = (root: string, options: CheckOptions): CheckReport => {
             if (!data) return;
             const raw = text(file, data, context);
             if (raw === undefined) return;
-            const doc = parseDoc(raw, undefined, file);
+            const doc = parsePage(raw, undefined, file);
             for (const message of doc.errors)
                 add("DOCUMENT_INVALID", "error", file, message, context, {
                     line: Number(/^L(\d+):/.exec(message)?.[1]) || undefined,

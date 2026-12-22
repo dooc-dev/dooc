@@ -18,7 +18,31 @@ fn starts_block(value: &str) -> bool {
         return true;
     }
     let rest = value.trim_start_matches(|c: char| c.is_ascii_digit());
-    rest.len() < value.len() && rest.starts_with(['.', ')'])
+    if rest.len() == value.len() {
+        return false;
+    }
+    rest.starts_with(')')
+        || (rest.starts_with('.') && !rest[1..].starts_with(|c: char| c.is_ascii_digit()))
+}
+
+// Preserve already canonical destinations. Any decoding, resolution of dot
+// components, title, special character or autolink still needs the printer.
+fn simple_destination(url: &str) -> bool {
+    let path = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .unwrap_or(url);
+    let allowed = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.');
+    let path = if let Some((base, fragment)) = path.split_once('#') {
+        if fragment.is_empty() || !fragment.bytes().all(allowed) {
+            return false;
+        }
+        base
+    } else {
+        path
+    };
+    path.split('/')
+        .all(|part| !matches!(part, "" | "." | "..") && part.bytes().all(allowed))
 }
 
 fn separated(neighbor: Option<&Node>, before: bool) -> bool {
@@ -50,6 +74,23 @@ pub(crate) fn print(nodes: &[Node]) -> Option<String> {
                     return None;
                 }
                 output.push_str(value);
+            }
+            Node::Link(link) => {
+                let [Node::Text(label)] = link.children.as_slice() else {
+                    return None;
+                };
+                if link.title.is_some()
+                    || output.ends_with('!')
+                    || !plain(&label.value)
+                    || !simple_destination(&link.url)
+                {
+                    return None;
+                }
+                output.push('[');
+                output.push_str(&label.value);
+                output.push_str("](");
+                output.push_str(&link.url);
+                output.push(')');
             }
             Node::InlineCode(code) => {
                 let value = code.value.as_str();
@@ -115,11 +156,30 @@ mod tests {
     }
 
     #[test]
+    fn prints_plain_labels_and_unambiguous_destinations() {
+        for source in [
+            "Read [Guide](docs/book.md#new-section).",
+            "A [term](terms/name.termth) and [diagram](example.svg).",
+            "[Site](https://example.org/docs/start)",
+            "0.0.53",
+        ] {
+            assert_eq!(paragraph(source).as_deref(), Some(source));
+        }
+    }
+
+    #[test]
     fn defers_ambiguous_text_and_links_to_the_host() {
         for source in [
             r"\# text",
             r"1\. item",
             "[doc](./page.md)",
+            "[doc](page.md#)",
+            "[doc](page%20name.md)",
+            "[doc](page.md 'title')",
+            "[*emphasis*](page.md)",
+            r"before\![doc](page.md)",
+            "[](name.termth)",
+            "<https://example.org/book>",
             "***nested***",
             "a\nb",
             "space **!**",

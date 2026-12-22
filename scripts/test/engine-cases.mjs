@@ -8,7 +8,7 @@ import { assetReferences } from "../../dist/engine/compiler/asset-references.js"
 import { checkProse, markdownProse } from "../../dist/engine/compiler/check-prose.js";
 import { parseContentSource } from "../../dist/engine/compiler/code-blocks.js";
 import { createCompiler } from "../../dist/engine/compiler/compile.js";
-import { collectRefs, parseDoc } from "../../dist/engine/compiler/dialect.js";
+import { collectRefs, parseDoc, parsePage } from "../../dist/engine/compiler/dialect.js";
 import { compareDocuments, diffHash } from "../../dist/engine/compiler/document-diff.js";
 import { rebaseFileLinks, rewriteFileLinks } from "../../dist/engine/compiler/files.js";
 import { formatMarkdown } from "../../dist/engine/compiler/format.js";
@@ -29,6 +29,7 @@ import { blocksHtml } from "../../dist/engine/core/html.js";
 import { inlineSegmenter } from "../../dist/engine/core/inline.js";
 import { rustMarkdownSupported } from "../../dist/engine/core/markdown.js";
 import { dependencyUrls, resourceEvents } from "../../dist/engine/core/markdown-resources.js";
+import { defaultPreviewSettings } from "../../dist/engine/core/previewers.js";
 import { documentPathErrors, documentRoutes } from "../../dist/engine/core/routing.js";
 import {
     layoutSchemaGraph,
@@ -41,6 +42,8 @@ import {
     matchesSubformatRecord,
     sortSubformatRecords,
 } from "../../dist/engine/core/subformats.js";
+
+import { fileReferences } from "../../dist/frontend/file-references.js";
 
 const examples = [
     "",
@@ -219,6 +222,28 @@ export function outlineCases(temp, capture) {
     write("dooc.yaml", "- beta\n- alpha\n");
     write("content/alpha.md", "# One\n\nNew section\n");
     snapshot("restore");
+}
+
+// Compare the read-only projection with the complete mdast on the same host.
+// The surrounding replay also compares the full results between hosts.
+export function checkPage(doc, file) {
+    const raw = doc.source;
+    const page = parsePage(raw);
+    assert.equal(
+        page.root.type,
+        process.env.DOOC_ENGINE !== "typescript" && rustMarkdownSupported(raw) ? "plan" : "root",
+    );
+    const output = ({ root, errors, terms }) => ({
+        errors,
+        terms,
+        blocks: toBlocks(root, raw, undefined, file, true),
+        refs: collectRefs(root),
+        editor: fileReferences(raw, defaultPreviewSettings(), undefined, () => root),
+        events: resourceEvents(root),
+        urls: dependencyUrls(root),
+        prose: markdownProse(root),
+    });
+    assert.deepEqual(output(page), output(doc), file);
 }
 
 export function cases(capture) {
@@ -404,6 +429,7 @@ export function cases(capture) {
     });
     for (const [index, raw] of [...examples, ...hostExamples].entries()) {
         const doc = parseDoc(raw);
+        checkPage(doc, "edge.md");
         const blocks = toBlocks(doc.root, raw, undefined, "edge.md", true);
         capture(`markdown-${index}`, {
             doc,
@@ -431,7 +457,13 @@ export function cases(capture) {
         "Prefix **!** suffix",
         "[doc](./doc.md) with `code`",
         "See `x` for /a/b.",
+        "See [Book](guide/book.md#chapter-1) and [Next](other.md).",
+        "0.0.53",
+        "See [Doc](./book.md) and [Note](file.md#).",
+        "A link\\![alt](topic.md) and [**label**](other.md).",
+        "[Guide](https://example.org/docs/first) and [term](abc.termth)",
     ];
+    for (const raw of phrasing) checkPage(parseDoc(raw), "phrasing.md");
     capture(
         "phrasing",
         phrasing.map((raw) => toBlocks(parseDoc(raw).root, raw)),

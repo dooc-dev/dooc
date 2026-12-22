@@ -4,7 +4,13 @@ import { visit } from "unist-util-visit";
 import type { TermEntry } from "../core/content-types.js";
 import { parseFigureLink, parseFileEmbed } from "../core/file-embed.js";
 import { formatReference } from "../core/format-collections.js";
-import { analyzeMdast, contentLinks, embeddedImages, markdownAnalysis } from "../core/markdown.js";
+import {
+    analyzeMdast,
+    contentLinks,
+    embeddedImages,
+    type MarkdownPage,
+    parseMdast,
+} from "../core/markdown.js";
 import { type ResourceScan, scanResources } from "../core/markdown-resources.js";
 import type { PreviewSettings } from "../core/previewers.js";
 import { isReferenceUrl, parseDocLink } from "../core/routing.js";
@@ -15,11 +21,11 @@ import { withinRead } from "./ignored-files.js";
 
 export { parseMdast } from "../core/markdown.js";
 
-export interface ParsedDoc {
+export interface ParsedDoc<T extends MarkdownPage = Root> {
     terms: TermEntry[];
     /** Source passed to parse; root position offsets use it. */
     source: string;
-    root: Root;
+    root: T;
     errors: string[];
 }
 
@@ -74,12 +80,12 @@ const checkLink = (n: Link, errors: string[]): void => {
     }
 };
 
-/** A compiled page already has a tree. Export and collection scans can also
- * share a smaller projection for the lifetime of this read. */
+/** Full trees, compiler plans and compact scans can all supply resource events.
+ * A consumer requesting a mutable tree always gets the complete mdast. */
 const markdownEntry = (source: string) =>
-    withinRead<{ tree?: Root; scan?: ResourceScan }>(`markdown\0${source}`, () => ({}));
+    withinRead<{ tree?: MarkdownPage; scan?: ResourceScan }>(`markdown\0${source}`, () => ({}));
 
-export const markdownTree = (input: string | ParsedDoc): Root => {
+export const markdownTree = (input: string | ParsedDoc<MarkdownPage>): MarkdownPage => {
     const source = typeof input === "string" ? input : input.source;
     const entry = markdownEntry(source);
     entry.tree ??= typeof input === "string" ? analyzeMdast(source) : input.root;
@@ -94,10 +100,24 @@ export const markdownResources = (source: string) => {
 };
 
 export const parseDoc = (raw: string, settings?: PreviewSettings, file?: string): ParsedDoc => {
-    const errors: string[] = [];
+    const entry = markdownEntry(raw);
+    if (entry.tree?.type !== "root") entry.tree = parseMdast(raw);
+    const root = entry.tree;
+    return { source: raw, root, ...validateDoc(root, raw, settings, file) };
+};
+
+export const parsePage = (
+    raw: string,
+    settings?: PreviewSettings,
+    file?: string,
+): ParsedDoc<MarkdownPage> => {
     const root = markdownTree(raw);
-    const analysis = markdownAnalysis(root);
-    const embeds = analysis ? undefined : new Set(embeddedImages(root));
+    return { source: raw, root, ...validateDoc(root, raw, settings, file) };
+};
+
+function validateDoc(root: MarkdownPage, raw: string, settings?: PreviewSettings, file?: string) {
+    const errors: string[] = [];
+    const embeds = root.type === "plan" ? undefined : new Set(embeddedImages(root));
     const terms: TermEntry[] = [];
 
     const checkNode = (node: Root | RootContent, top: boolean) => {
@@ -140,10 +160,10 @@ export const parseDoc = (raw: string, settings?: PreviewSettings, file?: string)
                 break;
         }
     };
-    if (analysis) {
-        for (const check of analysis.checks) {
+    if (root.type === "plan") {
+        for (const check of root.checks) {
             if (typeof check === "string") errors.push(check);
-            else checkNode(analysis.nodes[check.index] as RootContent, check.top);
+            else checkNode(root.nodes[check.index] as RootContent, check.top);
         }
     } else {
         // Titles live in the manifest; a leading YAML block would otherwise render as stray text.
@@ -170,13 +190,13 @@ export const parseDoc = (raw: string, settings?: PreviewSettings, file?: string)
         });
     }
 
-    return { source: raw, root, errors, terms };
-};
+    return { errors, terms };
+}
 
 /**
  * Collect files referenced by Markdown links and embeds for validation and export.
  */
-export const collectRefs = (root: Root, settings?: PreviewSettings) =>
+export const collectRefs = (root: MarkdownPage, settings?: PreviewSettings) =>
     collectUrlRefs(
         {
             embeds: embeddedImages(root).map((image) => image.url),

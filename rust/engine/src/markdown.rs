@@ -1,4 +1,4 @@
-use crate::{Result, analysis::Analysis, coordinates::Index};
+use crate::{Result, analysis::Page, coordinates::Index};
 use markdown::{
     ParseOptions,
     mdast::{Node, ReferenceKind},
@@ -15,11 +15,10 @@ pub(crate) struct Document {
 }
 
 #[derive(Serialize)]
-pub(crate) struct Parsed {
-    id: String,
-    root: Node,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    analysis: Option<Analysis>,
+#[serde(untagged)]
+pub(crate) enum Parsed {
+    Tree { id: String, root: Node },
+    Plan { id: String, analysis: Page },
 }
 
 // A line ending counts as one padding space around a code span. Preserve
@@ -213,11 +212,14 @@ pub(crate) fn batch(batch: Vec<Document>) -> Result<Vec<Parsed>> {
         .into_iter()
         .map(|doc| {
             remaining = remaining.checked_sub(doc.text.len()).ok_or("limit")?;
-            let (root, analysis) = parse(&doc.text, &mut budget, doc.analyze)?;
-            Ok(Parsed {
-                id: doc.id,
-                root,
-                analysis,
+            parse(&doc.text, &mut budget, |root, text, index| {
+                let id = doc.id;
+                if doc.analyze {
+                    let analysis = Page::new(root, text, index)?;
+                    Ok(Parsed::Plan { id, analysis })
+                } else {
+                    Ok(Parsed::Tree { id, root })
+                }
             })
         })
         .collect()
@@ -227,10 +229,14 @@ pub(crate) fn parse_root(input: &str) -> Result<Node> {
     if input.len() > 1 << 20 {
         return Err("limit");
     }
-    Ok(parse(input, &mut 100_000, false)?.0)
+    parse(input, &mut 100_000, |root, _, _| Ok(root))
 }
 
-fn parse(input: &str, budget: &mut usize, analyze: bool) -> Result<(Node, Option<Analysis>)> {
+fn parse<T>(
+    input: &str,
+    budget: &mut usize,
+    finish: impl FnOnce(Node, &str, &Index) -> Result<T>,
+) -> Result<T> {
     let text = input.strip_prefix('\u{feff}').unwrap_or(input);
     // Never pass a multiline reference label to markdown-rs. Its link
     // tokenizer can panic on indented continuations. The host uses remark.
@@ -266,8 +272,58 @@ fn parse(input: &str, budget: &mut usize, analyze: bool) -> Result<(Node, Option
         }
         return Err(code);
     }
-    let analysis = analyze
-        .then(|| Analysis::new(&root, text, &index))
-        .transpose()?;
-    Ok((root, analysis))
+    finish(root, text, &index)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compiler_only_receives_the_required_subtrees_in_order() {
+        let text =
+            "# Top\n\nPlain text.\n\n[Link](./doc.md)\n\n![Preview](pic.png)\n\n~~~text\ncode\n~~~";
+        let result = batch(
+            [false, true]
+                .map(|analyze| Document {
+                    id: analyze.to_string(),
+                    text: text.into(),
+                    analyze,
+                })
+                .into(),
+        )
+        .unwrap();
+        let values = serde_json::to_value(&result).unwrap();
+        assert_eq!(values[0]["root"]["children"].as_array().unwrap().len(), 5);
+        assert!(values[0].get("analysis").is_none());
+        assert!(values[1].get("root").is_none());
+        let plan = &values[1]["analysis"];
+        let fragments = plan["fragments"].as_array().unwrap();
+        assert_eq!(fragments.len(), 3);
+        assert_eq!(fragments[0][0], 5);
+        assert_eq!(fragments[0][1]["children"][0]["url"], "./doc.md");
+        assert_eq!(fragments[1][0], 8);
+        assert_eq!(fragments[2][0], 10);
+        assert_eq!(plan["links"][0], 6);
+        assert_eq!(plan["embeds"][0], 9);
+        assert_eq!(plan["scan"]["events"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn canonical_links_still_retain_the_checked_link_node() {
+        let page = parse("See [Guide](doc.md)", &mut 100, Page::new).unwrap();
+        let page = serde_json::to_value(&page).unwrap();
+        assert_eq!(page["fragments"].as_array().unwrap().len(), 1);
+        assert_eq!(page["fragments"][0][0], page["links"][0]);
+        assert_eq!(page["fragments"][0][1]["url"], "doc.md");
+        assert_eq!(page["blocks"][0]["text"], "See [Guide](doc.md)");
+    }
+
+    #[test]
+    fn no_tree_nodes_are_needed_for_plain_sections() {
+        let page = parse("# Top\n\n- Hello\n- Bye", &mut 100, Page::new).unwrap();
+        let page = serde_json::to_value(&page).unwrap();
+        assert_eq!(page["fragments"].as_array().unwrap().len(), 0);
+        assert_eq!(page["blocks"][1]["items"][0]["text"][0], "Hello");
+    }
 }

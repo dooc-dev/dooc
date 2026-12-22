@@ -5,10 +5,10 @@ import remarkParse from "remark-parse";
 import remarkStringify from "remark-stringify";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
-import type { BlockPlan } from "../compiler/markdown-plan.js";
 import type { Block, ListItem } from "./blocks.js";
 import { compute, EngineError, engineEnabled } from "./compute.js";
 import { parseFigureLink } from "./file-embed.js";
+import { type MarkdownPlan, restoreFields, restorePlan, type WirePlan } from "./markdown-plan.js";
 import { parseDocLink } from "./routing.js";
 import { parseTermReference, termFileUrl } from "./term-reference.js";
 
@@ -16,49 +16,14 @@ const processor = unified().use(remarkParse).use(remarkFrontmatter).use(remarkGf
 const createInlinePrinter = () => unified().use(remarkGfm).use(remarkStringify);
 let inlinePrinter: ReturnType<typeof createInlinePrinter> | undefined;
 
+// Read-only compiler pages can carry a plan. Editors always get a complete mutable tree.
+export type MarkdownPage = Root | MarkdownPlan;
 type MarkdownNode = Root | RootContent;
-
-interface Analysis {
-    count: number;
-    blocks: BlockPlan[];
-    checks: (string | { index: number; top: boolean })[];
-    embeds: number[];
-    links: number[];
-    prose: (number | { text: string; line: number; column: number })[];
-}
-
-// Only compiler-owned read-only trees carry this plan. Mutable trees used by
-// editors and formatters never expose stale references after a change.
-const plans = new WeakMap<Root, Analysis & { nodes: MarkdownNode[] }>();
-export const markdownAnalysis = (root: Root) => plans.get(root);
-
-// The Rust mdast serializer omits absent fields that remark exposes as null.
-function restoreFields(node: MarkdownNode, nodes?: MarkdownNode[]) {
-    nodes?.push(node);
-    switch (node.type) {
-        case "code":
-            node.lang ??= null;
-            node.meta ??= null;
-            break;
-        case "list":
-            node.start ??= null;
-            break;
-        case "listItem":
-            node.checked ??= null;
-            break;
-        case "link":
-        case "image":
-        case "definition":
-            node.title ??= null;
-            break;
-    }
-    if ("children" in node) for (const child of node.children) restoreFields(child, nodes);
-}
 
 interface ParsedTree {
     id: string;
-    root: Root;
-    analysis?: Analysis;
+    root?: Root;
+    analysis?: WirePlan;
 }
 
 // The two tokenizers disagree on these constructs outside the dooc dialect.
@@ -79,36 +44,36 @@ export function rustMarkdownSupported(text: string): boolean {
     return true;
 }
 
-function parseTree(raw: string, analyze: boolean) {
+function parseTree(raw: string, analyze: false): Root;
+function parseTree(raw: string, analyze: true): MarkdownPage;
+function parseTree(raw: string, analyze: boolean): MarkdownPage {
     if (engineEnabled("markdown") && rustMarkdownSupported(raw)) {
+        let page: MarkdownPage | undefined;
         const result = compute<ParsedTree[]>(
             "markdown",
             [{ id: "0", text: raw, analyze }],
             undefined,
             ([item]) => {
-                if (
-                    item?.root?.type !== "root" ||
-                    !Array.isArray(item.root.children) ||
-                    !!item.analysis !== analyze
-                )
-                    throw new EngineError("response", "Invalid Markdown tree");
-                const { root, analysis } = item;
-                const nodes: MarkdownNode[] | undefined = analysis ? [] : undefined;
-                restoreFields(root, nodes);
-                if (analysis && nodes) {
-                    if (nodes.length !== analysis.count)
-                        throw new EngineError("response", "Invalid Markdown plan");
-                    plans.set(root, { ...analysis, nodes });
-                }
+                if (analyze && item?.analysis && !item.root) {
+                    page = restorePlan(item.analysis, raw);
+                } else if (
+                    !analyze &&
+                    !item?.analysis &&
+                    item?.root?.type === "root" &&
+                    Array.isArray(item.root.children)
+                ) {
+                    restoreFields(item.root);
+                    page = item.root;
+                } else throw new EngineError("response", "Invalid Markdown tree");
             },
         );
-        if (result?.[0]) return result[0].root;
+        if (result && page) return page;
     }
     return processor.parse(raw);
 }
 
 export const parseMdast = (raw: string): Root => parseTree(raw, false);
-export const analyzeMdast = (raw: string): Root => parseTree(raw, true);
+export const analyzeMdast = (raw: string): MarkdownPage => parseTree(raw, true);
 
 const recentTrees: { raw: string; tree: Root }[] = [];
 
@@ -134,9 +99,8 @@ export const standaloneImages = (node: RootContent): Image[] =>
         ? node.children.filter((child): child is Image => child.type === "image")
         : [];
 
-export const embeddedImages = (root: Root): Image[] => {
-    const analysis = markdownAnalysis(root);
-    if (analysis) return analysis.embeds.map((index) => analysis.nodes[index] as Image);
+export const embeddedImages = (root: MarkdownPage): Image[] => {
+    if (root.type === "plan") return root.embeds.map((index) => root.nodes[index] as Image);
     const images: Image[] = [];
     visit(root, "paragraph", (node, _index, parent) => {
         if (parent?.type === "root" || parent?.type === "blockquote")
@@ -272,7 +236,7 @@ export const listItems = (n: MdList, convert?: (nodes: RootContent[]) => Block[]
     });
 
 /** Links inside callouts are authored Markdown; other code fences remain opaque. */
-export const contentLinks = (root: Root): Link[] => {
+export const contentLinks = (root: MarkdownPage): Link[] => {
     const links: Link[] = [];
     const collect = (node: MarkdownNode) => {
         if (node.type === "link") links.push(node);
@@ -286,9 +250,8 @@ export const contentLinks = (root: Root): Link[] => {
             }
         }
     };
-    const analysis = markdownAnalysis(root);
-    if (analysis) {
-        for (const index of analysis.links) collect(analysis.nodes[index] as MarkdownNode);
+    if (root.type === "plan") {
+        for (const index of root.links) collect(root.nodes[index] as MarkdownNode);
     } else visit(root, collect);
     return links;
 };

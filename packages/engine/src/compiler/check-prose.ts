@@ -1,6 +1,6 @@
 import type { Root, RootContent } from "mdast";
 import { visit } from "unist-util-visit";
-import { analyzeMdast, markdownAnalysis } from "../core/markdown.js";
+import { analyzeMdast, type MarkdownPage } from "../core/markdown.js";
 import type { CheckDiagnostic } from "./check-types.js";
 import { parseContentSource } from "./code-blocks.js";
 import { rankProse, type Sample } from "./language-ranking.js";
@@ -12,7 +12,7 @@ export interface ProseSegment {
 }
 
 /** Extract rendered prose, leaving code examples, and URLs out. */
-export const markdownProse = (root: Root, lineOffset = 0): ProseSegment[] => {
+export const markdownProse = (root: MarkdownPage, lineOffset = 0): ProseSegment[] => {
     const segments: ProseSegment[] = [];
     const extract = (node: Root | RootContent) => {
         const line = (node.position?.start.line ?? 1) + lineOffset;
@@ -54,10 +54,9 @@ export const markdownProse = (root: Root, lineOffset = 0): ProseSegment[] => {
             if (parts.length) segments.push({ text: parts.join(" "), line: line + 1, column: 1 });
         }
     };
-    const analysis = markdownAnalysis(root);
-    if (analysis) {
-        for (const part of analysis.prose) {
-            if (typeof part === "number") extract(analysis.nodes[part] as RootContent);
+    if (root.type === "plan") {
+        for (const part of root.prose) {
+            if (typeof part === "number") extract(root.nodes[part] as RootContent);
             else segments.push({ ...part, line: part.line + lineOffset });
         }
     } else visit(root, extract);
