@@ -20,11 +20,16 @@ sources:
   - packages/engine/src/compiler/format-collections.ts
   - packages/frontend/src/subformats-ui.ts
   - rust/engine/src/collection.rs
+  - packages/engine/src/core/subformats.test.ts
+  - packages/engine/src/core/compute.ts
 work: Index record relationships and execute filter, grouping and sort operations on typed data.
   Keep controls, forms and rendering in TypeScript.
 acceptance: Preserve empty values, locale-aware comparisons, tie order, nested field filters, linked
   records and draft visibility. Verify the same rows in published and edited views.
-resolution: Rust filters projected fields and returns source row indices. In two five-trial runs
-  the collection query took 8.7 to 9.9 ms in TypeScript and 12.8 to 17.5 ms with Rust. Keep this
-  path experimental. The host prepares dates and numbers, sorts with locale rules and retains
+resolution: Rust selects rows from typed columns before searching the matching text. The host
+  supplies Unicode search keys and prepares dates and numbers. On Node 22, 24, 25 and 26 each
+  binding agreed with 7,254 reference queries. Across two 31-trial runs on Linux x64, filtering
+  and searching 6,000 rows took 3.3 to 4.3 ms on native and 4.2 to 4.3 ms on Wasm, including
+  transfers and sorting, against 4.8 to 5.6 ms in TypeScript. Field filters alone were still
+  slower in Rust. Keep automatic selection on the host. The host retains locale-aware sorting,
   relationships and draft visibility.

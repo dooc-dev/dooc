@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+    filterSubformatRecords,
     matchesSubformatRecord,
     parseSubformatQuery,
     parseSubformats,
@@ -235,4 +236,54 @@ it("combines text search and filters without losing zero, false, missing or nest
                 fields,
             ),
         ).toBe(true);
+});
+
+it("matches the active runtime's case mapping and preserves exact list membership", () => {
+    // Unicode 17 added a case pair for these two characters.
+    const records = ["\ua7ce", "\ua7cf", "Ｔｅｓｔ", "Test", "İ", "i"].map((title, i) => ({
+        file: `${i}.issue`,
+        content: title,
+        data: { title, tags: [title] },
+    }));
+    for (const term of ["\ua7cf", "test", "Test", "i\u0307"]) {
+        const queries: SubformatEmbedOptions[] = [
+            { q: term },
+            { filters: [["title", term, "contains"]] },
+            { filters: [["tags", term, "contains"]] },
+            { q: term, filters: [["title", "Test", "ne"]] },
+        ];
+        for (const options of queries) {
+            const expected = records.filter((row) => matchesSubformatRecord(row, options, fields));
+            const actual = filterSubformatRecords(records, options, fields);
+            expect(actual).toHaveLength(expected.length);
+            for (const [i, row] of actual.entries()) expect(row).toBe(expected[i]);
+        }
+    }
+});
+
+it("keeps missing values distinct from non-finite numbers when filtering records", () => {
+    const records = [NaN, Infinity, -Infinity, 0, "", [], null, undefined].map((points, i) => ({
+        file: `${i}.issue`,
+        content: "",
+        data: { points },
+    }));
+    const empty = (value: string) =>
+        filterSubformatRecords(records, { filters: [["points", value, "empty"]] }, fields);
+    expect(empty("true")).toEqual(records.slice(4));
+    expect(empty("false")).toEqual(records.slice(0, 4));
+});
+
+it("can query an unfinished UTF-16 string in a draft, filter or list item", () => {
+    const draft = "\ud800";
+    const record = { file: "a.issue", content: draft, data: { title: draft, tags: [draft] } };
+    const queries: SubformatEmbedOptions[] = [
+        { q: draft },
+        { q: "issue" },
+        { filters: [["title", draft]] },
+        { filters: [["tags", draft, "contains"]] },
+        { filters: [["title", "other", "ne"]] },
+    ];
+    for (const options of queries) {
+        expect(filterSubformatRecords([record], options, fields)).toEqual([record]);
+    }
 });

@@ -41,6 +41,6 @@ acceptance: Save evidence for each supported target. Rehearse absent and corrupt
   package usable.
 resolution: On Linux x64, peak memory for fresh checks was within 3 MiB of TypeScript. After 600
   edits the retained JavaScript heap stayed near 31 MiB under each engine. The Wasm worker added
-  579,613 gzip bytes. Tests covered missing and corrupt modules, startup failure, allocation
+  about 0.55 MiB after gzip. Tests covered missing and corrupt modules, startup failure, allocation
   failure and cancellation. Some broader runs exceeded the 64 MiB budget. Repeat on each release
   target before rollout.

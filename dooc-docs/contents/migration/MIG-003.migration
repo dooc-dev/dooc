@@ -28,4 +28,6 @@ acceptance: Round trips preserve UTF-8 byte offsets and editor UTF-16 positions 
   memory and return predictable errors.
 resolution: Protocol 1 checks request identity, document order and size limits. Coordinate tests
   cover UTF-8, UTF-16, mixed line endings and invalid spans. The host rejects cancelled and stale
-  responses and releases Wasm buffers after each call.
+  responses and releases Wasm buffers after each call. Unpaired UTF-16 code units in draft
+  metadata stay in the host. Both bindings and automatic selection matched the host on 176
+  rendering and parsing cases and handled 6,859 combinations of strings and escapes.

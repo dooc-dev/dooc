@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseContentSource } from "../compiler/code-blocks.js";
 import { rankProse } from "../compiler/language-ranking.js";
+import { markdownBlocks } from "../compiler/markdown-blocks.js";
 import {
     type Adapter,
     compute,
@@ -18,6 +19,7 @@ import { aggregateIssues } from "./issues.js";
 import { analyzeMdast, parseMdast } from "./markdown.js";
 import { dependencyUrls } from "./markdown-resources.js";
 import { renderStatic } from "./render-static.js";
+import { filterSubformatRecords } from "./subformats.js";
 import { wasmBinding } from "./wasm.js";
 
 const encode = (obj: unknown) => new TextEncoder().encode(JSON.stringify(obj));
@@ -248,6 +250,99 @@ describe("optional engine", () => {
             "paragraph",
         );
         expect(parseMdast("editing \uD800").children[0]?.type).toBe("paragraph");
+        expect(load).not.toHaveBeenCalled();
+    });
+
+    it("leaves incomplete UTF-16 on the host and still sends escaped text and emoji", () => {
+        const load = vi.fn(() => adapter());
+        const observe = vi.fn();
+        observeEngine(observe);
+        configureEngine("native", load);
+        for (const prefix of ["", "\\", "\\\\", "\\\\ud800\\"]) {
+            for (const unit of ["\ud800", "\udbff", "\udc00", "\udfff"]) {
+                const input = prefix + unit;
+                expect(compute("anchors", [input])).toBeUndefined();
+                expect(compute("records", [{ [input]: 1 }])).toBeUndefined();
+            }
+        }
+        expect(load).not.toHaveBeenCalled();
+        expect(observe).not.toHaveBeenCalled();
+        const valid = ["日🚀", "\\ud800", "\\\\udfff", "\ud800\udfff", "\\ud830\\ude00"];
+        expect(compute("anchors", valid)).toEqual(valid);
+        expect(load).toHaveBeenCalledOnce();
+        expect(observe).toHaveBeenCalledOnce();
+    });
+
+    it("retains incomplete headings and callout titles after Markdown parsing", () => {
+        const load = vi.fn(() => adapter());
+        configureEngine("native", load, ["anchors", "render"]);
+        const raw = "# A\ud800\n\n~~~callouth \udfff\nok\n~~~";
+        const { blocks, toc } = markdownBlocks(parseMdast(raw), raw);
+        expect(toc).toEqual([{ depth: 1, text: "A\ud800", slug: "a" }]);
+        expect(blocks[1]).toMatchObject({ type: "callout", title: "\udfff" });
+        expect(renderStatic(blocks)).toBeUndefined();
+        expect(load).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [["winner", "winner"]],
+        [["valid", ""]],
+        [["bad id", "valid"]],
+        [["valid", "invalid-"]],
+        [["valid", 42]],
+    ])("rejects malformed anchor batches %j before assigning heading identifiers", (result) => {
+        const load = () => adapter({ execute: (input) => encode({ ...decode(input), result }) });
+        const raw = "# Hello\n\n# Hello";
+        const run = () => markdownBlocks(parseMdast(raw), raw);
+        configureEngine("native", load, ["anchors"]);
+        expect(run).toThrow(/Invalid heading anchors/);
+        configureEngine("auto", load, ["anchors"]);
+        expect(run().toc.map((entry) => entry.slug)).toEqual(["hello", "hello-1"]);
+    });
+
+    it("only transfers text surviving field filters and rejects reordered collection results", () => {
+        const records = ["hidden", "First", "Second"].map((content, i) => ({
+            file: `${i}.issue`,
+            content,
+            data: { points: i },
+        }));
+        const run = () =>
+            filterSubformatRecords(records, { q: "issue", filters: [["points", "1", "gte"]] }, []);
+        const load = () =>
+            adapter({
+                execute(input) {
+                    const { v, id, op } = decode(input);
+                    const { fields, text } = op.collection;
+                    if (fields) {
+                        expect(fields.columns[0].numeric.cells).toEqual([0, 1, 2]);
+                        return encode({ v, id, result: [1, 2] });
+                    }
+                    expect(text.rows).toEqual(["1.issue first", "2.issue second"]);
+                    return encode({ v, id, result: [1, 0] });
+                },
+            });
+        configureEngine("native", load);
+        expect(run).toThrow(/Invalid selection indices/);
+        configureEngine("auto", load, ["collection"]);
+        expect(run()).toEqual(records.slice(1));
+        expect(loadedEngine()).toBeUndefined();
+    });
+
+    it("keeps unrepresentable collection values and excessive requests on the host", () => {
+        const load = vi.fn(() => adapter());
+        configureEngine("native", load);
+        const records = [{ file: "draft.issue", content: "x\ud800", data: { title: "\ud800" } }];
+        expect(filterSubformatRecords(records, { q: "x" }, [])).toEqual(records);
+        expect(filterSubformatRecords(records, { filters: [["title", "\ud800"]] }, [])).toEqual(
+            records,
+        );
+        expect(
+            filterSubformatRecords(
+                records,
+                { filters: Array(257).fill(["title", "true", "empty"]) },
+                [],
+            ),
+        ).toEqual([]);
         expect(load).not.toHaveBeenCalled();
     });
 

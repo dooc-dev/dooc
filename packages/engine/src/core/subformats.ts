@@ -148,17 +148,24 @@ export const validateSubformatOptions = (
     }
 };
 
+const searchKey = (text: string) => text.normalize("NFKC").toLowerCase();
+const emptyField = (value: unknown) =>
+    value == null || value === "" || (Array.isArray(value) && !value.length);
+const isScalar = (value: unknown) =>
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean";
+
 export const matchesSubformatRecord = (
     record: SubformatRecord,
     options: SubformatEmbedOptions,
     fields: SubformatField[],
 ): boolean => {
     if (options.q) {
-        const text = `${record.file} ${record.content}`.normalize("NFKC").toLowerCase();
+        const text = searchKey(`${record.file} ${record.content}`);
         if (
-            !options.q
-                .normalize("NFKC")
-                .toLowerCase()
+            !searchKey(options.q)
                 .trim()
                 .split(/\s+/)
                 .every((word) => text.includes(word))
@@ -168,31 +175,19 @@ export const matchesSubformatRecord = (
     return (options.filters ?? []).every(([name, expected, operator = "eq"]) => {
         const present = Object.hasOwn(record.data, name);
         const value = present ? record.data[name] : undefined;
-        if (operator === "empty")
-            return (
-                (!present ||
-                    value == null ||
-                    value === "" ||
-                    (Array.isArray(value) && !value.length)) ===
-                (expected === "true")
-            );
+        if (operator === "empty") return emptyField(value) === (expected === "true");
         if (!present) return false;
-        const scalar = (item: unknown): boolean =>
-            item === null || ["string", "number", "boolean"].includes(typeof item);
         if (operator === "contains")
             return typeof value === "string"
-                ? value
-                      .normalize("NFKC")
-                      .toLowerCase()
-                      .includes(expected.normalize("NFKC").toLowerCase())
+                ? searchKey(value).includes(searchKey(expected))
                 : Array.isArray(value) &&
-                      value.some((item) => scalar(item) && String(item) === expected);
+                      value.some((item) => isScalar(item) && String(item) === expected);
         if (operator === "in")
             return (
-                scalar(value) && expected.split(",").some((item) => String(value) === item.trim())
+                isScalar(value) && expected.split(",").some((item) => String(value) === item.trim())
             );
         if (operator === "eq" || operator === "ne")
-            return scalar(value) && (String(value) === expected) === (operator === "eq");
+            return isScalar(value) && (String(value) === expected) === (operator === "eq");
         const field = fields.find((field) => field.name === name);
         const left = field?.format && typeof value === "string" ? Date.parse(value) : value;
         const right = field?.format ? Date.parse(expected) : Number(expected);
@@ -217,8 +212,81 @@ export interface SubformatRecord {
     references?: { file: string; line: number; href?: string }[];
 }
 
-// Each predicate sees only the field it reads. Keep JavaScript's date and
-// number conversions, and never send a record's previews or live objects.
+// Project only the requested fields. JS owns scalar conversion, date
+// parsing and the Unicode version used for case-insensitive text search.
+function selectSubformatRecords(
+    records: SubformatRecord[],
+    options: SubformatEmbedOptions,
+    fields: SubformatField[],
+) {
+    const filters = options.filters ?? [];
+    const size = records.length;
+    if (size > 100_000 || filters.length > 256 || size * filters.length > 250_000) return;
+
+    // Leave space for escaped text, list entries and numbers in the JSON request.
+    let remaining = 4 << 20;
+    const wire = (value: string) => {
+        remaining -= value.length + 1;
+        return value;
+    };
+    const scalar = (value: unknown) => (isScalar(value) ? wire(String(value)) : null);
+
+    const columns = filters.map(([name, expected, op = "eq"]) => {
+        const read = ({ data }: SubformatRecord) =>
+            Object.hasOwn(data, name) ? data[name] : undefined;
+        switch (op) {
+            case "empty": {
+                const cells = records.map((row) => emptyField(read(row)));
+                return { empty: { expected: expected === "true", cells } };
+            }
+            case "contains": {
+                const needle = wire(searchKey(expected));
+                const cells = records.map((row) => {
+                    const item = read(row);
+                    if (Array.isArray(item)) {
+                        remaining -= item.length;
+                        return remaining < 0 ? null : item.map(scalar);
+                    }
+                    return typeof item === "string" ? wire(searchKey(item)) : null;
+                });
+                return { contains: { expected: wire(expected), needle, cells } };
+            }
+            case "eq":
+            case "ne":
+            case "in": {
+                const choices =
+                    op === "in" ? expected.split(",").map((s) => wire(s.trim())) : [wire(expected)];
+                const cells = records.map((row) => scalar(read(row)));
+                return { choice: { choices, exclude: op === "ne", cells } };
+            }
+            default: {
+                const date = !!fields.find((field) => field.name === name)?.format;
+                const number = date ? Date.parse(expected) : Number(expected);
+                const cells = records.map((row) => {
+                    const item = read(row);
+                    if (date && typeof item === "string") return Date.parse(item);
+                    return typeof item === "number" ? item : null;
+                });
+                return { numeric: { op, expected: number, cells } };
+            }
+        }
+    });
+    if (remaining < 0) return;
+    // Normalize and transfer only the text that survives the field checks.
+    const candidates = columns.length
+        ? selectRows("collection", records, { fields: { size, columns } })
+        : records;
+    if (!candidates?.length || !options.q) return candidates;
+    const query = wire(searchKey(options.q));
+    const rows: string[] = [];
+    for (const { file, content } of candidates) {
+        if (file.length + content.length > remaining) return;
+        rows.push(wire(searchKey(`${file} ${content}`)));
+        if (remaining < 0) return;
+    }
+    return selectRows("collection", candidates, { text: { query, rows } });
+}
+
 export function filterSubformatRecords(
     records: SubformatRecord[],
     options: SubformatEmbedOptions,
@@ -226,40 +294,7 @@ export function filterSubformatRecords(
 ): SubformatRecord[] {
     if (!records.length || (!options.q && !options.filters?.length)) return records;
     if (engineEnabled("collection")) {
-        const scalar = (v: unknown) =>
-            v === null || ["string", "number", "boolean"].includes(typeof v) ? String(v) : null;
-        const columns = (options.filters ?? []).map(([name, expected, op = "eq"]) => {
-            const date = !!fields.find((field) => field.name === name)?.format;
-            const number = date ? Date.parse(expected) : Number(expected);
-            const read = ({ data }: SubformatRecord) => {
-                if (!Object.hasOwn(data, name)) return null;
-                const item = data[name];
-                switch (op) {
-                    case "empty":
-                        if (Array.isArray(item)) return item.length ? [null] : [];
-                        return item != null && typeof item === "object" ? {} : item;
-                    case "contains":
-                        if (Array.isArray(item)) return item.map(scalar);
-                        return typeof item === "string" ? item : null;
-                    case "eq":
-                    case "ne":
-                    case "in":
-                        return scalar(item);
-                    default:
-                        if (date && typeof item === "string") return Date.parse(item);
-                        return typeof item === "number" ? item : null;
-                }
-            };
-            return { filter: { op, expected, number }, read };
-        });
-        const filtered = selectRows("collection", records, {
-            query: options.q ?? "",
-            filters: columns.map((c) => c.filter),
-            rows: records.map((record) => ({
-                text: options.q ? `${record.file} ${record.content}` : undefined,
-                cells: columns.map((c) => c.read(record)),
-            })),
-        });
+        const filtered = selectSubformatRecords(records, options, fields);
         if (filtered) return filtered;
     }
     return records.filter((record) => matchesSubformatRecord(record, options, fields));

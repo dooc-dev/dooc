@@ -4,7 +4,7 @@
 
 import type { Heading, Table as MdTable, RootContent } from "mdast";
 import { type Block, slugify, type TocEntry } from "../core/blocks.js";
-import { compute, engineEnabled } from "../core/compute.js";
+import { compute, EngineError, engineEnabled } from "../core/compute.js";
 import { parseFileEmbed } from "../core/file-embed.js";
 import { visibleText } from "../core/inline.js";
 import { inlineToText, listItems, type MarkdownPage, standaloneImages } from "../core/markdown.js";
@@ -176,7 +176,20 @@ export const markdownBlocks = (
         slug: "",
     }));
     const anchors =
-        toc.length && engineEnabled("anchors") ? compute<string[]>("anchors", labels) : undefined;
+        toc.length && engineEnabled("anchors")
+            ? compute<string[]>("anchors", labels, undefined, (result) => {
+                  if (
+                      result.some(
+                          (s) =>
+                              typeof s !== "string" ||
+                              !/^[a-z0-9_][a-z0-9_-]*$/.test(s) ||
+                              s.endsWith("-"),
+                      ) ||
+                      new Set(result).size !== result.length
+                  )
+                      throw new EngineError("response", "Invalid heading anchors");
+              })
+            : undefined;
     const lastSuffix = new Map<string, number>();
     let unslugged = 0;
     toc.forEach((entry, index) => {
