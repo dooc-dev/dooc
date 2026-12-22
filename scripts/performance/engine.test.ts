@@ -45,6 +45,22 @@ it("attributes only observed operations and separates transfer and initializatio
         },
     });
 });
+it("checks the requested operation on a pilot, including legitimate host-only subsets", () => {
+    const parser = observeTrial("markdown-parse", () => true);
+    expect(() => parser.result()).toThrow(/markdown-parse did not exercise the enabled markdown/);
+    parser.record(event);
+    expect(() => parser.result(binding)).toThrow(/did not exercise/);
+    parser.record({ ...event, operation: "markdown" });
+    expect(parser.result(binding).engine).toBe("Wasm");
+
+    const disabled = observeTrial("markdown-parse", (operation) => operation === "language");
+    expect(disabled.result(binding)).toEqual({ engine: "TypeScript" });
+    const fences = observeTrial("nested-fences", (operation) => operation !== "records");
+    fences.record({ ...event, operation: "markdown" });
+    expect(fences.result(binding).engine).toBe("Wasm");
+    expect(observeTrial("compile", () => true).result()).toEqual({ engine: "TypeScript" });
+});
+
 it("refuses mixed runs, hidden fallback and missing adapters", () => {
     const trial = observeTrial();
     trial.record(event);

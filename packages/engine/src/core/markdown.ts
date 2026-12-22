@@ -45,13 +45,25 @@ function ambiguousLiteral(text: string) {
     return false;
 }
 
+const adjacentSymbol = /[\u{10000}-\u{10ffff}][~*_]|[~*_][\u{10000}-\u{10ffff}]/u;
+
+// An isolated, balanced span has unambiguous outer boundaries. A symbol
+// inside a word can change delimiter flanking in the UTF-16 tokenizer.
+function ambiguousDelimiter(text: string) {
+    if (!adjacentSymbol.test(text)) return false;
+    const plain = text.replace(
+        /(^|[\s[(])(\*{1,2}|_{1,2}|~{1,2})([^*_~\\\x60<>[\]\r\n]+)\2(?=$|[\s\])])/gu,
+        (match, prefix: string, _marker, content: string) =>
+            content.trim() === content ? `${prefix} ` : match,
+    );
+    return adjacentSymbol.test(plain);
+}
+
 // The two tokenizers disagree on these constructs outside the dooc dialect.
 // Decide before dispatch so all consumers of a source see the same tree.
 export function rustMarkdownSupported(text: string): boolean {
     if (/[\uD800-\uDFFF]/u.test(text)) return false;
-    // micromark tests delimiter adjacency in UTF-16. A supplementary
-    // symbol beside an emphasis delimiter can change the token boundary.
-    if (/[\u{10000}-\u{10ffff}][~*_]|[~*_][\u{10000}-\u{10ffff}]/u.test(text)) return false;
+    if (ambiguousDelimiter(text)) return false;
     if (text.includes("[")) {
         if (/\[[ xX\t]\][ \t]*[\r\n]/.test(text)) return false;
         if (/\[[^[\]\r\n]*[\r\n]/.test(text) && (text.includes("][") || text.includes("]:")))

@@ -10,6 +10,8 @@ Keep the same class ID when comparing TypeScript, Rust Native and Wasm. Suite 2 
 
 Several classes can measure different parts of the same feature. For example, `check-render` and `check-all` share the feature ID `validation`. A feature ID stays the same when its display name changes.
 
+Focused pilots also check that an enabled operation actually ran. For example, `markdown-parse` fails if you selected the Rust parser and the fixture unexpectedly took the canonical path. When you select only language ranking, the same parser workload runs in TypeScript and keeps its TypeScript label.
+
 ## Where to start
 
 - **Validation and compilation.** The compiler shares a Markdown tree when the exact source is needed again during one synchronous read. An unchanged document can supply its parsed tree to inline collections. Keep checking that edits, translated files and links from nested manifests produce the right diagnostics. Full validation also checks the language of individual sentences.

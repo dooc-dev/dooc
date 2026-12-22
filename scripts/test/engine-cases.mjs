@@ -96,6 +96,8 @@ const examples = [
     "- [ ]  padded\n- [x] **bold**\n- [X] [link](book.md)",
     "> 1. [X] \t甲\r\n> 2. [ ] _italic_\r\n",
     "2) [ ]   \u0060code\u0060\n\n   other\n",
+    "| Code | Description |\r\n| --- | --- |\r\n| 1 | [**日本語 🚀**](book-1.md) |",
+    "A **🚀** and *🐾* in a paragraph.",
 ];
 
 // These forms deliberately use remark. Include every downstream consumer
@@ -118,6 +120,8 @@ const hostExamples = [
     "- list\n\n\t\tcontinued",
     "/www.example.org",
     "- [ ] [、https://example.org/part、~removed~",
+    "[**🚀*](file.md)",
+    "[a*🚀*](file.md)",
 ];
 
 export function verifyArchive(entries, archive) {

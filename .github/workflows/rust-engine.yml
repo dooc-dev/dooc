@@ -71,6 +71,10 @@ jobs:
       - run: pnpm run test:engine-build
       - run: pnpm run test:engine ${{ matrix.engine }}
       - run: pnpm run test:engine-package
+      - name: Verify both pilots reach the selected binding
+        run: node --import tsx scripts/performance/run.mjs --class language-ranking --class markdown-parse --samples 1
+        env:
+          DOOC_ENGINE: ${{ matrix.engine }}
       - run: pnpm run performance:resources --samples 1
       - uses: actions/upload-artifact@v6
         with:

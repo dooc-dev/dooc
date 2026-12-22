@@ -20,7 +20,7 @@ import {
     subformatDirectory,
     validateSubformatRecord,
 } from "../../dist/engine/compiler/subformats.js";
-import { loadedEngine, observeEngine } from "../../dist/engine/core/compute.js";
+import { engineEnabled, loadedEngine, observeEngine } from "../../dist/engine/core/compute.js";
 import { isolatedGitEnv } from "../dev-workspace.ts";
 import { browserTrials } from "./browser.mjs";
 import { measure, measuredFields, retire, selectClasses, speedData } from "./classes.ts";
@@ -180,7 +180,7 @@ async function collect(temp) {
     const times = new Map();
     async function time(id, operation) {
         if (!selected.has(id)) return operation();
-        const observation = observeTrial();
+        const observation = observeTrial(id, engineEnabled);
         observeEngine(observation.record);
         try {
             const start = performance.now();
