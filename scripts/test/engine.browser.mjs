@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { observeNextWorkspaceWorker } from "./engine-probe.mjs";
 
-test("offline editor requires Rust, reports errors before writing and recovers on retry", {
+test("offline editor requires Rust before storage and waits for retry after engine failures", {
     timeout: 120000,
 }, async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "dooc-engine-browser-"));
@@ -43,8 +43,18 @@ test("offline editor requires Rust, reports errors before writing and recovers o
             await page.close();
             continue;
         }
-        if (mode === "trap") {
-            await page.getByRole("button", { name: "Retry", exact: true }).click();
+        if (mode === "exhausted" || mode === "trap") {
+            // Routing errors must reach the user before another request can run.
+            const retry = page.getByRole("button", { name: "Retry", exact: true });
+            await retry.waitFor();
+            assert.match(await page.locator("#client-loading").innerText(), /Could not load/);
+            assert.equal(await editor.count(), 0);
+            const failed = await worker.evaluate(() => self.engineCounts);
+            assert.equal(failed.instances, 1);
+            assert.equal(failed.allocations, mode === "exhausted" ? 1 : 2);
+            assert.equal(failed.calls, mode === "exhausted" ? 0 : 2);
+            assert.equal(failed.releases, failed.calls);
+            await retry.click();
         }
         await editor.fill("# Offline 🚀\n\nA **saved** document.\n");
         await editor.press("Control+s");
