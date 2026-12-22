@@ -12,6 +12,7 @@ import {
     selectRows,
 } from "./compute.js";
 import { parseTable } from "./delimited.js";
+import { parseVersionSelection, selectVersions } from "./document-version.js";
 import { inlineSegmenter } from "./inline.js";
 import { aggregateIssues } from "./issues.js";
 import { analyzeMdast, parseMdast } from "./markdown.js";
@@ -52,6 +53,30 @@ describe("optional engine", () => {
         expect(engineEnabled("language")).toBe(false);
         configureEngine("wasm", load);
         expect(engineEnabled("collection")).toBe(true);
+    });
+
+    it("sends version labels once and keeps entry identity on automatic recovery", () => {
+        const read = vi.fn(() => "1.2.3");
+        const rows = [
+            {
+                get version() {
+                    return read();
+                },
+            },
+            { version: "0.0.8" },
+        ];
+        const selection = parseVersionSelection("latest");
+        const execute = vi.fn((bytes: Uint8Array) => {
+            const { v, id, op } = decode(bytes);
+            expect(op.versions).toEqual({ labels: ["1.2.3", "0.0.8"], selection });
+            return encode({ v, id, error: "invalid" });
+        });
+        configureEngine("auto", () => adapter({ execute }));
+        expect(selectVersions(rows, selection)[0]).toBe(rows[0]);
+        expect(read).toHaveBeenCalledOnce();
+        configureEngine("native", () => adapter({ execute }));
+        expect(() => selectVersions(rows, selection)).toThrow(/engine \(invalid\)/);
+        expect(execute).toHaveBeenCalledTimes(2);
     });
 
     it("never treats malformed language scores as an absence of warnings", () => {

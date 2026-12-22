@@ -28,6 +28,21 @@ it.each([
     ).toEqual(expected);
 });
 
+it("reports the first malformed revision and keeps stable duplicates at the safe integer limit", () => {
+    const selection = parseVersionSelection("*.*.latest");
+    const first = { version: "9007199254740991.8.4" };
+    const second = { ...first };
+    for (const version of ["01.2.3", "+1.0.3", "1.0.０", "0.0.9007199254740992", "0.1.0\n"]) {
+        expect(() => selectVersions([first, { version }, { version: "bad" }], selection)).toThrow(
+            new Error(`Invalid document version: ${version}`),
+        );
+    }
+    const result = selectVersions([first, { version: "9007199254740991.8.3" }, second], selection);
+    expect(result).toHaveLength(2);
+    expect(result[0]).toBe(first);
+    expect(result[1]).toBe(second);
+});
+
 it("resolves the latest minor and patch inside their parents", () => {
     expect(
         selectVersions(

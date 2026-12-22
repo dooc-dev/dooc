@@ -28,12 +28,44 @@ enum Selection {
 
 #[derive(Deserialize)]
 pub(crate) struct History {
-    versions: Vec<Version>,
+    // The first protocol also accepts triples from callers that already parsed them.
+    versions: Option<Vec<Version>>,
+    labels: Option<Vec<String>>,
     selection: Selection,
 }
 
+fn parse_label(label: &str) -> Result<Version> {
+    let mut parts = label.split('.');
+    let mut version = [0; 3];
+    for number in &mut version {
+        let part = parts.next().ok_or("invalid")?;
+        if part.len() > 16
+            || (part.starts_with('0') && part.len() > 1)
+            || !part.as_bytes().first().is_some_and(u8::is_ascii_digit)
+        {
+            return Err("invalid");
+        }
+        *number = part.parse::<u64>().map_err(|_| "invalid")?;
+        if *number > (1 << 53) - 1 {
+            return Err("invalid");
+        }
+    }
+    if parts.next().is_some() {
+        return Err("invalid");
+    }
+    Ok(version)
+}
+
 pub(crate) fn select(history: History) -> Result<Vec<usize>> {
-    let mut rows: Vec<_> = history.versions.into_iter().enumerate().collect();
+    let mut rows: Vec<_> = match (history.labels, history.versions) {
+        (Some(labels), None) => labels
+            .iter()
+            .enumerate()
+            .map(|(i, label)| Ok((i, parse_label(label)?)))
+            .collect::<Result<_>>()?,
+        (None, Some(parts)) => parts.into_iter().enumerate().collect(),
+        _ => return Err("invalid"),
+    };
     match history.selection {
         Selection::Range { comparisons } => {
             for condition in comparisons {
@@ -161,6 +193,35 @@ mod tests {
     fn latest_is_relative_and_duplicates_are_stable() {
         let history = serde_json::from_str(r#"{"versions":[[1,8,2],[2,3,1],[1,8,2],[1,7,5]],"selection":{"pattern":["*","latest","latest"]}}"#).unwrap();
         assert_eq!(select(history), Ok(vec![1, 0, 2]));
+        let labels = serde_json::from_str(r#"{"labels":["1.8.2","2.3.1","1.8.2","1.7.5"],"selection":{"pattern":["*","latest","latest"]}}"#).unwrap();
+        assert_eq!(select(labels), Ok(vec![1, 0, 2]));
+    }
+
+    #[test]
+    fn version_labels_require_three_canonical_safe_integers() {
+        assert_eq!(
+            parse_label("0.9007199254740991.12"),
+            Ok([0, 9_007_199_254_740_991, 12])
+        );
+        for label in [
+            "0.1",
+            "0..2",
+            "00.1.2",
+            "+1.2.3",
+            "1.0.-0",
+            "0.0.0.1",
+            "1.0.０",
+            "0.0.1\n",
+            "1.2.9007199254740992",
+            "10000000000000000.0.1",
+        ] {
+            assert_eq!(parse_label(label), Err("invalid"), "{label}");
+        }
+        let both = serde_json::from_str(
+            r#"{"labels":[],"versions":[],"selection":{"pattern":["*","*","*"]}}"#,
+        )
+        .unwrap();
+        assert_eq!(select(both), Err("invalid"));
     }
 
     #[test]

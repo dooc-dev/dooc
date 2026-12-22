@@ -1,4 +1,4 @@
-import { engineEnabled, selectRows } from "./compute.js";
+import { EngineError, engineEnabled, selectRows } from "./compute.js";
 
 export type VersionPart = number | "git" | "hash";
 
@@ -107,14 +107,24 @@ export const selectVersions = <T extends { version: string }>(
     entries: readonly T[],
     selection: VersionSelection,
 ): T[] => {
-    let rows = entries.map((entry) => ({ entry, parts: parseDocumentVersion(entry.version) }));
-    if (rows.length && engineEnabled("versions")) {
-        const selected = selectRows("versions", entries, {
-            versions: rows.map(({ parts }) => parts),
-            selection,
-        });
-        if (selected) return selected;
+    let labels: string[] | undefined;
+    if (entries.length && engineEnabled("versions")) {
+        labels = entries.map((entry) => entry.version);
+        try {
+            const selected = selectRows("versions", entries, { labels, selection });
+            if (selected) return selected;
+        } catch (error) {
+            // Preserve the first invalid label's public error. A rejected
+            // request with valid input must still fail in strict mode.
+            if (error instanceof EngineError && error.code === "invalid")
+                for (const label of labels) parseDocumentVersion(label);
+            throw error;
+        }
     }
+    let rows = entries.map((entry, i) => ({
+        entry,
+        parts: parseDocumentVersion(labels ? (labels[i] as string) : entry.version),
+    }));
     if ("comparisons" in selection) {
         rows = rows.filter(({ parts }) =>
             selection.comparisons.every(({ operator, version }) => {
