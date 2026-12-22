@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runNpm } from "./npm.mjs";
 
 const cache = mkdtempSync(join(tmpdir(), "dooc-package-check-"));
 try {
     const [packed] = JSON.parse(
-        execFileSync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json", "--cache", cache], {
+        runNpm(["pack", "--dry-run", "--ignore-scripts", "--json", "--cache", cache], {
             cwd: new URL("../../", import.meta.url),
             encoding: "utf8",
             timeout: 60_000,

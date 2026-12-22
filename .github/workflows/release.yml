@@ -47,10 +47,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
-      - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
       - name: Bump package version
         id: version
@@ -71,13 +71,11 @@ jobs:
         run: |
           mkdir -p build/packages
           npm pack --ignore-scripts --pack-destination build/packages
-      - uses: actions/upload-artifact@v6
+          tar -xOzf build/packages/dooc-dev-dooc-*.tgz package/package.json | cmp package.json -
+      - uses: actions/upload-artifact@v7
         with:
-          name: npm-package
-          path: |
-            package.json
-            build/packages/dooc-dev-dooc-*.tgz
-          compression-level: 0
+          path: build/packages/dooc-dev-dooc-*.tgz
+          archive: false
           if-no-files-found: error
           retention-days: 7
   release:
@@ -104,20 +102,23 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
-          name: npm-package
-          path: .
-      - uses: pnpm/action-setup@v5
+          pattern: dooc-dev-dooc-*.tgz
+          path: build/packages
+          merge-multiple: true
+      - name: Restore the tested manifest
+        run: tar -xOzf "build/packages/dooc-dev-dooc-${TAG#dooc-v}.tgz" package/package.json > package.json
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
+      - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
-          pattern: dooc-*
+          pattern: dooc-*.tar.gz
           path: build/releases
           merge-multiple: true
       - name: Prepare checksums
