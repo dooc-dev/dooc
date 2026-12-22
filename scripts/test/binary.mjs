@@ -40,6 +40,8 @@ try {
     const docsContent = readFileSync("dooc-docs/contents/md/system.md");
     const executable = readFileSync(binary);
     assert.ok(docsContent.length > 100);
+    for (const asset of ["viewers/mermaid.js", "workspace-worker.global.js", "flow.global.js"])
+        assert.equal(executable.includes(readFileSync(join("dist", asset))), false, asset);
     assert.equal(executable.includes(docsContent), false);
     assert.equal(executable.includes(Buffer.from(docsContent.toString("base64"))), false);
     assert.match(run("init"), /Created/);

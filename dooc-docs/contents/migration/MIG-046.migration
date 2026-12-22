@@ -20,11 +20,15 @@ sources:
   - .github/workflows/binaries.yml
   - packages/engine/src/compiler/host.ts
   - packages/engine/src/compiler/embedded-engine.ts
+  - packages/server/src/viewer-archive.ts
+  - packages/server/src/packed-assets.ts
+  - scripts/build/pack-script.mjs
 work: Decide between embedding native code, shipping a companion or retaining the portable engine
   per supported Bun target. Include all required runtime data and licenses.
 acceptance: Verify Linux and macOS on x64 and arm64 from the extracted archive with an empty PATH.
   Check version, fixture validation, editor startup and offline output. No checkout or Rust
   toolchain is required at runtime.
-resolution: The Bun executable embeds the portable Wasm module, manifest and license data. The
-  binary test compares the compiler in each exported application against the checked build.
-  Verify the extracted binaries on all four release targets.
+resolution: The Bun executable embeds the portable Wasm module, manifest and license data.
+  Verified viewer scripts share their compressed release archives. The binary test compares
+  the compiler in each exported application against the checked build. Verify the extracted
+  binaries on all four release targets.

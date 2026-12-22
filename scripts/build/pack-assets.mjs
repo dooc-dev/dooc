@@ -2,21 +2,11 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { brotliCompressSync, constants } from "node:zlib";
 import { readerAssets } from "../../dist/server/packed-assets.js";
+import { packScript } from "./pack-script.mjs";
 
 const { readReaderAsset } = readerAssets((name) => readFileSync(join("dist", name)));
-const write = (name, data) =>
-    writeFileSync(
-        join("dist", name),
-        brotliCompressSync(data, {
-            params: {
-                [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
-                [constants.BROTLI_PARAM_QUALITY]: 9,
-                [constants.BROTLI_PARAM_LGWIN]: 24,
-            },
-        }),
-    );
+const write = (name, data) => writeFileSync(join("dist", name), packScript(data));
 function group(archive, names, prefix = "") {
     const read = (name) => readFileSync(join("dist", prefix, name));
     const files = names.map(read);

@@ -1,4 +1,5 @@
-import { brotliDecompressSync } from "node:zlib";
+import { brotliDecompressSync, inflateRawSync } from "node:zlib";
+import type { Viewer } from "./viewer-archive.js";
 
 // These are private, build-generated scripts. Keep their public URLs and
 // split-module names intact while sharing repeated source in the distribution.
@@ -43,4 +44,21 @@ export function readerAssets(read: (name: string) => Buffer) {
             return read(name);
         },
     };
+}
+
+// Standalone binaries embed each verified viewer once, inside its release ZIP.
+// The remaining JavaScript files are compressed privately at build time.
+export function binaryAssets(read: (name: string) => Buffer, viewers: ReadonlyMap<string, Viewer>) {
+    return readerAssets((name) => {
+        if (!name.endsWith(".js")) return read(name);
+        const archive = `${name.slice(0, -3)}.zip`;
+        const member = viewers.get(archive);
+        if (!member) return brotliDecompressSync(read(name));
+        const [start, compressed, length] = member;
+        const data = inflateRawSync(read(archive).subarray(start, start + compressed), {
+            maxOutputLength: length,
+        });
+        if (data.length !== length) throw new Error(`Incomplete viewer module: ${name}`);
+        return data;
+    });
 }
