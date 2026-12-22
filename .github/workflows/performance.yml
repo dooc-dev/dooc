@@ -13,6 +13,10 @@ concurrency:
 
 jobs:
   measure:
+    if: >-
+      ${{ github.event_name != 'push' ||
+          !github.event.head_commit.tree_id ||
+          !contains(github.event.head_commit.message, format('Dooc-Local-Checks: {0}', github.event.head_commit.tree_id)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

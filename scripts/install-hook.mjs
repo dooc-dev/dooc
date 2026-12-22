@@ -8,26 +8,31 @@ const gitPath = (...args) =>
             encoding: "utf8",
         }).trim(),
     );
-const hook = gitPath("--git-path", "hooks/pre-commit");
-const tracked = join(gitPath("--show-toplevel"), ".githooks/pre-commit");
-const launcher = `#!/bin/sh
-hook="$(git rev-parse --show-toplevel)/.githooks/pre-commit"
+const root = gitPath("--show-toplevel");
+const common = gitPath("--git-common-dir");
+// Validate both destinations before changing either hook.
+const hooks = ["pre-commit", "commit-msg"].map((name) => {
+    const hook = gitPath("--git-path", `hooks/${name}`);
+    const launcher = `#!/bin/sh
+hook="$(git rev-parse --show-toplevel)/.githooks/${name}"
 if [ -x "$hook" ]; then exec "$hook" "$@"; fi
 `;
-
-if (hook !== tracked) {
+    if (hook === join(root, ".githooks", name)) return { name, hook };
     const existing = lstatSync(hook, { throwIfNoEntry: false });
     if (
-        hook !== join(gitPath("--git-common-dir"), "hooks/pre-commit") ||
+        hook !== join(common, "hooks", name) ||
         (existing && (!existing.isFile() || readFileSync(hook, "utf8") !== launcher))
     ) {
         throw new Error(
-            `Your Git hooks use ${hook}. Invoke .githooks/pre-commit from that hook to enable the dooc checks.`,
+            `Your Git hooks use ${hook}. Invoke .githooks/${name} from that hook to enable the dooc checks.`,
         );
     }
-    if (!existing) {
+    return { name, hook, launcher: existing ? undefined : launcher };
+});
+for (const { name, hook, launcher } of hooks) {
+    if (launcher) {
         mkdirSync(dirname(hook), { recursive: true });
         writeFileSync(hook, launcher, { flag: "wx", mode: 0o755 });
     }
+    console.log(`Enabled the dooc ${name} hook at ${hook}`);
 }
-console.log(`Enabled the dooc pre-commit hook at ${hook}`);

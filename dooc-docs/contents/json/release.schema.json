@@ -17,6 +17,7 @@
       "type": "string",
       "enum": [
         "Unreleased",
+        "Publishing",
         "Released"
       ],
       "title": "Status"

@@ -1,3 +1,7 @@
 version: 0.0.61
 status: Unreleased
-summary: Changes since 0.0.60.
+summary: The npm package and tested executables become available as they finish. Automatic updates stay on a complete release.
+changes:
+  - A versioned install can use a published platform archive and its own checksum while other platforms are still building.
+  - The release command reports each available archive and waits for all four platforms before reporting completion.
+  - Developers can run the checks on staged files and explicitly skip duplicate Check and Performance jobs on a push to main.

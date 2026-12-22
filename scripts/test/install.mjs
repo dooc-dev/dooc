@@ -17,7 +17,7 @@ import { parse } from "yaml";
 const root = mkdtempSync(join(tmpdir(), "dooc-install-"));
 const installer = resolve("scripts/release/install.sh");
 const workflow = parse(readFileSync(".github/workflows/release.yml", "utf8"));
-const checksums = workflow.jobs.release.steps.find((step) => step.name === "Prepare checksums");
+const checksums = workflow.jobs.finalize.steps.find((step) => step.name === "Prepare checksums");
 const checksumArgs = ["-e", "-c", checksums.run];
 try {
     const releases = join(root, checksums["working-directory"]);
@@ -91,6 +91,22 @@ cp "$DOOC_TEST_RELEASES/\${url##*/}" "$dest"
         readFileSync(join(root, "downloads"), "utf8"),
         /download\/dooc-v1\.2\.3\/dooc-darwin-arm64\.tar\.gz/,
     );
+    // Only a versioned install can use an early platform checksum.
+    const partial = { DOOC_VERSION: "1.2.4" };
+    const sidecar = `${archive}.sha256`;
+    const linuxSum = sums.split("\n").find((line) => line.endsWith("  dooc-linux-x64.tar.gz"));
+    rmSync(join(releases, "SHA256SUMS"));
+    assert.notEqual(install(partial).status, 0);
+    writeFileSync(sidecar, `${linuxSum}\n`);
+    assert.equal(install(partial).status, 0);
+    assert.notEqual(install().status, 0);
+    assert.notEqual(install({ ...partial, DOOC_TEST_ARCH: "aarch64" }).status, 0);
+    writeFileSync(sidecar, `${"0".repeat(64)}  dooc-linux-x64.tar.gz\n`);
+    assert.match(install(partial).stderr, /Checksum mismatch/);
+    writeFileSync(sidecar, `${linuxSum}\n`);
+    writeFileSync(join(releases, "SHA256SUMS"), "invalid  dooc-linux-x64.tar.gz\n");
+    assert.notEqual(install(partial).status, 0);
+    writeFileSync(join(releases, "SHA256SUMS"), sums);
     const renamed = join(installDir, "renamed-dooc");
     writeFileSync(renamed, "previous executable");
     result = install({ DOOC_INSTALL_PATH: renamed });

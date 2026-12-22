@@ -151,7 +151,18 @@ mise run binary
 ./build/bin/dooc --help
 ```
 
-`pnpm run hooks:install` enables the tracked pre-commit hook for this checkout. Commits that change application code, build inputs, tests, samples, themes or handbook assets run the full Chromium suite. The hook builds a temporary checkout from the staged files and installs the locked dependencies there. You can continue to keep unrelated edits in your working tree. Commits limited to handbook prose or the Homebrew formula skip the browser run.
+`pnpm run hooks:install` enables the tracked `pre-commit` and `commit-msg` hooks. Run it again if you installed only the earlier browser hook. A normal commit runs the full Chromium suite for changes to application code, build inputs, tests, samples, themes or handbook assets. Commits limited to handbook prose or the Homebrew formula skip that run. The hook installs the locked dependencies in a temporary checkout of the staged files, keeping unrelated working tree edits out of the tests.
+
+To verify a commit locally, choose one of these commands after staging your changes.
+
+```sh
+DOOC_PRECOMMIT=ci git commit -m "Update the editor"
+DOOC_PRECOMMIT=skip-actions git commit -m "Update the editor"
+```
+
+Both run `pnpm check`, exercise the Wasm engine and packed npm installation, build and test the standalone executable for the current machine with Bun, and run the performance suite. They check every staged tree, including documentation changes. A failure stops the commit. The performance results are saved under `build/pre-commit/<tree>/performance/`.
+
+Only `skip-actions` adds a `Dooc-Local-Checks` trailer after the checks succeed and the hook confirms the staged tree is unchanged. On a push to `main`, Check and Performance skip their jobs if the head commit carries its own tree ID in that trailer. GitHub still lists the workflows. Pull requests, manual runs and releases keep their checks. Treat the trailer as a statement by the committer. GitHub cannot verify the local test result independently.
 
 `pnpm check` runs Biome, TypeScript, the production build, unit tests, all Chromium scenarios, installer checks, npm package contents checks and a packed plugin SDK consumer check. To run the browser scenarios directly, use `pnpm build && pnpm test:browser`. Up to four test files run in parallel. Each process owns its browser and temporary workspace and runs its scenarios in order.
 

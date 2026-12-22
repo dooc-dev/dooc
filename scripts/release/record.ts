@@ -4,10 +4,12 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse, stringify } from "yaml";
+import { archiveChecksums } from "./assets.js";
+import { updateFormula } from "./formula.js";
 
 const folder = "dooc-docs/contents/release";
 
-/** What the workflow knows about a release once its archives and package are built. */
+/** The package can be published while native tests are still running. */
 export interface ReleaseFacts {
     version: string;
     date: string;
@@ -15,31 +17,20 @@ export interface ReleaseFacts {
     commit: string;
     packageName: string;
     integrity: string;
-    sums: string;
     pullRequests: string[];
 }
 
 type ReleaseRecord = Record<string, unknown>;
 
-/** Turns the unreleased record into the record of a published version. */
-export function completeRelease(record: ReleaseRecord, facts: ReleaseFacts): ReleaseRecord {
+export function startRelease(record: ReleaseRecord, facts: ReleaseFacts): ReleaseRecord {
     const { version, repository, packageName } = facts;
     if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid version ${version}`);
     if (!/^[0-9a-f]{40}$/.test(facts.commit)) throw new Error("Invalid source commit");
-    const artifacts = facts.sums
-        .trim()
-        .split("\n")
-        .map((line) => {
-            const [sha256 = "", file = ""] = line.trim().split(/\s+/);
-            if (!/^[0-9a-f]{64}$/.test(sha256) || !file)
-                throw new Error(`Invalid checksum line: ${line}`);
-            return { file, sha256 };
-        });
     const tag = `dooc-v${version}`;
     const { changes, summary } = record;
     return {
         version,
-        status: "Released",
+        status: "Publishing",
         date: facts.date,
         tag,
         release: `https://github.com/${repository}/releases/tag/${tag}`,
@@ -52,9 +43,24 @@ export function completeRelease(record: ReleaseRecord, facts: ReleaseFacts): Rel
             url: `https://www.npmjs.com/package/${packageName}/v/${version}`,
             integrity: facts.integrity,
         },
-        artifacts,
         ...(facts.pullRequests.length ? { pull_requests: [...new Set(facts.pullRequests)] } : {}),
     };
+}
+
+export function completeRelease(
+    record: ReleaseRecord,
+    version: string,
+    source: string,
+    sums: string,
+): ReleaseRecord {
+    if (
+        record.status !== "Publishing" ||
+        record.version !== version ||
+        record.tag !== `dooc-v${version}` ||
+        record.commit !== source
+    )
+        throw new Error(`No matching release in progress for ${version}`);
+    return { ...record, status: "Released", artifacts: archiveChecksums(sums) };
 }
 
 /** The record that collects changes after a release. */
@@ -67,13 +73,30 @@ export function nextRelease(version: string): ReleaseRecord {
     };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function write(record: ReleaseRecord) {
+    writeFileSync(join(folder, `${record.version}.release`), stringify(record, { lineWidth: 0 }));
+}
+
+function recordRelease(phase: string | undefined) {
     const run = (command: string, args: string[]): string =>
         execFileSync(command, args, { encoding: "utf8" }).trim();
     const manifest: { name: string; version: string } = JSON.parse(
         readFileSync("package.json", "utf8"),
     );
     const { name: packageName, version } = manifest;
+    if (phase === "finish") {
+        const record = parse(readFileSync(join(folder, `${version}.release`), "utf8"));
+        const source = process.env.GITHUB_SHA ?? run("git", ["rev-parse", `dooc-v${version}^`]);
+        const sums = readFileSync("build/releases/SHA256SUMS", "utf8");
+        const complete = completeRelease(record, version, source, sums);
+        const file = "Formula/dooc.rb";
+        const formula = updateFormula(readFileSync(file, "utf8"), version, sums);
+        write(complete);
+        writeFileSync(file, formula);
+        console.log(`Completed the release record for dooc ${version}`);
+        return;
+    }
+    if (phase !== "start") throw new Error("Expected start or finish");
     const repository = process.env.GITHUB_REPOSITORY ?? "dooc-dev/dooc";
     const commit = process.env.GITHUB_SHA ?? run("git", ["rev-parse", "HEAD"]);
     const tarball = `build/packages/${packageName.replace("@", "").replace("/", "-")}-${version}.tgz`;
@@ -88,7 +111,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     ])
         .split("\n")
         .filter(Boolean);
-    // A failed lookup must not stop a release whose package and archives are already tested.
+    // A failed lookup must not stop publication of the tested package.
     const pullRequests = commits.flatMap((sha) => {
         try {
             return run("gh", [
@@ -112,23 +135,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     );
     if (open.length > 1) throw new Error(`Several unreleased records: ${open.join(", ")}`);
     const source = open[0] ? parse(readFileSync(join(folder, open[0]), "utf8")) : {};
-    const released = completeRelease(source, {
+    const publishing = startRelease(source, {
         version,
         date: new Date().toISOString().slice(0, 10),
         repository,
         commit,
         packageName,
         integrity,
-        sums: readFileSync("build/releases/SHA256SUMS", "utf8"),
         pullRequests,
     });
     if (open[0]) rmSync(join(folder, open[0]));
-    const write = (record: ReleaseRecord) =>
-        writeFileSync(
-            join(folder, `${record.version}.release`),
-            stringify(record, { lineWidth: 0 }),
-        );
-    write(released);
+    write(publishing);
     write(nextRelease(version));
-    console.log(`Completed the release record for dooc ${version}`);
+    console.log(`Started publishing dooc ${version}`);
 }
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+    recordRelease(process.argv[2]);

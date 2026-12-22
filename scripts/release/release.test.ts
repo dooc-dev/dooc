@@ -43,7 +43,7 @@ function fixture(target: string, status: string, conclusion = "") {
                         {
                             name:
                                 target === "dooc"
-                                    ? "Publish GitHub release dooc-v0.0.10"
+                                    ? "Mark dooc-v0.0.10 latest"
                                     : "Publish npm package v0.0.10",
                             status,
                             conclusion,
@@ -135,8 +135,9 @@ describe.each(["dooc", "dooc-plugin"])("release %s", (target) => {
     });
     it("does not report the other package's publishing step as completion", async () => {
         const command = fixture(target, "completed", "success");
-        const expected = target === "dooc" ? "Publish GitHub release" : "Publish npm package";
-        const other = target === "dooc" ? "Publish npm package" : "Publish GitHub release";
+        const expected = target === "dooc" ? "Mark dooc-v0.0.10 latest" : "Publish npm package";
+        const other =
+            target === "dooc" ? "Publish npm package v0.0.10" : "Mark dooc-v0.0.10 latest";
         await expect(
             release(target, "patch", (args) => command(args).replace(expected, other)),
         ).rejects.toThrow("did not finish publishing");
@@ -184,12 +185,31 @@ describe("macOS runner capacity", () => {
     const prepare = { name: "prepare", conclusion: "success", steps: [] };
     const mac = {
         databaseId: 123,
-        name: "binaries / build (macos-15, darwin-arm64, bun-darwin-arm64)",
+        name: "darwin-arm64 / build",
         conclusion: "cancelled",
         steps: [],
     };
-    const publish = { name: "release", conclusion: "skipped", steps: [] };
-    const stopped = { status: "completed", conclusion: "failure", jobs: [prepare, mac, publish] };
+    const step = (name: string) => ({ name, status: "completed", conclusion: "success" });
+    const publish = {
+        name: "release",
+        conclusion: "success",
+        steps: [step("Publish GitHub release dooc-v0.0.10")],
+    };
+    const linux = {
+        name: "publish-linux-x64 / upload",
+        conclusion: "success",
+        steps: [step("Publish dooc-linux-x64.tar.gz")],
+    };
+    const waiting = ["publish-darwin-arm64 / upload", "finalize"].map((name) => ({
+        name,
+        conclusion: "skipped",
+        steps: [],
+    }));
+    const stopped = {
+        status: "completed",
+        conclusion: "failure",
+        jobs: [prepare, publish, linux, mac, ...waiting],
+    };
 
     function attempt(results: object[], annotation = reason, target = "dooc") {
         const success = fixture(target, "completed", "success");
@@ -201,7 +221,21 @@ describe("macOS runner capacity", () => {
         });
     }
 
-    it("reuses the original run and waits for the previous result to clear", async () => {
+    it("reports available packages once and waits for promotion", async () => {
+        const partial = { status: "in_progress", conclusion: "", jobs: [publish, linux] };
+        const command = attempt([partial, partial]);
+        const pause = vi.fn(async () => {});
+        await expect(release("dooc", "patch", command, pause)).resolves.toMatchObject({
+            version: "v0.0.10",
+        });
+        expect(pause).toHaveBeenCalledTimes(2);
+        const log = vi.mocked(console.error).mock.calls.flat().join("\n");
+        expect(log.match(/status: publishing/g)).toHaveLength(1);
+        expect(log.match(/available: dooc-linux-x64.tar.gz/g)).toHaveLength(1);
+        expect(log).toContain("https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.10");
+    });
+
+    it("retries only the unassigned native job and waits for the previous result to clear", async () => {
         const command = attempt([stopped, stopped]);
         const pause = vi.fn(async () => {});
         const result = await release("dooc", "patch", command, pause);
@@ -215,7 +249,7 @@ describe("macOS runner capacity", () => {
             expect.any(String),
         ]);
         expect(command.mock.calls.filter(([args]) => args[1] === "rerun")).toEqual([
-            [["run", "rerun", "42", "--failed"]],
+            [["run", "rerun", "42", "--job", "123"]],
         ]);
     });
 
@@ -236,12 +270,15 @@ describe("macOS runner capacity", () => {
             { jobs: [prepare, { ...mac, steps: [{ name: "Run pnpm test:binary" }] }, publish] },
         ],
         ["publishing failure", { jobs: [prepare, mac, { ...publish, conclusion: "failure" }] }],
+        ["unpublished package", { jobs: [prepare, mac, { ...publish, conclusion: "skipped" }] }],
+        [
+            "unrelated skipped job",
+            { jobs: [publish, mac, { ...linux, conclusion: "skipped", steps: [] }] },
+        ],
+        ["failed upload", { jobs: [publish, mac, { ...linux, conclusion: "failure" }] }],
         ["cancelled workflow", { conclusion: "cancelled" }],
         ["plugin release", {}, reason, "dooc-plugin"],
-        [
-            "different platform",
-            { jobs: [prepare, { ...mac, name: "binaries / build (ubuntu-24.04)" }, publish] },
-        ],
+        ["different platform", { jobs: [prepare, { ...mac, name: "linux-x64 / build" }, publish] }],
     ] as const)("does not retry a %s", async (_, change, annotation = reason, target: string = "dooc") => {
         const command = attempt([{ ...stopped, ...change }], annotation, target);
         await expect(release(target, "patch", command, async () => {})).rejects.toThrow(

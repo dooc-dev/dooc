@@ -1,11 +1,27 @@
 #!/bin/sh
 set -eu
 
-if git diff --cached --quiet --no-renames -- .githooks packages plugins rust scripts sample themes \
-    patches dooc.yaml icon.svg package.json pnpm-lock.yaml pnpm-workspace.yaml 'tsconfig*.json' \
-    dooc-docs/contents ':(exclude,glob)dooc-docs/contents/md/**/*.md'; then
-    exit 0
-fi
+mode=${DOOC_PRECOMMIT:-browser}
+unset DOOC_PRECOMMIT
+case "$mode" in
+    browser)
+        if git diff --cached --quiet --no-renames -- .githooks packages plugins rust scripts sample themes \
+            patches dooc.yaml icon.svg package.json pnpm-lock.yaml pnpm-workspace.yaml 'tsconfig*.json' \
+            dooc-docs/contents ':(exclude,glob)dooc-docs/contents/md/**/*.md'; then
+            exit 0
+        fi
+        ;;
+    ci) ;;
+    skip-actions)
+        if [ ! -x "$(git rev-parse --git-path hooks/commit-msg)" ]; then
+            echo 'Run pnpm run hooks:install to enable the commit message hook.' >&2
+            exit 1
+        fi
+        result=$(git rev-parse --path-format=absolute --git-path dooc-checked-tree)
+        rm -f -- "$result"
+        ;;
+    *) echo 'DOOC_PRECOMMIT must be browser, ci or skip-actions.' >&2; exit 1 ;;
+esac
 
 root=$(git rev-parse --show-toplevel)
 tree=$(git write-tree)
@@ -20,10 +36,27 @@ trap 'exit 1' HUP INT TERM
 git clone --quiet --shared --no-checkout -- "$root" "$snapshot"
 git -C "$snapshot" read-tree --reset -u "$tree"
 
-printf '%s\n' 'Running the full Chromium suite against the staged files.'
+printf 'Running %s checks against staged tree %s.\n' "$mode" "$tree"
 (
     cd "$snapshot"
     pnpm install --frozen-lockfile --prefer-offline
-    pnpm run build
-    pnpm run test:browser
+    if [ "$mode" = browser ]; then
+        pnpm run build
+        pnpm run test:browser
+    else
+        # The full Chromium suite includes the hosted smoke scenarios.
+        pnpm run check
+        pnpm run test:engine wasm
+        pnpm run test:engine-package
+        pnpm run build:binary
+        pnpm run test:binary
+        pnpm run performance:measure
+    fi
 )
+if [ "$mode" != browser ] && [ -d "$snapshot/build/performance" ]; then
+    mkdir -p "$root/build/pre-commit/$tree"
+    cp -R "$snapshot/build/performance" "$root/build/pre-commit/$tree/"
+fi
+if [ "$mode" = skip-actions ]; then
+    printf '%s\n' "$tree" > "$result"
+fi

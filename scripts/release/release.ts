@@ -30,16 +30,16 @@ interface Progress {
 function unassignedMacJob(progress: Progress, command: typeof gh) {
     if (progress.conclusion !== "failure") return;
     const publish = progress.jobs.find((job) => job.name === "release");
-    if (publish?.conclusion !== "skipped" || publish.steps.length) return;
-    const pending = progress.jobs.filter((job) => job !== publish && job.conclusion !== "success");
-    const job = pending[0];
-    if (
-        pending.length !== 1 ||
-        !job?.name.startsWith("binaries / build (macos-") ||
-        job.conclusion !== "cancelled" ||
-        job.steps.length
-    )
-        return;
+    if (publish?.conclusion !== "success") return;
+    const job = progress.jobs.find((job) => job.conclusion === "cancelled");
+    const platform = job?.name.match(/^(darwin-(?:arm64|x64)) \/ build$/)?.[1];
+    if (!job || !platform || job.steps.length) return;
+    const downstream = new Set(["finalize", `publish-${platform}`, `publish-${platform} / upload`]);
+    for (const other of progress.jobs) {
+        if (other === job || other.conclusion === "success") continue;
+        if (!downstream.has(other.name) || other.conclusion !== "skipped" || other.steps.length)
+            return;
+    }
 
     // Manual cancellations have the same job conclusion. Require GitHub's runner diagnosis.
     const reason = command([
@@ -68,8 +68,10 @@ export async function release(
     const workflow = target === "dooc" ? "release.yml" : "publish-plugin.yml";
     const publishedStep =
         target === "dooc"
-            ? /^Publish GitHub release dooc-(v\d+\.\d+\.\d+)$/
+            ? /^Mark dooc-(v\d+\.\d+\.\d+) latest$/
             : /^Publish npm package (v\d+\.\d+\.\d+)$/;
+    const announced = new Set<string>();
+    let publicTag: string | undefined;
     const requestId = randomUUID();
     const title = `Release ${target} ${bump} ${requestId}`;
     const timeout = 30 * 60_000;
@@ -120,11 +122,21 @@ export async function release(
                 ]),
             );
             for (const step of progress.jobs.flatMap((job) => job.steps)) {
+                if (step.status !== "completed" || step.conclusion !== "success") continue;
                 const version = publishedStep.exec(step.name)?.[1];
-                if (!version) continue;
-                if (step.status === "completed" && step.conclusion === "success") {
+                if (version && (target === "dooc-plugin" || progress.conclusion === "success"))
                     return { version, url: run.url };
+                if (target !== "dooc" || announced.has(step.name)) continue;
+                const tag = /^Publish GitHub release (dooc-v\d+\.\d+\.\d+)$/.exec(step.name)?.[1];
+                if (tag) {
+                    publicTag = tag;
+                    console.error(
+                        `status: publishing\nrelease: https://github.com/${repo}/releases/tag/${tag}`,
+                    );
                 }
+                const archive = /^Publish (dooc-\S+\.tar\.gz)$/.exec(step.name)?.[1];
+                if (archive) console.error(`available: ${archive}`);
+                announced.add(step.name);
             }
             if (progress.status === "completed") {
                 // The previous attempt can still be visible just after GitHub accepts a rerun.
@@ -141,9 +153,13 @@ export async function release(
                         : undefined;
                 if (retry === undefined)
                     throw new Error(
-                        `Release did not finish publishing (${progress.conclusion}): ${run.url}`,
+                        `Release did not finish publishing (${progress.conclusion}): ${run.url}` +
+                            (publicTag
+                                ? `\n${publicTag} is already public. Inspect the remaining jobs before retrying.`
+                                : ""),
                     );
-                command(["run", "rerun", String(run.databaseId), "--failed"]);
+                // Reuse the tag and package. Only the native job and its dependents need to run.
+                command(["run", "rerun", String(run.databaseId), "--job", String(retry)]);
                 retriedJob = retry;
                 deadline = now() + timeout;
                 console.error(`No hosted macOS runner was assigned. Retrying once in ${run.url}`);

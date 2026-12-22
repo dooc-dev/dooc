@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,10 +15,16 @@ concurrency:
 
 jobs:
   unit:
+    # Honor the explicit local check only on the exact tree pushed to main.
+    if: &run-checks >-
+      ${{ !cancelled() && (github.event_name != 'push' ||
+          !github.event.head_commit.tree_id ||
+          !contains(github.event.head_commit.message, format('Dooc-Local-Checks: {0}', github.event.head_commit.tree_id))) }}
     uses: ./.github/workflows/unit.yml
     with:
       node-version: '22'
   package:
+    if: *run-checks
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -34,7 +41,7 @@ jobs:
   # Keep the original check status tied to both sets of results.
   check:
     needs: [unit, package]
-    if: ${{ !cancelled() }}
+    if: *run-checks
     runs-on: ubuntu-latest
     steps:
       - run: test "${{ needs.unit.result }}" = success && test "${{ needs.package.result }}" = success

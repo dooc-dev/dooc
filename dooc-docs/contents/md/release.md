@@ -20,7 +20,7 @@ You write the first group of fields. The workflow fills in the second group when
 | `version` | you, then the workflow | The expected version. The workflow replaces it with the one it computes and renames the file to match |
 | `summary` | you | One or two sentences on what the release is about |
 | `changes` | you | One line per user-visible change |
-| `status` | workflow | `Unreleased` while changes collect, `Released` once published |
+| `status` | workflow | `Unreleased` while changes collect, `Publishing` during platform uploads, `Released` once complete |
 | `date` | workflow | The publication date (UTC) |
 | `tag`, `release` | workflow | The `dooc-v<version>` tag and the URL of its GitHub release |
 | `commit` | workflow | The commit of `main` that was built and tested |
@@ -33,7 +33,7 @@ Add a line to the unreleased record with each change that users will notice. A r
 ## Before you release
 
 1. Commit and push everything to `main`. The workflow releases the remote `main` branch, not your working tree.
-2. Confirm the **Check** workflow passed for that commit with the command below. It covers the build, unit and package checks, and the standalone and split-application Chromium scenarios. The developer pre-commit hook runs the full Chromium suite for staged application and test changes.
+2. Confirm **Check** passed for that commit or review the local checks if the committer explicitly skipped the push jobs. You can dispatch **Check** manually. The release always runs its own versioned checks and native tests.
 3. Check that the unreleased record lists the changes being released. Keep exactly one record with `status: Unreleased`.
 4. Update the root handbook for the changes being released. `dooc reader run --repo …` serves the documentation from `main`, so it goes live with the push, not with the release.
 5. Confirm GitHub CLI is signed in to an account that may run the repository's workflows: `gh auth status`.
@@ -50,60 +50,62 @@ gh auth status
 mise run release dooc patch
 ```
 
-The command dispatches the workflow on `main`, prints the run URL, and waits up to 30 minutes per attempt. It reports `status: success` with the new version once the GitHub release (or, for `dooc-plugin`, the npm package) is published. The **Run workflow** button in GitHub Actions starts the same workflow.
+The command dispatches the workflow on `main` and prints the run URL. For dooc, `status: publishing` means the tag and public release page exist and npm has accepted the package. Registry visibility can take a few minutes. Each `available` line names a tested download. `status: success` means all four platforms are available, the formula is updated and GitHub marks this release latest. The plugin command reports success after npm accepts its package.
 
-If GitHub cannot assign a hosted macOS runner, the `dooc` command retries the failed job once in the same run. The retry requires a runner allocation error before the first step, successful checks on every other platform and a skipped publishing job. Test failures, manual cancellations and publishing errors require inspection. Releases started in the GitHub UI use the same checks and require a manual retry.
+The command waits up to 30 minutes per attempt. If it times out or is interrupted, check the run URL before dispatching again. A second dispatch can publish a second version. The **Run workflow** button starts the same workflow.
 
-If the command times out or is interrupted, the workflow keeps running. Inspect that run before dispatching again; a second dispatch publishes a second version.
+## Get an early download
+
+The versioned release page lists each archive as its platform test finishes. To install a specific platform before the others are ready, use the installer from that release and set `DOOC_VERSION`. Replace the example version with the version you want.
+
+```sh
+version=0.0.61
+curl -fsSL "https://github.com/dooc-dev/dooc/releases/download/dooc-v$version/install.sh" -o install.sh
+DOOC_VERSION="$version" sh install.sh
+```
+
+The installer selects the current machine's archive. It uses the combined `SHA256SUMS` file if available, otherwise the archive's own `.sha256` file for a versioned install. A missing or corrupt download leaves the existing installation intact. The default installer, `dooc self update` and Homebrew continue to use the last complete release until all platforms are ready.
 
 ## What the dooc workflow does
 
-Release jobs build the portable Wasm profile. The npm package includes the compiler, manifest and license file under `dist/engine/rust/`. Each standalone executable embeds those files. Local combined builds also contain a platform-specific Node addon and are intended for testing.
+Release jobs build the portable Wasm profile. The npm package includes the compiler, manifest and license file under `dist/engine/rust/`. Each standalone executable embeds those files.
 
-1. Applies the version bump in each build job. Four jobs build and test the standalone executables on Linux and macOS, x64 and arm64. In parallel, two jobs split the unit tests and a separate job checks formatting, types, the build, packages and both Chromium smoke scenarios before packing the npm package.
-2. Waits for all validation jobs to succeed, then downloads the tested npm package, its versioned `package.json`, and the four executables. The publishing job uses that exact package without rebuilding it.
-3. Writes `SHA256SUMS` for the four archives.
-4. Completes the release record with the tag, source commit, npm package, archive hashes and merged pull requests, and starts the record for the next version.
-5. Commits `Release dooc-v<version>` with the version and the record, tags it, and pushes both atomically. Nothing is public before this step.
-6. Publishes `@dooc-dev/dooc` to npm.
-7. Publishes the GitHub release with the archives, `SHA256SUMS`, `install.sh`, and generated notes, and marks it latest.
-8. Updates `Formula/dooc.rb` with the released version and its published archive checksums, then pushes the formula as a second commit. The source repository is also the Homebrew tap, so this push makes the new version available through Homebrew.
+1. Apply the version bump in each build job. Linux and macOS each build and run the executable on x64 and ARM64. The Apple Silicon job runs on a native ARM64 Mac. The two unit test shards and the job that checks formatting, types, packages and Chromium scenarios start in parallel with all four builds.
+2. Once the unit and package checks pass, restore the tested npm tarball and its versioned manifest. Write the `Publishing` record with its source commit, npm integrity and merged pull requests, and start the next `Unreleased` record. Push the release commit and tag atomically.
+3. Publish that exact tarball to npm. Open a public GitHub release with generated notes and the installer. Keep the previous release marked latest.
+4. As soon as a platform's native test and the common publication job both succeed, upload its checksum and archive. Each platform has its own upload job. A delayed or failed build leaves the other downloads available.
+5. After all four uploads, check the published files and sidecars against the tested archives. Upload `SHA256SUMS`, finish the `Released` record and update `Formula/dooc.rb` in a second commit. Mark the GitHub release latest. The repository is also the Homebrew tap.
 
-The plugin workflow tests the plugin runtime, verifies the packed SDK in a separate consumer, commits and tags the bumped `plugins/package.json`, and publishes to npm. It has no executables, GitHub release, or formula.
+The plugin workflow tests the runtime, verifies the packed SDK in a separate consumer, commits and tags the bumped `plugins/package.json`, and publishes to npm.
 
-Check runs cancel older runs for the same branch or pull request. Release runs are serialized. The Check and release preparation jobs allow 25 minutes, each native release build allows 15 minutes, and the publishing job allows 10 minutes. Hosted runner availability can add queue time.
+Release runs are serialized. Check and release preparation jobs allow 25 minutes each, native builds allow 15 minutes and publication jobs allow 10 minutes each. Hosted runner availability can add queue time.
 
 ## After the release
 
 ```sh
-git pull
+git pull --ff-only
 npm view @dooc-dev/dooc version
 gh release view --repo dooc-dev/dooc
 ```
 
-`git pull` brings in the release commit and the formula commit. To check an installation, run `dooc self update` or `brew update && brew upgrade dooc`.
-
-The pull also brings the completed record of the published version and a new unreleased record for the next one.
+The pull brings in the release and completion commits, the formula and the next unreleased record. To check an installation, run `dooc self update` or `brew update && brew upgrade dooc`.
 
 ## When a release fails
 
-Do not use **Re-run failed jobs** once the tag exists: the run would try to create the same tag again. Dispatch a new release instead. A skipped version number is harmless.
+Inspect the run, version tag, npm package and GitHub assets first. Once the tag exists, never rerun the job named `release` or the whole workflow. That job creates the tag and publishes the npm package.
 
-| Failed step                          | State                                                         | Recovery                                                                 |
-| ------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Binary, unit or package checks       | Nothing published                                             | Fix `main` and release again. The same version is reused                 |
-| Commit and tag (push rejected)       | Nothing published; `main` moved during the run                | Release again                                                            |
-| Publish npm package                  | Tag and version commit exist; no package                      | Fix the cause and release again; the next version is published           |
-| Publish GitHub release               | npm has the version; curl and Homebrew still serve the old one | Release again                                                            |
-| Update Homebrew formula (push rejected) | Release is complete; Homebrew still serves the old version | Update the formula manually (below)                                      |
+| Failure | Recovery |
+| --- | --- |
+| Unit tests, package validation or rejected atomic push | If there is no tag, fix the source on `main` and dispatch again. |
+| npm or initial GitHub publication | If the tag exists, check registry visibility and the release page. Resolve the publication error before dispatching a new version. |
+| A native builder never started | The CLI retries one unassigned hosted Mac once in the same run if GitHub confirms the allocation failure and the other jobs succeeded. For a run started in the UI, retry that builder and its dependent jobs. |
+| A native test failed | Inspect the failure. Retry a transient issue on that job only. A source fix requires a new version. Published files for the other platforms remain available. |
+| A platform upload failed | Retry its upload job using the original artifact. An identical upload is reused. A conflicting digest stops publication. |
+| Finalization failed | Check the four uploads, the version on `main` and the formula. Retry only `finalize` while this is still the current version. A superseded version cannot become latest. |
 
-### Update the Homebrew formula manually
+Use the job's `databaseId` to retry just that job and its dependents while the original artifacts are retained. The build artifacts expire after seven days.
 
 ```sh
-git pull
-node --import tsx scripts/release/formula.ts
-git commit -m "Update Homebrew formula for dooc-v<version>" Formula/dooc.rb
-git push
+gh run view "$run_id" --repo dooc-dev/dooc --json jobs --jq '.jobs[] | [.databaseId, .name, .conclusion]'
+gh run rerun "$run_id" --repo dooc-dev/dooc --job "$job_id"
 ```
-
-The script reads the version from `package.json` and the checksums from that version's published `SHA256SUMS`, so it only works after the GitHub release exists.

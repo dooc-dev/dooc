@@ -28,13 +28,24 @@ install_dooc() {
     staged=
     trap 'rm -rf "$temp"; if [ -n "$staged" ]; then rm -f "$staged"; fi' EXIT
     trap 'exit 1' HUP INT TERM
-    curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$url/SHA256SUMS" -o "$temp/SHA256SUMS"
-    curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$url/$asset" -o "$temp/$asset"
+    download() {
+        curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$url/$1" -o "$temp/$2"
+    }
+    if [ "$version" = latest ]; then
+        download SHA256SUMS SHA256SUMS
+    elif ! download SHA256SUMS SHA256SUMS 2>/dev/null; then
+        # A versioned archive can be ready before the other platforms.
+        download "$asset.sha256" SHA256SUMS || {
+            echo "No verified $asset download is available for dooc $version." >&2
+            exit 1
+        }
+    fi
     expected=$(awk -v asset="$asset" '$2 == asset { print $1 }' "$temp/SHA256SUMS")
     if [ "${#expected}" -ne 64 ]; then
         echo "Missing or invalid checksum for $asset." >&2
         exit 1
     fi
+    download "$asset" "$asset"
     if command -v sha256sum >/dev/null 2>&1; then
         actual=$(sha256sum "$temp/$asset")
     else

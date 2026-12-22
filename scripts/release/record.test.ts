@@ -7,7 +7,7 @@ import {
     loadSubformat,
     validateSubformatRecord,
 } from "../../packages/engine/src/compiler/subformats.js";
-import { completeRelease, nextRelease } from "./record.js";
+import { completeRelease, nextRelease, startRelease } from "./record.js";
 
 const facts = {
     version: "9.8.7",
@@ -16,7 +16,6 @@ const facts = {
     commit: "a".repeat(40),
     packageName: "@dooc-dev/dooc",
     integrity: "sha512-AAAA",
-    sums: `${"1".repeat(64)}  dooc-linux-x64.tar.gz\n${"2".repeat(64)}  dooc-darwin-arm64.tar.gz\n`,
     pullRequests: [
         "https://github.com/dooc-dev/dooc/pull/3",
         "https://github.com/dooc-dev/dooc/pull/3",
@@ -24,11 +23,18 @@ const facts = {
     ],
 };
 
+const sums = ["linux-x64", "darwin-arm64", "darwin-x64", "linux-arm64"]
+    .map((platform, index) => `${String(index + 1).repeat(64)}  dooc-${platform}.tar.gz\n`)
+    .join("");
+
 it("completes the unreleased record with the facts of the published version", () => {
-    const record = completeRelease(
+    const pending = startRelease(
         { version: "9.8.6", status: "Unreleased", summary: "Faster previews.", changes: ["One."] },
         facts,
     );
+    expect(pending.status).toBe("Publishing");
+    expect(pending).not.toHaveProperty("artifacts");
+    const record = completeRelease(pending, facts.version, facts.commit, sums);
     expect(record).toEqual({
         version: "9.8.7",
         status: "Released",
@@ -47,6 +53,8 @@ it("completes the unreleased record with the facts of the published version", ()
         artifacts: [
             { file: "dooc-linux-x64.tar.gz", sha256: "1".repeat(64) },
             { file: "dooc-darwin-arm64.tar.gz", sha256: "2".repeat(64) },
+            { file: "dooc-darwin-x64.tar.gz", sha256: "3".repeat(64) },
+            { file: "dooc-linux-arm64.tar.gz", sha256: "4".repeat(64) },
         ],
         pull_requests: [
             "https://github.com/dooc-dev/dooc/pull/3",
@@ -56,7 +64,7 @@ it("completes the unreleased record with the facts of the published version", ()
 });
 
 it("releases without a prepared record and starts the next one", () => {
-    const record = completeRelease({}, { ...facts, pullRequests: [] });
+    const record = startRelease({}, { ...facts, pullRequests: [] });
     expect(record.summary).toBe("Release 9.8.7.");
     expect(record).not.toHaveProperty("changes");
     expect(record).not.toHaveProperty("pull_requests");
@@ -67,11 +75,16 @@ it("releases without a prepared record and starts the next one", () => {
     });
 });
 
-it("refuses broken checksums and commits", () => {
-    expect(() => completeRelease({}, { ...facts, sums: "abc  dooc.tar.gz" })).toThrow(
-        "Invalid checksum line",
-    );
-    expect(() => completeRelease({}, { ...facts, commit: "HEAD" })).toThrow("source commit");
+it("refuses broken checksums, mismatched runs and double completion", () => {
+    const pending = startRelease({}, facts);
+    const finish = (record = pending, input = sums) =>
+        completeRelease(record, facts.version, facts.commit, input);
+    expect(() => finish(pending, "abc  dooc.tar.gz")).toThrow("Invalid checksum line");
+    expect(() => finish(pending, sums.split("\n").slice(1).join("\n"))).toThrow("all four");
+    expect(() => finish(pending, sums.replace("linux-arm64", "linux-x64"))).toThrow("Invalid");
+    expect(() => startRelease({}, { ...facts, commit: "HEAD" })).toThrow("source commit");
+    for (const record of [finish(), { ...pending, tag: "other" }, { ...pending, commit: "wrong" }])
+        expect(() => finish(record)).toThrow("No matching release");
 });
 
 it("keeps the tracked records and generated records valid for the release schema", () => {
@@ -81,7 +94,9 @@ it("keeps the tracked records and generated records valid for the release schema
         format: "yaml",
         schema: "dooc-docs/contents/json/release.schema.json",
     });
-    validateSubformatRecord(format, completeRelease({}, facts));
+    const pending = startRelease({}, facts);
+    validateSubformatRecord(format, pending);
+    validateSubformatRecord(format, completeRelease(pending, facts.version, facts.commit, sums));
     validateSubformatRecord(format, nextRelease("9.8.7"));
     const folder = join(root, "dooc-docs/contents/release");
     const tracked = readdirSync(folder).filter((file) => file.endsWith(".release"));

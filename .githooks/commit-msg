@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+if [ "${DOOC_PRECOMMIT:-}" != skip-actions ]; then
+    # An amended or reused message must not silently opt the new commit in.
+    if grep -qi '^Dooc-Local-Checks: ' "$1"; then
+        git interpret-trailers --in-place --trim-empty --if-exists replace \
+            --if-missing doNothing --trailer 'Dooc-Local-Checks:' "$1"
+    fi
+    exit 0
+fi
+
+result=$(git rev-parse --git-path dooc-checked-tree)
+tree=$(git write-tree)
+checked=$(cat "$result" 2>/dev/null || true)
+rm -f -- "$result"
+if [ "$checked" != "$tree" ]; then
+    echo 'The staged tree has no matching local checks. Run the commit again.' >&2
+    exit 1
+fi
+if [ -z "$(git stripspace --strip-comments < "$1")" ]; then exit 0; fi
+git interpret-trailers --in-place --if-exists replace --trailer "Dooc-Local-Checks: $tree" "$1"

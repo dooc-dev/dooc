@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
     chmodSync,
     copyFileSync,
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -22,13 +23,14 @@ it("checks the staged browser inputs, blocks failures and skips handbook prose",
         const scratch = join(root, "tmp");
         for (const directory of [repo, bin, scratch]) mkdirSync(directory);
         const calls = join(root, "calls");
-        const env = {
+        const env: NodeJS.ProcessEnv = {
             ...process.env,
             PATH: `${bin}${delimiter}${process.env.PATH}`,
             TMPDIR: scratch,
             HOOK_CALLS: calls,
             GIT_CONFIG_GLOBAL: devNull,
             GIT_CONFIG_NOSYSTEM: "1",
+            DOOC_PRECOMMIT: undefined,
         };
         const git = (...args: string[]) =>
             execFileSync("git", args, { cwd: repo, env, encoding: "utf8", stdio: "pipe" }).trim();
@@ -37,8 +39,10 @@ it("checks the staged browser inputs, blocks failures and skips handbook prose",
             pnpm,
             `#!/bin/sh
 set -eu
+test -z "\${DOOC_PRECOMMIT:-}"
 printf '%s\\n' "$*" >> "$HOOK_CALLS"
-if [ "$1 $2" = 'run test:browser' ]; then
+test "$*" != "\${FAIL_COMMAND:-}"
+if [ "$1 $2" = 'run test:browser' ] || [ "$1 $2" = 'run check' ]; then
     test "$(cat packages/input.txt)" = staged
 fi
 `,
@@ -48,10 +52,20 @@ fi
         git("config", "user.name", "Hook Test");
         git("config", "user.email", "hook@dooc.invalid");
         mkdirSync(join(repo, ".githooks"));
-        const hook = join(repo, ".githooks/pre-commit");
-        copyFileSync(new URL("../.githooks/pre-commit", import.meta.url), hook);
-        chmodSync(hook, 0o755);
+        for (const name of ["pre-commit", "commit-msg"]) {
+            const hook = join(repo, ".githooks", name);
+            copyFileSync(new URL(`../.githooks/${name}`, import.meta.url), hook);
+            chmodSync(hook, 0o755);
+        }
         const install = fileURLToPath(new URL("./install-hook.mjs", import.meta.url));
+        const installed = join(repo, ".git/hooks/pre-commit");
+        const messageHook = join(repo, ".git/hooks/commit-msg");
+        const customHook = "#!/bin/sh\necho 'existing checks'\n";
+        writeFileSync(messageHook, customHook);
+        expect(spawnSync(process.execPath, [install], { cwd: repo, env }).status).toBe(1);
+        expect(readFileSync(messageHook, "utf8")).toBe(customHook);
+        expect(existsSync(installed)).toBe(false);
+        rmSync(messageHook);
         execFileSync(process.execPath, [install], { cwd: repo, env });
         execFileSync(process.execPath, [install], { cwd: repo, env });
         mkdirSync(join(repo, "packages"));
@@ -90,8 +104,59 @@ fi
         expect(readFileSync(calls, "utf8")).toBe(before);
         expect(readdirSync(scratch)).toEqual([]);
 
-        const installed = join(repo, ".git/hooks/pre-commit");
-        const customHook = "#!/bin/sh\necho 'existing checks'\n";
+        const all = [
+            "install --frozen-lockfile --prefer-offline",
+            "run check",
+            "run test:engine wasm",
+            "run test:engine-package",
+            "run build:binary",
+            "run test:binary",
+            "run performance:measure",
+        ];
+        const guide = join(repo, "dooc-docs/contents/md/guide.md");
+        const receipt = join(repo, ".git/dooc-checked-tree");
+        env.DOOC_PRECOMMIT = "ci";
+        writeFileSync(calls, "");
+        writeFileSync(guide, "# More\n");
+        git("add", "dooc-docs");
+        git("commit", "-m", "Run checks without opting out");
+        expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual(all);
+        expect(git("log", "-1", "--format=%B")).not.toContain("Dooc-Local-Checks");
+        expect(existsSync(receipt)).toBe(false);
+
+        env.DOOC_PRECOMMIT = "skip-actions";
+        writeFileSync(guide, "# Next\n");
+        git("add", "dooc-docs");
+        const tree = git("write-tree");
+        const previousHead = git("rev-parse", "HEAD");
+        for (const failure of all) {
+            writeFileSync(receipt, tree);
+            const result = spawnSync("git", ["commit", "-m", "Should fail"], {
+                cwd: repo,
+                env: { ...env, FAIL_COMMAND: failure },
+            });
+            expect(result.status).toBe(1);
+            expect(existsSync(receipt)).toBe(false);
+            expect(git("rev-parse", "HEAD")).toBe(previousHead);
+        }
+        writeFileSync(calls, "");
+        git("commit", "-m", "Check this tree locally");
+        expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual(all);
+        expect(git("log", "-1", "--format=%B")).toBe(
+            `Check this tree locally\n\nDooc-Local-Checks: ${tree}`,
+        );
+        expect(git("rev-parse", "HEAD^{tree}")).toBe(tree);
+        expect(existsSync(receipt)).toBe(false);
+        expect(readFileSync(input, "utf8")).toBe("unstaged\n");
+        const message = join(repo, ".git/COMMIT_EDITMSG");
+        expect(spawnSync(messageHook, [message], { cwd: repo, env }).status).toBe(1);
+        writeFileSync(receipt, git("rev-parse", "HEAD^^{tree}"));
+        expect(spawnSync(messageHook, [message], { cwd: repo, env }).status).toBe(1);
+        env.DOOC_PRECOMMIT = undefined;
+        git("commit", "--amend", "--no-edit");
+        expect(git("log", "-1", "--format=%B")).toBe("Check this tree locally");
+        expect(readdirSync(scratch)).toEqual([]);
+
         writeFileSync(installed, customHook);
         expect(spawnSync(process.execPath, [install], { cwd: repo, env }).status).toBe(1);
         expect(readFileSync(installed, "utf8")).toBe(customHook);

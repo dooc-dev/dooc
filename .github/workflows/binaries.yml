@@ -3,35 +3,33 @@ name: Binaries
 on:
   workflow_call:
     inputs:
+      platform:
+        required: true
+        type: string
+      runner:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
       bump:
         description: Version increment to apply before building, so release executables embed the released version
         required: false
         default: ''
         type: string
+    outputs:
+      archive:
+        value: ${{ jobs.build.outputs.archive }}
 
 permissions:
   contents: read
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            platform: linux-x64
-            target: bun-linux-x64-baseline
-          - runner: ubuntu-24.04-arm
-            platform: linux-arm64
-            target: bun-linux-arm64
-          - runner: macos-15-intel
-            platform: darwin-x64
-            target: bun-darwin-x64
-          - runner: macos-15
-            platform: darwin-arm64
-            target: bun-darwin-arm64
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    outputs:
+      archive: dooc-${{ inputs.platform }}.tar.gz
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
@@ -50,15 +48,15 @@ jobs:
       - run: pnpm build
       - run: pnpm build:binary "$BUN_TARGET"
         env:
-          BUN_TARGET: ${{ matrix.target }}
+          BUN_TARGET: ${{ inputs.target }}
       - run: pnpm test:binary
       - name: Package executable
         run: tar -czf "build/dooc-$PLATFORM.tar.gz" LICENSE -C build/bin dooc
         env:
-          PLATFORM: ${{ matrix.platform }}
+          PLATFORM: ${{ inputs.platform }}
       - uses: actions/upload-artifact@v7
         with:
-          path: build/dooc-${{ matrix.platform }}.tar.gz
+          path: build/dooc-${{ inputs.platform }}.tar.gz
           archive: false
           if-no-files-found: error
           retention-days: 7

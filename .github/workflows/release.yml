@@ -32,10 +32,38 @@ jobs:
     with:
       node-version: '24'
       bump: ${{ inputs.bump }}
-  binaries:
+  # Independent jobs let each publisher depend on just its own native test.
+  linux-x64:
     if: github.repository == 'dooc-dev/dooc' && github.ref_name == github.event.repository.default_branch
     uses: ./.github/workflows/binaries.yml
     with:
+      platform: linux-x64
+      runner: ubuntu-24.04
+      target: bun-linux-x64-baseline
+      bump: ${{ inputs.bump }}
+  linux-arm64:
+    if: github.repository == 'dooc-dev/dooc' && github.ref_name == github.event.repository.default_branch
+    uses: ./.github/workflows/binaries.yml
+    with:
+      platform: linux-arm64
+      runner: ubuntu-24.04-arm
+      target: bun-linux-arm64
+      bump: ${{ inputs.bump }}
+  darwin-x64:
+    if: github.repository == 'dooc-dev/dooc' && github.ref_name == github.event.repository.default_branch
+    uses: ./.github/workflows/binaries.yml
+    with:
+      platform: darwin-x64
+      runner: macos-15-intel
+      target: bun-darwin-x64
+      bump: ${{ inputs.bump }}
+  darwin-arm64:
+    if: github.repository == 'dooc-dev/dooc' && github.ref_name == github.event.repository.default_branch
+    uses: ./.github/workflows/binaries.yml
+    with:
+      platform: darwin-arm64
+      runner: macos-15
+      target: bun-darwin-arm64
       bump: ${{ inputs.bump }}
   prepare:
     if: github.repository == 'dooc-dev/dooc' && github.ref_name == github.event.repository.default_branch
@@ -85,10 +113,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   release:
-    needs: [binaries, unit, prepare]
+    needs: [unit, prepare]
     if: github.repository == 'dooc-dev/dooc'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      tag: ${{ needs.prepare.outputs.tag }}
+      commit: ${{ steps.tag.outputs.commit }}
     permissions:
       contents: write
       id-token: write
@@ -122,6 +153,84 @@ jobs:
           package-manager-cache: false
       - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Record the package and start the next version
+        run: node --import tsx scripts/release/record.ts start
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Commit and tag release
+        id: tag
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package.json dooc-docs/contents/release
+          git commit -m "Release $TAG"
+          git tag "$TAG"
+          git push --atomic origin "HEAD:refs/heads/$DEFAULT_BRANCH" "refs/tags/$TAG"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Publish npm package ${{ needs.prepare.outputs.tag }}
+        run: npm publish "build/packages/$ARCHIVE" --ignore-scripts --access public
+      - name: Publish GitHub release ${{ needs.prepare.outputs.tag }}
+        run: |
+          gh release create "$TAG" scripts/release/install.sh --draft --verify-tag --title "$TAG" --generate-notes
+          gh release edit "$TAG" --draft=false --latest=false
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  publish-linux-x64:
+    needs: [release, linux-x64]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-binary.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+      commit: ${{ needs.release.outputs.commit }}
+      archive: ${{ needs.linux-x64.outputs.archive }}
+  publish-linux-arm64:
+    needs: [release, linux-arm64]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-binary.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+      commit: ${{ needs.release.outputs.commit }}
+      archive: ${{ needs.linux-arm64.outputs.archive }}
+  publish-darwin-x64:
+    needs: [release, darwin-x64]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-binary.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+      commit: ${{ needs.release.outputs.commit }}
+      archive: ${{ needs.darwin-x64.outputs.archive }}
+  publish-darwin-arm64:
+    needs: [release, darwin-arm64]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-binary.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+      commit: ${{ needs.release.outputs.commit }}
+      archive: ${{ needs.darwin-arm64.outputs.archive }}
+  finalize:
+    needs: [release, publish-linux-x64, publish-linux-arm64, publish-darwin-x64, publish-darwin-arm64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      TAG: ${{ needs.release.outputs.tag }}
+      RELEASE_COMMIT: ${{ needs.release.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.release.outputs.commit }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: corepack enable pnpm
+      - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v8
         with:
           pattern: dooc-*.tar.gz
@@ -130,32 +239,24 @@ jobs:
       - name: Prepare checksums
         working-directory: build/releases
         run: shasum -a 256 dooc-{darwin,linux}-{arm64,x64}.tar.gz > SHA256SUMS
-      # The record of this version gets its tag, hashes, npm package and pull requests, and
-      # joins the release commit.
-      - name: Complete the release record
-        run: node --import tsx scripts/release/record.ts
+      - name: Verify all published archives and publish SHA256SUMS
+        run: node scripts/release/assets.ts SHA256SUMS
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Commit and tag release
+      - name: Complete the release record and update Homebrew
         run: |
+          node --import tsx scripts/release/record.ts finish
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add package.json dooc-docs/contents/release
-          git commit -m "Release $TAG"
-          git tag "$TAG"
-          git push --atomic origin "HEAD:refs/heads/$DEFAULT_BRANCH" "refs/tags/$TAG"
-      - name: Publish npm package ${{ needs.prepare.outputs.tag }}
-        run: npm publish "build/packages/$ARCHIVE" --ignore-scripts --access public
-      - name: Publish GitHub release ${{ needs.prepare.outputs.tag }}
-        run: |
-          gh release create "$TAG" build/releases/*.tar.gz build/releases/SHA256SUMS scripts/release/install.sh --draft --verify-tag --title "$TAG" --generate-notes
-          gh release edit "$TAG" --draft=false --latest
+          git add Formula/dooc.rb dooc-docs/contents/release
+          git commit -m "Complete $TAG and update Homebrew"
+          git fetch origin "refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
+          tip="refs/remotes/origin/$DEFAULT_BRANCH"
+          git merge-base --is-ancestor "$RELEASE_COMMIT" "$tip"
+          test "dooc-v$(git show "$tip:package.json" | jq -er .version)" = "$TAG"
+          git rebase --onto "$tip" "$RELEASE_COMMIT"
+          git push origin "HEAD:refs/heads/$DEFAULT_BRANCH"
+      - name: Mark ${{ needs.release.outputs.tag }} latest
+        run: gh release edit "$TAG" --latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # After publishing, so the tap never points at archives that do not exist yet.
-      - name: Update Homebrew formula
-        run: |
-          node --import tsx scripts/release/formula.ts
-          git add Formula/dooc.rb
-          git commit -m "Update Homebrew formula for $TAG"
-          git push origin "HEAD:refs/heads/$DEFAULT_BRANCH"
