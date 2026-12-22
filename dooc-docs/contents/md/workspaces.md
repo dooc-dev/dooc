@@ -38,7 +38,7 @@ With **Auto commit** off, choose **Commit** and start typing a message immediate
 
 If you haven't started typing, the editor selects a suggested message. Leave the field blank to use that suggestion. Press **Enter** to confirm, **Shift+Enter** for a new line or **Escape** to cancel. Canceling leaves the page saved. With **Auto push** on, the confirmation button reads **Commit and push**. The Git panel also lets you choose **Commit only** or **Commit and push** for a single commit.
 
-You can keep editing, open another page or switch branches while a command runs. During a commit or push, a ring rotates around the stationary icon. The ring stays still if you prefer reduced motion.
+You can keep editing, open another page or switch branches while a command runs. While a Git action runs, a ring rotates around its stationary icon. The ring stays still if you prefer reduced motion.
 
 The gray row follows the cursor. A tinted row and a thin line beside its number mark additions, edits and deletion boundaries since the latest local commit. They clear as soon as you commit the changes, even before you push. Unstaged changes and edits made after staging stay marked. To hide the markers, turn off **Show Git changes** in the editor settings.
 

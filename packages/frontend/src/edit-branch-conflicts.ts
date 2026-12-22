@@ -2,13 +2,18 @@ import { EditorState, type Extension, StateField } from "@codemirror/state";
 import { Decoration, EditorView, keymap, lineNumberMarkers } from "@codemirror/view";
 import { manifestDirectory } from "../../engine/src/core/files.js";
 import { pageWorkspace } from "../../workspace/src/client.js";
-import { workspaceConnection, workspaceConnections } from "../../workspace/src/connection.js";
+import {
+    workspaceConnection,
+    workspaceConnections,
+    workspaceId,
+} from "../../workspace/src/connection.js";
 import {
     type BranchConflicts,
     type ConflictBlock,
     conflictBlocks,
 } from "../../workspace/src/git-conflicts.js";
 import type { GitPullRequest, GitState } from "../../workspace/src/git-types.js";
+import type { PullRequestOverviewElement } from "../../workspace/src/pull-request-overview.js";
 import { preparePullRequest, readProviderReview } from "./branch-pull-requests.js";
 import { createBranchPager, type ReviewLocation } from "./edit-branch-pager.js";
 import { confirmDialog, showDialog, showNotice } from "./edit-dialog.js";
@@ -132,6 +137,7 @@ interface Review {
     incoming: HTMLSelectElement;
     counts: Map<string, number>;
     dirty: boolean;
+    extensionDirty?: boolean;
     /** Compare the head branch of a pull request into this target. */
     request?: (pr: GitPullRequest) => void;
 }
@@ -172,7 +178,8 @@ export const openingReview = () => {
     return () => panel.remove();
 };
 export const reviewConflicts = (workspace: string) => reviews.get(workspace)?.counts;
-export const hasConflictDraft = () => [...reviews.values()].some((review) => review.dirty);
+export const hasConflictDraft = () =>
+    [...reviews.values()].some((review) => review.dirty || review.extensionDirty);
 export const syncConflictPanels = (active?: string) => {
     for (const [workspace, { panel, header }] of reviews)
         panel.hidden = header.hidden = workspace !== active;
@@ -283,6 +290,7 @@ export const openBranchConflicts = (
     // is applied from the header, and still wait for a choice in the decision bar.
     const decided = new Set<string>();
     let request = pullRequest;
+    let pendingRequest: GitPullRequest | undefined;
     const requested = () => (request && request.head === branch ? request : undefined);
     const requestLink = element("a", "merge-request");
     requestLink.target = "_blank";
@@ -310,6 +318,9 @@ export const openBranchConflicts = (
     const editor = element("div", "merge-editor");
     // The last page of a review: every change with the decision taken for it.
     const overview = element("div", "merge-overview");
+    // Refreshing file decisions must not disconnect the host's custom element.
+    const fileOverview = element("div");
+    overview.append(fileOverview);
     let history: HTMLElement | undefined;
     overview.hidden = true;
     const unsupported = element("p", "merge-unsupported");
@@ -323,6 +334,9 @@ export const openBranchConflicts = (
     let provider: PullRequestMergeProvider | undefined;
     let patches: Awaited<ReturnType<typeof reviewPatches>> | undefined;
     let details: ReturnType<typeof requestDetails> | undefined;
+    let extension: PullRequestOverviewElement | undefined;
+    let lifetime: AbortController | undefined;
+    let mergeBlock = "";
     const local = () => !provider && !patches;
     let directory = "";
     let selected = "";
@@ -487,12 +501,10 @@ export const openBranchConflicts = (
         title.append(element("span", "git-count", String(rows.length)));
         changes.append(title, list);
         if (patches) changes.append(patches.footer);
-        overview.replaceChildren();
-        if (details) overview.append(details.details);
-        overview.append(changes);
+        fileOverview.replaceChildren(changes);
         if (preview && local()) {
             history ??= commitList(preview.incoming);
-            overview.append(history);
+            fileOverview.append(history);
         }
         overview.hidden = false;
         editor.hidden = fileDiff.hidden = unsupported.hidden = true;
@@ -674,7 +686,21 @@ export const openBranchConflicts = (
             fileHeading.textContent = spot.previousPath
                 ? `${spot.previousPath} → ${spot.path}`
                 : "";
-            if (spot.patch) showPatch(filePatch, spot.patch, false, true);
+            const { path, page } = spot;
+            const mark = extension?.gutter?.bind(extension);
+            if (mark) fileHeading.append(mark({ path, page }));
+            if (spot.patch)
+                showPatch(
+                    filePatch,
+                    spot.patch,
+                    false,
+                    true,
+                    extension &&
+                        ((row, line, side) => {
+                            row.dataset.line = side + line;
+                            if (mark) row.prepend(mark({ path, page, line, side }));
+                        }),
+                );
             else
                 filePatch.replaceChildren(
                     element(
@@ -714,12 +740,18 @@ export const openBranchConflicts = (
         choices.clear();
         history = undefined;
         provider = undefined;
+        lifetime?.abort();
+        lifetime = undefined;
+        extension = undefined;
+        mergeBlock = "";
+        review.extensionDirty = false;
         details = undefined;
         patches = undefined;
         offered = 0;
         incoming.disabled = false;
         panel.classList.remove("pull-request-review");
-        overview.replaceChildren();
+        fileOverview.replaceChildren();
+        overview.replaceChildren(fileOverview);
         overview.hidden = true;
         shown = undefined;
         ready = false;
@@ -735,9 +767,20 @@ export const openBranchConflicts = (
         onDirty();
     };
     const discard = async () =>
-        !review.dirty ||
-        (await confirmDialog(t("Discard your conflict resolutions?"), t("Discard changes"), true));
+        (!review.extensionDirty ||
+            (await confirmDialog(
+                t("Discard these pull request edits?"),
+                t("Discard changes"),
+                true,
+            ))) &&
+        (!review.dirty ||
+            (await confirmDialog(
+                t("Discard your conflict resolutions?"),
+                t("Discard changes"),
+                true,
+            )));
     const close = () => {
+        lifetime?.abort();
         reviews.delete(workspace);
         document.removeEventListener("docs:ui-language", localize);
         disposePickers();
@@ -805,7 +848,8 @@ export const openBranchConflicts = (
         const pr = requested();
         const permitted = local() || !!provider?.methods.length;
         remaining.hidden = total > 0 || !permitted;
-        ready = !total && clean && !preview?.alreadyMerged && !pr?.draft && permitted;
+        ready =
+            !total && clean && !preview?.alreadyMerged && !pr?.draft && permitted && !mergeBlock;
         submit.disabled = !ready;
         if (!total && clean && !preview?.alreadyMerged && permitted)
             remaining.replaceChildren(submit);
@@ -814,6 +858,7 @@ export const openBranchConflicts = (
             total ? t("{count} unresolved", { count: total }) : t("Resolved"),
             pr?.draft && t("Mark this draft ready in the review before merging."),
             !permitted && t("Review changes"),
+            mergeBlock,
             patches?.pending && t("Show more files"),
             incomplete && t("Incomplete markers"),
             blocked && t("Git required"),
@@ -832,6 +877,16 @@ export const openBranchConflicts = (
         syncPosition();
         showDecision();
         onIssues();
+    };
+    const setStatus = (reason = "", dirty = false) => {
+        if (review.extensionDirty !== dirty) {
+            review.extensionDirty = dirty;
+            onDirty();
+        }
+        if (mergeBlock !== reason) {
+            mergeBlock = reason;
+            if (preview) update();
+        }
     };
     const run = async (work: () => Promise<void>) => {
         if (busy) return;
@@ -1000,11 +1055,14 @@ export const openBranchConflicts = (
         });
     const check = () =>
         void run(async () => {
+            const next = pendingRequest;
+            pendingRequest = undefined;
             if (!(await discard())) {
                 incoming.value = branch;
                 incoming.dispatchEvent(new Event("change"));
                 return;
             }
+            if (next) request = next;
             branch = incoming.value;
             reset();
             showRequest();
@@ -1020,6 +1078,7 @@ export const openBranchConflicts = (
                 document.getElementById("cm")?.before(panel);
             }
             const loaded = await load().catch((error) => {
+                lifetime?.abort();
                 panel.remove();
                 if (requested()) close();
                 throw error;
@@ -1049,7 +1108,59 @@ export const openBranchConflicts = (
                 state = await preparePullRequest(workspace, review.pr, review.origin.name);
                 review.version = state.version;
             }
-            details = requestDetails(workspace, review, submitReview);
+            const connection = workspaceConnection(workspace);
+            const create = connection?.pullRequestOverview;
+            if (create) {
+                lifetime = new AbortController();
+                const { signal } = lifetime;
+                const valid = () =>
+                    !signal.aborted &&
+                    requested() === review.pr &&
+                    workspaceConnection(workspace) === connection &&
+                    connection.pullRequestOverview === create;
+                const isCurrent = () => valid() && workspaceId() === workspace && !panel.hidden;
+                extension = create({
+                    workspace,
+                    signal,
+                    pullRequest: Object.freeze({ ...review.pr }),
+                    isCurrent,
+                    setStatus({ blockMerge, dirty }) {
+                        if (valid()) setStatus(blockMerge, dirty);
+                    },
+                    refreshGutter() {
+                        if (valid() && shown?.kind === "review") {
+                            const top = fileDiff.scrollTop;
+                            const left = fileDiff.scrollLeft;
+                            pager.show(shown.path);
+                            fileDiff.scrollTo(left, top);
+                        }
+                    },
+                    showOverview() {
+                        if (isCurrent() && preview) showOverview();
+                    },
+                    async showFile(at) {
+                        if (!isCurrent() || !preview) return;
+                        if (patches && !(await patches.find(at.path, signal))) {
+                            if (isCurrent()) await showNotice(t("Preview unavailable"));
+                            return;
+                        }
+                        if (!isCurrent()) return;
+                        pager.show(at.path);
+                        if (at.line) {
+                            const line = Array.from(
+                                filePatch.querySelectorAll<HTMLElement>("[data-line]"),
+                            ).find((row) => row.dataset.line === at.side + String(at.line));
+                            if (line) line.scrollIntoView({ block: "center" });
+                            else await showNotice(t("Preview unavailable"));
+                        }
+                    },
+                });
+                if (!(extension instanceof HTMLElement))
+                    throw new Error("Invalid pull request overview");
+                overview.prepend(extension);
+            }
+            details = requestDetails(workspace, review, submitReview, !!extension);
+            overview.prepend(details.details);
             if (provider?.compare) {
                 preview = await provider.compare(review.pr);
                 if (!preview) throw new Error("Repository changed. Reload before continuing.");
@@ -1126,7 +1237,8 @@ export const openBranchConflicts = (
                 }),
             );
         }
-        document.getElementById("cm")?.before(panel);
+        // PRs already mounted this panel while loading. Moving it reconnects custom elements.
+        if (!panel.isConnected) document.getElementById("cm")?.before(panel);
         const current = directory + currentFile();
         const start = preview.files.findIndex((item) => item.path === current);
         if (start > 0) preview.files.push(...preview.files.splice(0, start));
@@ -1137,7 +1249,7 @@ export const openBranchConflicts = (
     incoming.onchange = check;
     review.request = (pr) => {
         if (busy) return;
-        request = pr;
+        pendingRequest = pr;
         if (![...incoming.options].some((option) => option.value === pr.head))
             incoming.add(new Option(pr.head, pr.head));
         incoming.value = pr.head;

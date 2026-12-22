@@ -58,6 +58,37 @@ The [comparison](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header
 
 Open the target branch in a single editor pane. The editor passed to the workspace's `mounted` callback exposes `await editor.openPullRequest(number)`. Pass the positive PR number selected in the host. The editor looks it up among open requests into the active branch and starts the same comparison as the branch picker. If the request was closed, retargeted or cannot be loaded, handle the rejection by refreshing the list. Opening a comparison keeps the merge decision with the reviewer.
 
+## Add a Web Component to Overview
+
+A trusted workspace can set `pullRequestOverview` before opening a PR. The editor calls it once per comparison. Return a new Web Component for the area between the request details and the changed files. Without this callback the editor shows its standard review form.
+
+```ts
+import type { PullRequestOverview } from "@dooc-dev/dooc/pull-request-merge";
+
+class ReleaseChecklist extends HTMLElement {
+    constructor() {
+        super();
+        this.attachShadow({ mode: "open" });
+    }
+}
+customElements.define("release-checklist", ReleaseChecklist);
+
+const overview: PullRequestOverview = ({ pullRequest, signal, setStatus }) => {
+    const view = document.createElement("release-checklist");
+    const done = document.createElement("button");
+    done.textContent = `Check release notes for #${pullRequest.number}`;
+    setStatus({ blockMerge: "Review the release notes" });
+    done.addEventListener("click", () => setStatus({}), { signal });
+    view.shadowRoot!.append(done);
+    return view;
+};
+connection.pullRequestOverview = overview;
+```
+
+The context supplies a read-only PR snapshot and the workspace ID. Use `isCurrent()` before actions and `signal` to stop work when the comparison ends. Call `setStatus({ dirty, blockMerge })` to replace the current status. A dirty component prompts before discarding edits. A nonempty reason disables the comparison's merge buttons. Enforce merge policy again in the provider.
+
+For paged patches the element can implement `gutter({ path, page, line, side })` to return a control for each file and line. Call `refreshGutter()` to redraw these controls. Use `showOverview()` or `await showFile({ path, line, side })` to navigate within the same comparison.
+
 ## Supply a pull request merge operation
 
 A trusted host can set `pullRequestMerge` on each workspace connection before handing the connection to the editor. The workspace still supplies the PR list through its Git client. The editor owns the review controls and confirmation. The host chooses the available methods, checks permissions and performs the write. The same provider handles the editor and the Git console.

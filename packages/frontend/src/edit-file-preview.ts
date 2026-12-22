@@ -11,9 +11,10 @@ const labels = {
     valid: "Preview is up to date",
     error: "Preview could not be updated",
 };
+const clock = '<circle cx="10" cy="10" r="7"/><path d="M10 6v4l3 2"/>';
 const icons = {
-    pending: '<circle cx="10" cy="10" r="7"/><path d="M10 6v4l3 2"/>',
-    loading: '<path d="M17 10a7 7 0 1 1-7-7"/>',
+    pending: clock,
+    loading: clock,
     valid: '<path d="m4 10 4 4 8-8"/>',
     error: '<circle cx="10" cy="10" r="7"/><path d="M10 5v6m0 3h.01"/>',
 };

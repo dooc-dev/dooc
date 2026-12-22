@@ -12,6 +12,7 @@ export const requestDetails = (
     workspace: string,
     { pr, origin, version, target }: Review,
     act: (input: Record<string, unknown>, saved: () => void) => Promise<void>,
+    customReview = false,
 ) => {
     const details = element("div", "git-pr-body");
     const review = element("details", "git-pr-review");
@@ -29,7 +30,7 @@ export const requestDetails = (
             details.append(
                 element("p", "git-hint", t("Mark this draft ready in the review before merging.")),
             );
-        if (!origin.capabilities.includes("reviewPr")) return;
+        if (customReview || !origin.capabilities.includes("reviewPr")) return;
         const drafts = reviewDraftsFor(workspace, pr.base);
         const form = reviewForm(pr, target, drafts, (input, saved) =>
             act({ ...input, version }, () => {
@@ -64,8 +65,9 @@ export const reviewPatches = async ({ origin, pr, read }: Review, update: () => 
         loading = true;
         render();
         try {
-            const result = await read(next);
-            for (const file of result.files) files.push({ ...file, kind: "review" });
+            const page = next;
+            const result = await read(page);
+            for (const file of result.files) files.push({ ...file, kind: "review", page });
             next = result.nextPage;
             limited = !!result.limited;
             failure = "";
@@ -103,6 +105,19 @@ export const reviewPatches = async ({ origin, pr, read }: Review, update: () => 
         files,
         footer,
         render,
+        async find(path: string, signal: AbortSignal) {
+            if (files.some((file) => file.path === path)) return true;
+            while (!signal.aborted && next && !loading) {
+                const page = next;
+                await load();
+                if (files.some((file) => file.path === path) || (next && next <= page) || failure)
+                    break;
+            }
+            if (signal.aborted) return false;
+            render();
+            update();
+            return files.some((file) => file.path === path);
+        },
         get pending() {
             return !!next;
         },

@@ -2937,8 +2937,17 @@ details[open] > summary.removal-stat::before { transform: rotate(45deg); }
     // button / input styles. To keep CM as wide as possible the fm is compact, and the toggles
     // (autosave / correspondence display / fm visibility) are gathered in the header gear's
     // menu. Width is drag-resizable.
+    const busyIcon =
+        ":is(button[aria-busy=true] > .git-icon, .files-toolbar button[aria-busy=true], .cm-file-preview[aria-busy=true])";
     const EDIT_CSS = `
 ${GIT_CSS}
+${busyIcon} { position: relative; }
+${busyIcon} > svg { width: 12px; height: 12px; }
+${busyIcon}::after { content: ""; position: absolute; box-sizing: border-box; pointer-events: none;
+  top: 50%; left: 50%; width: 18px; height: 18px; margin: -9px;
+  border: 1.5px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor;
+  border-radius: 50%; animation: merge-spin .85s linear infinite; }
+@media (prefers-reduced-motion: reduce) { ${busyIcon}::after { animation: none; } }
 #sidebar dooc-editor-buttons[data-buttons] { --editor-buttons-width: calc(var(--nav-available-width) - 1px); flex: none; margin: 4px 8px 0; }
 body.line-wrap-off .cm-content { white-space: pre; }
 a.file-editor-title { color: inherit; text-decoration: none; }
@@ -3256,9 +3265,6 @@ body.edit #nav-docs { --nav-pad: 21px; --nav-tree-start: 56px; }
 .cm-file-preview[data-state="valid"] { color: var(--c-ok); }
 .cm-file-preview[data-state="error"] { color: var(--c-danger); }
 .cm-file-preview[data-state="loading"] { color: var(--c-accent); }
-.cm-file-preview[data-state="loading"] svg { animation: preview-spin 1s linear infinite; }
-@keyframes preview-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .cm-file-preview[data-state="loading"] svg { animation: none; } }
 .app-dialog:has(.conflict-columns) { width: min(1000px, calc(100vw - 32px)); }
 .conflict-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
 .conflict-columns h3 { font-size: 13px; margin: 0; }
@@ -3407,9 +3413,6 @@ body.corr main article > [data-ln].corr-hi {
 .files-toolbar button {flex:none;position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;cursor:pointer;}
 .files-toolbar button {border:0;background:none;padding:3px;}
 .files-toolbar button:disabled {opacity:.5;cursor:default;}.files-toolbar button[data-state=loading] {opacity:1;}
-.files-toolbar button[data-state=loading] svg {animation:files-spin .8s linear infinite;}
-@keyframes files-spin {to{transform:rotate(360deg);}}
-@media(prefers-reduced-motion:reduce){.files-toolbar button[data-state=loading] svg{animation:none;}}
 .files-viewport {container-type:inline-size;overflow:auto;min-height:360px;max-height:70vh;}
 .files-table {width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;}
 .files-table th,.files-table td {height:24px;padding:0 6px;text-align:left;}

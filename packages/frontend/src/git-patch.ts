@@ -11,6 +11,7 @@ export const showPatch = (
     patch: string,
     truncated = false,
     plain = false,
+    mark?: (row: HTMLElement, line: number, side: "LEFT" | "RIGHT") => void,
 ) => {
     if (!patch || patch === "Binary file" || patch === "File too large to preview") {
         preview.replaceChildren(element("p", "git-hint", t(patch || "No text changes")));
@@ -20,7 +21,10 @@ export const showPatch = (
     pre.tabIndex = 0;
     pre.setAttribute("aria-label", t("File diff"));
     const lines = patch.slice(0, patchLimit).split("\n", 401);
-    const unified = /^(diff |Index: |@@|={4,}\n)/.test(patch);
+    const unified =
+        /^(diff |Index: |@@|={4,}\n)/.test(patch) || (!!mark && /^@@ -\d+/m.test(patch));
+    let oldLine = 0;
+    let newLine = 0;
     let inHunk = false;
     for (const line of lines.slice(0, 400)) {
         if (line.startsWith("diff --git ") || line.startsWith("Index: ")) inHunk = false;
@@ -39,11 +43,22 @@ export const showPatch = (
         if (plain && unified) {
             if (kind === "meta" || line.startsWith("\\ ")) continue;
             if (kind === "hunk") {
+                const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+                oldLine = Number(hunk?.[1]);
+                newLine = Number(hunk?.[2]);
                 // Later hunks are separated; the first one starts the view.
                 if (pre.childElementCount) pre.append(element("span", "git-line gap", "\n"));
                 continue;
             }
-            pre.append(element("span", `git-line ${kind}`, `${line.slice(1)}\n`));
+            const row = element("span", `git-line ${kind}`, `${line.slice(1)}\n`);
+            if (mark && /^[+ -]/.test(line)) {
+                // A context line is anchored on the new side. A deletion belongs to the old side.
+                const number = kind === "del" ? oldLine : newLine;
+                if (number > 0) mark(row, number, kind === "del" ? "LEFT" : "RIGHT");
+                if (kind !== "add") oldLine++;
+                if (kind !== "del") newLine++;
+            }
+            pre.append(row);
             continue;
         }
         pre.append(element("span", `git-line ${kind}`, `${line}\n`));
