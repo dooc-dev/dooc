@@ -32,10 +32,9 @@ sources:
 work: Run each selected implementation against the same fixtures and trials. Record the actual
   module, build profile, toolchain, enabled operation and artifact digest. Separate initialization,
   data transfer and computation from end-to-end duration.
-acceptance: No fallback receives credit for a requested engine. Mixed trials are rejected. Compare
-  matching class IDs and environments, preserve retired histories and separate automatic baselines
-  by target.
-resolution: Suite 2 records actual calls, artifact digests, initialization, bytes, binding time
-  and conversion time. It rejects fallback and mixed trials. Editor navigation waits for the
-  initial sidebar check between timers. The separate editor issues trial measures that check.
-  Automatic baselines stay separate by target.
+acceptance: Credit only actual binding calls. Reject mixed trials. Compare matching class IDs
+  and environments, preserve retired histories and separate baselines by target.
+resolution: Suite 2 records actual calls, artifact digests, initialization, bytes, binding
+  time and conversion time. It rejects mixed trials and missing calls in focused workloads.
+  Editor navigation waits for the initial sidebar check between timers. The separate editor
+  issues trial measures that check. Automatic baselines stay separate by target.

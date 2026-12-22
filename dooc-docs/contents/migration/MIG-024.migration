@@ -28,8 +28,8 @@ acceptance: Preserve empty values, locale-aware comparisons, tie order, nested f
   records and draft visibility. Verify the same rows in published and edited views.
 resolution: Rust selects rows from typed columns before searching the matching text. The host
   supplies Unicode search keys and prepares dates and numbers. On Node 22, 24, 25 and 26 each
-  binding agreed with 7,254 reference queries. Across two 31-trial runs on Linux x64, filtering
-  and searching 6,000 rows took 3.3 to 4.3 ms on native and 4.2 to 4.3 ms on Wasm, including
-  transfers and sorting, against 4.8 to 5.6 ms in TypeScript. Field filters alone were still
-  slower in Rust. Keep automatic selection on the host. The host retains locale-aware sorting,
-  relationships and draft visibility.
+  binding agreed with 7,254 reference queries. Across two 31-trial runs on Linux x64,
+  filtering and searching 6,000 rows took 3.3 to 4.3 ms on native and 4.2 to 4.3 ms on Wasm,
+  including transfers and sorting, against 4.8 to 5.6 ms in TypeScript. Field filters alone
+  were still slower in Rust. Both targets now use Rust selection. The host retains
+  locale-aware sorting, relationships and draft visibility.

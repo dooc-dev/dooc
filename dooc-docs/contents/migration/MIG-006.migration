@@ -23,12 +23,15 @@ sources:
   - scripts/test/engine.browser.mjs
   - scripts/performance/worker.mjs
   - scripts/test/engine-probe.mjs
-work: Generate a small Wasm module and JS bindings. Initialize once per worker, pass batches across
-  the boundary and release handles when a workspace closes. Keep the UI thread free of synchronous
-  compilation.
+  - rust/wasm/src/binding.rs
+  - packages/engine/src/core/widget.ts
+work: Build the shared Rust compiler for Wasm. Initialize once per workspace worker before
+  opening storage, send batches and release request buffers. Link only the required operations
+  into standalone viewers.
 acceptance: Browser and Node harnesses agree on shared fixtures. Tests cover cold and repeated
   calls, failed initialization, cancellation, worker restart and memory growth.
-resolution: Node and offline editor workers use the same module. The offline trial checks queued
-  cancellation, worker restart, digest stability and balanced releases. Batching the 49 headings
-  in each of two previews reduced the observed calls for two previews and a search from 209 to 14.
-  Tests also cover memory growth, blocked startup, exhaustion and traps.
+resolution: Node, Bun and offline editor and reader workers use the same compiler module. The
+  offline trial checks queued cancellation, worker restart, digest stability and balanced
+  releases. Batching the 49 headings in each of two previews reduced the observed calls for
+  two previews and a search from 209 to 14. Tests also cover memory growth, blocked startup,
+  exhaustion and traps.

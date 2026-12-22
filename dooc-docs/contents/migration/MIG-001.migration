@@ -27,11 +27,12 @@ sources:
   - package.json
   - packages/engine/src/core/compute.ts
   - scripts/performance/resources.mjs
-work: Track each operation from the TypeScript baseline through a Native or Wasm pilot. Keep
-  independent decisions for each host and review candidates before scheduling them.
-acceptance: Every candidate has evidence for adoption, deferral or retirement. Each enabled target
-  has an owner-visible build command, a compatible package and a tested way back to TypeScript.
-resolution: The shared compiler now exposes 28 operations to native and Wasm hosts. Across two
-  runs of 42 workloads on Linux x64, each binding ran in 38 workloads and reduced full validation
-  time by at least 72%. Keep the portable build as the release default. The individual tasks
-  identify slower operations, host responsibilities and missing evidence.
+  - packages/engine/src/compiler/engine-host.ts
+work: Track adoption of the shared Rust engine by operation and host. Review compatibility,
+  measured costs, remaining host responsibilities and platform coverage.
+acceptance: Each decision has evidence and a repeatable check. Document the build command,
+  supported package, failure behavior and a way back to a known working release.
+resolution: The shared engine exposes 28 operations through native and Wasm bindings. Both
+  reproduced the 195 saved TypeScript results on Linux x64. The standard build ships Wasm for
+  Node, Bun and browser workspaces. A combined build adds a native Node addon. The individual
+  tasks record tradeoffs and missing platform evidence.

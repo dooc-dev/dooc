@@ -58,6 +58,8 @@ If the command times out or is interrupted, the workflow keeps running. Inspect 
 
 ## What the dooc workflow does
 
+Release jobs build the portable Wasm profile. The npm package includes the compiler, manifest and license file under `dist/engine/rust/`. Each standalone executable embeds those files. Local combined builds also contain a platform-specific Node addon and are intended for testing.
+
 1. Applies the version bump in each build job. Four jobs build and test the standalone executables on Linux and macOS, x64 and arm64. In parallel, two jobs split the unit tests and a separate job checks formatting, types, the build, packages and both Chromium smoke scenarios before packing the npm package.
 2. Waits for all validation jobs to succeed, then downloads the tested npm package, its versioned `package.json`, and the four executables. The publishing job uses that exact package without rebuilding it.
 3. Writes `SHA256SUMS` for the four archives.

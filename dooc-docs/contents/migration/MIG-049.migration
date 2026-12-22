@@ -28,6 +28,6 @@ work: Check that versioned npm, Wasm and native artifacts match tested inputs. E
 acceptance: Reject mismatched target manifests, missing files or failed matrix jobs. Demonstrate
   disabling one target and returning to a known-good version without changing source documents or
   losing history.
-resolution: Optional builds carry versioned manifests and file digests. Local checks reject stale
-  artifacts and verify portable rollback. Release publication and remote rollback remain outside
-  the experiment.
+resolution: Portable and combined builds carry versioned manifests and file digests. Local
+  checks reject stale artifacts and rehearse recovery after build failures. Remote publication
+  and rollback remain unverified.

@@ -23,10 +23,10 @@ sources:
 work: Create one shared crate with separate Native and Wasm adapters. Pin the Rust toolchain and
   binding generators, commit the dependency lock and review generated assets and dependency
   licenses.
-acceptance: A clean checkout builds both targets with locked dependencies. Generated bindings, build
-  caches and intermediates stay out of tracked source. The existing TypeScript-only build still
-  works on a machine without Rust.
+acceptance: A clean checkout builds both targets with locked dependencies. Generated bindings,
+  build caches and intermediates stay out of tracked source. Installed applications work
+  without Rust tools.
 benchmark_gap: Add cold and cached build timings per toolchain and target.
-resolution: The Rust 1.95.0 workspace builds the shared crate, Node-API addon and wasm32 module
-  with locked dependencies. Only the optional profiles invoke Rust tools. Package and build
-  rehearsals exercise the portable path without Rust.
+resolution: The Rust 1.95.0 workspace builds the shared crate, Node-API addon and wasm32
+  module with locked dependencies. Source builds require rustup and the Wasm target. The
+  portable package supplies the compiled module and dependency licenses.

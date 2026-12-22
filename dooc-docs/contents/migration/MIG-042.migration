@@ -28,5 +28,6 @@ acceptance: Match file names, content and errors. Reject duplicate, unsafe, over
 benchmark_gap: Add cold viewer startup and large directory enumeration.
 resolution: Shared binary operations check directory ranges and CRCs. Tests compare corruption
   errors and callback counts. Inspection took 12 to 18 ms in Rust against 32 to 34 ms in
-  TypeScript. Measure cold viewer startup before enabling it in automatic mode. The host validates
-  names, decompresses entries and enforces manifest and installation policy.
+  TypeScript. Rust checks run in both profiles. Cold viewer startup remains a separate
+  measurement. The host validates names, decompresses entries and enforces manifest and
+  installation policy.

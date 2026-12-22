@@ -24,5 +24,6 @@ work: Flatten manifest trees, validate route keys and precompute language and th
   Leave fetching, credentials and workspace trust in the host.
 acceptance: Preserve included roots, relative links, duplicate-route errors, language fallback,
   overlay order and deterministic navigation. Test offline checks with remote references.
-resolution: Rust indexes routes and detects ambiguity and parent cycles. The host keeps manifest
-  loading, included roots, locale negotiation, overlays and network policy.
+resolution: Rust indexes routes and detects ambiguity and parent cycles. Unchanged routing
+  inputs can reuse a plan. The host keeps manifest loading, included roots, locale
+  negotiation, overlays and network policy.

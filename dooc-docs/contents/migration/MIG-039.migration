@@ -24,10 +24,13 @@ sources:
   - rust/engine/src/render.rs
   - rust/engine/src/edits.rs
   - packages/engine/src/compiler/bundle-urls.ts
+  - scripts/build/pack-assets.mjs
+  - packages/server/src/packed-assets.ts
 work: Batch deterministic encoding, asset deduplication, URL replacement and HTML assembly. Keep
   plugin invocation, downloads and output writes under host control.
 acceptance: Compare rendered output, split references, media selection and size accounting. Verify
   offline opening, nested paths, source downloads and standalone editor startup.
-resolution: Static HTML and bundled Markdown rewrites can run in Rust. The host assembles
-  standalone pages and split folders, selects media and serves source downloads. Continue
-  comparing packaged sizes and offline behavior.
+resolution: Rust handles static block rendering and link edits. The host assembles pages,
+  selects media and serves downloads. Standalone applications reuse byte-identical viewer
+  scripts from the included ZIP files. Browser checks verify the restored modules and compare
+  their rendered content and errors with the compiler.

@@ -28,8 +28,8 @@ work: Batch structured record parsing and typed field conversion. Evaluate lossl
   separately from read-only decoding.
 acceptance: Match nulls, numeric precision, date handling, multiline values and parse errors. A
   round trip preserves comments and untouched fields. Saving still detects concurrent edits.
-resolution: Batch decoding handles plain YAML continuations, simple lists and one level of nested
-  fields. Rust recognized 37,214 of 92,644 inputs and matched all recognized values. Enabling
-  records cut the decoding trial by 88% to 94%, but compilation and indexing saw no consistent
-  gain. Keep it experimental. Unsupported YAML, JSON, TOML, validation and lossless editing stay
-  in the host.
+resolution: Batch decoding handles plain YAML continuations, simple lists and one level of
+  nested fields. Rust recognized 37,214 of 92,644 inputs and matched all recognized values.
+  Enabling records cut the decoding trial by 88% to 94%, but compilation and indexing saw no
+  consistent gain. The standard compiler uses the Rust path for supported records. Unsupported
+  YAML, JSON, TOML, validation and lossless editing stay in the host.

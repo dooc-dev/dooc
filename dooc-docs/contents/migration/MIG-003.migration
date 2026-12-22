@@ -26,8 +26,9 @@ work: Specify a versioned batch request with stable document IDs, text buffers, 
 acceptance: Round trips preserve UTF-8 byte offsets and editor UTF-16 positions for mixed scripts,
   surrogate pairs and line endings. Invalid inputs, incompatible versions and cancelled work release
   memory and return predictable errors.
-resolution: Protocol 1 checks request identity, document order and size limits. Coordinate tests
-  cover UTF-8, UTF-16, mixed line endings and invalid spans. The host rejects cancelled and stale
-  responses and releases Wasm buffers after each call. Unpaired UTF-16 code units in draft
-  metadata stay in the host. Both bindings and automatic selection matched the host on 176
+resolution: Protocol 1 checks request identity, document order and size limits. Coordinate
+  tests cover UTF-8, UTF-16, mixed line endings and invalid spans. The host rejects cancelled
+  and stale responses and releases Wasm buffers after each call. Temporary unused private-use
+  characters preserve isolated UTF-16 code units in the binding. Issue line numbers retain the
+  JavaScript safe integer range. Both bindings and automatic selection matched the host on 176
   rendering and parsing cases and handled 6,859 combinations of strings and escapes.

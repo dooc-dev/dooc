@@ -26,7 +26,7 @@ acceptance: Preserve version order, selected manifest, unchanged files and snaps
   Verify a restore after concurrent changes and cancellation.
 benchmark_gap: Add snapshot planning and restore measurements.
 resolution: Rust reads version labels in one batch and returns indices. All 7,312 selections
-  matched the original implementation, including errors for 112 malformed histories. In two runs
-  of 21 trials over 10,000 versions, medians were 6.44 to 7.37 ms in TypeScript, 1.94 to 1.97 ms
-  in native and 2.24 to 2.67 ms in Wasm. Keep selection in automatic mode. The host still owns
-  snapshots, restoration, concurrency and cancellation.
+  matched the original implementation, including errors for 112 malformed histories. In two
+  runs of 21 trials over 10,000 versions, medians were 6.44 to 7.37 ms in TypeScript, 1.94 to
+  1.97 ms in native and 2.24 to 2.67 ms in Wasm. Both profiles use Rust selection. The host
+  still owns snapshots, restoration, concurrency and cancellation.

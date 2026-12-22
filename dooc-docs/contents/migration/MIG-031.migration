@@ -24,7 +24,7 @@ work: Compute node positions, regions, edge routes and viewport bounds. Pass num
   DOM and React renderers, leaving input handlers and font measurements in the browser.
 acceptance: Retain node and edge identities, valid bounds, arrow endpoints, deterministic ordering
   and readable labels. Test large, cyclic and disconnected graphs.
-resolution: Rust places schema tables and routes graphth and schemath edges. Both targets matched
-  1,200 layout and routing comparisons. Native layout time fell by 13% or more across two runs.
-  Wasm results varied. Keep layout experimental. The host measures text and retains Dagre
-  placement and drag state.
+resolution: Rust places schema tables and routes graphth and schemath edges. Both targets
+  matched 1,200 layout and routing comparisons. Native layout time fell by 13% or more across
+  two runs. Wasm results varied. The browser uses a smaller Wasm module with the same routing
+  functions. The host measures text and retains Dagre placement and drag state.

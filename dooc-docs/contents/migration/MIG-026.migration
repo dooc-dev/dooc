@@ -33,5 +33,5 @@ acceptance: Match diagnostic codes, severity, ordering, source positions, sideba
 benchmark_gap: Add a separate large-document lint trial.
 resolution: Rust orders findings and merges page errors, failed previews, repeated links and
   conflict positions. Both targets matched 13,000 generated error sets. The focused merge took
-  over 6 ms on both against about 4 ms in TypeScript. Keep the host merge in automatic mode. Lint,
-  sidebar totals and exit status remain with the host.
+  over 6 ms on both against about 4 ms in TypeScript. The standard compiler uses the same Rust
+  merge on both targets. Lint, sidebar totals and exit status remain with the host.

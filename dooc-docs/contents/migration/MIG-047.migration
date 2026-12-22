@@ -30,13 +30,17 @@ sources:
   - scripts/test/application-html.mjs
   - scripts/test/engine-probe.mjs
   - scripts/performance/worker.mjs
+  - packages/engine/src/core/widget.ts
+  - rust/engine/src/widgets.rs
+  - scripts/build/widgets.mjs
 work: Ship only required modules in the browser worker, standalone HTML, hosted assets and split
   builds. Provide correct asset URLs, MIME handling and an offline byte source. Respect the existing
   content policy.
-acceptance: Verify a moved split folder, a network-disabled standalone document and a hosted
-  workspace. Missing or blocked Wasm follows the selected fallback policy. Check module reuse and
-  size.
-resolution: Wasm and combined builds embed the module in the workspace worker. Tests move the
-  split editor and reader before serving them from another directory, open the same workspace and
-  verify the worker bytes. Offline Chromium measures module reuse, balanced releases and storage
-  recovery. Tests cover denied initialization, allocation failure and traps.
+acceptance: Verify a moved split folder, a network-disabled standalone application and a
+  hosted workspace. Blocked or missing Wasm must stop workspace initialization before file
+  access. Check module reuse and size.
+resolution: Each worker embeds and verifies one compressed compiler. Browser checks open
+  relocated editor and reader files offline, save and reopen a project, verify viewer modules
+  and exercise split sites. Smaller Wasm modules supply the same Rust operations to standalone
+  viewers and UI controls. Tests cover blocked startup, allocation failure, traps and balanced
+  releases.

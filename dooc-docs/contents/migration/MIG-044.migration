@@ -23,11 +23,10 @@ sources:
   - .github/workflows/binaries.yml
   - .github/workflows/rust-engine.yml
   - scripts/test/engine-build.mjs
-work: Retain the fast TypeScript path. Add target-specific build and test jobs, reuse a verified
-  build across test shards and key caches by OS, architecture, runtime, lockfiles, features and
-  profile.
+work: Run portable and combined builds in CI. Key Rust caches by OS, CPU, toolchain,
+  dependency locks and profile. Verify the selected binding before running each test group.
 acceptance: Test cache hit, miss and stale artifacts. Native and Wasm jobs use the intended binary.
   No comparison mixes targets or runners and validation jobs cannot publish releases.
-resolution: Read-only jobs separate native and Wasm cache keys, run differential and package
-  checks and rehearse a portable rebuild. Hosted cache restores and the full platform matrix still
-  need evidence.
+resolution: The Rust workflow separates target caches and checks both profiles, reference
+  outputs, stale artifacts and the installed package. The main checks and releases build the
+  portable Wasm profile. Hosted cache restores and the full target matrix still need evidence.

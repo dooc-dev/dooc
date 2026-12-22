@@ -25,8 +25,8 @@ work: Separate path classification, ordering and ignore matching from host direc
 acceptance: Plain, Git and browser snapshots agree on tracked children, nested ignore rules,
   negations, symbolic links and denied paths. Retain host checks on resolved targets and count
   filesystem calls.
-resolution: Rust orders paths by shared directories and host locale ranks. All profiles now use
-  one metadata read per listed file for both size and modification time. A 3,209-file snapshot
-  needed 3,214 stat calls, down from 6,423, with the same revision and file order. Keep host
-  ordering in automatic mode because the binding cost varies with the names and nesting. The
-  host retains Git, ignore rules, path checks, symbolic links and directory access.
+resolution: Rust orders paths by shared directories and host locale ranks. All profiles now
+  use one metadata read per listed file for both size and modification time. A 3,209-file
+  snapshot needed 3,214 stat calls, down from 6,423, with the same revision and file order.
+  The cost of the Rust ordering step varies with the names and nesting. The host retains Git,
+  ignore rules, path checks, symbolic links and directory access.

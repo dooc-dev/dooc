@@ -25,12 +25,12 @@ sources:
   - packages/engine/src/core/compute.test.ts
   - scripts/test/engine.browser.mjs
   - scripts/test/engine-package.mjs
-work: Add per-operation selection for TypeScript, Rust Native and Wasm. Default to TypeScript.
-  Distinguish a forced experiment from an automatic preference. Keep writes and permission checks
-  with the host.
-acceptance: A forced unavailable target fails clearly. A safe automatic fallback reports the engine
-  that actually ran. Test traps, stale responses and unsupported hosts. A save never runs twice and
-  a disabled operation avoids loading Rust.
-resolution: Strict targets report errors on the first selected operation. Automatic selection can
-  retry a pure operation in TypeScript and records the reason. Tests cover traps, stale replies,
-  disabled operations, edits and saved content after worker recovery.
+  - packages/engine/src/compiler/engine-host.ts
+work: Select one Rust binding per host. Keep file access, writes and permission checks with
+  the host.
+acceptance: A requested unavailable target fails clearly. Exercise traps, stale responses and
+  unsupported hosts. A failed operation never causes a second save.
+resolution: Automatic selection prefers a compatible packaged addon in Node and uses Wasm
+  otherwise. Both bindings reject protocol and digest mismatches. A faulty instance is
+  discarded without replaying the operation. Tests cover failed initialization, traps, stale
+  replies and saved content after worker recovery.

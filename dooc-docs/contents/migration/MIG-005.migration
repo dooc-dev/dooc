@@ -21,11 +21,11 @@ sources:
   - rust/native/src/lib.rs
   - scripts/build/rust.mjs
   - scripts/test/engine-package.mjs
+  - packages/engine/src/compiler/engine-host.ts
 work: Prototype a batched Node native binding to the shared crate. Check target OS, architecture and
   interface version before loading. Evaluate the Bun host separately.
-acceptance: A built package can call the reference fixture on a supported host. A missing,
-  incompatible or corrupt binding returns a typed failure. A TypeScript-only CLI starts without
-  probing an addon.
-resolution: A lazy Node-API 8 loader checks the local target, package, protocol and file digest.
-  Installed consumers exercise both the API and CLI, including an incompatible or missing addon
-  and an explicitly disabled engine.
+acceptance: A supported host runs the reference cases. An incompatible, missing or corrupt
+  requested addon reports a typed failure. The portable CLI uses the packaged Wasm module.
+resolution: The Node-API 8 loader checks platform, API version, package, protocol and digest.
+  Installed consumers exercise the API and CLI, failure of an explicit native request and
+  automatic selection of Wasm on a different platform.

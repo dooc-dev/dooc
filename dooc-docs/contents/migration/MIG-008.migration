@@ -25,14 +25,15 @@ sources:
   - scripts/build/profile.mjs
   - scripts/build/rust.mjs
   - scripts/test/engine-build.mjs
-work: Provide explicit TypeScript-only, native, Wasm and combined build profiles. Build each
-  required artifact once before bundling. Use target-specific staging directories and a manifest of
-  versions, features and file digests.
+  - scripts/build/ensure-engine.mjs
+work: Provide a portable Wasm build and a combined build that adds the local native addon.
+  Stage the required artifacts, verify them and replace the distribution as a unit.
 acceptance: Clean and incremental builds agree. Switching profiles drops stale artifacts, failed
   builds preserve the previous output and simultaneous builds cannot erase each other. A prebuilt
   verification detects a different profile or revision.
 benchmark_gap: Measure clean build time, no-op rebuild time, cache hits and artifact sizes
   separately from runtime latency.
-resolution: Four profiles assemble in private staging directories and lock the final replacement.
-  Verification checks input, worker and distribution digests. An isolated rehearsal rejects
-  changed inputs and outputs and preserves the previous build when tools are missing.
+resolution: Both profiles stage files privately and lock final replacement. Verification
+  checks input, worker and distribution digests. An isolated rehearsal rejects stale inputs
+  and outputs and preserves the previous build when tools are missing. Source commands reuse
+  current bindings and detect missing worker modules.

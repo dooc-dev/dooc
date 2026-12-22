@@ -29,7 +29,9 @@ Select **Open project → Folder** to open a device folder or a project saved in
 | Portable HTML (default) | `dooc-editor.html` | `dooc-reader.html` | Open the file directly or serve it over HTTP(S). |
 | Static site (`--split`) | `dooc-editor/` | `dooc-reader/` | Serve the whole directory from a web server or CDN. |
 
-Both layouts include the browser UI, workspace Worker, fonts and selected viewers. The portable file embeds them. The split site loads them as separate assets. Upload `index.html` and the entire `dooc-assets/` directory to the same location. Each asset URL includes a hash of the release's files, so a CDN can cache it immutably. The site works under a subdirectory. Document bookmarks use URL fragments and reload directly from the static host. Use `--out` to name a fresh HTML file or choose a directory with an available `index.html` filename.
+Both layouts include the browser UI, workspace Worker, fonts and selected viewers. The worker embeds the Rust compiler as WebAssembly. You can move the single HTML file and open a local project offline without serving a separate `.wasm` file. If the browser blocks WebAssembly, the worker reports an error before opening project storage.
+
+The split site loads separate assets. Upload `index.html` and the entire `dooc-assets/` directory to the same location. Each asset URL includes a hash of the release's files, so a CDN can cache it immutably. The site works under a subdirectory. Document bookmarks use URL fragments and reload directly from the static host. Use `--out` to name a fresh HTML file or choose a directory with an available `index.html` filename.
 
 Choose a workspace in the app or set `--workspace-url` at build time to connect on startup. Use `--collab-url` to prefill the editor's presence connection.
 

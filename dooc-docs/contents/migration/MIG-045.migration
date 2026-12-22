@@ -21,12 +21,14 @@ sources:
   - packages/engine/src/compiler/host.ts
   - scripts/build/rust.mjs
   - scripts/test/engine-package.mjs
-work: Define the supported OS and CPU matrix, version matching, optional artifacts and loader paths
-  for the distribution. Keep existing exports, typings and the portable TypeScript install intact.
+  - packages/engine/src/compiler/engine-host.ts
+work: Check OS, CPU, Node-API and protocol compatibility for the native addon. Keep the
+  existing exports, typings and portable Wasm installation intact.
 acceptance: Test clean package installation with and without optional artifacts. Exercise the public
   API and CLI outside the repository without Cargo. A mismatched module gives a clear diagnostic and
   the portable path remains usable.
 resolution: On Linux x64 the same Node-API 8 addon and Wasm module matched all 195 reference
-  results on Node 22, 24, 25 and 26. Temporary npm consumers verified the API, CLI, mismatch
-  handling and recovery without Cargo. Other operating systems, architectures and release
-  packaging remain open.
+  results on Node 22, 24, 25 and 26. The standard npm package carries the Wasm compiler. A
+  local combined build also carries the matching addon. Temporary npm consumers verified the
+  API, CLI, mismatch handling and recovery without Cargo. Other operating systems,
+  architectures and release packaging remain open.

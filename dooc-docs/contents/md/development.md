@@ -68,8 +68,11 @@ The preview overflow report still needs a reproducible example. Images with know
 
 ## Set up and run
 
+Install rustup for source builds. The Rust workspace pins version 1.95.0 and the WebAssembly target. The source CLI, tests and playgrounds prepare the bindings on first use and rebuild them when their Rust inputs change. Installed packages already include the engine. See [Build and select an engine](dooc-docs/contents/md/performance.md#build-and-select-an-engine) to compare Wasm and native builds.
+
 ```sh
 mise install
+(cd rust && rustup show active-toolchain && rustup target add wasm32-unknown-unknown)
 pnpm install --frozen-lockfile
 pnpm exec playwright install --with-deps chromium
 pnpm run hooks:install

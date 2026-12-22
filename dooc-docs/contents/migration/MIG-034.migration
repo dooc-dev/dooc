@@ -24,7 +24,8 @@ work: Compute stable document matches, moves, content deltas and hierarchy chang
   immutable snapshots. Leave revision loading and HTML report interfaces with the host.
 acceptance: Match additions, removals, renames, ambiguous identities, source ranges and summary
   counts. Verify that CLI and browser comparisons agree on the same pair.
-resolution: Rust pairs unique renames and builds bounded text hunks with three lines of context.
-  Both targets matched 73,123 line comparisons. The line patch trial improved by at least 22%, but
-  matching whole documents took over three times as long. Automatic mode keeps only the line patch
-  operation. The host handles binary files and large timed comparisons.
+resolution: Rust pairs unique renames, detects file changes and computes line hunks with three
+  lines of context. Earlier trials matched 73,123 line comparisons. Compact equality IDs
+  reduce the transfer for revision metadata. Tests cover large files, Unicode, repeated lines,
+  mode changes and ambiguous renames. Whole-document matching still costs more than the
+  TypeScript baseline. The host handles binary files and grapheme-level edits.

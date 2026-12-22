@@ -27,12 +27,13 @@ sources:
   - scripts/test/engine-output.mjs
   - scripts/test/engine-cases.mjs
   - scripts/performance/fixtures.mjs
-work: Capture the current TypeScript outputs on the handbook, Atlas and small edge cases. Include
-  malformed markup, nested manifests, Japanese, emoji, CRLF and missing files. Record the toolchain,
-  input digest and measurement method.
+work: Preserve the original TypeScript results and capture new Wasm reference outputs for the
+  handbook, Atlas and small edge cases. Include malformed markup, nested manifests, Japanese,
+  emoji, CRLF and missing files. Record the runtime, input digest and measurement method.
 acceptance: The same fixture can be replayed on every host. Tests compare ordered diagnostics,
   paths, source ranges, semantic output and exported files. Timings are linked to the same class IDs
   and matching inputs.
-resolution: The engine replay captures a compressed TypeScript reference with input and runtime
-  checks. Separate processes compare the handbook, Atlas, invalid inputs, drafts, reopened
-  documents, ordered diagnostics, source positions and exported content.
+resolution: The replay validates inputs and runtime before comparing stored results. New
+  captures use Wasm. On a combined build the native addon runs the same cases in a separate
+  process. Coverage includes drafts, reopened documents, ordered diagnostics, source positions
+  and exported content.

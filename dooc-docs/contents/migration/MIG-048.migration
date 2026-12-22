@@ -36,11 +36,10 @@ sources:
   - scripts/performance/worker.mjs
 work: Evaluate candidate builds on the same inputs and hardware. Compare end-to-end median, slow
   trials, peak memory, startup, payload and archive costs against the budgets agreed for that host.
-acceptance: Save evidence for each supported target. Rehearse absent and corrupt assets,
-  out-of-memory errors, cancellation and a disabled module. A failed candidate leaves the TypeScript
-  package usable.
-resolution: On Linux x64, peak memory for fresh checks was within 3 MiB of TypeScript. After 600
-  edits the retained JavaScript heap stayed near 31 MiB under each engine. The Wasm worker added
-  about 0.55 MiB after gzip. Tests covered missing and corrupt modules, startup failure, allocation
-  failure and cancellation. Some broader runs exceeded the 64 MiB budget. Repeat on each release
-  target before rollout.
+acceptance: Save evidence for each supported target. Exercise missing and corrupt assets,
+  memory limits, cancellation and blocked compilation. A failed build preserves the previous
+  installation.
+resolution: The resource report measures both the worker body and its delivered script with
+  the compiler. On Linux x64 the latter was 1.38 MB after gzip. Tests cover missing or corrupt
+  modules, startup failure, allocation failure and cancellation. Previous broader comparisons
+  exceeded the 64 MiB memory budget on some workloads. Repeat on each release platform.

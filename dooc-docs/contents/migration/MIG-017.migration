@@ -34,6 +34,7 @@ work: Decode delimited tables and custom callout, term, graph and schema sources
 acceptance: Match escaping, quoted delimiters, empty cells, nested content, duplicate identifiers,
   row and column errors. Exercise large tables and broken fences.
 resolution: Both targets matched 26,752 generated CSV and TSV inputs plus graph, schema and
-  partial callout results. One page with 80 notes and 80 term definitions uses two Markdown calls
-  and one YAML batch. The nested fence trial was at least 81% faster. Graph parsing varied by
-  target and stays experimental. The host checks URLs, term identities and unsupported structures.
+  partial callout results. One page with 80 notes and 80 term definitions uses two Markdown
+  calls and one YAML batch. The nested fence trial was at least 81% faster. Graph and schema
+  parsing now use Rust on both targets. The isolated graph parsing cost varies by target. The
+  host checks URLs, term identities and unsupported structures.
