@@ -238,6 +238,28 @@ describe("source export ZIP", () => {
         );
     });
 
+    it("exports projects and individual files larger than one Wasm message", {
+        timeout: 20000,
+    }, () => {
+        const root = mkdtempSync(join(tmpdir(), "docs-zip-blocks-"));
+        roots.push(root);
+        const path = join(root, "large.zip");
+        const data = Buffer.alloc((32 << 20) + 13, 65);
+        for (let i = 0; i < data.length; i += 8191) data[i] = i & 255;
+        const archive = zip([
+            { name: "empty", data: Buffer.alloc(0) },
+            { name: "日本語.bin", data },
+            { name: "after.md", data: Buffer.from("🚀") },
+        ]);
+        expect(archive.length).toBeLessThan(1 << 20);
+        writeFileSync(path, archive);
+        execFileSync("unzip", ["-t", path]);
+        expect(
+            execFileSync("unzip", ["-p", path, "日本語.bin"], { maxBuffer: 40 << 20 }).equals(data),
+        ).toBe(true);
+        expect(execFileSync("unzip", ["-p", path, "after.md"]).toString()).toBe("🚀");
+    });
+
     it("includes the root manifest and docs.config.mjs when present", () => {
         const root = mkdtempSync(join(tmpdir(), "docs-export-config-"));
         roots.push(root);

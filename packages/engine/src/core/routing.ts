@@ -5,7 +5,7 @@
 // Page URLs follow the manifest hierarchy, independently of source folders.
 // Body links reference source files, and heading fragments stay separate.
 
-import { compute, EngineError, validateIndices } from "./compute.js";
+import { compute, EngineError, loadedEngine, validateIndices } from "./compute.js";
 import { isDocId, pageUrlKind } from "./content-metadata.js";
 import type { CompiledDoc } from "./content-types.js";
 import { fileDocumentId, localFile } from "./files.js";
@@ -85,6 +85,52 @@ interface Route {
     ambiguous: boolean;
 }
 
+interface Page {
+    id: string;
+    parent?: string;
+    segment?: string;
+}
+
+// Renderers may ask for individual paths repeatedly. Cache only the Rust
+// plan, never the caller's maps, redirect decisions or document objects.
+const plans = new WeakMap<
+    readonly DocRef[],
+    {
+        engine: ReturnType<typeof loadedEngine>;
+        pages: Page[];
+        routes: Route[];
+    }
+>();
+
+function planRoutes(docs: readonly DocRef[]) {
+    if (!docs.length) return [];
+    const pages = docs.map((doc) => ({
+        id: doc.id,
+        parent: doc.parent,
+        segment: doc.root ? undefined : routeSegment(doc),
+    }));
+    const cached = plans.get(docs);
+    if (
+        cached &&
+        cached.engine === loadedEngine() &&
+        cached.pages.length === pages.length &&
+        cached.pages.every(({ id, parent, segment }, i) => {
+            const page = pages[i] as Page;
+            return page.id === id && page.parent === parent && page.segment === segment;
+        })
+    )
+        return cached.routes;
+    const routes = compute<Route[]>("routes", pages, undefined, (items) => {
+        for (const route of items) {
+            if (typeof route?.path !== "string" || typeof route.ambiguous !== "boolean")
+                throw new EngineError("response", "Invalid route");
+            validateIndices(route.parents, docs.length);
+        }
+    });
+    plans.set(docs, { engine: loadedEngine(), pages, routes });
+    return routes;
+}
+
 /** Build one immutable route index per manifest snapshot. */
 export const documentRoutes = <D extends DocRef>(docs: readonly D[]) => {
     const byId = new Map<string, D>();
@@ -96,24 +142,7 @@ export const documentRoutes = <D extends DocRef>(docs: readonly D[]) => {
         children.set(doc.parent, siblings);
     }
 
-    const planned = docs.length
-        ? compute<Route[]>(
-              "routes",
-              docs.map((doc) => ({
-                  id: doc.id,
-                  parent: doc.parent,
-                  segment: doc.root ? undefined : routeSegment(doc),
-              })),
-              undefined,
-              (routes) => {
-                  for (const route of routes) {
-                      if (typeof route?.path !== "string" || typeof route.ambiguous !== "boolean")
-                          throw new EngineError("response", "Invalid route");
-                      validateIndices(route.parents, docs.length);
-                  }
-              },
-          )
-        : [];
+    const planned = planRoutes(docs);
     const paths = new Map(docs.map((doc, i) => [doc.id, planned[i] as Route]));
     const byPath = new Map<string, string>();
     for (const [id, route] of paths) if (!route.ambiguous) byPath.set(route.path, id);

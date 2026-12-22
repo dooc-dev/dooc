@@ -213,7 +213,11 @@ export function compute<T>(
     );
 }
 
-export function frameView(bytes: Uint8Array, id: number, magic: "DOCT" | "DOCZ" | "DOCE" | "DOCC") {
+export function frameView(
+    bytes: Uint8Array,
+    id: number,
+    magic: "DOCT" | "DOCZ" | "DOCH" | "DOCB" | "DOCE" | "DOCC",
+) {
     if (bytes[0] === 123) {
         const reply = JSON.parse(decoder.decode(bytes));
         if (reply.v === protocolVersion && typeof reply.error === "string")

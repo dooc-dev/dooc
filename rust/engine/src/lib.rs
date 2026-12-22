@@ -123,7 +123,7 @@ fn dispatch(input: &[u8]) -> Result<Vec<u8>> {
     if input.len() > MAX_INPUT {
         return Err("limit");
     }
-    if input.starts_with(b"DOCZ") {
+    if matches!(input.get(..4), Some(b"DOCZ" | b"DOCH" | b"DOCB")) {
         return zip::archive(input);
     }
     if input.starts_with(b"DOCT") {

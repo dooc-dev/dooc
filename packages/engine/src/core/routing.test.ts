@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { observeEngine } from "./compute.js";
 import { fileDocumentId } from "./files.js";
 import {
     ancestorsOf,
@@ -29,6 +30,33 @@ it("keeps inline Web routes separate from jump targets through aliases and redir
     for (const { id } of pages) {
         expect(docHref(pages, id)).toBe("https://example.com/?a=1&b=2");
         expect(docHref(pages, id, true)).toBe("/site");
+    }
+});
+
+it("reuses only unchanged route plans and reflects renamed, reordered and replaced pages", () => {
+    const pages = [
+        { id: "home", name: "Guide" },
+        { id: "child", parent: "home" },
+    ];
+    let calls = 0;
+    observeEngine(({ operation }) => {
+        if (operation === "routes") calls++;
+    });
+    try {
+        expect(docPath(pages, "child")).toBe("/Guide/child");
+        expect(docHref(pages, "home")).toBe("/Guide");
+        const updated = { id: "home", name: "Guide", url: "https://example.com/" };
+        pages[0] = updated;
+        expect(docHref(pages, "home")).toBe(updated.url);
+        expect(ancestorsOf(pages, "child")[0]).toBe(updated);
+        expect(calls).toBe(1);
+        updated.name = "Start";
+        expect(docPath(pages, "child")).toBe("/Start/child");
+        pages.reverse();
+        expect(ancestorsOf(pages, "child")[0]).toBe(updated);
+        expect(calls).toBe(3);
+    } finally {
+        observeEngine();
     }
 });
 
