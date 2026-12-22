@@ -130,9 +130,6 @@ fn normalize(node: &mut Node, text: &str, task_marker: Option<usize>) {
     match node {
         Node::InlineCode(code) => code_padding(&mut code.value, raw),
         Node::ListItem(item) => {
-            if item.children.len() < 2 {
-                item.spread = false;
-            }
             if let Some(span) = &mut item.position
                 && let Some(last) = item.children.last().and_then(Node::position)
                 && last.end.line < span.end.line
@@ -163,6 +160,39 @@ fn normalize(node: &mut Node, text: &str, task_marker: Option<usize>) {
     }
 }
 
+// Container spans stop before trailing blank lines. Preserve all horizontal
+// whitespace on the last authored line, even after an empty item marker.
+fn container_end(raw: &str) -> usize {
+    let content = raw.trim_end_matches([' ', '\t', '\r', '\n']).len();
+    raw[content..]
+        .find(['\r', '\n'])
+        .map_or(raw.len(), |end| content + end)
+}
+
+fn finish_container(node: &mut Node) {
+    let (children, position, spread) = match node {
+        Node::List(n) => (&n.children, &mut n.position, Some(&mut n.spread)),
+        Node::ListItem(n) => (&n.children, &mut n.position, Some(&mut n.spread)),
+        Node::Blockquote(n) => (&n.children, &mut n.position, None),
+        Node::FootnoteDefinition(n) => (&n.children, &mut n.position, None),
+        _ => return,
+    };
+    // A final indented code block can own whitespace-only lines.
+    if let Some(span) = position
+        && let Some(last) = children.last().and_then(Node::position)
+        && last.end.offset > span.end.offset
+    {
+        span.end = last.end.clone();
+    }
+    // Only gaps between immediate children make a list or item loose.
+    if let Some(spread) = spread {
+        *spread = children.windows(2).any(|pair| {
+            matches!((pair[0].position(), pair[1].position()),
+                (Some(a), Some(b)) if a.end.line + 1 < b.start.line)
+        });
+    }
+}
+
 fn positions(
     node: &mut Node,
     text: &str,
@@ -184,18 +214,20 @@ fn positions(
         }),
         _ => None,
     };
-    // micromark ends a list before the blank line separating it from
-    // the next block. markdown-rs includes that line in container spans.
     let phrasing = matches!(
         node,
         Node::Paragraph(_) | Node::Heading(_) | Node::TableCell(_)
     ) && node
         .position()
         .is_some_and(|span| text[span.start.offset..span.end.offset].contains('['));
-    let list = matches!(node, Node::List(_) | Node::ListItem(_));
+    let container = matches!(
+        node,
+        Node::List(_) | Node::ListItem(_) | Node::Blockquote(_) | Node::FootnoteDefinition(_)
+    );
     if let Some(span) = node.position_mut() {
-        if list {
-            span.end.offset = text[..span.end.offset].trim_end_matches(['\r', '\n']).len();
+        if container {
+            let start = span.start.offset;
+            span.end.offset = start + container_end(&text[start..span.end.offset]);
         }
         for point in [&mut span.start, &mut span.end] {
             let p = index.point(text, point.offset)?;
@@ -228,6 +260,9 @@ fn positions(
                 marker.take(),
             )?;
         }
+    }
+    if container {
+        finish_container(node);
     }
     Ok(())
 }
@@ -280,12 +315,66 @@ pub(crate) fn parse_root(input: &str) -> Result<Node> {
     parse(input, &mut 100_000, |root, _, _| Ok(root))
 }
 
+// Avoid speculative parsing of an unfinished YAML fence. The upstream
+// tokenizer can lose a following list when it rewinds the failed attempt.
+fn frontmatter(text: &str) -> bool {
+    if !text.starts_with("---") {
+        return false;
+    }
+    let mut lines = text
+        .split(['\r', '\n'])
+        .map(|line| line.trim_end_matches([' ', '\t']));
+    lines.next() == Some("---") && lines.any(|line| line == "---")
+}
+
+// Closing a list while its code fence is open can unbalance markdown-rs
+// events. Protect direct binding requests as well as the host parser.
+fn ambiguous_fence(text: &str) -> bool {
+    if !text.contains("~~~") && !text.contains("```") {
+        return false;
+    }
+    let mut closing: Option<(&str, &str)> = None;
+    for line in text.split(['\r', '\n']) {
+        if let Some((indent, marker)) = closing {
+            let trimmed = line.trim_end_matches([' ', '\t']);
+            if !trimmed.is_empty() && !line.starts_with(indent) {
+                return true;
+            }
+            if trimmed == marker {
+                closing = None;
+            }
+            continue;
+        }
+        let prefix = |c: char| c.is_ascii_digit() || " \t>+-*.)".contains(c);
+        let mut rest = line.trim_start_matches(prefix);
+        if let Some(note) = rest.strip_prefix("[^")
+            && let Some((_, tail)) = note.split_once("]:")
+        {
+            rest = tail.trim_start_matches(prefix);
+        }
+        if rest.len() == line.len() || !(rest.starts_with("~~~") || rest.starts_with("```")) {
+            continue;
+        }
+        let indent = &line[..line.len() - rest.len()];
+        if !indent.trim_matches([' ', '\t']).is_empty() {
+            return true;
+        }
+        let marker = rest.as_bytes()[0] as char;
+        let end = line.len() - rest.trim_start_matches(marker).len();
+        closing = Some((indent, &line[..end]));
+    }
+    closing.is_some()
+}
+
 fn parse<T>(
     input: &str,
     budget: &mut usize,
     finish: impl FnOnce(Node, &str, &Index) -> Result<T>,
 ) -> Result<T> {
     let text = input.strip_prefix('\u{feff}').unwrap_or(input);
+    if ambiguous_fence(text) {
+        return Err("invalid");
+    }
     // Never pass a multiline reference label to markdown-rs. Its link
     // tokenizer can panic on indented continuations. The host uses remark.
     if text.contains("][")
@@ -307,7 +396,7 @@ fn parse<T>(
     };
 
     let mut options = ParseOptions::gfm();
-    options.constructs.frontmatter = text.starts_with("---");
+    options.constructs.frontmatter = frontmatter(text);
     let mut root = to_mdast(text, &options).map_err(|_| "markdown")?;
     let index = Index::new(text);
     if let Err(code) = positions(&mut root, text, &index, budget, 0, false, None) {
@@ -326,6 +415,77 @@ fn parse<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn container_spans_keep_authored_spaces_and_indented_code() {
+        let root = parse_root("- 🚲  \r\n  - x  \r\n   ").unwrap();
+        let list = &root.children().unwrap()[0];
+        let item = &list.children().unwrap()[0];
+        let nested = &item.children().unwrap()[1];
+        for node in [list, item, nested, &nested.children().unwrap()[0]] {
+            let end = &node.position().unwrap().end;
+            assert_eq!((end.line, end.column, end.offset), (2, 8, 15));
+        }
+        for (input, offset) in [
+            ("- a\n  > q\n  ", 9),
+            ("[^one]: hi\n \n", 10),
+            ("- a\n\n      code\n      \n", 22),
+            ("-  \n  ", 3),
+        ] {
+            let root = parse_root(input).unwrap();
+            assert_eq!(
+                root.children().unwrap()[0].position().unwrap().end.offset,
+                offset,
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn loose_lists_and_loose_items_use_separate_gaps() {
+        for (input, list_spread, item_spread) in [
+            ("- -\n- t", false, false),
+            ("- a\n  # heading\n\n\n- b", true, false),
+            ("- a\n\n  > q\n- b", false, true),
+            ("- a\n\n  # heading\n\n- b", true, true),
+        ] {
+            let root = parse_root(input).unwrap();
+            let Node::List(list) = &root.children().unwrap()[0] else {
+                panic!()
+            };
+            let Node::ListItem(item) = &list.children[0] else {
+                panic!()
+            };
+            assert_eq!(
+                (list.spread, item.spread),
+                (list_spread, item_spread),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn incomplete_fences_never_enter_an_unbalanced_tokenizer() {
+        for input in [
+            "1) ~~~\n- next",
+            "- a\n  ```js\n1. b",
+            "> - ~~~\n> 2. next",
+            "[^x]: 1. ```\n- b",
+        ] {
+            assert_eq!(parse_root(input).unwrap_err(), "invalid");
+        }
+        for eol in ["\n", "\r\n", "\r"] {
+            let open = format!("\u{feff}---{eol}{eol}- next");
+            let root = parse_root(&open).unwrap();
+            assert!(matches!(
+                root.children().unwrap()[0],
+                Node::ThematicBreak(_)
+            ));
+            let root = parse_root(&format!("{open}{eol}---  ")).unwrap();
+            assert!(matches!(root.children().unwrap()[0], Node::Yaml(_)));
+        }
+        assert!(parse_root("- item\n\n~~~text\nok\n~~~").is_ok());
+    }
 
     #[test]
     fn task_paragraphs_preserve_the_first_authored_column() {

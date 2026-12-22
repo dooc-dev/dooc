@@ -9,8 +9,11 @@ import type { Block, ListItem } from "./blocks.js";
 import { compute, EngineError, engineEnabled } from "./compute.js";
 import { parseFigureLink } from "./file-embed.js";
 import { type MarkdownPlan, restoreFields, restorePlan, type WirePlan } from "./markdown-plan.js";
+import { rustMarkdownSupported } from "./markdown-support.js";
 import { parseDocLink } from "./routing.js";
 import { parseTermReference, termFileUrl } from "./term-reference.js";
+
+export { rustMarkdownSupported };
 
 const processor = unified().use(remarkParse).use(remarkFrontmatter).use(remarkGfm);
 const createInlinePrinter = () => unified().use(remarkGfm).use(remarkStringify);
@@ -24,66 +27,6 @@ interface ParsedTree {
     id: string;
     root?: Root;
     analysis?: WirePlan;
-}
-
-// Some GFM literals are introduced by a later host transform without
-// source spans. Check each token once, even in a long chain of URLs.
-function ambiguousLiteral(text: string) {
-    if (!/www\.|https?:\/\/|@/i.test(text)) return false;
-    if (text.includes("\\[")) return true;
-    // An open JSON array in an unrelated code block must not disable
-    // Markdown parsing for a page containing links elsewhere.
-    for (const [label] of text.matchAll(/\[[^[\]\r\n]*$/gm))
-        if (/www\.|https?:\/\/|@/i.test(label)) return true;
-    if (/(?:[^\s/([*_]|(?:^|[^/])\/)www\./i.test(text)) return true;
-    if (text.includes("\\") || text.includes("@")) {
-        for (const [word] of text.matchAll(/[^\s<>]+/g)) {
-            if (word.includes("@") && /www\./i.test(word)) return true;
-            if (word.includes("\\") && /www\.|https?:\/\//i.test(word)) return true;
-        }
-    }
-    return false;
-}
-
-const adjacentSymbol = /[\u{10000}-\u{10ffff}][~*_]|[~*_][\u{10000}-\u{10ffff}]/u;
-
-// An isolated, balanced span has unambiguous outer boundaries. A symbol
-// inside a word can change delimiter flanking in the UTF-16 tokenizer.
-function ambiguousDelimiter(text: string) {
-    if (!adjacentSymbol.test(text)) return false;
-    const plain = text.replace(
-        /(^|[\s[(])(\*{1,2}|_{1,2}|~{1,2})([^*_~\\\x60<>[\]\r\n]+)\2(?=$|[\s\])])/gu,
-        (match, prefix: string, _marker, content: string) =>
-            content.trim() === content ? `${prefix} ` : match,
-    );
-    return adjacentSymbol.test(plain);
-}
-
-// The two tokenizers disagree on these constructs outside the dooc dialect.
-// Decide before dispatch so all consumers of a source see the same tree.
-export function rustMarkdownSupported(text: string): boolean {
-    if (/[\uD800-\uDFFF]/u.test(text)) return false;
-    if (ambiguousDelimiter(text)) return false;
-    if (text.includes("[")) {
-        if (/\[[ xX\t]\][ \t]*[\r\n]/.test(text)) return false;
-        if (/\[[^[\]\r\n]*[\r\n]/.test(text) && (text.includes("][") || text.includes("]:")))
-            return false;
-        if (/!\[[^[\]\r\n]*!\[/.test(text)) return false;
-        if (text.includes("]:") && /\[[^[\]\r\n]*[\\&]/.test(text)) return false;
-    }
-    if (ambiguousLiteral(text)) return false;
-    if (text.includes("<")) {
-        if (/^[\t >]*(?:[-+*]|\d{1,9}[.)])[\t ]+</m.test(text)) return false;
-        if (text.includes("\\") && text.includes("@")) return false;
-    }
-    if (
-        text.includes("\t") &&
-        (/^[\t >]*(?:>|[-+*]|\d{1,9}[.)])[ \t]*\t/m.test(text) ||
-            (text.includes("\t\t") && /^[\t >]*(?:>|[-+*]|\d{1,9}[.)])[\t ]/m.test(text)))
-    )
-        return false;
-    if (text.includes("     ") && /^[ >]*(?:[-+*]|\d{1,9}[.)]) {5}/m.test(text)) return false;
-    return true;
 }
 
 function parseEngine(sources: string[], analyze: boolean, callout?: boolean) {

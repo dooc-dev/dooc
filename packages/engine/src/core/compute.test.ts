@@ -253,6 +253,30 @@ describe("optional engine", () => {
         expect(load).not.toHaveBeenCalled();
     });
 
+    it("keeps incomplete containers and postprocessed links out of the binding", () => {
+        const load = vi.fn(() => adapter());
+        configureEngine("native", load);
+        for (const input of [
+            "\uFEFF--- \r\n\r\n- next",
+            "1) ~~~\n- next",
+            "> - ```js\n> 1. next",
+            "- hello\n  ---\nOutside",
+            "> - a\n> \n>  ",
+            "See www.",
+            "## WWW. ",
+            "//www.example.org",
+            "https://.example",
+            "[https://x]",
+            "- note\n\n  ~~~\n1. next",
+            "Escaped user\\@example.org",
+            "mailto:team@site.test",
+        ]) {
+            expect(analyzeMdast(input).type, input).toBe("root");
+            expect(parseMdast(input).children.length, input).toBeGreaterThan(0);
+        }
+        expect(load).not.toHaveBeenCalled();
+    });
+
     it("leaves incomplete UTF-16 on the host and still sends escaped text and emoji", () => {
         const load = vi.fn(() => adapter());
         const observe = vi.fn();

@@ -18,7 +18,10 @@ checks:
   - Browser
 sources:
   - packages/engine/src/core/markdown.ts
+  - packages/engine/src/core/markdown-support.ts
+  - packages/engine/src/core/markdown-support.test.ts
   - packages/engine/src/compiler/dialect.ts
+  - packages/engine/src/compiler/dialect.test.ts
   - packages/engine/src/compiler/compile.ts
   - rust/engine/src/markdown.rs
   - rust/engine/src/labels.rs
@@ -32,7 +35,8 @@ acceptance: Match headings, lists, tables, references, embedded files, invalid-i
   all source positions. Include object creation and transfer in cold compilation and repeated draft
   measurements.
 resolution: The parser returns full trees for mutable consumers and compact plans for compilation.
-  Both targets matched the original host on 652 CommonMark examples and 35,345 generated inputs.
-  Rust parsed 33,084 of the generated inputs. Ambiguous syntax keeps the canonical parser. In a
-  nine-trial Markdown comparison including conversion, median compilation fell from 1,012 ms to
-  310 ms in native and 292 ms in Wasm.
+  Both targets matched the original host on 652 CommonMark examples and 172,324 generated
+  cases including unfinished edits. Rust handled all 45 handbook pages and 111,817 generated
+  cases. Ambiguous syntax keeps the canonical parser. In a nine-trial Markdown comparison
+  including conversion, median compilation fell from 1,012 ms to 310 ms in native and 292 ms
+  in Wasm.

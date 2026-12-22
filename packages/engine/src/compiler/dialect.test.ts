@@ -5,6 +5,38 @@ import { toBlocks } from "./from-mdast.js";
 const fm = (body: string): string => `${body}\n`;
 
 describe("parseDoc", () => {
+    it("preserves the authored ends of nested items and indented code during edits", () => {
+        const end = { line: 2, column: 8, offset: 15 };
+        const [list] = parseDoc("- 🚲  \r\n  - x  \r\n   ").root.children;
+        expect(list).toMatchObject({
+            type: "list",
+            position: { end },
+            children: [
+                {
+                    spread: false,
+                    position: { end },
+                    children: [{ type: "paragraph" }, { type: "list", position: { end } }],
+                },
+            ],
+        });
+        const content = "- a\n\n      code\n      ";
+        expect(parseDoc(content).root.children[0]?.position?.end.offset).toBe(content.length);
+    });
+
+    it("resolves partially typed fences, list transitions and GFM links", () => {
+        const types = (text: string) => parseDoc(text).root.children.map((node) => node.type);
+        expect(types("---\n\n- next")).toEqual(["thematicBreak", "paragraph"]);
+        expect(types("1) ~~~\n- next")).toEqual(["list", "list"]);
+        expect(types("Title\n===\n---")).toEqual(["heading", "thematicBreak"]);
+        expect(parseDoc("www.").root.children[0]).toMatchObject({
+            children: [
+                { type: "link", url: "http://www" },
+                { type: "text", value: "." },
+            ],
+        });
+        expect(types("1) Next\n\n~~~text\nready\n~~~")).toEqual(["list", "code"]);
+    });
+
     it("collects visual file links in prose and callouts, rejecting paths outside the docs root", () => {
         const parsed = parseDoc(
             fm(
