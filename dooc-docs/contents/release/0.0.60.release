@@ -1,3 +1,9 @@
 version: 0.0.60
 status: Unreleased
-summary: Changes since 0.0.59.
+summary: A shared Rust engine speeds up document checks and compilation. Standalone editor and reader files are smaller and still work offline.
+changes:
+  - The CLI, JavaScript API and browser workspaces use the same Rust engine through WebAssembly. Installed packages and standalone executables need no Rust toolchain.
+  - Standalone editor and reader HTML files embed the engine and reuse shared viewer assets. Each file can be moved and opened on its own.
+  - Reader builds leave out editor-only scripts. Static documents with interactive graphs or schemas include Mermaid only when needed.
+  - The selected collection view stays open when a delayed workspace refresh arrives.
+  - Building from source requires Rust 1.95.0 and the wasm32-unknown-unknown target. Use pnpm run build:rust to include the optional native Node.js engine.
