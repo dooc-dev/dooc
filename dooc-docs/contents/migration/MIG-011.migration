@@ -1,6 +1,6 @@
 id: MIG-011
 title: Pilot batched language ranking
-status: In progress
+status: Done
 area: Pilot
 target: Shared Rust
 depends_on:
@@ -22,7 +22,7 @@ work: Start with the francAll ranking called by full validation. Reuse the same 
   scores.
 acceptance: Match the existing ranking decisions, macrolanguage aliases, near-tie handling and every
   warning location. Compare complete check-all time including transfers and model loading.
-resolution: Rust ranks batches using the installed franc profiles. The host retains script
-  selection, aliases, near-tie thresholds and warning locations. The replay compares complete
-  scores including incomplete UTF-16 at the length limit. Measure ranking alone and with full
-  checks.
+resolution: Rust ranks batches with the installed franc profiles. Both targets matched 77,656
+  scores and 226 warning comparisons, including incomplete UTF-16. Script selection, aliases,
+  thresholds and positions stay in the host. On Linux x64, ranking alone reduced median full
+  validation time by 48% to 55% across two five-trial runs per target.

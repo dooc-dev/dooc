@@ -1,6 +1,6 @@
 id: MIG-017
 title: Parse structured fences and tabular data
-status: In progress
+status: Done
 area: Compiler
 target: Shared Rust
 depends_on:
@@ -33,7 +33,7 @@ work: Decode delimited tables and custom callout, term, graph and schema sources
   Keep rendering and plugin invocation with the host.
 acceptance: Match escaping, quoted delimiters, empty cells, nested content, duplicate identifiers,
   row and column errors. Exercise large tables and broken fences.
-resolution: Both adapters matched 26,752 generated CSV and TSV inputs and the replay of graph,
-  schema and partial callout results. The host checks URLs and term identities. One page with 80
-  notes and 80 term definitions uses two Markdown calls and one YAML batch. Unsupported structures
-  keep the canonical visitor.
+resolution: Both targets matched 26,752 generated CSV and TSV inputs plus graph, schema and
+  partial callout results. One page with 80 notes and 80 term definitions uses two Markdown calls
+  and one YAML batch. The nested fence trial was at least 81% faster. Graph parsing varied by
+  target and stays experimental. The host checks URLs, term identities and unsupported structures.

@@ -31,6 +31,7 @@ work: Track each operation from the TypeScript baseline through a Native or Wasm
   independent decisions for each host and review candidates before scheduling them.
 acceptance: Every candidate has evidence for adoption, deferral or retirement. Each enabled target
   has an owner-visible build command, a compatible package and a tested way back to TypeScript.
-resolution: Both adapters run the shared compiler on request. The portable build remains the
-  release default. Review the pilot results separately for each host before enabling any operation
-  by default.
+resolution: The shared compiler now exposes 28 operations to native and Wasm hosts. Across two
+  runs of 42 workloads on Linux x64, each binding ran in 38 workloads and reduced full validation
+  time by at least 72%. Keep the portable build as the release default. The individual tasks
+  identify slower operations, host responsibilities and missing evidence.

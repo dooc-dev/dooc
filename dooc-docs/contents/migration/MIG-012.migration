@@ -1,6 +1,6 @@
 id: MIG-012
 title: Batch prose extraction and sentence preparation
-status: In progress
+status: Done
 area: Pilot
 target: Shared Rust
 depends_on:
@@ -18,6 +18,8 @@ work: Extract rendered prose from Markdown, nested callouts, terms and figures. 
   URL exclusion and bounded chunks. Keep host sentence segmentation where locale behavior differs.
 acceptance: Compare extracted text, line and column pairs, CJK thresholds, short-document fallback
   and language diagnostics. Demonstrate an additional gain over ranking alone.
-resolution: The Markdown pass returns text and coordinates for paragraphs, headings, image
-  descriptions and table cells. The host handles structured code, locale-aware sentence splitting,
-  thresholds and chunking. Compare this path with ranking alone.
+resolution: The Markdown pass returns prose and coordinates for paragraphs, headings, image
+  descriptions and table cells. The host handles structured code, sentence boundaries, thresholds
+  and chunks. Adding Markdown to ranking cut median full validation time a further 48% to 57% in
+  native and 34% to 51% in Wasm. The comparison includes parsing and block planning as well as
+  prose extraction.

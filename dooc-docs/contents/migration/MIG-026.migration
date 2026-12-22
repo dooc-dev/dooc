@@ -31,7 +31,7 @@ work: Batch render, reference, theme and language findings. Group issues by sour
 acceptance: Match diagnostic codes, severity, ordering, source positions, sidebar totals and exit
   status, including malformed files, translated pages and lint failures.
 benchmark_gap: Add a separate large-document lint trial.
-resolution: Rust orders compiler findings and merges page errors with failed previews, repeated
-  links and conflict positions. Both implementations matched 13,000 generated error sets against
-  the original. The host masks code examples, resolves links and owns lint rules, sidebar DOM
-  counts and exit status.
+resolution: Rust orders findings and merges page errors, failed previews, repeated links and
+  conflict positions. Both targets matched 13,000 generated error sets. The focused merge took
+  over 6 ms on both against about 4 ms in TypeScript. Keep the host merge in automatic mode. Lint,
+  sidebar totals and exit status remain with the host.

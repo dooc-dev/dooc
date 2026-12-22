@@ -26,6 +26,7 @@ work: Parse archive directories, validate entry metadata and build a viewer inve
 acceptance: Match file names, content and errors. Reject duplicate, unsafe, oversized or corrupt
   entries. Test built-in and optional viewers without changing the public plugin API.
 benchmark_gap: Add cold viewer startup and large directory enumeration.
-resolution: Shared binary operations check directory ranges and CRCs. The host retains name
-  validation, decompression, manifest policy and installation. Corruption and callback counts are
-  compared across adapters.
+resolution: Shared binary operations check directory ranges and CRCs. Tests compare corruption
+  errors and callback counts. Inspection took 12 to 18 ms in Rust against 32 to 34 ms in
+  TypeScript. Measure cold viewer startup before enabling it in automatic mode. The host validates
+  names, decompresses entries and enforces manifest and installation policy.

@@ -39,6 +39,8 @@ work: Evaluate candidate builds on the same inputs and hardware. Compare end-to-
 acceptance: Save evidence for each supported target. Rehearse absent and corrupt assets,
   out-of-memory errors, cancellation and a disabled module. A failed candidate leaves the TypeScript
   package usable.
-resolution: Cold checks report elapsed time, resident memory, module initialization, transfer
-  volume, Wasm memory and compressed sizes. Package and worker rehearsals exercise missing,
-  corrupt, blocked and failing modules. Repeat on each release host.
+resolution: On Linux x64, peak memory for fresh checks was within 3 MiB of TypeScript. After 600
+  edits the retained JavaScript heap stayed near 31 MiB under each engine. The Wasm worker added
+  579,613 gzip bytes. Tests covered missing and corrupt modules, startup failure, allocation
+  failure and cancellation. Some broader runs exceeded the 64 MiB budget. Repeat on each release
+  target before rollout.

@@ -1,6 +1,6 @@
 id: MIG-014
 title: Convert Markdown into validated document blocks
-status: In progress
+status: Done
 area: Pilot
 target: Shared Rust
 depends_on:

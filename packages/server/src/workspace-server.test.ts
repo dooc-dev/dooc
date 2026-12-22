@@ -98,7 +98,8 @@ it("opens tools and previews standalone files without parsing unrelated Markdown
     writeFileSync(join(root, "guide.md"), "Unrelated body.\n");
     writeFileSync(join(root, "example.ts"), "const before = 1;\n");
     const manager = await nodeWorkspaceOperations(manifest);
-    const parse = vi.spyOn(dialect, "parseDoc");
+    const parsePage = vi.spyOn(dialect, "parsePage");
+    const parseDoc = vi.spyOn(dialect, "parseDoc");
     const request = async (url: string, input?: unknown) => {
         const response = (await manager.ops.http?.(
             {
@@ -129,11 +130,13 @@ it("opens tools and previews standalone files without parsing unrelated Markdown
         expect(invalid.findings).toContainEqual(
             expect.objectContaining({ message: "Unclosed quoted field" }),
         );
-        expect(parse).not.toHaveBeenCalled();
+        expect(parsePage).not.toHaveBeenCalled();
+        expect(parseDoc).not.toHaveBeenCalled();
         await request("/api/textfile", { action: "preview", file: "guide.md", content: "Draft" });
-        expect(parse).toHaveBeenCalled();
+        expect(parsePage.mock.calls.map(([, , file]) => file)).toContain("guide.md");
     } finally {
-        parse.mockRestore();
+        parsePage.mockRestore();
+        parseDoc.mockRestore();
         manager.close();
     }
 });

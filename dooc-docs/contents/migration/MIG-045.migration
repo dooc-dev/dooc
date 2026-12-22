@@ -26,6 +26,7 @@ work: Define the supported OS and CPU matrix, version matching, optional artifac
 acceptance: Test clean package installation with and without optional artifacts. Exercise the public
   API and CLI outside the repository without Cargo. A mismatched module gives a clear diagnostic and
   the portable path remains usable.
-resolution: Optional builds include the local platform addon. A temporary npm consumer checks
-  loading, mismatch handling and fallback without Cargo. Wider platform distribution and release
-  packaging are still open.
+resolution: On Linux x64 the same Node-API 8 addon and Wasm module matched all 195 reference
+  results on Node 22, 24, 25 and 26. Temporary npm consumers verified the API, CLI, mismatch
+  handling and recovery without Cargo. Other operating systems, architectures and release
+  packaging remain open.

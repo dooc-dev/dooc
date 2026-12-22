@@ -1,6 +1,6 @@
 id: MIG-013
 title: Pilot a position-preserving Markdown parser
-status: In progress
+status: Done
 area: Pilot
 target: Shared Rust
 depends_on:
@@ -31,7 +31,8 @@ work: Parse front matter, GFM and dooc extension fences in Rust. Compare a compa
 acceptance: Match headings, lists, tables, references, embedded files, invalid-input diagnostics and
   all source positions. Include object creation and transfer in cold compilation and repeated draft
   measurements.
-resolution: The parser returns complete trees for mutable consumers and compact plans for
-  compilation. Both adapters matched all 652 CommonMark examples and 35,345 generated documents
-  against the original host. Rust parsed 33,084 generated inputs. Ambiguous constructs use the
-  same canonical parser for all consumers.
+resolution: The parser returns full trees for mutable consumers and compact plans for compilation.
+  Both targets matched the original host on 652 CommonMark examples and 35,345 generated inputs.
+  Rust parsed 33,084 of the generated inputs. Ambiguous syntax keeps the canonical parser. In a
+  nine-trial Markdown comparison including conversion, median compilation fell from 1,012 ms to
+  310 ms in native and 292 ms in Wasm.

@@ -28,6 +28,7 @@ work: Profile process startup and module loading separately. Evaluate a minimal 
   exports.
 acceptance: Match version, help, exit status, JSON output, working directory, error formatting and
   startup with no workspace. Verify npm and standalone entry points without extra installations.
-resolution: The existing Node CLI loads the selected engine lazily. Package tests exercise version
-  and check commands outside the checkout. Resource runs compare fresh checks. A separate native
-  executable remains unevaluated.
+resolution: Five fresh Node checks on Linux x64 had a median duration of 3,155 ms in TypeScript,
+  1,178 ms with the addon and 1,278 ms with Wasm. Median binding setup took 3.73 ms and 4.46 ms
+  respectively. Keep lazy loading in the existing CLI. A separate native executable remains
+  unevaluated.

@@ -1,6 +1,6 @@
 id: MIG-015
 title: Resolve document links and collect references
-status: In progress
+status: Done
 area: Compiler
 target: Shared Rust
 depends_on:

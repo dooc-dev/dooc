@@ -24,7 +24,7 @@ work: Compute stable document matches, moves, content deltas and hierarchy chang
   immutable snapshots. Leave revision loading and HTML report interfaces with the host.
 acceptance: Match additions, removals, renames, ambiguous identities, source ranges and summary
   counts. Verify that CLI and browser comparisons agree on the same pair.
-resolution: Rust pairs unique renames and generates bounded text hunks with three lines of
-  context. Both adapters matched 73,123 file pairs. The host classifies binary files and times
-  large comparisons. Transfer can outweigh computation on revisions with many renames and only one
-  edited file.
+resolution: Rust pairs unique renames and builds bounded text hunks with three lines of context.
+  Both targets matched 73,123 line comparisons. The line patch trial improved by at least 22%, but
+  matching whole documents took over three times as long. Automatic mode keeps only the line patch
+  operation. The host handles binary files and large timed comparisons.

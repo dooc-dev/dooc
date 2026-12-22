@@ -26,6 +26,7 @@ work: Collect reachable documents, schemas, records and assets in one dependency
   Normalize paths and deduplicate entries before the host reads bytes.
 acceptance: Compare ordered paths and exact file contents. Reopen the exported handbook and samples
   independently, including nested manifests, themes and selected subtrees.
-resolution: The exporter shares compact Markdown dependency scans with the resource index. The
-  replay checks ordered source paths and exact bytes. The host follows transitive links and
-  enforces file and subtree policy.
+resolution: The exporter shares compact Markdown dependency scans with the resource index. Replay
+  checks ordered source paths and exact bytes. Full export was at least 39% faster on both Rust
+  targets across two runs. The host still follows transitive links and enforces file and subtree
+  policy.

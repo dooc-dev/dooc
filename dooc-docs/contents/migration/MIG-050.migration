@@ -37,6 +37,7 @@ work: Review both pilots independently. Enable only verified operations and targ
 acceptance: Document the selected engine by operation, compatibility, rollback steps and
   measurements. Rehearse disabling one implementation while retaining its class and prior speeds.
   Retire a class only if its operation disappears.
-resolution: The handbook documents optional profiles, operation selection, automatic recovery and
-  rollback. Explicit targets include experiments with mixed results. The release default and prior
-  benchmark history stay unchanged pending per-host review.
+resolution: Keep both Rust targets opt-in. Automatic mode enables 11 operations. Forced targets
+  expose every pilot for comparison. To roll back, set DOOC_ENGINE to typescript and restart Node.
+  Rebuild the portable distribution to remove embedded Wasm. The release default and prior speed
+  records stay unchanged while memory and platform checks remain open.

@@ -24,6 +24,7 @@ work: Index record relationships and execute filter, grouping and sort operation
   Keep controls, forms and rendering in TypeScript.
 acceptance: Preserve empty values, locale-aware comparisons, tie order, nested field filters, linked
   records and draft visibility. Verify the same rows in published and edited views.
-resolution: Rust evaluates predicates on projected fields and returns source row indices. The host
-  prepares dates and numbers, sorts with locale rules and retains relationships and draft
-  visibility. Conversion costs still limit the benefit.
+resolution: Rust filters projected fields and returns source row indices. In two five-trial runs
+  the collection query took 8.7 to 9.9 ms in TypeScript and 12.8 to 17.5 ms with Rust. Keep this
+  path experimental. The host prepares dates and numbers, sorts with locale rules and retains
+  relationships and draft visibility.

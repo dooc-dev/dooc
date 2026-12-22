@@ -85,10 +85,12 @@ it("shares record and schema reads across embeds and refreshes them on the next 
 it("reads selected content and assets while retaining the complete navigation tree", () => {
     const { root, pages, home, other, compiler } = fixture();
     const selected = new Set([home.id]);
-    const parse = vi.spyOn(dialect, "parseDoc");
+    const parsePage = vi.spyOn(dialect, "parsePage");
+    const parseDoc = vi.spyOn(dialect, "parseDoc");
     vi.mocked(readFileSync).mockClear();
     const result = compiler.compile(selected);
-    expect(parse.mock.calls.map(([, , file]) => file)).toEqual(["home.md"]);
+    expect(parsePage.mock.calls.map(([, , file]) => file)).toEqual(["home.md"]);
+    expect(parseDoc).not.toHaveBeenCalled();
     expect(result.sources.get("other.md")).toMatchObject({
         raw: "",
         frontmatter: { title: "Other" },
