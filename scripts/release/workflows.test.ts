@@ -16,7 +16,10 @@ it("starts publication after shared tests and attaches each tested platform inde
         "linux-x64": ["ubuntu-24.04", "bun-linux-x64-baseline"],
         "linux-arm64": ["ubuntu-24.04-arm", "bun-linux-arm64"],
         "darwin-x64": ["macos-15-intel", "bun-darwin-x64"],
-        "darwin-arm64": ["macos-15", "bun-darwin-arm64"],
+        "darwin-arm64": [
+            expression("vars.DOOC_MACOS_ARM64_RUNNER || 'macos-15'"),
+            "bun-darwin-arm64",
+        ],
     };
     expect(jobs.release.needs).toEqual(["unit", "prepare"]);
     const commands = jobs.release.steps.map((step: { run?: string }) => step.run ?? "").join("\n");
@@ -26,6 +29,10 @@ it("starts publication after shared tests and attaches each tested platform inde
     expect(native.permissions).toEqual({ contents: "read" });
     expect(native.jobs.build["runs-on"]).toBe(expression("inputs.runner"));
     const steps: { run?: string; uses?: string; if?: string }[] = native.jobs.build.steps;
+    expect(steps[0]).toMatchObject({
+        if: "inputs.platform == 'darwin-arm64'",
+        run: 'test "$RUNNER_OS/$RUNNER_ARCH" = macOS/ARM64',
+    });
     const test = steps.findIndex((step) => step.run === "pnpm test:binary");
     expect(test).toBeGreaterThan(0);
     expect(steps[test]?.if).toBeUndefined();

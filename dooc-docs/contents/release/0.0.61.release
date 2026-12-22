@@ -1,6 +1,6 @@
 version: 0.0.61
 status: Unreleased
-summary: The npm package and tested executables become available as they finish. Automatic updates stay on a complete release.
+summary: The npm package and tested executables become available as they finish. Standalone updates and Homebrew stay on a complete release.
 changes:
   - A versioned install can use a published platform archive and its own checksum while other platforms are still building.
   - The release command reports each available archive and waits for all four platforms before reporting completion.

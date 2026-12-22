@@ -62,7 +62,7 @@ jobs:
     uses: ./.github/workflows/binaries.yml
     with:
       platform: darwin-arm64
-      runner: macos-15
+      runner: ${{ vars.DOOC_MACOS_ARM64_RUNNER || 'macos-15' }}
       target: bun-darwin-arm64
       bump: ${{ inputs.bump }}
   prepare:

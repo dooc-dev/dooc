@@ -64,7 +64,9 @@ curl -fsSL "https://github.com/dooc-dev/dooc/releases/download/dooc-v$version/in
 DOOC_VERSION="$version" sh install.sh
 ```
 
-The installer selects the current machine's archive. It uses the combined `SHA256SUMS` file if available, otherwise the archive's own `.sha256` file for a versioned install. A missing or corrupt download leaves the existing installation intact. The default installer, `dooc self update` and Homebrew continue to use the last complete release until all platforms are ready.
+The installer selects the current machine's archive. It uses the combined `SHA256SUMS` file if available, otherwise the archive's own `.sha256` file for a versioned install. A missing or corrupt download leaves the existing installation intact.
+
+The default installer, `dooc self update` for standalone downloads and Homebrew stay on the last complete release until all platforms are ready. For global npm installations, `dooc self update` follows the npm `latest` tag as soon as the package is available.
 
 ## What the dooc workflow does
 
@@ -79,6 +81,10 @@ Release jobs build the portable Wasm profile. The npm package includes the compi
 The plugin workflow tests the runtime, verifies the packed SDK in a separate consumer, commits and tags the bumped `plugins/package.json`, and publishes to npm.
 
 Release runs are serialized. Check and release preparation jobs allow 25 minutes each, native builds allow 15 minutes and publication jobs allow 10 minutes each. Hosted runner availability can add queue time.
+
+### Select an Apple Silicon runner
+
+The macOS ARM64 release job uses `macos-15` by default. To use a dedicated Apple Silicon Mac, set the Actions repository variable `DOOC_MACOS_ARM64_RUNNER` to its unique runner label. Clear the variable to return to the default. The job checks for macOS on ARM64 before checkout, then builds and tests the executable on that Mac. A separate Ubuntu job uploads the tested archive.
 
 ## After the release
 
