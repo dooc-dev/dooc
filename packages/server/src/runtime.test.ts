@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
+import { expectOperationWarnings } from "../../../scripts/test/operation-warnings.js";
 import { fetchPublicFile } from "../../engine/src/compiler/public-file.js";
 import { createWorkspaceClient } from "../../workspace/src/client.js";
 import { portPair } from "../../workspace/src/protocol.js";
@@ -143,6 +144,7 @@ it("injects and replaces network policy at runtime without editor controls or pe
     expect(JSON.parse((await call("/api/nav")).body).siteTitle).toBe("Project");
     expect((await call("/api/site-title", { title: "Stale", baseTitle: null })).status).toBe(409);
 
+    expectOperationWarnings("git operation failed");
     await expect(connect(false).request("git", { action: "push" })).rejects.toThrow(
         "same-origin local editor",
     );

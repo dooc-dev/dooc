@@ -4421,7 +4421,7 @@ ${fontCss(Boolean(opts.publish))}${CSS}${mode === "edit" ? EDIT_CSS : ""}`;
 <script src="/assets/edit.js"></script>
 <script src="/assets/client.js"></script>`
                 : !opts.publish
-                  ? `<script src="/assets/${mode === "edit" && opts.currentRes === "_manifest" ? "manifest" : "ui"}.js"></script>`
+                  ? `<script src="/assets/${mode === "edit" ? "manifest" : "ui"}.js"></script>`
                   : opts.publish.subformatJs
                     ? script(opts.publish.subformatJs)
                     : "";

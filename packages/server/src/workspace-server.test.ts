@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import { expectOperationWarnings } from "../../../scripts/test/operation-warnings.js";
 import * as dialect from "../../engine/src/compiler/dialect.js";
 import { createWorkspaceClient } from "../../workspace/src/client.js";
 import { git } from "./git.js";
@@ -85,6 +86,26 @@ it.each([
         });
         expect(readFileSync(manifest, "utf8")).toContain(`title: ${expected}`);
         expect(readFileSync(source, "utf8")).toBe(conflict ? "Original body.\n" : "Edited body.\n");
+    } finally {
+        manager.close();
+    }
+});
+
+it("keeps editor controls on resource pages without a Markdown document", async () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-resource-editor-"));
+    roots.push(root);
+    const manifest = join(root, "dooc.yaml");
+    writeFileSync(manifest, "document: { title: Empty workspace }\n");
+    const manager = await nodeWorkspaceOperations(manifest);
+    try {
+        for (const url of ["/_files", "/_manifest"]) {
+            const response = (await manager.ops.http?.(
+                { url, method: "GET", headers: {}, body: "" },
+                { local: true },
+            )) as { status: number; body: string };
+            expect(response.status).toBe(200);
+            expect(response.body).toContain('<script src="/assets/manifest.js">');
+        }
     } finally {
         manager.close();
     }
@@ -392,6 +413,14 @@ it("exposes a read-only reader over the socket and closes active connections on 
             update.body.slice(update.body.indexOf("<body"), update.body.indexOf("</body>")),
         );
         expect(response.body).toContain('<script src="/assets/ui.js">');
+        expectOperationWarnings(
+            "POST /api/save failed",
+            "files operation failed",
+            "files operation failed",
+            "git operation failed",
+            "history operation failed",
+            "workspaces operation failed",
+        );
         for (const [op, args] of [
             ["http", { method: "POST", url: "/api/save", body: "{}", headers: {} }],
             ["files", { action: "upload", name: "test.txt", data: "eA==" }],
@@ -654,6 +683,7 @@ it("serves only the socket, rejects foreign origins, isolates branches, and acce
                 branch: "main",
             }),
         ).toMatchObject({ id: "main", branch: "main" });
+        expectOperationWarnings("workspaces operation failed");
         await expect(
             client.request("workspaces", {
                 action: "branch",

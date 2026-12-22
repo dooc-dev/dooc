@@ -10,6 +10,7 @@ import { readExtensionZip } from "../../packages/engine/src/core/extension-packa
 import { PREVIEWERS } from "../../packages/engine/src/core/previewers.ts";
 import { createPluginRuntime } from "../../packages/server/src/plugins/runtime.ts";
 import { isPluginError, PluginError } from "../../plugins/src/oauth.ts";
+import { runNpm } from "./npm.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const manifest = JSON.parse(readFileSync(join(root, "plugins/package.json"), "utf8"));
@@ -41,8 +42,7 @@ try {
     execFileSync("pnpm", ["run", "build:plugin"], { cwd: root, stdio: "inherit" });
     mkdirSync(output, { recursive: true });
     const [packed] = JSON.parse(
-        execFileSync(
-            "npm",
+        runNpm(
             [
                 "pack",
                 "./plugins",
@@ -85,8 +85,7 @@ try {
     assert.equal(manifest.peerDependencies, undefined);
     const archive = join(output, packed.filename);
     writeFileSync(join(consumer, "package.json"), '{"private":true,"type":"module"}\n');
-    execFileSync(
-        "npm",
+    runNpm(
         [
             "install",
             archive,
@@ -97,7 +96,7 @@ try {
             "--cache",
             cache,
         ],
-        { cwd: consumer, stdio: "pipe" },
+        { cwd: consumer, stdio: "inherit" },
     );
     const files = join(consumer, "node_modules", manifest.name, "dist/viewers");
     const catalog = JSON.parse(readFileSync(join(files, "catalog.json"), "utf8"));

@@ -2,7 +2,22 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { mock } from "node:test";
 import { build } from "esbuild";
+import { terminal } from "../../dist/server/terminal.js";
+
+async function expectGitWarning(run) {
+    const warn = mock.method(terminal, "warn", () => {});
+    try {
+        await run();
+        assert.deepEqual(
+            warn.mock.calls.map((call) => call.arguments),
+            [["git operation failed"]],
+        );
+    } finally {
+        warn.mock.restore();
+    }
+}
 
 export async function testGitConsole(page, root, start) {
     const repo = join(root, "field-guide");
@@ -262,10 +277,12 @@ export async function testGitConsole(page, root, start) {
         await host.getByLabel("Commit message").fill("  ");
         assert.ok(await commit.isEnabled());
         await host.getByLabel("Commit message").fill("Update the release guide");
-        await commit.click();
-        await host
-            .getByText("Committed locally. Push failed: Remote is offline", { exact: true })
-            .waitFor();
+        await expectGitWarning(async () => {
+            await commit.click();
+            await host
+                .getByText("Committed locally. Push failed: Remote is offline", { exact: true })
+                .waitFor();
+        });
         const committed = git("rev-parse", "HEAD").trim();
         assert.match(git("show", "HEAD:guide.md"), /Reviewed text/);
         assert.match(readFileSync(guide, "utf8"), /Unfinished text/);
@@ -1984,15 +2001,21 @@ export async function testMergeRefresh(page, root, start, mode) {
             await page.getByRole("menuitem", { name: /#19/ }).click();
             await page.locator(".merge-comparison").getByRole("button", button).click();
         }
-        await page.getByRole("dialog").getByRole("button", button).click();
-        await chip.waitFor({ state: "hidden" });
+        const confirmMerge = async () => {
+            await page.getByRole("dialog").getByRole("button", button).click();
+            await chip.waitFor({ state: "hidden" });
+        };
         if (mode === "offline") {
-            await page
-                .getByText(/Pull request merged.*Offline/)
-                .first()
-                .waitFor();
+            await expectGitWarning(async () => {
+                await confirmMerge();
+                await page
+                    .getByText(/Pull request merged.*Offline/)
+                    .first()
+                    .waitFor();
+            });
             assert.equal(git("rev-parse", "HEAD"), pr.baseCommit);
         } else {
+            await confirmMerge();
             await page
                 .locator("#sidebar")
                 .getByText("New chapter", { exact: true })
@@ -2181,9 +2204,11 @@ export async function testOriginPullRequests(page, root, start) {
         await headerMerge.click();
         await dialog.waitFor();
         pr.headCommit = "a".repeat(40);
-        await dialog.getByRole("button", { name: "Merge pull request" }).click();
         const notice = page.getByRole("dialog", { name: "Notice" });
-        assert.match(await notice.innerText(), /Pull request changed/);
+        await expectGitWarning(async () => {
+            await dialog.getByRole("button", { name: "Merge pull request" }).click();
+            assert.match(await notice.innerText(), /Pull request changed/);
+        });
         await notice.getByRole("button", { name: "OK" }).click();
         assert.equal(providerActions.length, 1);
         await comparison.getByRole("button", { name: "Remove comparison" }).click();
