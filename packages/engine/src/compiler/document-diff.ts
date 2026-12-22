@@ -67,7 +67,7 @@ type ChangePair = [from: string | null, to: string | null];
 
 const changePairs = (before: DiffSnapshot, after: DiffSnapshot): ChangePair[] => {
     // Only equality matters for hashes, modes and symlink targets. Keep their
-    // strings local and send each path once, including unchanged entries.
+    // strings local and send each path at most once.
     const values = new Map<string, number>();
     function intern(value: string) {
         const found = values.get(value);
@@ -85,8 +85,12 @@ const changePairs = (before: DiffSnapshot, after: DiffSnapshot): ChangePair[] =>
               ]
             : null;
     const files = [];
-    for (const [path, file] of before.files)
-        files.push([path, fields(file), fields(after.files.get(path))]);
+    for (const [path, file] of before.files) {
+        const next = after.files.get(path);
+        // Immutable snapshots can share file objects. Separate objects always
+        // go to Rust, including mode-only changes and equal content hashes.
+        if (file !== next) files.push([path, fields(file), fields(next)]);
+    }
     for (const [path, file] of after.files)
         if (!before.files.has(path)) files.push([path, null, fields(file)]);
     return compute<ChangePair[]>("changes", { files });
