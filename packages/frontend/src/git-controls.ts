@@ -17,6 +17,7 @@ const paths: Record<string, string> = {
         "M5 3h11v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-1 12a2 2 0 0 1 2-2h10M8 3v6l2-1.5L12 9V3",
     Branch: "M5 7v6m0-6a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm10-10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 0v1a5 5 0 0 1-5 5H5",
     Commit: "M2 10h4m8 0h4m-4 0a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
+    Copy: "M8 8h10v10H8zM5 13H2V2h11v3",
     "Pull request": MERGE_ARROW_PATH,
     Synchronization: "M5 14a4 4 0 0 1-.3-8 5 5 0 0 1 9.5 0 4 4 0 0 1 .8 8H5Z",
     Stash: "M3 8h14l-1 9H4ZM2.5 4h15v4h-15ZM8 11h4",
