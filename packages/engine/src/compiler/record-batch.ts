@@ -4,6 +4,21 @@ import type { Subformat, SubformatRecord } from "../core/subformats.js";
 
 type Fields = Record<string, unknown>;
 
+const eligible = (text: string) => text.length <= 256 << 10 && !/[\uD800-\uDFFF]/u.test(text);
+
+function project(sources: string[]) {
+    return compute<(Fields | null)[]>("records", sources, undefined, (items) => {
+        if (
+            items.some((item) => item !== null && (typeof item !== "object" || Array.isArray(item)))
+        )
+            throw new EngineError("response", "Invalid YAML projection");
+    });
+}
+
+export function simpleYamlRecord(source: string) {
+    if (engineEnabled("records") && eligible(source)) return project([source])?.[0];
+}
+
 /** Read in source order and keep validation with the current schema. A null
  * projection requires the full YAML parser, including its original errors. */
 export function readRecords(
@@ -32,20 +47,7 @@ export function readRecords(
     }
     function flush() {
         if (!pending.length) return;
-        const rows = compute<(Fields | null)[]>(
-            "records",
-            pending.map(({ content }) => content),
-            undefined,
-            (items) => {
-                if (
-                    items.some(
-                        (item) =>
-                            item !== null && (typeof item !== "object" || Array.isArray(item)),
-                    )
-                )
-                    throw new EngineError("response", "Invalid YAML projection");
-            },
-        );
+        const rows = project(pending.map(({ content }) => content));
         for (const [i, { file, content }] of pending.entries()) accept(file, content, rows?.[i]);
         pending.length = units = 0;
     }
@@ -58,7 +60,7 @@ export function readRecords(
             report(file, error);
             continue;
         }
-        if (!batch || content.length > 256 << 10 || /[\uD800-\uDFFF]/u.test(content)) {
+        if (!batch || !eligible(content)) {
             flush();
             accept(file, content);
             continue;

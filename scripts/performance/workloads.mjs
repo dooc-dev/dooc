@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, readFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkSite } from "../../dist/engine/compiler/check.js";
 import { compileSite, createCompiler } from "../../dist/engine/compiler/compile.js";
@@ -9,6 +9,7 @@ import { filesSnapshot } from "../../dist/engine/compiler/files.js";
 import { resourceIndex } from "../../dist/engine/compiler/resource-index.js";
 import { zip } from "../../dist/engine/compiler/zip.js";
 import { applicationRequest } from "../../dist/frontend/application-request.js";
+import { createMcpOperations } from "../../dist/frontend/mcp-operations.js";
 import { applicationHtml } from "../../dist/server/application-html.js";
 import { buildBundle } from "../../dist/server/build.js";
 import { createGitHandler } from "../../dist/server/git.js";
@@ -16,6 +17,34 @@ import { clientAssets } from "../../dist/server/static-client.js";
 import { createNodeDocumentApplication } from "../../dist/server/workspace-server.js";
 import { initDevRepository } from "../dev-workspace.ts";
 import { engineWorkloads } from "./engine-workloads.mjs";
+
+function outlineTrial(temp) {
+    const root = join(temp, "outline");
+    mkdirSync(join(root, "content"), { recursive: true });
+    const ids = Array.from({ length: 48 }, (_, i) => `chapter-${i}`);
+    for (const [i, id] of ids.entries()) {
+        const body = Array.from(
+            { length: 10 },
+            (_, index) =>
+                `Section ${index} with a **bold** value. [First](content/chapter-0.md#first)\n`,
+        ).join("\n");
+        writeFileSync(
+            join(root, "content", `${id}.md`),
+            `# ${i ? `Topic ${i}` : "First"}\n\n${body}`,
+        );
+    }
+    const compiler = createCompiler(root);
+    return async (time) => {
+        ids.reverse();
+        writeFileSync(join(root, "dooc.yaml"), ids.map((id) => `- ${id}\n`).join(""));
+        const site = await time("outline-edit", () => compiler.compile());
+        assert.deepEqual(site.errors, []);
+        assert.deepEqual(
+            site.docs.map(({ id }) => id),
+            ids,
+        );
+    };
+}
 
 export async function nodeTrials(temp, trials, time, selected) {
     const root = join(temp, "handbook");
@@ -29,11 +58,13 @@ export async function nodeTrials(temp, trials, time, selected) {
         if (has("git-status")) git = createGitHandler(repository, () => undefined);
     }
     const compiler = has("recompile") && createCompiler(root);
+    const mcp = has("mcp-search") && createMcpOperations(root);
     const drafts = has("draft", "feature-board") && createCompiler(root);
     const file = "dooc-docs/contents/md/workspaces.md";
     const raw = has("draft") && readFileSync(join(root, file), "utf8");
     const bytes = {};
     const operations = engineWorkloads(selected);
+    if (has("outline-edit")) operations.push(outlineTrial(temp));
     for (let i = 0; i < trials; i++) {
         for (const measure of operations) await measure(time);
         if (has("cli-version")) {
@@ -51,6 +82,10 @@ export async function nodeTrials(temp, trials, time, selected) {
         if (compiler) {
             const warm = await time("recompile", () => compiler.compile());
             assert.deepEqual(warm.errors, []);
+        }
+        if (mcp) {
+            const matches = await time("mcp-search", () => mcp.search_docs({ query: "workspace" }));
+            assert.ok(matches.length > 0 && matches.some((row) => /workspace/i.test(row.snippet)));
         }
         if (has("draft")) {
             const { id } = site.docs.find((doc) => doc.file === file);

@@ -1,0 +1,6 @@
+name: Read-only MCP search
+area: Workspace
+feature: workspace-queries
+status: Active
+priority: Normal
+opportunity: Search the handbook with the workspace handler, including the warm compiler and snippet generation. Compare matching documents and error responses.

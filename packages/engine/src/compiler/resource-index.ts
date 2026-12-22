@@ -20,11 +20,11 @@ import {
     withIgnoredFilesCache,
 } from "./ignored-files.js";
 import { manifestFile, readManifest, sourceOrigin } from "./manifest.js";
+import { readRecords } from "./record-batch.js";
 import { readProjectSkills } from "./skills.js";
 import {
     type LoadedSubformat,
     loadSubformat,
-    parseSubformatRecord,
     recordSubformat,
     subformatDirectory,
     subformatIconSvg,
@@ -268,12 +268,16 @@ const indexResources = (
         });
     };
     const documents = new Map<string, string>();
-    for (const file of paths) {
-        if (inlineFolder && (!/\.md$/i.test(file) || !inFormatFolder(file, inlineFolder))) continue;
-        const format = formats.get(fileExtension(file));
-        if (format && recordSubformat(root, manifest, file, domains)) {
-            if (inlineFolder) continue;
-            try {
+    // Flush before a different format or source so diagnostics, collected
+    // files and code blocks stay in the order of the workspace snapshot.
+    let pending: { format: LoadedSubformat; files: string[] } | undefined;
+    const flushRecords = () => {
+        if (!pending) return;
+        const { format, files } = pending;
+        const records = readRecords(
+            files,
+            format.format,
+            (file) => {
                 const content = readTextfile(root, file);
                 collect(file);
                 result.codeblocks.push({
@@ -284,18 +288,25 @@ const indexResources = (
                     content,
                     source: { file, line: 1 },
                 });
-                const data = parseSubformatRecord(content, format.format);
-                validateSubformatRecord(format, data);
-                result.subformats
-                    .find((item) => item.ext === format.ext)
-                    ?.records.push({ file, content, data });
-            } catch (error) {
-                result.errors.push(
-                    `${file}: ${error instanceof Error ? error.message : String(error)}`,
-                );
-            }
+                return content;
+            },
+            (data) => validateSubformatRecord(format, data),
+            result.errors,
+        );
+        result.subformats.find((item) => item.ext === format.ext)?.records.push(...records);
+        pending = undefined;
+    };
+    for (const file of paths) {
+        if (inlineFolder && (!/\.md$/i.test(file) || !inFormatFolder(file, inlineFolder))) continue;
+        const format = formats.get(fileExtension(file));
+        if (format && recordSubformat(root, manifest, file, domains)) {
+            if (inlineFolder) continue;
+            if (pending?.format !== format || pending.files.length >= 128) flushRecords();
+            pending ??= { format, files: [] };
+            pending.files.push(file);
             continue;
         }
+        flushRecords();
         if (!/\.(?:md|termth)$/i.test(file)) continue;
         try {
             const raw = readTextfile(root, file);
@@ -332,6 +343,7 @@ const indexResources = (
             );
         }
     }
+    flushRecords();
     if (inlineFolder) return result;
     const indexed = new Set(
         result.codeblocks

@@ -38,6 +38,34 @@ const site: Site = {
 };
 
 describe("document search", () => {
+    it("indexes consecutive batches and resolves empty term labels from the current site", () => {
+        const term = { id: "key.termth", name: "鍵", definition: "A key" };
+        const columns = Array.from({ length: 260 }, (_, i) => `**${i}**`);
+        const source: Site = {
+            ...site,
+            ctx: { ...site.ctx, terms: [term] },
+            entries: [
+                entry("doc", "Title", [
+                    { type: "h", level: 2, text: "*[](key.termth)*  test", slug: "heading" },
+                    { type: "table", headers: ["Name"], rows: columns.map((s) => [s]) },
+                    { type: "quote", blocks: [{ type: "p", text: "[](key.termth)" }] },
+                    { type: "list", items: [{ text: "α", children: ["[β](test.md)"] }] },
+                    { type: "code", lines: ["**literal**"] },
+                ]),
+            ],
+        };
+        const section = searchIndex(source).at(-1);
+        expect(section?.heading).toBe("鍵  test");
+        expect(section?.text).toBe(
+            ["Name", ...columns.map((_, i) => i), "鍵 α β **literal**"].join(" "),
+        );
+        term.name = "Updated";
+        const edited = searchIndex(source);
+        expect(edited.at(-1)?.heading).toBe("Updated  test");
+        expect(searchSections(edited, "鍵")).toEqual([]);
+        expect(section?.heading).toBe("鍵  test");
+    });
+
     it("indexes visible text inside quotes and nested emphasis", () => {
         const source = {
             ...site,

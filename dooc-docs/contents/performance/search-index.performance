@@ -1,0 +1,6 @@
+name: Search index construction
+area: Reader
+feature: search
+status: Active
+priority: Normal
+opportunity: Index mixed-language headings, labels, glossary references and lists. Verify visible text after a document or term change.

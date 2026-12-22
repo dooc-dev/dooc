@@ -60,6 +60,30 @@ const fixture = (format: Subformat["format"] = "yaml") => {
     return { root, config };
 };
 
+it("preserves record, block and error order across resource index batches", () => {
+    const { root, config } = fixture();
+    const sources = Array.from({ length: 132 }, (_, index) => `${index}.issue`);
+    for (const [i, file] of sources.entries())
+        writeFileSync(
+            join(root, file),
+            `title: Issue ${i}\nstatus: ${i === 127 ? "Bad" : "Todo"}\ndue: 2026-11-10\n`,
+        );
+    writeFileSync(join(root, "invalid.issue"), "title: One\ntitle: Two\n");
+    writeFileSync(join(root, "bad.termth"), "name: Missing\n");
+    const files = [config.schema, ...sources, "bad.termth", "invalid.issue", "one.issue"];
+    const index = resourceIndex(root, files);
+    expect(index.errors.map((error) => error.split(":")[0])).toEqual([
+        "127.issue",
+        "bad.termth",
+        "invalid.issue",
+    ]);
+    expect(index.codeblocks.map((block) => block.source.file)).toEqual(files.slice(1));
+    expect(index.subformats[0]?.records.map((record) => record.file)).toEqual([
+        ...sources.filter((file) => file !== "127.issue"),
+        "one.issue",
+    ]);
+});
+
 it("reuses unchanged schema validators and immediately validates schema edits", () => {
     const { root, config } = fixture();
     const first = loadSubformat(root, config);

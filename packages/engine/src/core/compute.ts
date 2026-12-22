@@ -8,6 +8,7 @@ export const operations = [
     "markdown",
     "anchors",
     "inline",
+    "searchText",
     "render",
     "resources",
     "versions",

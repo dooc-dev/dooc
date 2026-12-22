@@ -1,6 +1,6 @@
 // Markdown inline content, with file-backed term labels resolved from source files.
 import type { RootContent } from "mdast";
-import { compute, engineEnabled } from "./compute.js";
+import { compute, EngineError, engineEnabled } from "./compute.js";
 import type { TermEntry } from "./content-types.js";
 import { parseMdast, rustMarkdownSupported } from "./markdown.js";
 import { parseTermReference } from "./term-reference.js";
@@ -66,3 +66,39 @@ export const inlineParser = (ctx: InlineContext = {}) => {
 };
 
 export const inlineSegmenter = (ctx: InlineContext = {}) => inlineParser(ctx).segment;
+
+/** Keep glossary resolution local to the current search snapshot. */
+export function searchText(ctx: InlineContext) {
+    const segment = inlineSegmenter(ctx);
+    const plain = (text: string) =>
+        segment(text)
+            .map((part) => part.text)
+            .join("");
+    return (sources: readonly string[]): string[] => {
+        if (!engineEnabled("searchText")) return sources.map(plain);
+        const output: string[] = [];
+        const batch: string[] = [];
+        let size = 0;
+        const flush = () => {
+            if (!batch.length) return;
+            const rows = compute<(string | null)[]>("searchText", batch, undefined, (result) => {
+                if (result.some((row) => row !== null && typeof row !== "string"))
+                    throw new EngineError("response", "Invalid search text");
+            });
+            for (const [index, text] of batch.entries()) output.push(rows?.[index] ?? plain(text));
+            batch.length = size = 0;
+        };
+        for (const source of sources) {
+            if (source.length > 256 << 10 || !rustMarkdownSupported(source)) {
+                flush();
+                output.push(plain(source));
+                continue;
+            }
+            if (batch.length === 256 || size + source.length > 256 << 10) flush();
+            batch.push(source);
+            size += source.length;
+        }
+        flush();
+        return output;
+    };
+}

@@ -1,0 +1,6 @@
+name: Interactive search ranking
+area: Reader
+feature: search
+status: Active
+priority: Normal
+opportunity: Run five case and width insensitive queries over one index. Check snippets, file matches and the current page preference.

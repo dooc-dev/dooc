@@ -1,5 +1,6 @@
 import { parseDocument } from "yaml";
 import type { TermEntry } from "../core/content-types.js";
+import { simpleYamlRecord } from "./record-batch.js";
 
 /** The internal identity is a file path, or a document position for an inline definition. */
 export function parseTermSource(
@@ -14,18 +15,20 @@ export function parseTermSource(
     const fail = (message: string): void => {
         errors.push({ line: 0, message });
     };
-    let data: unknown;
-    try {
-        const doc = parseDocument(source);
-        if (doc.errors.length) {
-            for (const e of doc.errors)
-                errors.push({ line: (e.linePos?.[0]?.line ?? 1) - 1, message: e.message });
+    let data: unknown = simpleYamlRecord(source);
+    if (data == null) {
+        try {
+            const doc = parseDocument(source);
+            if (doc.errors.length) {
+                for (const e of doc.errors)
+                    errors.push({ line: (e.linePos?.[0]?.line ?? 1) - 1, message: e.message });
+                return { entries, errors };
+            }
+            data = doc.toJS({ maxAliasCount: 0 });
+        } catch (e) {
+            fail(`cannot read YAML: ${e instanceof Error ? e.message : String(e)}`);
             return { entries, errors };
         }
-        data = doc.toJS({ maxAliasCount: 0 });
-    } catch (e) {
-        fail(`cannot read YAML: ${e instanceof Error ? e.message : String(e)}`);
-        return { entries, errors };
     }
     if (!data || typeof data !== "object" || Array.isArray(data)) {
         fail("expected a YAML object with name and definition");

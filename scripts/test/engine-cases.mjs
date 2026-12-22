@@ -169,6 +169,10 @@ function recordCases(capture) {
         "title: Alias\nvalues: &v [one, two]\ncopy: *v",
         "title: Unsafe\nvalue: 9007199254740993",
         "title: Schema",
+        "title: Long\n  name\n  wrapped\nvalues:\n  mean: -12.75\n  checked: TRUE\n",
+        "title: 2.4.2\nsummary: 2026-06-01T12:00:00.000Z\nfields: []\n",
+        "title: Fallback\nfull: 4.2e-7\n",
+        "title: Repeated\nrun:\n  trial: 2\n  trial: 3\n",
     ];
     const errors = [];
     const records = readRecords(

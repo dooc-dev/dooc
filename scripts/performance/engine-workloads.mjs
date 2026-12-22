@@ -20,6 +20,7 @@ import {
     routeSchemaEdges,
 } from "../../dist/engine/core/schema-graph.js";
 import { filterSubformatRecords, sortSubformatRecords } from "../../dist/engine/core/subformats.js";
+import { searchIndex, searchSections } from "../../dist/frontend/search.js";
 
 const range = (n, generate) => Array.from({ length: n }, (_, i) => generate(i));
 
@@ -29,6 +30,42 @@ export function engineWorkloads(selected) {
         if (!selected.has(id)) return;
         const { run, check } = prepare();
         workloads.push(async (time) => check(await time(id, run)));
+    }
+    if (selected.has("search-index") || selected.has("search-query")) {
+        const site = {
+            entries: range(60, (i) => ({
+                id: `doc-${i}`,
+                file: `guide/doc-${i}.md`,
+                frontmatter: { title: `Guide ${i}` },
+                blocks: range(8, (j) => [
+                    { type: "h", text: `設定 ${j}`, slug: `setup-${j}`, level: 2 },
+                    { type: "p", text: `ＡＰＩ ${i} **token** [詳細](guide-${i}.md) 🚀` },
+                    { type: "list", items: ["*Example*", "[](key.termth)"] },
+                ]).flat(),
+            })),
+            ctx: { figures: new Map(), terms: [{ id: "key.termth", name: "鍵" }] },
+        };
+        add("search-index", () => ({
+            run: () => searchIndex(site),
+            check(sections) {
+                assert.equal(sections.length, 600);
+                assert.equal(sections.at(-1).text, "ＡＰＩ 59 token 詳細 🚀 Example 鍵");
+            },
+        }));
+        add("search-query", () => {
+            const index = searchIndex(site);
+            const queries = ["ＡＰＩ token", "設定", "詳細 鍵", "doc-42.md", "absent"];
+            return {
+                run: () => queries.map((query) => searchSections(index, query, "/doc-1")),
+                check(results) {
+                    assert.deepEqual(
+                        results.map((rows) => rows.length),
+                        [67, 67, 67, 1, 0],
+                    );
+                    assert.equal(results[0][0].path, "/doc-1");
+                },
+            };
+        });
     }
     add("markdown-parse", () => {
         const table = [

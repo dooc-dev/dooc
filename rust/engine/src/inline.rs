@@ -59,3 +59,62 @@ pub(crate) fn parse(text: String) -> Result<Vec<Segment>> {
     segments(parse_root(&text)?, &mut output, &mut budget)?;
     Ok(output)
 }
+
+// Search uses visible labels without formatting. An empty link may acquire
+// a term name from the host dictionary, including inside nested emphasis.
+fn append_text(node: &Node, output: &mut String) -> bool {
+    match node {
+        Node::Text(t) => output.push_str(&t.value),
+        Node::InlineCode(c) => output.push_str(&c.value),
+        Node::Html(h) => output.push_str(&h.value),
+        Node::Yaml(y) => output.push_str(&y.value),
+        Node::Code(c) => output.push_str(&c.value),
+        _ => {
+            let before = output.len();
+            if let Some(children) = node.children()
+                && !children.iter().all(|child| append_text(child, output))
+            {
+                return false;
+            }
+            if matches!(node, Node::Link(_)) && before == output.len() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+pub(crate) fn visible(texts: &[String]) -> Result<Vec<Option<String>>> {
+    if texts.len() > 256 || texts.iter().map(String::len).sum::<usize>() > 1 << 20 {
+        return Err("limit");
+    }
+    texts
+        .iter()
+        .map(|source| {
+            let mut text = String::new();
+            Ok(append_text(&parse_root(source)?, &mut text).then_some(text))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_indexes_visible_labels_without_links_or_images() {
+        let batch = [
+            "[**日本語**](file.md) &amp; *test* ![logo](hidden.jpg)",
+            "**[](key.termth)**",
+            "a\u{0}b",
+            "",
+        ]
+        .map(str::to_owned);
+        let rows = visible(&batch).unwrap();
+        assert_eq!(rows[0].as_deref(), Some("日本語 & test "));
+        assert_eq!(rows[1], None);
+        assert_eq!(rows[2].as_deref(), Some("a�b"));
+        assert_eq!(rows[3].as_deref(), Some(""));
+        assert_eq!(visible(&vec![String::new(); 257]), Err("limit"));
+    }
+}

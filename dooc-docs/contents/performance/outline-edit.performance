@@ -1,0 +1,6 @@
+name: Outline reorder
+area: Compiler
+feature: compilation
+status: Active
+priority: Normal
+opportunity: Reverse a 48-page document tree between compiles. Compare parsing and reference validation while keeping all file contents unchanged.

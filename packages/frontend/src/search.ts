@@ -1,6 +1,6 @@
 import type { Block, ListItem } from "../../engine/src/core/blocks.js";
-import { inlineSegmenter } from "../../engine/src/core/inline.js";
-import { docPath } from "../../engine/src/core/routing.js";
+import { searchText } from "../../engine/src/core/inline.js";
+import { documentRoutes } from "../../engine/src/core/routing.js";
 import { docDisplayName } from "../../engine/src/core/taxonomy.js";
 import type { Site } from "../../server/src/serve.js";
 
@@ -18,87 +18,96 @@ export interface SearchSection {
 /** `files` are workspace files that open at /_files/file/<path> (edit mode only). */
 export const searchIndex = (site: Site, files: readonly string[] = []): SearchSection[] => {
     const parents = new Set(site.entries.map((entry) => entry.parent));
-    const segments = inlineSegmenter({ terms: site.ctx.terms });
-    const plain = (text: string): string =>
-        segments(text)
-            .map((part) => part.text)
-            .join("");
-    const list = (items: ListItem[]): string =>
-        items
-            .map((item) =>
-                typeof item === "string"
-                    ? plain(item)
-                    : "blocks" in item
-                      ? item.blocks.map(text).join(" ")
-                      : `${plain(item.text)} ${list(item.children)}`,
-            )
-            .join(" ");
-    const text = (block: Block): string => {
+    const routes = documentRoutes(site.entries);
+    const visible = searchText({ terms: site.ctx.terms });
+
+    // Literal strings are already searchable. Numbers refer to inline Markdown
+    // in this page's batch, including headings and nested list items.
+    type Part = string | number;
+    const markup: string[] = [];
+    const plain = (text: string) => markup.push(text) - 1;
+    const list = (items: ListItem[]): Part[] =>
+        items.flatMap((item): Part[] =>
+            typeof item === "string"
+                ? [plain(item)]
+                : "blocks" in item
+                  ? item.blocks.flatMap(text)
+                  : [plain(item.text), ...list(item.children)],
+        );
+    const text = (block: Block): Part[] => {
         switch (block.type) {
             case "themeVariants":
                 return text(block.default);
             case "pageContents":
             case "linkGraph":
-                return `${block.title ?? ""} ${block.file}`;
+                return [block.title ?? "", block.file];
             case "external":
-                return `${block.alt ?? ""} ${block.url}`;
+                return [block.alt ?? "", block.url];
             case "h":
             case "p":
-                return plain(block.text);
+                return [plain(block.text)];
             case "quote":
-                return block.blocks.map(text).join(" ");
+                return block.blocks.flatMap(text);
             case "list":
                 return list(block.items);
             case "code":
-                return [block.filename ?? "", ...block.lines].join(" ");
+                return [block.filename ?? "", ...block.lines];
             case "table":
-                return [block.caption ?? "", ...block.headers, ...block.rows.flat()]
-                    .map(plain)
-                    .join(" ");
+                return [block.caption ?? "", ...block.headers, ...block.rows.flat()].map(plain);
             case "callout":
                 return [
                     block.title ?? "",
-                    ...block.body.map((part) =>
-                        part.type === "p" ? plain(part.text) : list(part.items),
+                    ...block.body.flatMap((part) =>
+                        part.type === "p" ? [plain(part.text)] : list(part.items),
                     ),
-                ].join(" ");
+                ];
             case "term":
-                return [
-                    block.entry.name,
-                    block.entry.description ?? "",
-                    block.entry.definition,
-                ].join(" ");
+                return [block.entry.name, block.entry.description ?? "", block.entry.definition];
             case "figureRef":
-                return block.caption ?? site.ctx.figures.get(block.name)?.title ?? block.name;
+                return [block.caption ?? site.ctx.figures.get(block.name)?.title ?? block.name];
             case "graph":
             case "schemaGraph":
-                return `${block.caption ?? ""} ${block.source ?? ""}`;
+                return [block.caption ?? "", block.source ?? ""];
             case "figures":
-                return [...site.ctx.figures.values()]
-                    .map((figure) => `${figure.title ?? figure.name} ${figure.desc ?? ""}`)
-                    .join(" ");
+                return [...site.ctx.figures.values()].map(
+                    (figure) => `${figure.title ?? figure.name} ${figure.desc ?? ""}`,
+                );
         }
     };
     const docs = site.entries.flatMap((entry) => {
+        markup.length = 0;
         const base = {
-            path: docPath(site.entries, entry.id),
+            path: routes.path(entry.id),
             file: entry.sourceFile ?? entry.file,
             title: docDisplayName(entry.frontmatter, entry.id),
             heading: "",
             anchor: "",
-            text: "",
         };
-        let section: SearchSection = { ...base, kind: "text" };
-        const sections: SearchSection[] = [section, { ...base, kind: "file" }];
+        type Section = Omit<SearchSection, "heading" | "text"> & { heading: Part; text: Part[] };
+        let section: Section = { ...base, kind: "text", text: [] };
+        const sections: Section[] = [section, { ...base, kind: "file", text: [] }];
         if (parents.has(entry.id))
-            sections.push({ ...base, kind: "folder", file: `${base.path}/` });
+            sections.push({ ...base, kind: "folder", file: `${base.path}/`, text: [] });
         for (const block of entry.blocks) {
             if (block.type === "h") {
-                section = { ...base, kind: "text", heading: plain(block.text), anchor: block.slug };
+                section = {
+                    ...base,
+                    kind: "text",
+                    heading: plain(block.text),
+                    anchor: block.slug,
+                    text: [],
+                };
                 sections.push(section);
-            } else section.text += ` ${text(block)}`;
+            } else for (const part of text(block)) section.text.push(part);
         }
-        return sections.map((item) => ({ ...item, text: item.text.replace(/\s+/g, " ").trim() }));
+        const labels = visible(markup);
+        const resolve = (part: Part) =>
+            typeof part === "string" ? part : (labels[part] as string);
+        return sections.map((item) => ({
+            ...item,
+            heading: resolve(item.heading),
+            text: item.text.map(resolve).join(" ").replace(/\s+/g, " ").trim(),
+        }));
     });
     const sources = new Set(docs.map((section) => section.file));
     return [

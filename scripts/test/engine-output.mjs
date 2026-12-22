@@ -14,6 +14,8 @@ import { resourceIndex } from "../../dist/engine/compiler/resource-index.js";
 import { zip } from "../../dist/engine/compiler/zip.js";
 import { observeEngine, operations } from "../../dist/engine/core/compute.js";
 import { blocksHtml } from "../../dist/engine/core/html.js";
+import { createMcpOperations } from "../../dist/frontend/mcp-operations.js";
+import { searchIndex, searchSections } from "../../dist/frontend/search.js";
 import { cases, extensionCases, verifyArchive } from "./engine-cases.mjs";
 
 const [temp, target] = process.argv.slice(2);
@@ -57,6 +59,27 @@ for (const folder of ["handbook", "project", "edge"]) {
         });
     }
     capture(`${folder}/compile`, site);
+    const index = searchIndex(
+        {
+            entries: site.docs.map((doc) => ({ ...doc, frontmatter: doc })),
+            ctx: { terms: site.terms, figures: new Map(site.figures.map((f) => [f.name, f])) },
+        },
+        files,
+    );
+    capture(`${folder}/search`, {
+        index,
+        results: ["workspace", "日本語", "ＡＰＩ", "html", "not-in-the-index", "Guide"].map(
+            (query) => searchSections(index, query, index[0]?.path),
+        ),
+    });
+    const mcp = createMcpOperations(root);
+    capture(`${folder}/mcp`, {
+        documents: mcp.list_docs({}),
+        matches: ["workspace", "日本語", "Guide"].map((query) => mcp.search_docs({ query })),
+        files: mcp.list_files({}).files,
+        resources: mcp.list_resources({}),
+        missing: mcp.read_doc({ id: "nonexistent-page-id" }),
+    });
     capture(`${folder}/index`, resourceIndex(root, files));
     capture(`${folder}/check`, checkSite(root));
     const page = site.docs.find((doc) => doc.file.endsWith(".md") && site.sources.has(doc.file));
