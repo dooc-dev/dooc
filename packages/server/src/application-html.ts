@@ -1,4 +1,8 @@
 import { gzipSync, inflateRawSync } from "node:zlib";
+import {
+    decodeApplicationArchive,
+    encodeApplicationArchive,
+} from "../../engine/src/compiler/application-archive.js";
 import { extensionDirectory } from "../../engine/src/core/extension-directory.js";
 import { assetDirectory } from "./build-output.js";
 import { clientContentType } from "./static-client.js";
@@ -43,17 +47,14 @@ function installApplicationNavigation(): void {
     globalThis.__doocAppNavigation = routes;
 }
 
-async function openEmbeddedApplication(): Promise<void> {
+async function openEmbeddedApplication(decode: typeof decodeApplicationArchive): Promise<void> {
     const index = document.getElementById("dooc-application-files")?.textContent;
     const archive = document.getElementById("dooc-application")?.textContent;
     if (!index || !archive) throw new Error("Missing embedded application files");
     const entries: AssetEntry[] = JSON.parse(index);
-    const parts: Uint8Array<ArrayBuffer>[] = [];
-    for (let start = 0; start < archive.length; start += 65536)
-        parts.push(
-            Uint8Array.from(atob(archive.slice(start, start + 65536)), (c) => c.charCodeAt(0)),
-        );
-    const stream = new Blob(parts).stream().pipeThrough(new DecompressionStream("gzip"));
+    const stream = new Blob([decode(archive)])
+        .stream()
+        .pipeThrough(new DecompressionStream("gzip"));
     const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
     const assets: Record<string, string> = Object.create(null);
     let offset = 0;
@@ -189,9 +190,9 @@ export function applicationHtml(
         entries.push(entry);
         parts.push(data);
     }
-    const archive = gzipSync(Buffer.concat(parts), { level: 9 }).toString("base64");
+    const archive = encodeApplicationArchive(gzipSync(Buffer.concat(parts), { level: 9 }));
     const bootstrap = `(${installApplicationNavigation.toString()})();
-    (${openEmbeddedApplication.toString()})().catch(error => {
+    (${openEmbeddedApplication.toString()})(${decodeApplicationArchive.toString()}).catch(error => {
         document.getElementById("client-loading").textContent = "Could not open the application: " + error.message;
     });`;
     return shell

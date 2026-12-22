@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { gunzipSync, inflateRawSync } from "node:zlib";
 import { WebSocket } from "ws";
+import { decodeApplicationArchive } from "../../dist/engine/compiler/application-archive.js";
 
 const root = mkdtempSync(join(tmpdir(), "dooc-binary-"));
 const binary = join(root, "dooc");
@@ -86,7 +87,7 @@ try {
         const html = readFileSync(join(root, directory, "index.html"), "utf8");
         const entries = JSON.parse(html.match(/id="dooc-application-files"[^>]*>([^<]+)/)[1]);
         const bytes = gunzipSync(
-            Buffer.from(html.match(/id="dooc-application"[^>]*>([^<]+)/)[1], "base64"),
+            decodeApplicationArchive(html.match(/id="dooc-application"[^>]*>([^<]+)/)[1]),
         );
         const files = new Map();
         let offset = 0;

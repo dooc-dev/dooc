@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod analysis;
+mod application;
 mod blocks;
 mod collection;
 mod coordinates;
@@ -125,6 +126,9 @@ fn dispatch(input: &[u8]) -> Result<Vec<u8>> {
     }
     if matches!(input.get(..4), Some(b"DOCZ" | b"DOCH" | b"DOCB")) {
         return zip::archive(input);
+    }
+    if input.starts_with(b"DOCA") {
+        return application::encode(input);
     }
     if input.starts_with(b"DOCT") {
         return delimited::parse(input);

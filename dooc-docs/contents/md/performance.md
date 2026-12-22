@@ -94,7 +94,7 @@ A missing, corrupt or incompatible selected binding stops the operation. After a
 | Parse tables and records and evaluate queries | `delimited`, `records`, `collection` |
 | Parse and lay out diagrams | `graph`, `schema`, `placement`, `graphRoutes`, `schemaRoutes` |
 | Handle edits and history | `versions`, `edits`, `patches`, `changes` |
-| Write archives and inspect viewers | `zip`, `extensionDirectory`, `extensionCrc` |
+| Write archives, encode applications and inspect viewers | `zip`, `applicationArchive`, `extensionDirectory`, `extensionCrc` |
 
 The host handles file access, permissions, Git, network requests, plugins, DOM updates and writes. It also supplies the full Markdown grammar for unsupported syntax and large sources, complex YAML, schema validation, locale comparisons and sentence boundaries. Rust receives pure calculations. Read-only callers can request just the needed Markdown subtrees. Editing can request a complete tree.
 

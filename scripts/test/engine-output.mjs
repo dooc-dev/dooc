@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+    decodeApplicationArchive,
+    encodeApplicationArchive,
+} from "../../dist/engine/compiler/application-archive.js";
 import { checkSite } from "../../dist/engine/compiler/check.js";
 import { checkProse, markdownProse } from "../../dist/engine/compiler/check-prose.js";
 import { createCompiler } from "../../dist/engine/compiler/compile.js";
@@ -114,6 +118,9 @@ for (const folder of ["handbook", "project", "edge"]) {
     const entries = exportEntries(root);
     const archive = zip(entries);
     verifyArchive(entries, archive);
+    const htmlBytes = encodeApplicationArchive(archive);
+    assert.ok(!htmlBytes.includes("<"));
+    assert.ok(archive.equals(decodeApplicationArchive(htmlBytes)));
     const inventory = entries.map(({ name, data }) => {
         return [name, digest(data)];
     });

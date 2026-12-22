@@ -32,7 +32,7 @@ work: Track adoption of the shared Rust engine by operation and host. Review com
   measured costs, remaining host responsibilities and platform coverage.
 acceptance: Each decision has evidence and a repeatable check. Document the build command,
   supported package, failure behavior and a way back to a known working release.
-resolution: The shared engine exposes 28 operations through native and Wasm bindings. Both
+resolution: The shared engine exposes 29 operations through native and Wasm bindings. Both
   reproduced the 195 saved TypeScript results on Linux x64. The standard build ships Wasm for
   Node, Bun and browser workspaces. A combined build adds a native Node addon. The individual
   tasks record tradeoffs and missing platform evidence.
