@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { readManifest } from "../../packages/engine/src/compiler/manifest.js";
+import { manifestFile, parseManifestText } from "../../packages/engine/src/compiler/manifest.js";
 import {
     loadSubformat,
     parseSubformatRecord,
@@ -33,7 +33,10 @@ export interface MigrationTask extends Record<string, unknown> {
 }
 
 export function readTasks(root: string) {
-    const manifest = readManifest(root);
+    // Planning a first build needs the root registrations, before routing is available.
+    const file = manifestFile(root);
+    const manifest = parseManifestText(readFileSync(join(root, file), "utf8"), file, false);
+    assert.deepEqual(manifest.errors, []);
     function collection(ext: string) {
         const config = manifest.subformats?.find((item) => item.ext === ext);
         const folder = subformatDirectory(manifest, ext);

@@ -75,6 +75,13 @@ fi
         expect(git("show", "HEAD:packages/input.txt")).toBe("staged");
         expect(git("show", ":packages/input.txt")).toBe("unstaged");
         git("restore", "--staged", "packages/input.txt");
+        mkdirSync(join(repo, "rust"));
+        writeFileSync(join(repo, "rust/lib.rs"), "pub const VERSION: u32 = 1;\n");
+        git("add", "rust");
+        const previous = readFileSync(calls, "utf8");
+        git("commit", "-m", "Update the workspace engine");
+        expect(readFileSync(calls, "utf8").slice(previous.length)).toContain("run test:browser");
+
         mkdirSync(join(repo, "dooc-docs/contents/md"), { recursive: true });
         writeFileSync(join(repo, "dooc-docs/contents/md/guide.md"), "# Guide\n");
         git("add", "dooc-docs");

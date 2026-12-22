@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseContentSource } from "../compiler/code-blocks.js";
 import { rankProse } from "../compiler/language-ranking.js";
+import { readManifest } from "../compiler/manifest.js";
 import { markdownBlocks } from "../compiler/markdown-blocks.js";
 import {
     type Adapter,
@@ -151,6 +152,11 @@ describe("Rust engine", () => {
             ]);
         }
         expect(loadedEngine()).toBe(real);
+    });
+
+    it("propagates a failed routing binding when reading a valid manifest", () => {
+        configureEngine("auto", () => adapter({ version: () => 0 }));
+        expect(() => readManifest(process.cwd())).toThrow(/dooc engine \(version\)/);
     });
 
     it("distinguishes a failed binding from a table authoring error", () => {

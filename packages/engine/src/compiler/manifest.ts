@@ -2,6 +2,7 @@
 // core/content-metadata.ts.
 
 import { parse } from "yaml";
+import { EngineError } from "../core/compute.js";
 import {
     type DocNode,
     flattenTree,
@@ -283,6 +284,7 @@ export const readManifest = (root: string, file = manifestFile(root)): ParsedMan
             manifest.errors.push(`${file}: Duplicate document in included manifests`);
         return manifest;
     } catch (error) {
+        if (error instanceof EngineError) throw error;
         return { tree: [], errors: [`${file}: ${error instanceof Error ? error.message : error}`] };
     }
 };

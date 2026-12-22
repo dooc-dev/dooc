@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-if git diff --cached --quiet --no-renames -- .githooks packages plugins scripts sample themes \
+if git diff --cached --quiet --no-renames -- .githooks packages plugins rust scripts sample themes \
     patches dooc.yaml icon.svg package.json pnpm-lock.yaml pnpm-workspace.yaml 'tsconfig*.json' \
     dooc-docs/contents ':(exclude,glob)dooc-docs/contents/md/**/*.md'; then
     exit 0
