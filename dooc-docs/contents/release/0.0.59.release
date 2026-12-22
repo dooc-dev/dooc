@@ -1,8 +1,26 @@
 version: 0.0.59
-status: Unreleased
+status: Released
+date: 2026-12-22
+tag: dooc-v0.0.59
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.59
+commit: 180568a9a0c4c7510072abe55e55b8a4899f70e6
 summary: Review document changes down to individual characters and see where each changed file appears.
 changes:
   - HTML comparisons highlight changed characters and show source line numbers. JSON reports include the edit ranges for each version.
   - The file list shows the manifest first, then files it references directly, followed by other files used in the document. Select a file to jump to its comparison.
   - Switch between Reader and Editor for each supported file. Expand a comparison to read both files in full and inspect the references on each side.
   - PDF exports and printed HTML include the complete text and reference lists for every comparison in the selected view.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.59
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.59
+  integrity: sha512-Q4CsZ/cXlzTfVL0Y2Km1YkNRJkmEfyPK0UhIwObGrRYrRnPNHSlEg4KX000WptOlFQioyN3wphr3mM+gNt2DRg==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: caaa116e50113e1facfd93d5ba159c8a1ebf6def792fc13638e82082e7581226
+  - file: dooc-darwin-x64.tar.gz
+    sha256: 1ebe2d5e6c09a179750c131072b92c182c6b3dd9dc97bc4b3b48c4215982fb1b
+  - file: dooc-linux-arm64.tar.gz
+    sha256: a6c73e8e6ec85a2633e170ce9569b52f8e42ebbe08e728b887d069631af0da55
+  - file: dooc-linux-x64.tar.gz
+    sha256: 7b1bfe6992afbdcfeedc9f0a58abd55581b13a36dfe48337b34d561991f97f16
