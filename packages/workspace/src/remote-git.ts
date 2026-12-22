@@ -1,6 +1,13 @@
 // Snapshot remotes keep the Git index in the browser and authorize publication on the host.
 // The adapter supplies storage and the origin transport, never editor controls or credentials.
+
 export type { PullRequestMergeInput, PullRequestMergeProvider } from "./pull-request-merge.js";
+export type {
+    PullRequestLocation,
+    PullRequestOverview,
+    PullRequestOverviewContext,
+    PullRequestOverviewElement,
+} from "./pull-request-overview.js";
 
 type Files = Record<string, string>;
 type WorkerClient = { request<T>(op: string, args?: Record<string, unknown>): Promise<T> };

@@ -2205,6 +2205,26 @@ export async function testInjectedMerge(page, root, start) {
         await page.evaluate(() => {
             const { items, active } = window.__doocConnections;
             window.mergeCalls = [];
+            window.overviewMounts = 0;
+            customElements.define(
+                "test-pr-checklist",
+                class extends HTMLElement {
+                    connectedCallback() {
+                        window.overviewMounts++;
+                    }
+                },
+            );
+            items.get(active).pullRequestOverview = (context) => {
+                window.reviewContext = context;
+                const checklist = document.createElement("test-pr-checklist");
+                const root = checklist.attachShadow({ mode: "open" });
+                const item = document.createElement("button");
+                item.textContent = `Check copy #${context.pullRequest.number}`;
+                item.onclick = () => context.setStatus({});
+                root.append(item);
+                context.setStatus({ blockMerge: "Check the copy first" });
+                return checklist;
+            };
             items.get(active).pullRequestMerge = {
                 methods: ["squash", "queue"],
                 allowSkip: true,
@@ -2239,6 +2259,22 @@ export async function testInjectedMerge(page, root, start) {
         const action = (name) => panel.getByRole("button", { name, exact: true });
         await action("Use topic").click();
         await action("Skip this change · extra.md").click();
+        const headerMerge = comparison.getByRole("button", { name: "Merge pull request" });
+        assert.equal(await action("Merge pull request").isDisabled(), true);
+        assert.equal(await headerMerge.isDisabled(), true);
+        assert.match(
+            await action("Merge pull request").getAttribute("title"),
+            /Check the copy first/,
+        );
+        const checklist = panel.locator("test-pr-checklist");
+        assert.equal(await checklist.count(), 1);
+        assert.deepEqual(await page.evaluate(() => window.reviewContext.pullRequest), pr);
+        await page.evaluate(() => window.reviewContext.showFile({ path: "extra.md" }));
+        await action("Overview").click();
+        assert.equal(await page.evaluate(() => window.overviewMounts), 1);
+        await checklist.getByRole("button", { name: "Check copy #19" }).click();
+        assert.equal(await headerMerge.isDisabled(), false);
+        assert.deepEqual(await page.evaluate(() => window.mergeCalls), []);
         await action("Merge pull request").click();
         const dialog = page.getByRole("dialog", { name: "Merge pull request" });
         const method = dialog.locator("dooc-pull-request-merge").getByLabel("Merge method");
@@ -2254,6 +2290,16 @@ export async function testInjectedMerge(page, root, start) {
         await method.selectOption("queue");
         await submit.click();
         await comparison.waitFor({ state: "detached" });
+        assert.equal(
+            await page.evaluate(() => {
+                const context = window.reviewContext;
+                context.setStatus({ blockMerge: "Stale callback" });
+                context.showOverview();
+                return context.signal.aborted && !context.isCurrent();
+            }),
+            true,
+        );
+        assert.equal(await checklist.count(), 0);
         const expected = {
             pullRequest: pr,
             method: "queue",

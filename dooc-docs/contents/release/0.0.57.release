@@ -1,3 +1,7 @@
 version: 0.0.57
 status: Unreleased
-summary: Changes since 0.0.56.
+summary: Review pull requests in the editor with tools supplied by your workspace.
+changes:
+  - A hosted workspace can add its own Web Component to the pull request overview, link comments to files and lines, and block merging until a review is complete. Other workspaces keep the standard review form.
+  - The editor keeps the review open while you move between files and asks before discarding unsent changes.
+  - Git and preview icons stay in place while a progress ring shows activity. The ring stays still when reduced motion is enabled.

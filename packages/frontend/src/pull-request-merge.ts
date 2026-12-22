@@ -13,6 +13,12 @@ export type {
     BranchComparison,
     BranchConflicts,
 } from "../../workspace/src/git-conflicts.js";
+export type {
+    PullRequestLocation,
+    PullRequestOverview,
+    PullRequestOverviewContext,
+    PullRequestOverviewElement,
+} from "../../workspace/src/pull-request-overview.js";
 export type { GitPullRequest, PullRequestMergeInput, PullRequestMergeProvider };
 
 export interface PullRequestMergeOptions {

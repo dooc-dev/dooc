@@ -1730,7 +1730,15 @@ for (const [file, names] of [
     ["link-preview", ["testLinkPreviews", "testOfflineLinkPreviews"]],
     ["schema-builder", ["testSchemaBuilder", "testSchemaDraftSaving", "testSchemaParameters"]],
     ["nav-update", ["testNavUpdate"]],
-    ["ux-state", ["testFilesFocusAndLanguage", "testSearchRefreshAndTheme", "testGitLiveRefresh"]],
+    [
+        "ux-state",
+        [
+            "testGitProgress",
+            "testFilesFocusAndLanguage",
+            "testSearchRefreshAndTheme",
+            "testGitLiveRefresh",
+        ],
+    ],
     ["plugin-editing", ["testPluginEditing"]],
     ["resource-download", ["testResourceDownloads", "testDownloadBlock", "testResourceExpand"]],
     ["view-loading", ["testViewLoading"]],
