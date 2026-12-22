@@ -1,3 +1,7 @@
 version: 0.0.58
 status: Unreleased
-summary: Changes since 0.0.57.
+summary: Link review comments to changed files and line ranges from the editor.
+changes:
+  - The pull request title sits beside the merge button. Copy the full commit ID from the short ID in the header.
+  - Hosted workspaces can place controls in the overview header, beside the change count and next to each file. They can use the same checkboxes, input focus and action colors as the editor.
+  - Review tools can search loaded patches for files and line ranges, then open the matching lines on the correct side of the change.

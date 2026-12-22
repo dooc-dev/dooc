@@ -1,3 +1,4 @@
+import { composeFrame } from "./form-controls.js";
 import { stateOn } from "./layout-state.js";
 
 export const LLM_CSS = `
@@ -30,8 +31,7 @@ body${stateOn("llm-docked", 1, 2)} main.editor-workspace { min-width: 320px; }
 .llm-context summary, .llm-message summary { cursor: pointer; overflow-wrap: anywhere; }
 .llm-context pre, .llm-message pre { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 var(--doc-mono); }
 .llm-compose { display: grid; gap: 8px; padding: 12px; max-height: 65dvh; overflow: auto; }
-.llm-input { position: relative; min-width: 0; border: 1px solid var(--c-line); border-radius: 4px; }
-.llm-input:focus-within { border-color: var(--c-fg-muted); }
+${composeFrame(".llm-input")}
 #llm-chat .llm-input textarea { display: block; width: 100%; min-height: 86px; max-height: 48dvh; resize: none; padding: 8px 28px 8px 8px; border: 0; background: transparent; outline: none; }
 .llm-input [data-compose-resize] { position: absolute; top: 0; right: 0; display: grid; place-items: start end; width: 28px; height: 28px; padding: 3px; color: var(--c-fg-muted); background: transparent; border: 0; cursor: ns-resize; touch-action: none; }
 .llm-input [data-compose-resize] svg { width: 14px; height: 14px; }

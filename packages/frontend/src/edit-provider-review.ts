@@ -1,6 +1,6 @@
 import type { readProviderReview } from "./branch-pull-requests.js";
 import type { ReviewLocation } from "./edit-branch-pager.js";
-import { button, element } from "./git-controls.js";
+import { button, element, gitIcon } from "./git-controls.js";
 import { reviewForm } from "./git-pr-review.js";
 import { reviewDraftsFor } from "./git-ui.js";
 import { t } from "./i18n.js";
@@ -14,17 +14,34 @@ export const requestDetails = (
     act: (input: Record<string, unknown>, saved: () => void) => Promise<void>,
     customReview = false,
 ) => {
+    const title = element("h3", "merge-pr-title", pr.title);
+    title.title = pr.title;
+    const head = element("button", "merge-pr-head");
+    head.type = "button";
+    const short = pr.headCommit.slice(0, 7);
+    const reset = () => {
+        head.title = `${t("Copy")} · ${t("PR head")} ${pr.headCommit}`;
+        head.setAttribute("aria-label", head.title);
+        head.replaceChildren(short, gitIcon("Copy"));
+    };
+    let timer: ReturnType<typeof setTimeout>;
+    head.setAttribute("aria-live", "polite");
+    head.onclick = async () => {
+        try {
+            await navigator.clipboard.writeText(pr.headCommit);
+            head.textContent = t("Copied");
+        } catch {
+            head.textContent = t("Copy failed");
+        }
+        clearTimeout(timer);
+        timer = setTimeout(reset, 1500);
+    };
     const details = element("div", "git-pr-body");
     const review = element("details", "git-pr-review");
     let submitted = false;
     const render = () => {
-        const head = element(
-            "code",
-            "git-pr-route",
-            `${t("PR head")} ${pr.headCommit.slice(0, 7)}`,
-        );
-        head.title = pr.headCommit;
-        details.replaceChildren(element("h3", "git-pr-title", pr.title), head);
+        reset();
+        details.replaceChildren();
         if (pr.body) details.append(element("p", "git-description", pr.body));
         if (pr.draft)
             details.append(
@@ -49,7 +66,7 @@ export const requestDetails = (
         details.append(review);
     };
     render();
-    return { details, render };
+    return { details, render, title, head };
 };
 
 /** Supply paged patches to the same decision bar and overview as a full comparison. */

@@ -2216,6 +2216,14 @@ export async function testInjectedMerge(page, root, start) {
             );
             items.get(active).pullRequestOverview = (context) => {
                 window.reviewContext = context;
+                const action = document.createElement("button");
+                action.textContent = "Host action";
+                action.onclick = () => context.setStatus({ blockMerge: "Waiting for the host" });
+                context.header.append(action);
+                const approve = document.createElement("button");
+                approve.textContent = "Host approval";
+                approve.onclick = () => context.setStatus({});
+                context.changesHeader.append(approve);
                 const checklist = document.createElement("test-pr-checklist");
                 const root = checklist.attachShadow({ mode: "open" });
                 const item = document.createElement("button");
@@ -2266,12 +2274,53 @@ export async function testInjectedMerge(page, root, start) {
             await action("Merge pull request").getAttribute("title"),
             /Check the copy first/,
         );
+        const bar = panel.locator(".merge-decision");
+        assert.equal(await bar.locator(".merge-pr-title").textContent(), pr.title);
+        assert.equal(await panel.locator(".merge-overview .git-pr-route").count(), 0);
+        const copy = bar.locator(".merge-pr-head");
+        assert.equal(await copy.innerText(), pr.headCommit.slice(0, 7));
+        await page.evaluate(() => {
+            Object.defineProperty(navigator, "clipboard", {
+                configurable: true,
+                value: {
+                    writeText: async (value) => {
+                        window.copiedHead = value;
+                    },
+                },
+            });
+        });
+        await copy.click();
+        assert.equal(await page.evaluate(() => window.copiedHead), pr.headCommit);
+        const hostAction = bar.getByRole("button", { name: "Host action" });
+        const slot = bar.locator(".merge-pr-title + .merge-pr-actions");
+        assert.equal(await slot.innerText(), "Host action");
+        const approval = panel.locator(".git-group-title .git-count + .merge-changes-actions");
+        assert.equal(await approval.innerText(), "Host approval");
+        assert.equal(
+            await approval.evaluate((slot) => slot === window.reviewContext.changesHeader),
+            true,
+        );
+        await hostAction.click();
+        assert.equal(
+            await hostAction.evaluate((button) => button === document.activeElement),
+            true,
+        );
         const checklist = panel.locator("test-pr-checklist");
         assert.equal(await checklist.count(), 1);
         assert.deepEqual(await page.evaluate(() => window.reviewContext.pullRequest), pr);
         await page.evaluate(() => window.reviewContext.showFile({ path: "extra.md" }));
+        assert.equal(await hostAction.count(), 0);
         await action("Overview").click();
+        assert.equal(await hostAction.isVisible(), true);
         assert.equal(await page.evaluate(() => window.overviewMounts), 1);
+        assert.equal(
+            await approval.evaluate((slot) => slot === window.reviewContext.changesHeader),
+            true,
+        );
+        await approval.getByRole("button", { name: "Host approval" }).click();
+        assert.equal(await headerMerge.isEnabled(), true);
+        await hostAction.click();
+        assert.equal(await headerMerge.isEnabled(), false);
         await checklist.getByRole("button", { name: "Check copy #19" }).click();
         assert.equal(await headerMerge.isDisabled(), false);
         assert.deepEqual(await page.evaluate(() => window.mergeCalls), []);
@@ -2295,7 +2344,12 @@ export async function testInjectedMerge(page, root, start) {
                 const context = window.reviewContext;
                 context.setStatus({ blockMerge: "Stale callback" });
                 context.showOverview();
-                return context.signal.aborted && !context.isCurrent();
+                return (
+                    context.signal.aborted &&
+                    !context.isCurrent() &&
+                    !context.header.isConnected &&
+                    !context.changesHeader.isConnected
+                );
             }),
             true,
         );

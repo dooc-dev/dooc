@@ -186,6 +186,7 @@ import { deferredFigureHtml, INLINE_FIGURE_LIMIT, mountFigurePreviews } from "./
 import { type FilePreviewResults, fileReferences } from "./file-references.js";
 import { mountFontPickers } from "./font-picker.js";
 import { createFontSettings } from "./font-settings.js";
+import { CHECKBOX_CSS, compactCheckbox } from "./form-controls.js";
 import { GIT_CSS } from "./git-style.js";
 import { translate } from "./i18n.js";
 import { jsonSchemaHtml } from "./json-schema.js";
@@ -1551,13 +1552,7 @@ main:has(> .subformat-page [data-subformat-page]) > .page-actions { float: right
 .document-download [data-resize] svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.25; }
 * { box-sizing: border-box; }
 ${SCROLLBAR_CSS}
-input[type="checkbox"] { appearance: none; position: relative; display: inline-block; flex: none; width: 15px; height: 15px; margin: 0; vertical-align: middle; border: 1px solid var(--c-fg-muted); border-radius: 4px; background: transparent; cursor: pointer; }
-input[type="checkbox"]:checked { border-color: var(--c-accent); }
-input[type="checkbox"]:checked::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--c-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-input[type="checkbox"]:indeterminate::after { content: ""; position: absolute; left: 3px; top: 6px; width: 7px; border-top: 2px solid var(--c-accent); }
-input[type="checkbox"]:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 3px; }
-input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
-@media (forced-colors: active) { input[type="checkbox"] { appearance: auto; } input[type="checkbox"]::after { display: none; } }
+${CHECKBOX_CSS}
 body { margin: 0; display: flex; min-height: 100dvh; background: var(--c-bg0); color: var(--c-fg);
   font-family: var(--font-sans); font-weight: var(--fw-body); font-size: 13px; line-height: 1.55;
   overflow-x: hidden; }
@@ -3021,11 +3016,7 @@ body.textfile-open${stateOn("textfile-locked", 1, 2)} #phead #save { display: no
 .schema-builder .schema-type-control > .subformat-control-label { padding: 0 4px; }
 .schema-builder :is(input, textarea) { width: 100%; }
 .schema-builder textarea { resize: vertical; }
-:is(.schema-builder, .sidebar-removal, .merge-filter-menu) input[type="checkbox"] { flex: none; width: 14px; height: 14px; margin: 0; padding: 0; border-color: var(--c-fg-muted); border-radius: 3px; background: transparent; }
-:is(.schema-builder, .sidebar-removal, .merge-filter-menu) input[type="checkbox"]:checked { border-color: var(--c-fg-muted); }
-:is(.schema-builder, .sidebar-removal, .merge-filter-menu) input[type="checkbox"]:checked::after { left: 4px; top: 1px; width: 3px; height: 7px; border-color: var(--c-fg); border-width: 0 1.5px 1.5px 0; }
-:is(.schema-builder, .sidebar-removal, .merge-filter-menu) input[type="checkbox"]:indeterminate::after { left: 50%; top: 50%; width: 7px; height: 0; border: 0; border-top: 1.5px solid var(--c-fg); transform: translate(-50%, -50%); }
-:is(.schema-builder, .sidebar-removal, .merge-filter-menu) input[type="checkbox"]:focus-visible { outline: 1px solid var(--c-fg-muted); outline-offset: 3px; }
+${compactCheckbox(':is(.schema-builder, .sidebar-removal, .merge-filter-menu) input[type="checkbox"]')}
 .schema-builder button { cursor: pointer; }
 .schema-builder button:hover { background: var(--c-raised); }
 .schema-builder button:disabled { opacity: .45; cursor: default; }

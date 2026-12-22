@@ -87,6 +87,10 @@ connection.pullRequestOverview = overview;
 
 The context supplies a read-only PR snapshot and the workspace ID. Use `isCurrent()` before actions and `signal` to stop work when the comparison ends. Call `setStatus({ dirty, blockMerge })` to replace the current status. A dirty component prompts before discarding edits. A nonempty reason disables the comparison's merge buttons. Enforce merge policy again in the provider.
 
+The title bar shows the request title and a button to copy the full head commit ID. Append controls to `header` beside the title or to `changesHeader` beside the file count. Both slots live for one comparison. Inside a shadow root, add `controlStyles` to a style element for the editor's compact checkboxes, `.dooc-compose` input frame and `.dooc-primary` button colors.
+
+Use `completeLocations("/guide")` to search loaded changed files. Pass a path to `completeLocations("@L3-L5", path)` to find a range on one side of the patch. Omit the path for the current file. Keep the optional preview text local. Pass the chosen location to `showFile` to highlight the range. Return a button from `fileAction({ path, page })` to place it next to the file in Overview.
+
 For paged patches the element can implement `gutter({ path, page, line, side })` to return a control for each file and line. Call `refreshGutter()` to redraw these controls. Use `showOverview()` or `await showFile({ path, line, side })` to navigate within the same comparison.
 
 ## Supply a pull request merge operation
