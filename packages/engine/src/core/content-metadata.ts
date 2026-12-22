@@ -75,6 +75,25 @@ export interface ParsedManifest {
     errors: string[];
 }
 
+/** Local assets declared by the manifest outside the document page URLs. */
+export const manifestAssets = (manifest: ParsedManifest) => [
+    manifest.icon,
+    manifest.licence,
+    manifest.gitignore,
+    ...Object.values(manifest.themeIcons ?? {}),
+    ...Object.values(manifest.files?.icons ?? {}),
+    ...(manifest.includedAssets ?? []),
+    ...(manifest.skills ?? []),
+    ...(manifest.subformats ?? []).flatMap((format) => [
+        format.icon,
+        format.schema,
+        ...(format.files ?? []),
+    ]),
+    ...[manifest.formats, ...Object.values(manifest.includedFormats ?? {})].flatMap((settings) =>
+        Object.values(settings ?? {}).flatMap((format) => format.files ?? []),
+    ),
+];
+
 export const pageUrlKind = (
     url: string,
 ): "index" | "content" | "file" | "manifest" | "link" | "redirect" | "toc" | "link-graph" => {

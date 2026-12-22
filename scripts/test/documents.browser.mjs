@@ -10,6 +10,7 @@ import { normalizeDrawioSvg } from "../../dist/engine/compiler/drawio.js";
 import { figureSrcdoc } from "../../dist/engine/core/figure-frame.js";
 import { parseHtml, parseSvg } from "../../dist/engine/core/figure-markup.js";
 import { buildBundle } from "../../dist/server/build.js";
+import { diffCommand } from "../../dist/server/document-diff-cli.js";
 import {
     applications,
     blank,
@@ -1627,6 +1628,76 @@ browserTest(
         await page.waitForFunction(
             () => document.getElementById("document-version-select")?.value === "1.0.2",
         );
+    },
+);
+
+browserTest(
+    "Printing a CLI diff expands file contents and references in both layouts",
+    async (page) => {
+        const project = join(root, "print-diff");
+        mkdirSync(project);
+        const git = (...args) => execFileSync("git", ["-C", project, ...args], { stdio: "pipe" });
+        git("init", "-b", "main");
+        const manifest = join(project, "dooc.yaml");
+        writeFileSync(manifest, "document: {title: Guide, url: guide.md}\n");
+        const save = (count) => {
+            writeFileSync(
+                join(project, "guide.md"),
+                `Trips: ${count}\n\nUnchanged notes.\n\n![Trips](trips.csv#H)\n`,
+            );
+            writeFileSync(join(project, "trips.csv"), `Day,Trips\nSat,5\nSun,${count}\n`);
+        };
+        save(4);
+        git("add", ".");
+        git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Initial");
+        save(7);
+        for (const view of ["only", "all"]) {
+            const html = join(root, `print-${view}.html`);
+            await diffCommand([
+                "--project",
+                manifest,
+                "--format",
+                "html",
+                "--view",
+                view,
+                "--out",
+                html,
+            ]);
+            await page.goto(pathToFileURL(html).href);
+            const notes = page
+                .getByText("Unchanged notes.", { exact: true })
+                .filter({ visible: true });
+            const rows = page.locator('.file-card .source-lines [data-line="2"]:visible');
+            const references = page.locator(".locations:visible");
+            const files = page.locator(".inventory-list a:visible");
+            assert.equal(await files.count(), 0);
+            assert.equal(await rows.count(), 0);
+            assert.equal(await references.count(), 0);
+            if (view === "only") {
+                const actions = page.locator(".frame-actions:has(.expand + .switch)");
+                const expand = actions.locator(".expand");
+                const editor = actions.locator(".switch label").first();
+                const button = await expand.boundingBox();
+                const tab = await editor.boundingBox();
+                assert.ok(button && tab && button.x + button.width <= tab.x);
+                assert.ok(Math.abs(button.y + button.height / 2 - tab.y - tab.height / 2) < 1);
+                assert.equal(await notes.count(), 0);
+                await expand.click();
+                assert.equal(await notes.count(), 2);
+                await expand.click();
+                assert.equal(await notes.count(), 0);
+            }
+            await page.emulateMedia({ media: "print" });
+            assert.equal(await files.count(), 2);
+            assert.equal(await notes.count(), view === "only" ? 2 : 1);
+            assert.deepEqual(await rows.allTextContents(), ["Sat,5", "Sat,5"]);
+            assert.equal(await references.count(), 2);
+            assert.equal(await page.locator(".expand:visible, .switch:visible").count(), 0);
+            await page.emulateMedia({ media: "screen" });
+            assert.equal(await files.count(), 0);
+            assert.equal(await rows.count(), 0);
+            assert.equal(await references.count(), 0);
+        }
     },
 );
 

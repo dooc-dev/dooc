@@ -2,7 +2,8 @@ import { type StructuredPatchHunk, structuredPatch } from "diff";
 import type { ParsedManifest } from "../core/content-metadata.js";
 import { fileExtension } from "../core/files.js";
 import { FORMAT_TRAITS } from "../core/format-collections.js";
-import { exportEntries } from "./export.js";
+import { documentEdits } from "./document-diff-edits.js";
+import { exportEntries, type FileUse } from "./export.js";
 import {
     createHash,
     isAbsolute,
@@ -28,6 +29,7 @@ export interface DiffFile {
 export interface DiffSnapshot {
     manifest: ParsedManifest;
     files: Map<string, DiffFile>;
+    uses?: FileUse[];
     contentHash: string;
 }
 
@@ -114,6 +116,7 @@ export const compareDocuments = (
             toPath,
             binary,
             hunks,
+            edits: binary ? [] : documentEdits(left, right, hunks),
             beforeHash: old?.hash ?? null,
             afterHash: next?.hash ?? null,
             beforeBytes: old?.data.length ?? 0,
@@ -152,7 +155,8 @@ const capture = (root: string): DiffSnapshot => {
     let bytes = 0;
     const name = manifestFile(root);
     const manifest = readManifest(root, name);
-    const entries = exportEntries(root, name, manifest);
+    const uses: FileUse[] = [];
+    const entries = exportEntries(root, name, manifest, undefined, (use) => uses.push(use));
     for (const { name, data } of entries.sort((a, b) =>
         a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
     )) {
@@ -169,7 +173,7 @@ const capture = (root: string): DiffSnapshot => {
         files.set(name, { data, hash, mode, link });
         identity.push([name, hash, mode, link]);
     }
-    return { files, manifest, contentHash: diffHash(JSON.stringify(identity)) };
+    return { files, uses, manifest, contentHash: diffHash(JSON.stringify(identity)) };
 };
 
 export const readDocumentComparison = async (

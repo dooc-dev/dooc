@@ -41,6 +41,8 @@ export interface RenderCtx {
     minimumViewers?: boolean;
     /** Maps links into a standalone document with a limited set of pages. */
     linkHref?: (source: string) => string | undefined;
+    /** Render escaped text runs with source annotations, without modifying tags or URLs. */
+    inlineText?: (text: string) => string;
     pageContents?: (file: string, recursive: boolean, title?: string) => string;
     linkGraph?: (file: string, title?: string) => string;
     downloads?: ReadonlyMap<string, string>;
@@ -80,15 +82,17 @@ const inlineHtml = (segments: InlineSegment[], ctx: RenderCtx): string =>
         .map((s) => {
             switch (s.kind) {
                 case "text":
-                    return escapeHtml(s.text);
+                    return (ctx.inlineText ?? escapeHtml)(s.text);
                 case "code":
-                    return `<code>${escapeHtml(s.text)}</code>`;
+                    return `<code>${(ctx.inlineText ?? escapeHtml)(s.text)}</code>`;
                 case "strong":
                     return `<strong>${inlineHtml(s.children, ctx)}</strong>`;
                 case "emphasis":
                     return `<em>${inlineHtml(s.children, ctx)}</em>`;
                 case "link": {
-                    const label = s.children ? inlineHtml(s.children, ctx) : escapeHtml(s.text);
+                    const label = s.children
+                        ? inlineHtml(s.children, ctx)
+                        : (ctx.inlineText ?? escapeHtml)(s.text);
                     if (!isReferenceUrl(s.url)) return label;
                     if (ctx.linkHref) {
                         const href = ctx.linkHref(s.url);
@@ -135,7 +139,9 @@ const inlineHtml = (segments: InlineSegment[], ctx: RenderCtx): string =>
                     return `<a href="${escapeHtml(href)}">${label}</a>`;
                 }
                 case "term": {
-                    const label = s.children ? inlineHtml(s.children, ctx) : escapeHtml(s.text);
+                    const label = s.children
+                        ? inlineHtml(s.children, ctx)
+                        : (ctx.inlineText ?? escapeHtml)(s.text);
                     const entry = termMap(ctx.terms).get(s.id);
                     if (!entry) return label;
                     const href =
@@ -188,6 +194,7 @@ const tableHtml = (
     seg: Segmenter,
 ): string => {
     if (b.dataSource) {
+        const renderCell = ctx.inlineText ?? escapeHtml;
         const rows = [b.headers, ...b.rows];
         const mode = b.tableMode ?? "data";
         const header = mode === "header";
@@ -195,13 +202,13 @@ const tableHtml = (
         const headings = b.headers
             .map(
                 (cell, index) =>
-                    `<th scope="col">${header ? escapeHtml(cell) : `<span data-i18n="Column">Column</span> ${index + 1}`}</th>`,
+                    `<th scope="col">${header ? renderCell(cell) : `<span data-i18n="Column">Column</span> ${index + 1}`}</th>`,
             )
             .join("");
         const content = body
             .map(
                 (row, index) =>
-                    `<tr><th scope="row">${index + (header ? 2 : 1)}</th>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`,
+                    `<tr><th scope="row">${index + (header ? 2 : 1)}</th>${row.map((cell) => `<td>${renderCell(cell)}</td>`).join("")}</tr>`,
             )
             .join("");
         return `<section class="data-table" data-table-source="${escapeHtml(b.dataSource)}" data-table-mode="${mode}">

@@ -153,9 +153,42 @@ export async function testGitConsole(page, root, start) {
         assert.doesNotMatch(preview, /Reviewed text|Personal notes/);
         assert.equal(await frame.locator(".before .changed-block").innerText(), "Original.");
         assert.equal(await frame.locator(".after .changed-block").innerText(), "Unfinished text.");
-        await frame.getByText("Native", { exact: true }).click();
+        const textPage = frame.locator(".page-group .page").first();
+        assert.equal(
+            await frame.locator(".inventory summary [data-state]").innerText(),
+            "Updated 1",
+        );
+        assert.equal(await frame.locator(".report-tools .switch").count(), 0);
+        const rules = (blocks) =>
+            blocks.map((block) => getComputedStyle(block).borderInlineStartStyle);
+        assert.deepEqual(await textPage.locator(".changed-block").evaluateAll(rules), [
+            "solid",
+            "solid",
+        ]);
+        const position = () => textPage.evaluate((card) => card.getBoundingClientRect().top);
+        const height = () => textPage.evaluate((card) => card.getBoundingClientRect().height);
+        const readerHeight = await height();
+        await textPage.getByText("Editor", { exact: true }).click();
         assert.match(await frame.locator(".before pre.native:visible").innerText(), /# Guide/);
         assert.equal(await frame.locator(".preview:visible").count(), 0);
+        assert.equal(await height(), readerHeight);
+        const lines = () =>
+            textPage
+                .locator(".after .native [data-line]:visible")
+                .evaluateAll((rows) => rows.map((row) => Number(row.dataset.line)));
+        assert.deepEqual(await lines(), [1, 3]);
+        const cardTop = await position();
+        await textPage.locator(".expand").click();
+        assert.deepEqual(await lines(), [1, 2, 3]);
+        assert.deepEqual(await textPage.locator(".after .native [data-line]").evaluateAll(rules), [
+            "none",
+            "none",
+            "solid",
+        ]);
+        assert.equal(await position(), cardTop);
+        await textPage.locator(".expand").click();
+        assert.deepEqual(await lines(), [1, 3]);
+        assert.equal(await position(), cardTop);
         const download = viewer.getByRole("link", { name: "Download HTML" });
         assert.equal(
             await download.getAttribute("href"),
@@ -163,7 +196,16 @@ export async function testGitConsole(page, root, start) {
         );
         const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
         assert.equal(file.suggestedFilename(), "diff.html");
-        assert.match(readFileSync(await file.path(), "utf8"), /Unfinished text\./);
+        // Character highlights split the saved sentence into multiple text nodes.
+        const downloaded = await page.evaluate(
+            (source) => {
+                const doc = new DOMParser().parseFromString(source, "text/html");
+                const passage = doc.querySelector(".after .preview .changed-block");
+                return { text: passage?.textContent, marked: !!passage?.querySelector(".edit") };
+            },
+            readFileSync(await file.path(), "utf8"),
+        );
+        assert.deepEqual(downloaded, { text: "Unfinished text.", marked: true });
         await viewer.getByRole("button", { name: "Close" }).click();
         // The dialog loses its accessible role before the close handler restores focus.
         await page.locator(".git-report-preview").waitFor({ state: "detached" });
@@ -171,12 +213,13 @@ export async function testGitConsole(page, root, start) {
         await host.getByRole("combobox", { name: "Diff viewer layout" }).selectOption("all");
         await generate.click();
         await frame.locator("body.all").waitFor();
-        await frame.getByText("Native", { exact: true }).click();
+        const visiblePage = frame.locator(".page:visible");
+        await visiblePage.getByText("Editor", { exact: true }).click();
         assert.match(
             await frame.locator(".initial pre.native:visible").innerText(),
             /Unfinished text/,
         );
-        await frame.getByText("Preview", { exact: true }).click();
+        await visiblePage.getByText("Reader", { exact: true }).click();
         const reference = frame.getByRole("link", { name: "Reference", exact: true });
         assert.equal(await reference.locator("..").getAttribute("data-state"), "unchanged");
         await reference.click();

@@ -1,3 +1,8 @@
 version: 0.0.59
 status: Unreleased
-summary: Changes since 0.0.58.
+summary: Review document changes down to individual characters and see where each changed file appears.
+changes:
+  - HTML comparisons highlight changed characters and show source line numbers. JSON reports include the edit ranges for each version.
+  - The file list shows the manifest first, then files it references directly, followed by other files used in the document. Select a file to jump to its comparison.
+  - Switch between Reader and Editor for each supported file. Expand a comparison to read both files in full and inspect the references on each side.
+  - PDF exports and printed HTML include the complete text and reference lists for every comparison in the selected view.

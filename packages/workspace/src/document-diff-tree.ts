@@ -1,7 +1,7 @@
 import { diffArrays } from "diff";
 import type { DiffSnapshot } from "../../engine/src/compiler/document-diff.js";
 import { flattenTree, isContentPage, pageUrlKind } from "../../engine/src/core/content-metadata.js";
-import { docFile } from "../../engine/src/core/files.js";
+import { docFile, docIconFile } from "../../engine/src/core/files.js";
 
 export interface ReviewPage {
     title: string;
@@ -50,7 +50,10 @@ const pagesOf = ({ manifest, files }: DiffSnapshot) => {
             "";
         const title =
             node.title ?? file?.split("/").pop()?.replace(/\.md$/i, "") ?? node.name ?? root.title;
-        const icon = node.root ? manifest.icon : manifest.files?.icons?.[node.id];
+        const defaultIcon = docIconFile(node.id, manifest.files);
+        const icon =
+            (node.root ? manifest.icon : manifest.files?.icons?.[node.id]) ??
+            (files.has(defaultIcon) ? defaultIcon : undefined);
         const field = node.library
             ? "library"
             : node.format

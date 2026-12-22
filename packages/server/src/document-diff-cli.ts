@@ -54,7 +54,8 @@ const pdf = async (html: string): Promise<Buffer> => {
                         `--print-to-pdf=${output}`,
                         pathToFileURL(input).href,
                     ],
-                    { timeout: 60_000, windowsHide: true },
+                    // Expanded comparisons and their reference tables can span hundreds of pages.
+                    { timeout: 5 * 60_000, windowsHide: true },
                 );
             } catch (error) {
                 if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
