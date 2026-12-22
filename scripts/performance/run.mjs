@@ -20,7 +20,7 @@ import {
     subformatDirectory,
     validateSubformatRecord,
 } from "../../dist/engine/compiler/subformats.js";
-import { engineEnabled, loadedEngine, observeEngine } from "../../dist/engine/core/compute.js";
+import { loadedEngine, observeEngine } from "../../dist/engine/core/compute.js";
 import { isolatedGitEnv } from "../dev-workspace.ts";
 import { browserTrials } from "./browser.mjs";
 import { measure, measuredFields, retire, selectClasses, speedData } from "./classes.ts";
@@ -115,9 +115,9 @@ for (const file of readdirSync(benchmarks.folder)) {
     classes.set(id, { file: path, source, data });
 }
 const { selected, retired } = selectClasses(classes, values.class);
-const selection = process.env.DOOC_ENGINE ?? "typescript";
+const selection = process.env.DOOC_ENGINE ?? "auto";
 const latest =
-    selection === "typescript"
+    selection === "auto"
         ? "build/performance/latest.json"
         : `build/performance/latest-${selection}.json`;
 const baseline = values.baseline ?? (existsSync(latest) ? latest : undefined);
@@ -180,7 +180,7 @@ async function collect(temp) {
     const times = new Map();
     async function time(id, operation) {
         if (!selected.has(id)) return operation();
-        const observation = observeTrial(id, engineEnabled);
+        const observation = observeTrial(id);
         observeEngine(observation.record);
         try {
             const start = performance.now();

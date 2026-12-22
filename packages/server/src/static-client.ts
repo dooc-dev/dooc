@@ -57,6 +57,7 @@ export const clientAssets = async (
         for (const [name, bytes] of await bundledViewerAssets(options.viewers === "minimum"))
             files.set(name, bytes);
         const entries = {
+            controls: "controls.js",
             edit: "edit-client.ts",
             ...(!options.readOnly ? { download: "document-download-client.ts" } : {}),
             manifest: "manifest-client.ts",

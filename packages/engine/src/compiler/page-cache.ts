@@ -1,4 +1,4 @@
-import { engineEnabled, selectRows } from "../core/compute.js";
+import { selectRows } from "../core/compute.js";
 import { createFileCache } from "./file-cache.js";
 
 type Identity = [file: string, origin: string | null];
@@ -19,19 +19,12 @@ export function createPageCache<T>() {
             entries = new Map();
         } else if (signature !== outline) {
             const prior = [...entries];
-            const keep = engineEnabled("retainSources")
-                ? selectRows("retainSources", prior, {
-                      previous: prior.map(([file, entry]) => [file, entry.origin]),
-                      current: pages,
-                  })
-                : undefined;
-            if (keep) entries = new Map(keep);
-            else {
-                const active = new Map(pages);
-                entries = new Map(
-                    prior.filter(([file, entry]) => active.get(file) === entry.origin),
-                );
-            }
+            entries = new Map(
+                selectRows("retainSources", prior, {
+                    previous: prior.map(([file, entry]) => [file, entry.origin]),
+                    current: pages,
+                }),
+            );
         }
         policy = settings;
         outline = signature;

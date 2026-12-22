@@ -1,7 +1,6 @@
 import type { Link } from "mdast";
 import { visit } from "unist-util-visit";
 import type { CalloutItem } from "../core/blocks.js";
-import { engineEnabled } from "../core/compute.js";
 import { parseFigureLink } from "../core/file-embed.js";
 import {
     analyzeCallout,
@@ -21,8 +20,7 @@ export const readCallout = (source: string) =>
     withinRead(key(source), () => analyzeCallout(source));
 
 export function prepareCallouts(sources: string[]) {
-    if (engineEnabled("markdown"))
-        prepareSources(sources, key, rustMarkdownSupported, analyzeCallouts);
+    prepareSources(sources, key, rustMarkdownSupported, analyzeCallouts);
 }
 
 export function parseCallout(source: string) {

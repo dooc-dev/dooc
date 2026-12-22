@@ -45,28 +45,26 @@ it("attributes only observed operations and separates transfer and initializatio
         },
     });
 });
-it("checks the requested operation on a pilot, including legitimate host-only subsets", () => {
-    const parser = observeTrial("markdown-parse", () => true);
-    expect(() => parser.result()).toThrow(/markdown-parse did not exercise the enabled markdown/);
+it("checks the requested operation on a pilot, including host-only workloads", () => {
+    const parser = observeTrial("markdown-parse");
+    expect(() => parser.result()).toThrow(/markdown-parse did not exercise the markdown/);
     parser.record(event);
     expect(() => parser.result(binding)).toThrow(/did not exercise/);
     parser.record({ ...event, operation: "markdown" });
     expect(parser.result(binding).engine).toBe("Wasm");
 
-    const disabled = observeTrial("markdown-parse", (operation) => operation === "language");
-    expect(disabled.result(binding)).toEqual({ engine: "TypeScript" });
-    const fences = observeTrial("nested-fences", (operation) => operation !== "records");
+    const fences = observeTrial("nested-fences");
     fences.record({ ...event, operation: "markdown" });
+    expect(() => fences.result(binding)).toThrow(/records/);
+    fences.record({ ...event, operation: "records" });
     expect(fences.result(binding).engine).toBe("Wasm");
-    expect(observeTrial("compile", () => true).result()).toEqual({ engine: "TypeScript" });
+    expect(observeTrial("compile").result()).toEqual({ engine: "TypeScript" });
 });
 
-it("refuses mixed runs, hidden fallback and missing adapters", () => {
+it("refuses mixed runs and missing adapters", () => {
     const trial = observeTrial();
     trial.record(event);
     expect(() => trial.result()).toThrow(/unavailable/);
     trial.record({ ...event, target: "native" });
     expect(() => trial.result(binding)).toThrow(/Mixed/);
-    trial.record({ ...event, target: "typescript", fallback: "limit" });
-    expect(() => trial.result(binding)).toThrow(/fallback/);
 });

@@ -1,4 +1,4 @@
-import { compute, EngineError, engineEnabled } from "../core/compute.js";
+import { compute, EngineError } from "../core/compute.js";
 import { parseSubformatRecord } from "../core/subformat-record.js";
 import type { Subformat, SubformatRecord } from "../core/subformats.js";
 import { prepareSources, withinRead } from "./read-scope.js";
@@ -18,12 +18,11 @@ function project(sources: string[]) {
 
 const key = (source: string) => `yaml\0${source}`;
 export function simpleYamlRecord(source: string) {
-    if (engineEnabled("records") && eligible(source))
-        return withinRead(key(source), () => project([source])?.[0]);
+    if (eligible(source)) return withinRead(key(source), () => project([source])[0]);
 }
 
 export function prepareRecords(sources: string[]) {
-    if (engineEnabled("records")) prepareSources(sources, key, eligible, project);
+    prepareSources(sources, key, eligible, project);
 }
 
 /** Read in source order and keep validation with the current schema. A null
@@ -36,7 +35,7 @@ export function readRecords(
     errors?: string[],
 ) {
     const records: SubformatRecord[] = [];
-    const batch = format === "yaml" && engineEnabled("records");
+    const batch = format === "yaml";
     const pending: { file: string; content: string }[] = [];
     let units = 0;
     function report(file: string, error: unknown) {
@@ -55,7 +54,7 @@ export function readRecords(
     function flush() {
         if (!pending.length) return;
         const rows = project(pending.map(({ content }) => content));
-        for (const [i, { file, content }] of pending.entries()) accept(file, content, rows?.[i]);
+        for (const [i, { file, content }] of pending.entries()) accept(file, content, rows[i]);
         pending.length = units = 0;
     }
     for (const file of files) {

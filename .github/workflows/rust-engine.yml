@@ -48,9 +48,7 @@ jobs:
         run: |
           rustup show active-toolchain
           rustup component add rustfmt clippy
-          if [ "${{ matrix.engine }}" = wasm ]; then
-            rustup target add wasm32-unknown-unknown
-          fi
+          rustup target add wasm32-unknown-unknown
       - uses: actions/cache@v5
         with:
           path: |
@@ -66,8 +64,11 @@ jobs:
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
-      - run: pnpm run build:${{ matrix.engine }}
-      - run: node scripts/build/profile.mjs ${{ matrix.engine }} --verify
+      - if: matrix.engine == 'wasm'
+        run: pnpm run build
+      - if: matrix.engine == 'native'
+        run: pnpm run build:native
+      - run: node scripts/build/profile.mjs ${{ matrix.engine }} --supports
       - run: pnpm run test:engine-build
       - run: pnpm run test:engine ${{ matrix.engine }}
       - run: pnpm run test:engine-package
@@ -91,14 +92,6 @@ jobs:
           DOOC_ENGINE=wasm node --import tsx scripts/performance/run.mjs --samples 2 \
             --class editor-open --class editor-navigate --class editor-preview --class editor-save
           pnpm run performance:worker --samples 1
-      - name: Check the portable rollback
-        run: |
-          pnpm run build
-          node scripts/build/profile.mjs typescript --verify
-          pnpm run test:engine-build
-          pnpm run test:engine-package
-      - if: matrix.engine == 'wasm'
-        run: pnpm run performance:worker --samples 1
       - if: matrix.engine == 'wasm'
         uses: actions/upload-artifact@v6
         with:

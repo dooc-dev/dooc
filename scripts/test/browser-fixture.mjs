@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 import { parseApplicationOptions, runApplication } from "../../dist/server/application.js";
+import { widgetOptions } from "../build/widgets.mjs";
 import { createDevWorkspace } from "../dev-workspace.ts";
 
 export const root = mkdtempSync(join(tmpdir(), "dooc-browser-test-"));
@@ -102,6 +103,7 @@ export function browserTest(name, run, options = {}) {
 
 export async function inject(page, file) {
     const result = await build({
+        ...widgetOptions("ui-client.ts"),
         entryPoints: [fileURLToPath(new URL(`${file}.mjs`, import.meta.url))],
         bundle: true,
         write: false,
@@ -127,7 +129,7 @@ export async function blank(page, mode = "editor") {
     await page.route(url, (route) =>
         route.fulfill({
             contentType: "text/html",
-            body: `<!doctype html><html><head><meta charset="utf-8">${styles[mode]}</head><body class="${mode === "editor" ? "edit" : ""}"></body></html>`,
+            body: `<!doctype html><html><head><meta charset="utf-8">${styles[mode]}<script src="/assets/controls.js"></script></head><body class="${mode === "editor" ? "edit" : ""}"></body></html>`,
         }),
     );
     await page.goto(url);

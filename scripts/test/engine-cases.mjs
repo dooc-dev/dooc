@@ -250,10 +250,7 @@ export function outlineCases(temp, capture) {
 export function checkPage(doc, file) {
     const raw = doc.source;
     const page = parsePage(raw);
-    assert.equal(
-        page.root.type,
-        process.env.DOOC_ENGINE !== "typescript" && rustMarkdownSupported(raw) ? "plan" : "root",
-    );
+    assert.equal(page.root.type, rustMarkdownSupported(raw) ? "plan" : "root");
     const output = ({ root, errors, terms }) => ({
         errors,
         terms,
@@ -443,7 +440,7 @@ export function cases(capture) {
         }),
     );
     const host = process.env.DOOC_ENGINE;
-    if (host !== "typescript") {
+    {
         const text = "日😀\r\nA";
         const points = compute("positions", [
             { id: "mixed", text, bytes: [0, 3, 7, 9, 10], utf16: [0, 1, 3, 5, 6] },
@@ -484,7 +481,7 @@ export function cases(capture) {
         terms: [{ id: "v.termth", name: "Value", definition: "Meaning" }],
     });
     const note = "Use *emphasis* and [**labels**](book.md#first).\r\n\r\n1. First\r\n   - Next";
-    assert.equal(readCallout(note).type, host === "typescript" ? "root" : "plan");
+    assert.equal(readCallout(note).type, "plan");
     assert.equal(readCallout("- One\n  > Two").type, "root");
     capture(
         "callout-bodies",

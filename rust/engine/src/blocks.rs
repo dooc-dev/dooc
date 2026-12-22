@@ -5,7 +5,6 @@ use crate::analysis::standalone;
 use markdown::mdast::Node;
 use serde::Serialize;
 use std::collections::HashMap;
-use unicode_normalization::UnicodeNormalization;
 
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -172,30 +171,13 @@ pub(crate) fn plan(root: &Node, keep: &mut [bool]) -> Vec<Block> {
     Entry::new(root, &mut 0).blocks(keep)
 }
 
-fn slugify(label: &str) -> String {
-    let mut output = String::new();
-    let mut space = false;
-    for ch in label.nfkd().flat_map(char::to_lowercase) {
-        if ch == ' ' {
-            space = true;
-        } else if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-') {
-            if space {
-                output.push('-');
-                space = false;
-            }
-            output.push(ch);
-        }
-    }
-    output.trim_matches('-').to_string()
-}
-
+// The host computes ASCII bases with its existing Unicode normalization tables.
 pub(crate) fn anchors(labels: Vec<String>) -> Vec<String> {
     let mut suffixes = HashMap::new();
     let mut unslugged = 0;
     labels
         .into_iter()
-        .map(|label| {
-            let mut base = slugify(&label);
+        .map(|mut base| {
             if base.is_empty() {
                 unslugged += 1;
                 base = format!("section-{unslugged}");
@@ -218,7 +200,7 @@ mod tests {
     use super::*;
     #[test]
     fn generated_anchors_also_reserve_names() {
-        let labels = ["Café", "Cafe", "cafe-1", "東京", "Section 1", "Ｃafe"];
+        let labels = ["cafe", "cafe", "cafe-1", "", "section-1", "cafe"];
         assert_eq!(
             anchors(labels.map(str::to_string).to_vec()),
             [

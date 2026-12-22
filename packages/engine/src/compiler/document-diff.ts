@@ -1,5 +1,5 @@
 import type { StructuredPatchHunk } from "diff";
-import { compute, engineEnabled } from "../core/compute.js";
+import { compute } from "../core/compute.js";
 import type { ParsedManifest } from "../core/content-metadata.js";
 import { fileExtension } from "../core/files.js";
 import { FORMAT_TRAITS } from "../core/format-collections.js";
@@ -57,53 +57,20 @@ export const diffFileText = (file: DiffFile | undefined, path: string): string |
     }
 };
 
-/** Only a unique identical-content pair can be reported as a rename. */
-const unmatched = (one: DiffSnapshot, other: DiffSnapshot) => {
-    const paths = new Map<string, string | null>();
-    for (const [path, file] of one.files)
-        if (!other.files.has(path)) paths.set(file.hash, paths.has(file.hash) ? null : path);
-    return paths;
-};
-
 type ChangePair = [from: string | null, to: string | null];
 
 const changePairs = (before: DiffSnapshot, after: DiffSnapshot): ChangePair[] => {
-    if (engineEnabled("changes")) {
-        const metadata = (snapshot: DiffSnapshot) =>
-            Array.from(snapshot.files, ([path, { hash, mode, link }]) => ({
-                path,
-                hash,
-                mode,
-                link,
-            }));
-        const pairs = compute<ChangePair[]>("changes", {
-            before: metadata(before),
-            after: metadata(after),
-        });
-        if (pairs) return pairs;
-    }
-    const removed = unmatched(before, after);
-    const added = unmatched(after, before);
-    const paths = [...new Set([...before.files.keys(), ...after.files.keys()])].sort();
-    const pairs: ChangePair[] = [];
-    for (const path of paths) {
-        const old = before.files.get(path);
-        const current = after.files.get(path);
-        if (
-            old &&
-            current &&
-            old.hash === current.hash &&
-            old.mode === current.mode &&
-            old.link === current.link
-        )
-            continue;
-        if (!old && current && added.get(current.hash) === path && removed.get(current.hash))
-            continue;
-        const rename =
-            old && !current && removed.get(old.hash) === path ? added.get(old.hash) : undefined;
-        pairs.push([old ? path : null, rename || (current ? path : null)]);
-    }
-    return pairs;
+    const metadata = (snapshot: DiffSnapshot) =>
+        Array.from(snapshot.files, ([path, { hash, mode, link }]) => ({
+            path,
+            hash,
+            mode,
+            link,
+        }));
+    return compute<ChangePair[]>("changes", {
+        before: metadata(before),
+        after: metadata(after),
+    });
 };
 
 export const compareDocuments = (

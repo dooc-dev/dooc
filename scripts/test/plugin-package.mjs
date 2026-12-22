@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { inflateRawSync } from "node:zlib";
+import "./engine-setup.ts";
 import { readExtensionZip } from "../../packages/engine/src/core/extension-package.ts";
 import { PREVIEWERS } from "../../packages/engine/src/core/previewers.ts";
 import { createPluginRuntime } from "../../packages/server/src/plugins/runtime.ts";

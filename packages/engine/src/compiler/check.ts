@@ -1,4 +1,4 @@
-import { engineEnabled, selectRows } from "../core/compute.js";
+import { selectRows } from "../core/compute.js";
 import { flattenTree, isContentPage } from "../core/content-metadata.js";
 import { docFile, localFile } from "../core/files.js";
 import { DEFAULT_LANG } from "../core/language.js";
@@ -44,16 +44,9 @@ type Context = Pick<CheckDiagnostic, "documentId" | "sourceFile" | "language" | 
 const orderedFindings = (findings: CheckDiagnostic[]): CheckDiagnostic[] => {
     const key = (d: CheckDiagnostic) =>
         JSON.stringify([d.file, d.line ?? 0, d.code, d.language, d.theme, d.message]);
-    if (findings.length > 1 && engineEnabled("diagnostics")) {
-        const ordered = selectRows("diagnostics", findings, {
-            rows: findings.map((d) => [d.file, d.line ?? 0, key(d)]),
-        });
-        if (ordered) return ordered;
-    }
-    const unique = [...new Map(findings.map((d) => [key(d), d])).values()];
-    const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-    return unique.sort((a, b) => {
-        return compare(a.file, b.file) || (a.line ?? 0) - (b.line ?? 0) || compare(key(a), key(b));
+    if (findings.length < 2) return findings;
+    return selectRows("diagnostics", findings, {
+        rows: findings.map((d) => [d.file, d.line ?? 0, key(d)]),
     });
 };
 

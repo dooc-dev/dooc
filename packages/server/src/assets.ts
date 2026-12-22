@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { readerAssets } from "./packed-assets.js";
 
 export const prebuilt = import.meta.url.endsWith(".js");
 export const standalone = false;
@@ -17,7 +18,7 @@ export const readInstaller = (): Buffer =>
         ),
     );
 
-export const readReaderAsset = (name: string): Buffer =>
+const read = (name: string): Buffer =>
     readFileSync(
         new URL(
             name.startsWith("fonts/")
@@ -27,9 +28,4 @@ export const readReaderAsset = (name: string): Buffer =>
         ),
     );
 
-export const readGraphAssets = (): Map<string, Buffer> =>
-    new Map(
-        readdirSync(new URL(`${prebuilt ? ".." : "../../../dist"}/graph/`, import.meta.url))
-            .filter((name) => name.endsWith(".js"))
-            .map((name) => [name, readReaderAsset(`graph/${name}`)]),
-    );
+export const { readReaderAsset, readGraphAssets } = readerAssets(read);

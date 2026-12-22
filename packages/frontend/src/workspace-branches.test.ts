@@ -4,6 +4,7 @@ import { createContext, runInContext } from "node:vm";
 import git from "isomorphic-git";
 import { ScriptTarget, transpileModule } from "typescript";
 import { afterEach, expect, it, vi } from "vitest";
+import { requireEngine } from "../../engine/src/core/compute.js";
 import { isManifestFile, MANIFEST_FILE } from "../../engine/src/core/content-metadata.js";
 import { parseVersionSelection } from "../../engine/src/core/document-version.js";
 import { createBrowserGit } from "../../workspace/src/browser-git.js";
@@ -51,6 +52,7 @@ const worker = (manifest: string) => {
         persistFiles: vi.fn(),
         projectRoot: dirname,
         makeApp: vi.fn(() => ({ configure: vi.fn() })),
+        requireEngine,
         parseVersionSelection,
         selectionText: "*",
         selection: parseVersionSelection("*"),

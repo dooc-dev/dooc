@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseContentSource } from "../compiler/code-blocks.js";
 import { rankProse } from "../compiler/language-ranking.js";
 import { markdownBlocks } from "../compiler/markdown-blocks.js";
@@ -6,10 +6,10 @@ import {
     type Adapter,
     compute,
     configureEngine,
-    engineEnabled,
     loadedEngine,
     observeEngine,
     protocolVersion,
+    requireEngine,
     selectRows,
 } from "./compute.js";
 import { parseTable } from "./delimited.js";
@@ -37,27 +37,27 @@ const adapter = (overrides: Partial<Adapter> = {}): Adapter => ({
     ...overrides,
 });
 
+let real: Adapter;
+beforeAll(() => {
+    real = requireEngine();
+});
 afterEach(() => {
     observeEngine();
-    configureEngine("typescript", adapter);
+    configureEngine("auto", () => real);
 });
 
-describe("optional engine", () => {
-    it("keeps mixed results out of automatic selection and respects explicit overrides", () => {
-        const load = vi.fn(() => adapter());
+describe("Rust engine", () => {
+    it("uses one Rust binding across all operations by default", () => {
+        const load = vi.fn(() => real);
         configureEngine("auto", load);
-        for (const op of ["changes", "collection", "zip", "placement"] as const)
-            expect(compute(op, {})).toBeUndefined();
-        expect(load).not.toHaveBeenCalled();
-        expect(engineEnabled("language")).toBe(true);
-        configureEngine("auto", load, ["zip"]);
-        expect(engineEnabled("zip")).toBe(true);
-        expect(engineEnabled("language")).toBe(false);
-        configureEngine("wasm", load);
-        expect(engineEnabled("collection")).toBe(true);
+        expect(compute("changes", { before: [], after: [] })).toEqual([]);
+        expect(compute("collection", { text: { query: "one", rows: ["one"] } })).toEqual([0]);
+        expect(parseTable("one,two", ",")).toEqual([["one", "two"]]);
+        expect(load).toHaveBeenCalledOnce();
+        expect(loadedEngine()).toBe(real);
     });
 
-    it("sends version labels once and keeps entry identity on automatic recovery", () => {
+    it("reads labels once and reports invalid replies without retrying", () => {
         const read = vi.fn(() => "1.2.3");
         const rows = [
             {
@@ -74,7 +74,7 @@ describe("optional engine", () => {
             return encode({ v, id, error: "invalid" });
         });
         configureEngine("auto", () => adapter({ execute }));
-        expect(selectVersions(rows, selection)[0]).toBe(rows[0]);
+        expect(() => selectVersions(rows, selection)).toThrow(/engine \(invalid\)/);
         expect(read).toHaveBeenCalledOnce();
         configureEngine("native", () => adapter({ execute }));
         expect(() => selectVersions(rows, selection)).toThrow(/engine \(invalid\)/);
@@ -94,11 +94,11 @@ describe("optional engine", () => {
             configureEngine("native", load);
             expect(() => rankProse(samples)).toThrow(/Invalid ranking batch/);
             configureEngine("auto", load);
-            expect(rankProse(samples)).toEqual([[["cmn", 1]]]);
+            expect(() => rankProse(samples)).toThrow(/Invalid ranking batch/);
         }
     });
 
-    it("rejects malformed editor findings and retries only the pure merge in auto", () => {
+    it("rejects malformed editor findings with both engine selections", () => {
         const input = { conflicts: [3], files: [], failed: [], links: [], errors: ["L2: invalid"] };
         for (const result of [
             [],
@@ -121,17 +121,12 @@ describe("optional engine", () => {
                 });
             configureEngine("native", load);
             expect(() => aggregateIssues(input)).toThrow(/Invalid page issues/);
-            configureEngine("auto", load, ["issues"]);
-            expect(aggregateIssues(input)).toEqual([
-                { kind: "conflict", line: 3 },
-                { kind: "validation", line: 2 },
-            ]);
+            configureEngine("auto", load);
+            expect(() => aggregateIssues(input)).toThrow(/Invalid page issues/);
         }
     });
 
-    it("keeps incomplete editor text and oversized line numbers in the host", () => {
-        const load = vi.fn(() => adapter());
-        configureEngine("native", load);
+    it("preserves incomplete editor text and large line numbers in Rust", () => {
         for (const error of ["L1: \ud800", "L4294967297: invalid"]) {
             const issues = aggregateIssues({
                 conflicts: [],
@@ -144,13 +139,15 @@ describe("optional engine", () => {
                 { kind: "validation", line: Number(error.slice(1, error.indexOf(":"))) },
             ]);
         }
-        expect(load).not.toHaveBeenCalled();
+        expect(loadedEngine()).toBe(real);
     });
 
     it("distinguishes a failed binding from a table authoring error", () => {
         configureEngine("native", () => adapter({ version: () => 0 }));
         expect(() => parseContentSource("tsv", "a\tb", "sample")).toThrow(/version/);
         configureEngine("auto", () => adapter({ version: () => 0 }));
+        expect(() => parseContentSource("tsv", '"a', "sample")).toThrow(/version/);
+        configureEngine("auto", () => real);
         expect(parseContentSource("tsv", '"a', "sample")?.errors).toEqual([
             { line: 0, message: "Unclosed quoted field" },
         ]);
@@ -170,16 +167,16 @@ describe("optional engine", () => {
         configureEngine("native", load);
         expect(render).toThrow(/response/);
         configureEngine("auto", load);
-        expect(render()).toBeUndefined();
+        expect(render).toThrow(/response/);
         expect(loadedEngine()).toBeUndefined();
     });
 
-    it("uses the host parser after a malformed nested segment", () => {
+    it("rejects a malformed nested segment", () => {
         const result = [{ kind: "strong", text: "ok", children: [{ kind: "link" }] }];
         configureEngine("auto", () =>
             adapter({ execute: (input) => encode({ ...decode(input), result }) }),
         );
-        expect(inlineSegmenter()("ok")).toEqual([{ kind: "text", text: "ok" }]);
+        expect(() => inlineSegmenter()("ok")).toThrow(/response/);
         expect(loadedEngine()).toBeUndefined();
     });
 
@@ -194,11 +191,7 @@ describe("optional engine", () => {
         configureEngine("native", load);
         expect(() => dependencyUrls("![a](here.png)")).toThrow(/response/);
         configureEngine("auto", load);
-        expect(dependencyUrls("![a](here.png)")).toEqual({
-            images: ["here.png"],
-            embeds: ["here.png"],
-            links: [],
-        });
+        expect(() => dependencyUrls("![a](here.png)")).toThrow(/response/);
         expect(loadedEngine()).toBeUndefined();
     });
 
@@ -239,7 +232,7 @@ describe("optional engine", () => {
         configureEngine("native", load);
         expect(() => selectRows("versions", ["a", "b"], {})).toThrow(/response/);
         configureEngine("auto", load);
-        expect(selectRows("versions", ["a", "b"], {})).toBeUndefined();
+        expect(() => selectRows("versions", ["a", "b"], {})).toThrow(/response/);
         expect(loadedEngine()).toBeUndefined();
     });
 
@@ -253,8 +246,8 @@ describe("optional engine", () => {
         const run = () => selectRows("inventory", ["b", "a"], [[1], [0]]);
         configureEngine("native", load);
         expect(run).toThrow(/response/);
-        configureEngine("auto", load, ["inventory"]);
-        expect(run()).toBeUndefined();
+        configureEngine("auto", load);
+        expect(run).toThrow(/response/);
         expect(loadedEngine()).toBeUndefined();
     });
 
@@ -302,7 +295,7 @@ describe("optional engine", () => {
         expect(load).not.toHaveBeenCalled();
     });
 
-    it("leaves incomplete UTF-16 on the host and still sends escaped text and emoji", () => {
+    it("round trips incomplete UTF-16, escaped units, reserved scalars and emoji", () => {
         const load = vi.fn(() => adapter());
         const observe = vi.fn();
         observeEngine(observe);
@@ -310,27 +303,24 @@ describe("optional engine", () => {
         for (const prefix of ["", "\\", "\\\\", "\\\\ud800\\"]) {
             for (const unit of ["\ud800", "\udbff", "\udc00", "\udfff"]) {
                 const input = prefix + unit;
-                expect(compute("anchors", [input])).toBeUndefined();
-                expect(compute("records", [{ [input]: 1 }])).toBeUndefined();
+                const labels = [input, "\ue000", "\ue001", "\\ud800", "\ud800", "\\\udfff"];
+                expect(compute("anchors", labels)).toEqual(labels);
             }
         }
-        expect(load).not.toHaveBeenCalled();
-        expect(observe).not.toHaveBeenCalled();
         const valid = ["日🚀", "\\ud800", "\\\\udfff", "\ud800\udfff", "\\ud830\\ude00"];
         expect(compute("anchors", valid)).toEqual(valid);
         expect(load).toHaveBeenCalledOnce();
-        expect(observe).toHaveBeenCalledOnce();
+        expect(observe).toHaveBeenCalledTimes(17);
     });
 
     it("retains incomplete headings and callout titles after Markdown parsing", () => {
-        const load = vi.fn(() => adapter());
-        configureEngine("native", load, ["anchors", "render"]);
         const raw = "# A\ud800\n\n~~~callouth \udfff\nok\n~~~";
         const { blocks, toc } = markdownBlocks(parseMdast(raw), raw);
         expect(toc).toEqual([{ depth: 1, text: "A\ud800", slug: "a" }]);
         expect(blocks[1]).toMatchObject({ type: "callout", title: "\udfff" });
-        expect(renderStatic(blocks)).toBeUndefined();
-        expect(load).not.toHaveBeenCalled();
+        const rendered = renderStatic(blocks);
+        expect(rendered?.get(blocks[1] as (typeof blocks)[number])?.join("")).toContain("\udfff");
+        expect(loadedEngine()).toBe(real);
     });
 
     it.each([
@@ -340,13 +330,19 @@ describe("optional engine", () => {
         [["valid", "invalid-"]],
         [["valid", 42]],
     ])("rejects malformed anchor batches %j before assigning heading identifiers", (result) => {
-        const load = () => adapter({ execute: (input) => encode({ ...decode(input), result }) });
+        const load = () =>
+            adapter({
+                execute: (input) =>
+                    decode(input).op.anchors
+                        ? encode({ ...decode(input), result })
+                        : real.execute(input),
+            });
         const raw = "# Hello\n\n# Hello";
         const run = () => markdownBlocks(parseMdast(raw), raw);
-        configureEngine("native", load, ["anchors"]);
+        configureEngine("native", load);
         expect(run).toThrow(/Invalid heading anchors/);
-        configureEngine("auto", load, ["anchors"]);
-        expect(run().toc.map((entry) => entry.slug)).toEqual(["hello", "hello-1"]);
+        configureEngine("auto", load);
+        expect(run).toThrow(/Invalid heading anchors/);
     });
 
     it("only transfers text surviving field filters and rejects reordered collection results", () => {
@@ -372,14 +368,12 @@ describe("optional engine", () => {
             });
         configureEngine("native", load);
         expect(run).toThrow(/Invalid selection indices/);
-        configureEngine("auto", load, ["collection"]);
-        expect(run()).toEqual(records.slice(1));
+        configureEngine("auto", load);
+        expect(run).toThrow(/Invalid selection indices/);
         expect(loadedEngine()).toBeUndefined();
     });
 
-    it("keeps unrepresentable collection values and excessive requests on the host", () => {
-        const load = vi.fn(() => adapter());
-        configureEngine("native", load);
+    it("batches excessive filters and preserves isolated UTF-16 units", () => {
         const records = [{ file: "draft.issue", content: "x\ud800", data: { title: "\ud800" } }];
         expect(filterSubformatRecords(records, { q: "x" }, [])).toEqual(records);
         expect(filterSubformatRecords(records, { filters: [["title", "\ud800"]] }, [])).toEqual(
@@ -392,23 +386,19 @@ describe("optional engine", () => {
                 [],
             ),
         ).toEqual([]);
-        expect(load).not.toHaveBeenCalled();
+        expect(loadedEngine()).toBe(real);
     });
 
-    it("never probes an unselected binding or an operation outside the allowlist", () => {
+    it("rejects removed engine modes and loads valid adapters lazily", () => {
         const load = vi.fn(() => adapter());
-        configureEngine("typescript", load);
-        expect(compute("anchors", ["a"])).toBeUndefined();
-        configureEngine("native", load, ["anchors"]);
-        expect(engineEnabled("anchors")).toBe(true);
-        expect(compute("markdown", [])).toBeUndefined();
+        expect(() => configureEngine("typescript", load)).toThrow(/selection/);
+        configureEngine("native", load);
         expect(load).not.toHaveBeenCalled();
         expect(compute("anchors", ["a"])).toEqual(["a"]);
         expect(compute("anchors", ["b"])).toEqual(["b"]);
         expect(load).toHaveBeenCalledOnce();
         expect(loadedEngine()?.target).toBe("native");
         expect(() => configureEngine("other", load)).toThrow(/selection/);
-        expect(() => configureEngine("auto", load, ["no-such-op"])).toThrow(/selection/);
     });
 
     it.each([
@@ -457,27 +447,26 @@ describe("optional engine", () => {
         const save = vi.fn();
         observeEngine(record);
         configureEngine("auto", load);
-        save(parseMdast("# Hello"));
-        expect(save).toHaveBeenCalledOnce();
-        expect(save.mock.calls[0]?.[0].children[0].type).toBe("heading");
+        expect(() => save(parseMdast("# Hello"))).toThrow(/trap/);
+        expect(save).not.toHaveBeenCalled();
         expect(loadedEngine()).toBeUndefined();
-        expect(record.mock.calls[0]?.[0]).toMatchObject({
-            target: "typescript",
-            fallback: "execution",
-        });
-        expect(parseMdast("another").children[0]?.type).toBe("paragraph");
+        expect(record).not.toHaveBeenCalled();
         expect(load).toHaveBeenCalledOnce();
+        expect(execute).toHaveBeenCalledOnce();
+        load.mockReturnValueOnce(real);
+        expect(parseMdast("another").children[0]?.type).toBe("paragraph");
+        expect(load).toHaveBeenCalledTimes(2);
         expect(execute).toHaveBeenCalledOnce();
     });
 
     it.each([
         [{ id: "1", root: { type: "root", children: [] } }],
         [{ id: "0", root: { type: "broken" } }],
-    ])("recovers from an invalid tree or document identifier", (doc) => {
+    ])("rejects an invalid tree or document identifier", (doc) => {
         configureEngine("auto", () =>
             adapter({ execute: (input) => encode({ ...decode(input), result: [doc] }) }),
         );
-        expect(parseMdast("# Title").children[0]?.type).toBe("heading");
+        expect(() => parseMdast("# Title")).toThrow(/response/);
         expect(loadedEngine()).toBeUndefined();
     });
 
@@ -513,21 +502,18 @@ describe("optional engine", () => {
         configureEngine("native", load);
         expect(() => analyzeMdast("text")).toThrow(/response/);
         configureEngine("auto", load);
-        expect(analyzeMdast("text")).toMatchObject({
-            type: "root",
-            children: [{ type: "paragraph" }],
-        });
+        expect(() => analyzeMdast("text")).toThrow(/response/);
         expect(loadedEngine()).toBeUndefined();
     });
 
-    it("falls back on an input limit without poisoning subsequent requests", () => {
+    it("reports an input limit without poisoning subsequent requests", () => {
         const original = adapter();
         const execute = vi
             .fn(original.execute)
             .mockReturnValueOnce(encode({ v: 1, error: "limit" }));
         const engine = adapter({ execute });
         configureEngine("auto", () => engine);
-        expect(compute("anchors", ["a"])).toBeUndefined();
+        expect(() => compute("anchors", ["a"])).toThrow(/limit/);
         expect(loadedEngine()).toBe(engine);
         expect(compute("anchors", ["b"])).toEqual(["b"]);
     });

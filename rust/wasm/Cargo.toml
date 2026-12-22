@@ -11,3 +11,23 @@ test = false
 
 [dependencies]
 dooc-engine.workspace = true
+
+[[example]]
+name = "flow"
+crate-type = ["cdylib"]
+test = false
+
+[[example]]
+name = "controls"
+crate-type = ["cdylib"]
+test = false
+
+[[example]]
+name = "preview"
+crate-type = ["cdylib"]
+test = false
+
+[[example]]
+name = "data"
+crate-type = ["cdylib"]
+test = false

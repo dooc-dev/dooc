@@ -1,4 +1,4 @@
-import { EngineError, engineEnabled, selectRows } from "./compute.js";
+import { EngineError, selectRows } from "./compute.js";
 
 export type VersionPart = number | "git" | "hash";
 
@@ -63,9 +63,6 @@ export const parseVersionConfig = (value: unknown): VersionConfig => {
     return { major, minor: minor as VersionPart, patch: patch as VersionPart };
 };
 
-export const compareVersions = (a: DocumentVersion, b: DocumentVersion): number =>
-    a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-
 export const parseDocumentVersion = (value: string): DocumentVersion => {
     if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value))
         throw new Error(`Invalid document version: ${value}`);
@@ -107,57 +104,17 @@ export const selectVersions = <T extends { version: string }>(
     entries: readonly T[],
     selection: VersionSelection,
 ): T[] => {
-    let labels: string[] | undefined;
-    if (entries.length && engineEnabled("versions")) {
-        labels = entries.map((entry) => entry.version);
-        try {
-            const selected = selectRows("versions", entries, { labels, selection });
-            if (selected) return selected;
-        } catch (error) {
-            // Preserve the first invalid label's public error. A rejected
-            // request with valid input must still fail in strict mode.
-            if (error instanceof EngineError && error.code === "invalid")
-                for (const label of labels) parseDocumentVersion(label);
-            throw error;
-        }
+    if (!entries.length) return [];
+    const labels = entries.map((entry) => entry.version);
+    try {
+        return selectRows("versions", entries, { labels, selection });
+    } catch (error) {
+        // Preserve the first invalid label's public error. A rejected
+        // request with valid input must still fail in every build.
+        if (error instanceof EngineError && error.code === "invalid")
+            for (const label of labels) parseDocumentVersion(label);
+        throw error;
     }
-    let rows = entries.map((entry, i) => ({
-        entry,
-        parts: parseDocumentVersion(labels ? (labels[i] as string) : entry.version),
-    }));
-    if ("comparisons" in selection) {
-        rows = rows.filter(({ parts }) =>
-            selection.comparisons.every(({ operator, version }) => {
-                const order = compareVersions(parts, version);
-                return operator === ">="
-                    ? order >= 0
-                    : operator === "<="
-                      ? order <= 0
-                      : operator === ">"
-                        ? order > 0
-                        : operator === "<"
-                          ? order < 0
-                          : order === 0;
-            }),
-        );
-    } else {
-        for (const [index, part] of selection.pattern.entries()) {
-            if (part === "*") continue;
-            if (typeof part === "number") {
-                rows = rows.filter(({ parts }) => parts[index] === part);
-                continue;
-            }
-            const maxima = new Map<string, number>();
-            for (const { parts } of rows) {
-                const parent = parts.slice(0, index).join(".");
-                maxima.set(parent, Math.max(maxima.get(parent) ?? 0, parts[index] as number));
-            }
-            rows = rows.filter(
-                ({ parts }) => parts[index] === maxima.get(parts.slice(0, index).join(".")),
-            );
-        }
-    }
-    return rows.sort((a, b) => compareVersions(b.parts, a.parts)).map(({ entry }) => entry);
 };
 
 export interface VersionInput {

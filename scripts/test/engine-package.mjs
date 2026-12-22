@@ -27,7 +27,7 @@ observeEngine(event => calls.add(event.target));
 const report = checkSite(".", {only:["render"]});
 console.log(JSON.stringify({report,calls:[...calls],target:loadedEngine()?.target}));
 `;
-const options = (engine, operations) => ({
+const options = (engine) => ({
     cwd: temp,
     encoding: "utf8",
     timeout: 30000,
@@ -36,16 +36,11 @@ const options = (engine, operations) => ({
         PATH: "",
         DOOC_USER_DIR: join(temp, "user"),
         DOOC_ENGINE: engine,
-        DOOC_ENGINE_OPERATIONS: operations,
     },
 });
-const api = (engine, operations) =>
+const api = (engine) =>
     JSON.parse(
-        execFileSync(
-            process.execPath,
-            ["--input-type=module", "-e", code],
-            options(engine, operations),
-        ),
+        execFileSync(process.execPath, ["--input-type=module", "-e", code], options(engine)),
     );
 const check = (engine) =>
     JSON.parse(execFileSync(process.execPath, [cli, "check", "--only", "render"], options(engine)));
@@ -88,17 +83,13 @@ try {
 
     const reference = api(undefined);
     assert.equal(reference.report.exitCode, 0);
-    assert.deepEqual(reference.calls, []);
-    assert.deepEqual(check("typescript"), reference.report);
-    rejected("unknown", /dooc engine \(selection\)/);
     const stamp = JSON.parse(readFileSync(join(root, "dist/build-profile.json"), "utf8"));
-    const targets =
-        stamp.profile === "combined"
-            ? ["native", "wasm"]
-            : stamp.profile === "typescript"
-              ? []
-              : [stamp.profile];
-    assert.equal(existsSync(manifest), targets.length > 0);
+    const targets = stamp.profile === "combined" ? ["native", "wasm"] : ["wasm"];
+    assert.deepEqual(reference.calls, [targets[0]]);
+    assert.equal(reference.target, targets[0]);
+    assert.deepEqual(check(undefined), reference.report);
+    assert.ok(existsSync(manifest));
+    for (const name of ["unknown", "typescript"]) rejected(name, /dooc engine \(selection\)/);
     for (const target of ["native", "wasm"]) {
         const binary = join(
             root,
@@ -112,23 +103,18 @@ try {
         }
         const result = api(target);
         assert.deepEqual(result, { report: reference.report, calls: [target], target });
-        assert.deepEqual(api(target, "markdown"), result);
-        assert.deepEqual(api(target, "positions"), reference);
         assert.deepEqual(check(target), reference.report);
         const bytes = readFileSync(binary);
         writeFileSync(binary, bytes.subarray(0, 16));
         rejected(target, /dooc engine \(integrity\)/);
-        assert.deepEqual(api(target, "positions"), reference);
-        assert.deepEqual(api("typescript"), reference);
         assert.equal(
             execFileSync(process.execPath, [cli, "--version"], options(target)).trim(),
             packed.version,
         );
-        if (target === targets[0])
-            assert.deepEqual(api("auto"), { report: reference.report, calls: ["typescript"] });
+        if (target === targets[0]) rejected("auto", /dooc engine \(integrity\)/);
         writeFileSync(binary, bytes);
     }
-    if (targets.length) {
+    {
         assert.equal(api("auto").target, targets[0]);
         const original = JSON.parse(readFileSync(manifest, "utf8"));
         for (const change of [
@@ -146,12 +132,12 @@ try {
             original.native.platform = "another-os";
             writeFileSync(manifest, JSON.stringify(original));
             rejected("native", /dooc engine \(target\)/);
-            assert.equal(api("auto").target, original.wasm ? "wasm" : undefined);
+            assert.equal(api("auto").target, "wasm");
         }
         rmSync(manifest);
     }
-    assert.deepEqual(api("auto"), { report: reference.report, calls: ["typescript"] });
-    assert.deepEqual(api(undefined), reference);
+    rejected("auto", /dooc engine \(unavailable\)/);
+    rejected(undefined, /dooc engine \(unavailable\)/);
     console.log(`Installed ${stamp.profile} package, verified API, CLI and recovery without Cargo`);
 } finally {
     rmSync(temp, { recursive: true, force: true });

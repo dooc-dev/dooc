@@ -1,6 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Buffer } from "buffer/";
-import { deflateSync } from "fflate";
 import { fs } from "memfs";
 import path from "path-browserify";
 
@@ -62,16 +61,6 @@ export const isDeepStrictEqual = (left: unknown, right: unknown): boolean => {
         )
     );
 };
-
-export const crc32 = (bytes: Uint8Array): number => {
-    let crc = 0xffffffff;
-    for (const byte of bytes) {
-        crc ^= byte;
-        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-    }
-    return (crc ^ 0xffffffff) >>> 0;
-};
-export const deflateRawSync = (bytes: Uint8Array): Buffer => Buffer.from(deflateSync(bytes));
 
 export const execFileSync = (): never => {
     throw Object.assign(new Error("External commands require the workspace server"), {

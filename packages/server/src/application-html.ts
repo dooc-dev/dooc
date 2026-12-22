@@ -1,8 +1,10 @@
-import { gzipSync } from "node:zlib";
+import { gzipSync, inflateRawSync } from "node:zlib";
+import { extensionDirectory } from "../../engine/src/core/extension-directory.js";
 import { assetDirectory } from "./build-output.js";
 import { clientContentType } from "./static-client.js";
 
-type AssetEntry = [path: string, size: number, type: string];
+type Viewer = [offset: number, compressed: number, length: number];
+type AssetEntry = [path: string, size: number, type: string, viewer?: Viewer];
 
 // Static hosts only need to serve the physical entry, including when reloading a document.
 function installApplicationNavigation(): void {
@@ -56,11 +58,22 @@ async function openEmbeddedApplication(): Promise<void> {
     const assets: Record<string, string> = Object.create(null);
     let offset = 0;
     let worker: Uint8Array<ArrayBuffer> | undefined;
-    for (const [path, size, type] of entries) {
+    for (const [path, size, type, viewer] of entries) {
         const data = bytes.subarray(offset, offset + size);
         offset += size;
         if (path === "/assets/workspace-worker.js") worker = data;
         else assets[path] = URL.createObjectURL(new Blob([data], { type }));
+        if (viewer) {
+            const [start, compressed, length] = viewer;
+            const stream = new Blob([data.subarray(start, start + compressed)])
+                .stream()
+                .pipeThrough(new DecompressionStream("deflate-raw"));
+            const script = await new Response(stream).arrayBuffer();
+            if (script.byteLength !== length) throw new Error("Incomplete viewer module");
+            assets[`${path.slice(0, -4)}.js`] = URL.createObjectURL(
+                new Blob([script], { type: "text/javascript" }),
+            );
+        }
     }
     if (offset !== bytes.length || !worker || !assets["/assets/client.js"])
         throw new Error("Incomplete application archive");
@@ -136,6 +149,29 @@ export function splitApplication(
     };
 }
 
+// The installer needs the byte-exact release ZIP. Its viewer.js can also
+// supply the normal module URL when both representations are identical.
+function packedViewers(files: ReadonlyMap<string, Buffer>) {
+    const viewers = new Map<string, Viewer>();
+    for (const [path, zip] of files) {
+        if (!/^assets\/viewers\/[\w-]+\.zip$/.test(path)) continue;
+        const js = files.get(`${path.slice(0, -4)}.js`);
+        if (!js) continue;
+        const entry = extensionDirectory(zip).find(
+            ({ nameAt, length }) => zip.toString("utf8", nameAt, nameAt + length) === "viewer.js",
+        );
+        if (!entry || entry.method !== 8 || entry.size !== js.length) continue;
+        const { start, compressed, size } = entry;
+        if (
+            inflateRawSync(zip.subarray(start, start + compressed), {
+                maxOutputLength: size,
+            }).equals(js)
+        )
+            viewers.set(path, [start, compressed, size]);
+    }
+    return viewers;
+}
+
 export function applicationHtml(
     files: ReadonlyMap<string, Buffer>,
     product: "editor" | "reader",
@@ -143,12 +179,17 @@ export function applicationHtml(
     const shell = applicationShell(files, product);
     const entries: AssetEntry[] = [];
     const parts: Buffer[] = [];
+    const viewers = packedViewers(files);
     for (const [path, data] of files) {
         if (path === "index.html") continue;
-        entries.push([`/${path}`, data.length, clientContentType(path)]);
+        if (path.endsWith(".js") && viewers.has(`${path.slice(0, -3)}.zip`)) continue;
+        const entry: AssetEntry = [`/${path}`, data.length, clientContentType(path)];
+        const viewer = viewers.get(path);
+        if (viewer) entry.push(viewer);
+        entries.push(entry);
         parts.push(data);
     }
-    const archive = gzipSync(Buffer.concat(parts)).toString("base64");
+    const archive = gzipSync(Buffer.concat(parts), { level: 9 }).toString("base64");
     const bootstrap = `(${installApplicationNavigation.toString()})();
     (${openEmbeddedApplication.toString()})().catch(error => {
         document.getElementById("client-loading").textContent = "Could not open the application: " + error.message;

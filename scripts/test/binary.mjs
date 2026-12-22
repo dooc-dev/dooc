@@ -16,7 +16,7 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, inflateRawSync } from "node:zlib";
 import { WebSocket } from "ws";
 
 const root = mkdtempSync(join(tmpdir(), "dooc-binary-"));
@@ -90,13 +90,30 @@ try {
         );
         const files = new Map();
         let offset = 0;
-        for (const [name, size] of entries) {
-            files.set(name, bytes.subarray(offset, offset + size));
+        for (const [name, size, , viewer] of entries) {
+            const data = bytes.subarray(offset, offset + size);
+            files.set(name, data);
+            if (viewer) {
+                const [at, compressed, length] = viewer;
+                const script = inflateRawSync(data.subarray(at, at + compressed));
+                assert.equal(script.length, length);
+                const path = name.replace(/\.zip$/, ".js");
+                assert.ok(!entries.some(([key]) => key === path));
+                assert.deepEqual(script, readFileSync(join("dist", path.slice("/assets/".length))));
+                files.set(path, script);
+            }
             offset += size;
         }
         assert.equal(offset, bytes.length);
         assert.ok(files.has("/assets/client.js"));
-        assert.ok(files.has("/assets/workspace-worker.js"));
+        assert.ok(files.has("/assets/controls.js"));
+        const worker = files.get("/assets/workspace-worker.js").toString();
+        const modules = [...worker.matchAll(/const DOOC_WORKER_ENGINE=(\{[^\n]+\});/g)];
+        assert.equal(modules.length, 1, "Expected one embedded Rust engine");
+        const { bytes: encoded, digest } = JSON.parse(modules[0][1]);
+        const wasm = inflateRawSync(Buffer.from(encoded, "base64"));
+        assert.deepEqual(wasm, readFileSync("dist/engine/rust/engine.wasm"));
+        assert.equal(createHash("sha256").update(wasm).digest("hex"), digest);
         return files;
     };
     const reader = buildApp("reader", "reader-web");

@@ -61,14 +61,13 @@ try {
     };
     for (const [path, source] of Object.entries(inputs)) writeFileSync(join(edge, path), source);
     function run(host) {
-        assert.ok(["typescript", "native", "wasm"].includes(host));
+        assert.ok(["native", "wasm"].includes(host));
         const file = join(temp, `${host}.json`);
         execFileSync(process.execPath, ["scripts/test/engine-output.mjs", temp, file], {
             env: {
                 ...isolatedGitEnv(),
                 DOOC_USER_DIR: join(temp, "user"),
                 DOOC_ENGINE: host,
-                DOOC_ENGINE_OPERATIONS: undefined,
             },
             stdio: "inherit",
         });
@@ -87,15 +86,15 @@ try {
             .update(readFileSync("scripts/test/engine-cases.mjs"))
             .digest("hex"),
     };
-    const portable = run("typescript");
+    const portable = run("wasm");
     let reference = portable;
     if (values.reference) {
         const saved = JSON.parse(gunzipSync(readFileSync(values.reference)).toString("utf8"));
         assert.deepEqual(saved.environment, environment, "Different reference inputs or runtime");
         reference = saved.results;
-        console.log(`Replaying TypeScript reference from ${saved.revision}`);
+        console.log(`Replaying engine reference from ${saved.revision}`);
     }
-    console.log(`Captured ${Object.keys(portable).length} TypeScript results`);
+    console.log(`Captured ${Object.keys(portable).length} Wasm results`);
     if (values.capture) {
         const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
         const dirty = !!execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim();
@@ -112,10 +111,12 @@ try {
         );
         console.log(`Saved ${file}`);
     }
-    const targets = new Set(["typescript", ...(hosts.length ? hosts : ["native", "wasm"])]);
+    const { profile } = JSON.parse(readFileSync("dist/build-profile.json", "utf8"));
+    const defaults = profile === "combined" ? ["native"] : [];
+    const targets = new Set(["wasm", ...(hosts.length ? hosts : defaults)]);
     for (const host of targets) {
-        if (host === "typescript" && portable === reference) continue;
-        const actual = host === "typescript" ? portable : run(host);
+        if (host === "wasm" && portable === reference) continue;
+        const actual = host === "wasm" ? portable : run(host);
         assert.deepEqual(Object.keys(actual), Object.keys(reference));
         for (const [key, value] of Object.entries(reference)) {
             try {
@@ -125,7 +126,7 @@ try {
                 throw error;
             }
         }
-        console.log(`${host} matches the TypeScript reference`);
+        console.log(`${host} matches the engine reference`);
     }
 } finally {
     rmSync(temp, { recursive: true, force: true });

@@ -1,5 +1,5 @@
 import { visit } from "unist-util-visit";
-import { compute, EngineError, engineEnabled } from "./compute.js";
+import { compute, EngineError } from "./compute.js";
 import {
     contentLinks,
     embeddedImages,
@@ -19,12 +19,12 @@ interface Sources {
 }
 
 export function scanResources(source: string) {
-    if (!engineEnabled("resources") || !rustMarkdownSupported(source)) return;
+    if (!rustMarkdownSupported(source)) return;
     return compute<ResourceScan[]>("resources", source, undefined, (scans) => {
         const [scan] = scans;
         if (scans.length !== 1 || !scan) throw new EngineError("response", "Invalid resource scan");
         validateScan(scan, source);
-    })?.[0];
+    })[0];
 }
 
 type Input = string | MarkdownPage | ResourceScan;

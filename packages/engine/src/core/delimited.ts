@@ -1,9 +1,9 @@
 import {
     EngineError,
-    engineEnabled,
     exchange,
     frameView,
     maxInput,
+    preserveUnits,
     protocolVersion,
 } from "./compute.js";
 
@@ -25,7 +25,7 @@ function request(source: string, separator: string, id: number) {
     return bytes.subarray(0, 13 + written);
 }
 
-function response(bytes: Uint8Array, id: number) {
+function response(bytes: Uint8Array, id: number, units?: ReturnType<typeof preserveUnits>) {
     const view = frameView(bytes, id, "DOCT");
     if (bytes.length < 20) throw new EngineError("response", "Truncated table");
     const width = view.getUint32(12, true);
@@ -34,7 +34,8 @@ function response(bytes: Uint8Array, id: number) {
     const offsets = bytes.length - count * 4;
     if (!width || !count || count > 1_000_000 || count % width || offsets < 20)
         throw new EngineError("response", "Invalid table dimensions");
-    const text = decoder.decode(bytes.subarray(20, offsets));
+    const decoded = decoder.decode(bytes.subarray(20, offsets));
+    const text = units ? units.decode(decoded) : decoded;
     let start = 0;
     const rows: string[][] = [];
     for (let i = 0; i < count; ) {
@@ -53,6 +54,10 @@ function response(bytes: Uint8Array, id: number) {
 }
 
 export function parseTable(source: string, separator: string) {
-    if (!engineEnabled("delimited") || /[\uD800-\uDFFF]/u.test(source)) return;
-    return exchange("delimited", (id) => request(source, separator, id), response);
+    const units = /[\uD800-\uDFFF]/u.test(source) ? preserveUnits(source) : undefined;
+    return exchange(
+        "delimited",
+        (id) => request(units ? units.encode(source) : source, separator, id),
+        (bytes, id) => response(bytes, id, units),
+    );
 }

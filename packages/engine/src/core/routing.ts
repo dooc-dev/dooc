@@ -5,7 +5,7 @@
 // Page URLs follow the manifest hierarchy, independently of source folders.
 // Body links reference source files, and heading fragments stay separate.
 
-import { compute, EngineError, engineEnabled, validateIndices } from "./compute.js";
+import { compute, EngineError, validateIndices } from "./compute.js";
 import { isDocId, pageUrlKind } from "./content-metadata.js";
 import type { CompiledDoc } from "./content-types.js";
 import { fileDocumentId, localFile } from "./files.js";
@@ -85,7 +85,8 @@ interface Route {
     ambiguous: boolean;
 }
 
-const buildRoutes = <D extends DocRef>(docs: readonly D[], bulk: boolean) => {
+/** Build one immutable route index per manifest snapshot. */
+export const documentRoutes = <D extends DocRef>(docs: readonly D[]) => {
     const byId = new Map<string, D>();
     const children = new Map<string | undefined, D[]>();
     for (const doc of docs) {
@@ -95,74 +96,32 @@ const buildRoutes = <D extends DocRef>(docs: readonly D[], bulk: boolean) => {
         children.set(doc.parent, siblings);
     }
 
-    // Single-link helpers do not need to materialize the entire route index.
-    const planned =
-        bulk && docs.length && engineEnabled("routes")
-            ? compute<Route[]>(
-                  "routes",
-                  docs.map((doc) => ({
-                      id: doc.id,
-                      parent: doc.parent,
-                      segment: doc.root ? undefined : routeSegment(doc),
-                  })),
-                  undefined,
-                  (routes) => {
-                      for (const route of routes) {
-                          if (
-                              typeof route?.path !== "string" ||
-                              typeof route.ambiguous !== "boolean"
-                          )
-                              throw new EngineError("response", "Invalid route");
-                          validateIndices(route.parents, docs.length);
-                      }
-                  },
-              )
-            : undefined;
-    const paths = planned && new Map(docs.map((doc, i) => [doc.id, planned[i] as Route]));
+    const planned = docs.length
+        ? compute<Route[]>(
+              "routes",
+              docs.map((doc) => ({
+                  id: doc.id,
+                  parent: doc.parent,
+                  segment: doc.root ? undefined : routeSegment(doc),
+              })),
+              undefined,
+              (routes) => {
+                  for (const route of routes) {
+                      if (typeof route?.path !== "string" || typeof route.ambiguous !== "boolean")
+                          throw new EngineError("response", "Invalid route");
+                      validateIndices(route.parents, docs.length);
+                  }
+              },
+          )
+        : [];
+    const paths = new Map(docs.map((doc, i) => [doc.id, planned[i] as Route]));
+    const byPath = new Map<string, string>();
+    for (const [id, route] of paths) if (!route.ambiguous) byPath.set(route.path, id);
 
-    /** Ancestors (ordered top level → parent, excluding self). For breadcrumbs. */
-    const ancestors = (id: string): D[] => {
-        const route = paths?.get(id);
-        if (route) return route.parents.map((index) => docs[index] as D);
-        const out: D[] = [];
-        const seen = new Set<string>([id]);
-        for (let p = byId.get(id)?.parent; p != null && !seen.has(p); p = byId.get(p)?.parent) {
-            seen.add(p);
-            const d = byId.get(p);
-            if (!d) {
-                break;
-            }
-            out.unshift(d);
-        }
-        return out;
-    };
-
-    /** File stems and declared views form the URL segments; legacy IDs keep their authored names. */
-    const path = (id: string): string => {
-        const route = paths?.get(id);
-        if (route) return route.path;
-        const doc: DocRef = byId.get(id) ?? { id };
-        return `/${[...ancestors(id), doc]
-            .filter((item) => !item.root)
-            .map(routeSegment)
-            .join("/")}`;
-    };
-
-    /** Only unambiguous hierarchy paths resolve, including local redirect targets. */
-    let byPath: Map<string, string | undefined> | undefined;
-    const resolve = (value: string): string | undefined => {
-        if (!byPath) {
-            byPath = new Map();
-            for (const { id } of docs) {
-                const route = path(id);
-                byPath.set(
-                    route,
-                    (paths?.get(id)?.ambiguous ?? byPath.has(route)) ? undefined : id,
-                );
-            }
-        }
-        return byPath.get(value);
-    };
+    const ancestors = (id: string): D[] =>
+        paths.get(id)?.parents.map((index) => docs[index] as D) ?? [];
+    const path = (id: string): string => paths.get(id)?.path ?? `/${routeSegment({ id })}`;
+    const resolve = (value: string): string | undefined => byPath.get(value);
 
     /** Navigation targets share routing in the server, editor and standalone reader. */
     const resolveHref = (id: string, inline = false): string => {
@@ -212,17 +171,14 @@ const buildRoutes = <D extends DocRef>(docs: readonly D[], bulk: boolean) => {
     return { byId, children, ancestors, path, resolve, href, resolveHref };
 };
 
-/** Share lookups while rendering or validating one snapshot of the manifest. */
-export const documentRoutes = <D extends DocRef>(docs: readonly D[]) => buildRoutes(docs, true);
-
 export const ancestorsOf = <D extends DocRef>(docs: readonly D[], id: string): D[] =>
-    buildRoutes(docs, false).ancestors(id);
+    documentRoutes(docs).ancestors(id);
 
 export const docPath = (docs: readonly DocRef[], id: string): string =>
-    buildRoutes(docs, false).path(id);
+    documentRoutes(docs).path(id);
 
 export const docHref = (docs: readonly DocRef[], id: string, inline = false): string =>
-    buildRoutes(docs, false).href(id, inline);
+    documentRoutes(docs).href(id, inline);
 
 export const resolveDocPath = (docs: readonly DocRef[], path: string): string | undefined =>
     documentRoutes(docs).resolve(path);

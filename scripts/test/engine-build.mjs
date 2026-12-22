@@ -32,14 +32,14 @@ function run(args, failure) {
 const verify = (failure) => run([profile, "--verify"], failure);
 
 try {
-    const inputs = profile === "typescript" ? sources : [...sources, ...rustSources];
+    const inputs = [...sources, ...rustSources];
     for (const input of [...inputs, "dist"]) cpSync(input, join(root, input), { recursive: true });
     verify();
-    for (const target of ["typescript", "native", "wasm"]) {
-        const supported = target === profile || (profile === "combined" && target !== "typescript");
+    for (const target of ["native", "wasm", "combined"]) {
+        const supported = target === profile || profile === "combined";
         run([target, "--supports"], supported ? undefined : /does not support/);
     }
-    run([profile], profile === "typescript" ? /pnpm ENOENT/ : /rustc ENOENT/);
+    run([profile], /rustc ENOENT/);
     assert.deepEqual(readdirSync(join(root, "build")), []);
     verify();
 
@@ -47,12 +47,8 @@ try {
         ["packages/engine/src/core/compute.ts", /Stale build inputs/],
         ["dist/workspace-worker.global.js", /Stale workspace worker/],
         ["dist/engine/core/compute.js", /Stale package files/],
-        ...(profile === "typescript"
-            ? []
-            : [
-                  ["rust/engine/src/lib.rs", /Stale build inputs/],
-                  ["dist/engine/rust/manifest.json", /Stale package files/],
-              ]),
+        ["rust/engine/src/lib.rs", /Stale build inputs/],
+        ["dist/engine/rust/manifest.json", /Stale package files/],
     ]) {
         const file = join(root, name);
         const bytes = readFileSync(file);

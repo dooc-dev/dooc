@@ -67,10 +67,17 @@ export function buildRust(folder, profile, revision) {
             ...stage(`release/${library}`, "engine.node"),
         };
     }
-    if (profile !== "native") {
-        build("-p", "dooc-wasm", "--profile", "wasm", "--target", "wasm32-unknown-unknown");
-        manifest.wasm = stage("wasm32-unknown-unknown/wasm/dooc_wasm.wasm", "engine.wasm");
-    }
+    build(
+        "-p",
+        "dooc-wasm",
+        "--lib",
+        "--examples",
+        "--profile",
+        "wasm",
+        "--target",
+        "wasm32-unknown-unknown",
+    );
+    manifest.wasm = stage("wasm32-unknown-unknown/wasm/dooc_wasm.wasm", "engine.wasm");
     writeFileSync(join(folder, "LICENSES.txt"), licenses());
     manifest.licenses = digest(join(folder, "LICENSES.txt"));
     writeFileSync(join(folder, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);

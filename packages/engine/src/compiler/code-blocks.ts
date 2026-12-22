@@ -9,47 +9,49 @@ import { parseCallout } from "./callouts.js";
 import { withinRead } from "./read-scope.js";
 import { parseTermSource } from "./terms.js";
 
-const delimitedRows = (source: string, separator: string): string[][] => {
-    const result = parseTable(source, separator);
+export function dataTable(source: string, language: "csv" | "tsv", id: string, caption?: string) {
+    const result = parseTable(source, language === "csv" ? "," : "\t");
     if (typeof result === "string") throw new Error(result);
-    if (result) return result;
-    const rows: string[][] = [];
-    let row: string[] = [];
-    let cell = "";
-    let quoted = false;
-    let closed = false;
-    let rowStart = 0;
-    const text = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-    for (let i = 0; i <= text.length; i++) {
-        const char = text[i];
-        if (quoted) {
-            if (char === undefined) throw new Error("Unclosed quoted field");
-            if (char === '"' && text[i + 1] === '"') {
-                cell += '"';
-                i++;
-            } else if (char === '"') {
-                quoted = false;
-                closed = true;
-            } else cell += char;
-        } else if (char === '"' && !cell && !closed) quoted = true;
-        else if (char === separator || char === "\n" || char === undefined) {
-            row.push(cell);
-            cell = "";
-            closed = false;
-            if (char !== separator) {
-                if (i > rowStart) rows.push(row);
-                row = [];
-                rowStart = i + 1;
-            }
-        } else {
-            if (closed || char === '"') throw new Error("Unexpected text after a quoted field");
-            cell += char;
-        }
-    }
-    if (!rows.length || rows.some((row) => row.length !== rows[0]?.length))
-        throw new Error("Expected equally sized rows");
-    return rows;
-};
+    const [headers, ...rows] = result;
+    return {
+        type: "table" as const,
+        dataSource: id,
+        headers: headers ?? [],
+        rows,
+        ...(caption ? { caption } : {}),
+    };
+}
+
+export function schemaContent(source: string, caption?: string) {
+    const lines = source.split("\n");
+    const indent = Math.min(
+        ...lines.filter((line) => line.trim()).map((line) => /^\s*/.exec(line)?.[0].length ?? 0),
+    );
+    const parsed = parseSchemaSource(lines.map((line) => line.slice(indent)).join("\n"));
+    if (!source.trim()) parsed.errors.push({ line: 0, message: "schema is empty" });
+    return {
+        blocks: [
+            {
+                type: "schemaGraph",
+                source,
+                graph: parsed.model,
+                ...(caption ? { caption } : {}),
+            },
+        ] as Extract<Block, { type: "schemaGraph" }>[],
+        errors: parsed.errors,
+    };
+}
+
+export function graphContent(source: string, caption?: string) {
+    const parsed = parseGraphSource(source);
+    if (!source.trim()) parsed.errors.push({ line: 0, message: "graph is empty" });
+    return {
+        blocks: [
+            { type: "graph", source, graph: parsed.model, ...(caption ? { caption } : {}) },
+        ] as Extract<Block, { type: "graph" }>[],
+        errors: parsed.errors,
+    };
+}
 
 export const parseContentSource = (
     language: string,
@@ -59,19 +61,7 @@ export const parseContentSource = (
 ) => {
     if (language === "csv" || language === "tsv") {
         try {
-            const [headers, ...rows] = delimitedRows(source, language === "csv" ? "," : "\t");
-            return {
-                blocks: [
-                    {
-                        type: "table",
-                        dataSource: id,
-                        headers: headers ?? [],
-                        rows,
-                        ...(caption ? { caption } : {}),
-                    },
-                ] as Block[],
-                errors: [],
-            };
+            return { blocks: [dataTable(source, language, id, caption)] as Block[], errors: [] };
         } catch (error) {
             if (error instanceof EngineError) throw error;
             return {
@@ -94,37 +84,8 @@ export const parseContentSource = (
             errors,
         };
     }
-    if (language === "schemath") {
-        const lines = source.split("\n");
-        const indent = Math.min(
-            ...lines
-                .filter((line) => line.trim())
-                .map((line) => /^\s*/.exec(line)?.[0].length ?? 0),
-        );
-        const parsed = parseSchemaSource(lines.map((line) => line.slice(indent)).join("\n"));
-        if (!source.trim()) parsed.errors.push({ line: 0, message: "schema is empty" });
-        return {
-            blocks: [
-                {
-                    type: "schemaGraph",
-                    source,
-                    graph: parsed.model,
-                    ...(caption ? { caption } : {}),
-                },
-            ] as Block[],
-            errors: parsed.errors,
-        };
-    }
-    if (language === "graphth") {
-        const parsed = parseGraphSource(source);
-        if (!source.trim()) parsed.errors.push({ line: 0, message: "graph is empty" });
-        return {
-            blocks: [
-                { type: "graph", source, graph: parsed.model, ...(caption ? { caption } : {}) },
-            ] as Block[],
-            errors: parsed.errors,
-        };
-    }
+    if (language === "schemath") return schemaContent(source, caption);
+    if (language === "graphth") return graphContent(source, caption);
     if (language === "termth") {
         const parsed = parseTermSource(id, source);
         return {

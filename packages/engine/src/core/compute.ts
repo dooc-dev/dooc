@@ -1,3 +1,5 @@
+import { loadWidget } from "./widget.js";
+
 // The host chooses a target before opening a workspace. Only pure computations
 // cross this boundary. Never retry a request handler, a file read or a write.
 export const protocolVersion = 1;
@@ -35,23 +37,7 @@ export const operations = [
 ] as const;
 export type Operation = (typeof operations)[number];
 export type Target = "native" | "wasm";
-export type Selection = Target | "auto" | "typescript";
-
-// Both hosts use this subset unless the caller requests specific operations.
-// Keep experiments with mixed timings behind an explicit selection.
-const automatic: readonly Operation[] = [
-    "markdown",
-    "anchors",
-    "inline",
-    "visibleText",
-    "render",
-    "resources",
-    "versions",
-    "edits",
-    "patches",
-    "language",
-    "delimited",
-];
+export type Selection = Target | "auto";
 
 export class EngineError extends Error {
     constructor(
@@ -78,9 +64,8 @@ export interface Adapter extends Binding {
 }
 
 export interface Observation {
-    target: Target | "typescript";
+    target: Target;
     operation: Operation;
-    fallback?: string;
     inputBytes: number;
     outputBytes: number;
     elapsed: number;
@@ -91,34 +76,40 @@ export interface Observation {
 
 interface Configuration {
     selection: Selection;
-    enabled: ReadonlySet<Operation>;
     load: () => Adapter;
     adapter?: Adapter;
-    unavailable?: EngineError;
 }
 
-let config: Configuration | undefined;
+let config: Configuration | undefined = loadWidget
+    ? { selection: "wasm", load: loadWidget }
+    : undefined;
 let observer: ((measurement: Observation) => void) | undefined;
 let nextId = 0;
 
-export function configureEngine(
-    selection: string,
-    load: () => Adapter,
-    enabled: readonly string[] = selection === "auto" ? automatic : operations,
-) {
-    if (selection === "typescript") {
-        config = undefined;
-        return;
-    }
+export function configureEngine(selection: string, load: () => Adapter) {
     if (selection !== "native" && selection !== "wasm" && selection !== "auto")
-        throw new EngineError("selection", `Unknown engine ${selection}`);
-    for (const operation of enabled)
-        if (!operations.includes(operation as Operation))
-            throw new EngineError("selection", `Unknown operation ${operation}`);
-    config = { selection, enabled: new Set(enabled as Operation[]), load };
+        throw new EngineError("selection", "Expected DOOC_ENGINE=auto, native or wasm");
+    config = { selection, load };
 }
 
-export const engineEnabled = (op: Operation) => config?.enabled.has(op) ?? false;
+export const hasCompiler = () => !!config && config.load !== loadWidget;
+export function requireEngine(): Adapter {
+    if (!config) throw new EngineError("host", "Rust engine not initialized");
+    if (config.adapter) return config.adapter;
+    try {
+        const adapter = config.load();
+        if (adapter.version() !== protocolVersion)
+            throw new EngineError("version", "Incompatible binding");
+        if (config.selection !== "auto" && adapter.target !== config.selection)
+            throw new EngineError("target", "Wrong binding target");
+        config.adapter = adapter;
+        return adapter;
+    } catch (cause) {
+        if (cause instanceof EngineError) throw cause;
+        throw new EngineError("unavailable", String(cause), cause);
+    }
+}
+
 export const loadedEngine = () => config?.adapter;
 export function observeEngine(callback?: typeof observer) {
     observer = callback;
@@ -149,21 +140,31 @@ export function selectRows<T>(
     const indices = compute<number[]>(operation, payload, undefined, (indices) =>
         validateIndices(indices, rows.length, operation === "collection"),
     );
-    return indices?.map((index) => rows[index] as T);
+    return indices.map((index) => rows[index] as T);
 }
 
-// JSON.stringify escapes lone UTF-16 units, which cannot enter a Rust String.
-// A literal backslash in source is itself escaped and must round-trip unchanged.
-function encodeRequest(id: number, operation: Operation, payload: unknown) {
-    const json = JSON.stringify({ v: protocolVersion, id, op: { [operation]: payload } });
-    if (json.includes("\\ud")) {
-        for (const { index } of json.matchAll(/\\ud[89a-f][\da-f]{2}/g)) {
-            let start = index;
-            while (json[start - 1] === "\\") start--;
-            if ((index - start) % 2 === 0) return;
-        }
-    }
-    return encoder.encode(json);
+// Incomplete editor input can contain isolated UTF-16 units. Preserve their
+// width and equality using unused private-use scalars for this exchange only.
+// Literal backslashes, paired surrogates and existing private-use text survive.
+export function preserveUnits(source: string) {
+    let next = 0xe000;
+    const original = new Map<string, string>();
+    const encoded = new Map<string, string>();
+    const reserve = (unit: string) => {
+        const known = encoded.get(unit);
+        if (known) return known;
+        while (next <= 0xf8ff && source.includes(String.fromCharCode(next))) next++;
+        if (next > 0xf8ff) throw new EngineError("limit", "No free UTF-16 placeholder");
+        const key = String.fromCharCode(next++);
+        encoded.set(unit, key);
+        original.set(key, unit);
+        return key;
+    };
+    return {
+        encode: (text: string) => text.replace(/[\uD800-\uDFFF]/gu, reserve),
+        decode: (text: string) =>
+            text.replace(/[\uE000-\uF8FF]/g, (key) => original.get(key) ?? key),
+    };
 }
 
 // The response belongs to this call only. A worker can discard a stale reply
@@ -173,12 +174,25 @@ export function compute<T>(
     payload: unknown,
     signal?: AbortSignal,
     validate?: (result: T) => void,
-): T | undefined {
+): T {
+    let units: ReturnType<typeof preserveUnits> | undefined;
     return exchange(
         operation,
-        (id) => encodeRequest(id, operation, payload),
+        (id) => {
+            const request = { v: protocolVersion, id, op: { [operation]: payload } };
+            const json = JSON.stringify(request);
+            if (!/\\ud[89a-f][\da-f]{2}/.test(json)) return encoder.encode(json);
+            const codec = preserveUnits(json);
+            units = codec;
+            return encoder.encode(
+                JSON.stringify(request, (_, value) =>
+                    typeof value === "string" ? codec.encode(value) : value,
+                ),
+            );
+        },
         (output, id) => {
-            const reply = JSON.parse(decoder.decode(output));
+            const text = decoder.decode(output);
+            const reply = JSON.parse(units ? units.decode(text) : text);
             if (reply.v !== protocolVersion) throw new EngineError("version", operation);
             if (typeof reply.error === "string") throw new EngineError(reply.error, operation);
             const result = reply.result;
@@ -218,71 +232,48 @@ export function frameView(bytes: Uint8Array, id: number, magic: "DOCT" | "DOCZ" 
 
 export function exchange<T>(
     operation: Operation,
-    encode: (id: number) => Uint8Array | undefined,
+    encode: (id: number) => Uint8Array,
     decode: (output: Uint8Array, id: number) => T,
     signal?: AbortSignal,
-): T | undefined {
-    const state = config;
-    if (!state?.enabled.has(operation)) return;
+): T {
     if (signal?.aborted) throw new EngineError("cancelled", operation);
     const start = observer ? performance.now() : 0;
-    const stats: Observation = {
-        target: "typescript",
-        operation,
-        inputBytes: 0,
-        outputBytes: 0,
-        elapsed: 0,
-        bindingTime: 0,
-        initialization: 0,
-    };
-    let loading = false;
+    nextId = (nextId + 1) >>> 0;
+    const id = nextId;
+    const input = encode(id);
+    if (input.length > maxInput) throw new EngineError("limit", operation);
+    const init = observer && !loadedEngine() ? performance.now() : 0;
+    const adapter = requireEngine();
+    const before = observer ? performance.now() : 0;
     try {
-        if (state.unavailable) throw state.unavailable;
-        nextId = (nextId + 1) >>> 0;
-        const id = nextId;
-        const input = encode(id);
-        if (!input) return;
-        if (input.length > maxInput) throw new EngineError("limit", operation);
-        if (!state.adapter) {
-            loading = true;
-            const loadStart = observer ? performance.now() : 0;
-            const adapter = state.load();
-            if (adapter.version() !== protocolVersion)
-                throw new EngineError("version", "Incompatible binding");
-            if (state.selection !== "auto" && adapter.target !== state.selection)
-                throw new EngineError("target", "Wrong binding target");
-            state.adapter = adapter;
-            loading = false;
-            if (observer) stats.initialization = performance.now() - loadStart;
-        }
-        const before = observer ? performance.now() : 0;
-        const output = state.adapter.execute(input);
-        if (observer) stats.bindingTime = performance.now() - before;
+        const output = adapter.execute(input);
+        const after = observer ? performance.now() : 0;
         if (output.length > maxOutput) throw new EngineError("limit", "Response too large");
-        stats.inputBytes = input.length;
-        stats.outputBytes = output.length;
         if (signal?.aborted) throw new EngineError("cancelled", operation);
         const result = decode(output, id);
-        stats.target = state.adapter.target;
-        stats.memory = state.adapter.memory?.();
+        observer?.({
+            target: adapter.target,
+            operation,
+            inputBytes: input.length,
+            outputBytes: output.length,
+            elapsed: performance.now() - start,
+            bindingTime: after - before,
+            initialization: init ? before - init : 0,
+            memory: adapter.memory?.(),
+        });
         return result;
     } catch (cause) {
         const error =
             cause instanceof EngineError
                 ? cause
-                : new EngineError(loading ? "unavailable" : "execution", String(cause), cause);
-        if (error.code === "cancelled") throw error;
-        if (!["limit", "invalid", "position"].includes(error.code)) {
-            state.unavailable = error;
-            state.adapter = undefined;
-        }
-        if (state.selection !== "auto") throw error;
-        stats.fallback = error.code;
-        return;
-    } finally {
-        if (observer && (stats.target !== "typescript" || stats.fallback)) {
-            stats.elapsed = performance.now() - start;
-            observer(stats);
-        }
+                : new EngineError("execution", String(cause), cause);
+        // Never replay the operation. Discard a trapped or malformed instance
+        // so the next independent request can start from a fresh one.
+        if (
+            config?.adapter === adapter &&
+            !["limit", "invalid", "position", "cancelled"].includes(error.code)
+        )
+            config.adapter = undefined;
+        throw error;
     }
 }

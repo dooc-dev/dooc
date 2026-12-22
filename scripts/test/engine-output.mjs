@@ -34,7 +34,6 @@ const observed = new Set();
 const calls = [];
 observeEngine((event) => {
     assert.equal(event.target, process.env.DOOC_ENGINE);
-    assert.equal(event.fallback, undefined);
     observed.add(event.operation);
     if (calls.length < 6) calls.push(event.operation);
 });
@@ -54,12 +53,7 @@ withIgnoredFilesCache(() => {
     const blocks = toBlocks(page.root, raw);
     assert.deepEqual(page.errors, []);
     assert.equal(blocks.blocks.length, 260);
-    assert.deepEqual(
-        calls,
-        process.env.DOOC_ENGINE === "typescript"
-            ? []
-            : ["markdown", "markdown", "markdown", "records", "records"],
-    );
+    assert.deepEqual(calls, ["markdown", "markdown", "markdown", "records", "records"]);
     capture("batched-fences", { blocks, terms: page.terms });
 });
 cases(capture);
@@ -125,5 +119,5 @@ for (const folder of ["handbook", "project", "edge"]) {
     });
     capture(`${folder}/export`, inventory);
 }
-assert.deepEqual(observed, new Set(process.env.DOOC_ENGINE === "typescript" ? [] : operations));
+assert.deepEqual(observed, new Set(operations));
 writeFileSync(target, JSON.stringify(snapshot));

@@ -6,7 +6,7 @@ import remarkStringify from "remark-stringify";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import type { Block, ListItem } from "./blocks.js";
-import { compute, EngineError, engineEnabled } from "./compute.js";
+import { compute, EngineError, hasCompiler } from "./compute.js";
 import { parseFigureLink } from "./file-embed.js";
 import { type MarkdownPlan, restoreFields, restorePlan, type WirePlan } from "./markdown-plan.js";
 import { rustMarkdownSupported } from "./markdown-support.js";
@@ -15,7 +15,8 @@ import { parseTermReference, termFileUrl } from "./term-reference.js";
 
 export { rustMarkdownSupported };
 
-const processor = unified().use(remarkParse).use(remarkFrontmatter).use(remarkGfm);
+const createParser = () => unified().use(remarkParse).use(remarkFrontmatter).use(remarkGfm);
+let processor: ReturnType<typeof createParser> | undefined;
 const createInlinePrinter = () => unified().use(remarkGfm).use(remarkStringify);
 let inlinePrinter: ReturnType<typeof createInlinePrinter> | undefined;
 
@@ -31,7 +32,7 @@ interface ParsedTree {
 
 function parseEngine(sources: string[], analyze: boolean, callout?: boolean) {
     const pages: MarkdownPage[] = [];
-    const result = compute<ParsedTree[]>(
+    compute<ParsedTree[]>(
         "markdown",
         sources.map((text, i) => ({ id: String(i), text, analyze, callout })),
         undefined,
@@ -51,16 +52,16 @@ function parseEngine(sources: string[], analyze: boolean, callout?: boolean) {
             }
         },
     );
-    if (result) return pages;
+    return pages;
 }
 
 function parseTree(raw: string, analyze: false): Root;
 function parseTree(raw: string, analyze: true, callout?: boolean): MarkdownPage;
 function parseTree(raw: string, analyze: boolean, callout?: boolean): MarkdownPage {
-    if (engineEnabled("markdown") && rustMarkdownSupported(raw)) {
-        const page = parseEngine([raw], analyze, callout)?.[0];
-        if (page) return page;
-    }
+    // DOM widgets use the mutable host grammar without loading the compiler.
+    if (hasCompiler() && rustMarkdownSupported(raw))
+        return parseEngine([raw], analyze, callout)[0] as MarkdownPage;
+    processor ??= createParser();
     return processor.parse(raw);
 }
 

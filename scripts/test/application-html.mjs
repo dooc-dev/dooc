@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
-    existsSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -71,18 +70,15 @@ async function editAndReadWorkspace(page, urls, probe = false) {
     const open = async (action) => (probe ? observeNextWorkspaceWorker(page, action) : action());
     const verify = async (worker) => {
         if (!probe) return;
-        const wasm = existsSync(new URL("../../dist/engine/rust/engine.wasm", import.meta.url));
         const counts = await worker.evaluate(() => self.engineCounts);
-        assert.equal(counts.instances, Number(wasm));
+        assert.equal(counts.instances, 1);
         assert.equal(counts.calls, counts.releases);
         assert.equal(counts.allocations, counts.calls);
         assert.equal(counts.errors, 0);
-        if (wasm)
-            assert.ok(
-                counts.calls > 1 && counts.operations.markdown,
-                "Expected the packaged workspace compiler",
-            );
-        else assert.equal(counts.calls, 0);
+        assert.ok(
+            counts.calls > 1 && counts.operations.markdown,
+            "Expected the packaged workspace compiler",
+        );
     };
     await page.goto(urls.editor);
     await page.locator("#editor-open-workspace:enabled").click();

@@ -1,5 +1,5 @@
 import { type StructuredPatchHunk, structuredPatch } from "diff";
-import { compute, EngineError, engineEnabled } from "../core/compute.js";
+import { compute, EngineError } from "../core/compute.js";
 
 // Limit the quadratic worst case of the shortest edit search. Files outside
 // these bounds keep the existing timed algorithm, including its diagnostic.
@@ -56,11 +56,7 @@ export function linePatches() {
                     throw new EngineError("response", "Invalid patch batch");
             },
         );
-        for (const [index, item] of pending.entries()) {
-            const result = results?.[index];
-            if (result) item.complete(result);
-            else portable(item);
-        }
+        for (const [index, hunks] of results.entries()) pending[index]?.complete(hunks);
         pending.length = 0;
         units = lines = 0;
     }
@@ -74,10 +70,7 @@ export function linePatches() {
     ) {
         const request: Request = { from, to, left, right, complete };
         const length = left.length + right.length;
-        const count =
-            engineEnabled("patches") && length <= maxUnits
-                ? lineCount(left) + lineCount(right)
-                : maxLines + 1;
+        const count = length <= maxUnits ? lineCount(left) + lineCount(right) : maxLines + 1;
         if (count > maxLines) {
             flush();
             portable(request);

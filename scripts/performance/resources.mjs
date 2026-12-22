@@ -18,8 +18,8 @@ const stamp = read("dist/build-profile.json");
 execFileSync(process.execPath, ["scripts/build/profile.mjs", stamp.profile, "--verify"], {
     stdio: "inherit",
 });
-const manifest = stamp.profile === "typescript" ? {} : read("dist/engine/rust/manifest.json");
-const hosts = ["typescript", ...["native", "wasm"].filter((target) => manifest[target])];
+const manifest = read("dist/engine/rust/manifest.json");
+const hosts = ["native", "wasm"].filter((target) => manifest[target]);
 const sizes = {};
 for (const path of [
     "workspace-worker.global.js",
@@ -48,7 +48,6 @@ try {
                 GIT_CONFIG_NOSYSTEM: "1",
                 DOOC_USER_DIR: join(temp, "user"),
                 DOOC_ENGINE: host,
-                DOOC_ENGINE_OPERATIONS: undefined,
                 DOOC_PROBE_REPORT: file,
             };
             const start = performance.now();
@@ -66,7 +65,7 @@ try {
             const result = read(file);
             assert.equal(result.target, host);
             assert.equal(result.digest, manifest[host]?.digest);
-            assert.equal(result.calls > 0, host !== "typescript");
+            assert.ok(result.calls > 0);
             assert.deepEqual(result.operations, trials[host][0]?.operations ?? result.operations);
             trials[host].push({ elapsed_ms: elapsed, ...result });
         }

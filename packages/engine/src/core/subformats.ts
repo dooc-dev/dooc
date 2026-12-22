@@ -1,4 +1,4 @@
-import { engineEnabled, selectRows } from "./compute.js";
+import { EngineError, selectRows } from "./compute.js";
 import { localFile } from "./files.js";
 
 export const SUBFORMAT_SCHEMA_VERSION = "https://json-schema.org/draft/2020-12/schema";
@@ -161,47 +161,7 @@ export const matchesSubformatRecord = (
     record: SubformatRecord,
     options: SubformatEmbedOptions,
     fields: SubformatField[],
-): boolean => {
-    if (options.q) {
-        const text = searchKey(`${record.file} ${record.content}`);
-        if (
-            !searchKey(options.q)
-                .trim()
-                .split(/\s+/)
-                .every((word) => text.includes(word))
-        )
-            return false;
-    }
-    return (options.filters ?? []).every(([name, expected, operator = "eq"]) => {
-        const present = Object.hasOwn(record.data, name);
-        const value = present ? record.data[name] : undefined;
-        if (operator === "empty") return emptyField(value) === (expected === "true");
-        if (!present) return false;
-        if (operator === "contains")
-            return typeof value === "string"
-                ? searchKey(value).includes(searchKey(expected))
-                : Array.isArray(value) &&
-                      value.some((item) => isScalar(item) && String(item) === expected);
-        if (operator === "in")
-            return (
-                isScalar(value) && expected.split(",").some((item) => String(value) === item.trim())
-            );
-        if (operator === "eq" || operator === "ne")
-            return isScalar(value) && (String(value) === expected) === (operator === "eq");
-        const field = fields.find((field) => field.name === name);
-        const left = field?.format && typeof value === "string" ? Date.parse(value) : value;
-        const right = field?.format ? Date.parse(expected) : Number(expected);
-        if (typeof left !== "number" || !Number.isFinite(left) || !Number.isFinite(right))
-            return false;
-        return operator === "gt"
-            ? left > right
-            : operator === "gte"
-              ? left >= right
-              : operator === "lt"
-                ? left < right
-                : operator === "lte" && left <= right;
-    });
-};
+): boolean => filterSubformatRecords([record], options, fields).length === 1;
 
 export interface SubformatRecord {
     file: string;
@@ -221,7 +181,6 @@ function selectSubformatRecords(
 ) {
     const filters = options.filters ?? [];
     const size = records.length;
-    if (size > 100_000 || filters.length > 256 || size * filters.length > 250_000) return;
 
     // Leave space for escaped text, list entries and numbers in the JSON request.
     let remaining = 4 << 20;
@@ -276,7 +235,7 @@ function selectSubformatRecords(
     const candidates = columns.length
         ? selectRows("collection", records, { fields: { size, columns } })
         : records;
-    if (!candidates?.length || !options.q) return candidates;
+    if (!candidates.length || !options.q) return candidates;
     const query = wire(searchKey(options.q));
     const rows: string[] = [];
     for (const { file, content } of candidates) {
@@ -293,11 +252,30 @@ export function filterSubformatRecords(
     fields: SubformatField[],
 ): SubformatRecord[] {
     if (!records.length || (!options.q && !options.filters?.length)) return records;
-    if (engineEnabled("collection")) {
-        const filtered = selectSubformatRecords(records, options, fields);
-        if (filtered) return filtered;
+    const filters = options.filters ?? [];
+    // Apply a conjunction of predicates in bounded groups, in source order.
+    if (filters.length > 256) {
+        let rows = records;
+        for (let i = 0; i < filters.length && rows.length; i += 256)
+            rows = filterSubformatRecords(rows, { filters: filters.slice(i, i + 256) }, fields);
+        return filterSubformatRecords(rows, { q: options.q }, fields);
     }
-    return records.filter((record) => matchesSubformatRecord(record, options, fields));
+    const batch = Math.min(100_000, Math.floor(250_000 / Math.max(1, filters.length)));
+    const output: SubformatRecord[] = [];
+    function filter(rows: SubformatRecord[]) {
+        const matches = selectSubformatRecords(rows, options, fields);
+        if (matches) {
+            for (const row of matches) output.push(row);
+            return;
+        }
+        if (rows.length <= 1) throw new EngineError("limit", "Collection record too large");
+        const split = rows.length >>> 1;
+        filter(rows.slice(0, split));
+        filter(rows.slice(split));
+    }
+    for (let i = 0; i < records.length; i += batch)
+        filter(records.length <= batch ? records : records.slice(i, i + batch));
+    return output;
 }
 
 export interface SubformatCollection extends Subformat {

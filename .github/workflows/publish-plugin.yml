@@ -58,6 +58,7 @@ jobs:
           esac
           npm version "$BUMP" --no-git-tag-version --ignore-scripts --package-lock=false
           echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+      - run: pnpm run build
       - name: Test plugin runtime
         run: pnpm exec vitest run plugins/src packages/server/src/plugins packages/server/src/plugins.test.ts packages/server/src/plugin-config.test.ts packages/frontend/src/plugin-view.test.ts
       - name: Verify the packed SDK in a separate consumer

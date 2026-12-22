@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { deflateRawSync } from "node:zlib";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { filesSnapshot } from "../../engine/src/compiler/files.js";
 import { memoryFiles, persistFiles, readDirectory } from "../../workspace/src/browser-storage.js";
@@ -51,7 +54,14 @@ const request = async (op: string, args: Record<string, unknown>) => {
     return response.value;
 };
 
+const engine = readFileSync(new URL("../../../dist/engine/rust/engine.wasm", import.meta.url));
 beforeEach(async () => {
+    vi.stubGlobal("DOOC_WORKER_ENGINE", {
+        bytes: deflateRawSync(engine).toString("base64"),
+        profile: "wasm",
+        toolchain: "test",
+        digest: createHash("sha256").update(engine).digest("hex"),
+    });
     vi.stubGlobal("DOOC_READ_ONLY", false);
     vi.stubGlobal("DOOC_MCP", false);
     vi.resetModules();

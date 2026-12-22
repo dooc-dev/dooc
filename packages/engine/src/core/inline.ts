@@ -1,6 +1,6 @@
 // Markdown inline content, with file-backed term labels resolved from source files.
 import type { RootContent } from "mdast";
-import { compute, EngineError, engineEnabled } from "./compute.js";
+import { compute, EngineError, hasCompiler } from "./compute.js";
 import type { TermEntry } from "./content-types.js";
 import { parseMdast, rustMarkdownSupported } from "./markdown.js";
 import { parseTermReference } from "./term-reference.js";
@@ -81,12 +81,12 @@ export const inlineParser = (ctx: InlineContext = {}) => {
         return part;
     };
     const segment = (text: string) => {
-        if (engineEnabled("inline") && rustMarkdownSupported(text)) {
+        if (hasCompiler() && rustMarkdownSupported(text)) {
             const parts = compute<InlineSegment[]>("inline", text, undefined, (result) => {
                 if (!result.every((part) => validSegment(part)))
                     throw new EngineError("response", "Invalid inline segment");
             });
-            if (parts) return parts.map(resolve);
+            return parts.map(resolve);
         }
         return segments(parseMdast(text).children);
     };
@@ -103,7 +103,7 @@ export function visibleText(ctx: InlineContext) {
             .map((part) => part.text)
             .join("");
     return (sources: readonly string[]): string[] => {
-        if (!engineEnabled("visibleText")) return sources.map(plain);
+        if (!hasCompiler()) return sources.map(plain);
         const output: string[] = [];
         const batch: string[] = [];
         let size = 0;
@@ -113,7 +113,7 @@ export function visibleText(ctx: InlineContext) {
                 if (result.some((row) => row !== null && typeof row !== "string"))
                     throw new EngineError("response", "Invalid visible text");
             });
-            for (const [index, text] of batch.entries()) output.push(rows?.[index] ?? plain(text));
+            for (const [index, text] of batch.entries()) output.push(rows[index] ?? plain(text));
             batch.length = size = 0;
         };
         for (const source of sources) {

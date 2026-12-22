@@ -1,5 +1,5 @@
 import type { Block, ListItem } from "./blocks.js";
-import { compute, EngineError, engineEnabled } from "./compute.js";
+import { compute, EngineError, hasCompiler } from "./compute.js";
 import { type InlineSegment, validSegment } from "./inline.js";
 import { rustMarkdownSupported } from "./markdown.js";
 
@@ -15,7 +15,7 @@ function validPiece(piece: Piece) {
 // Leave interactive and file-backed content in the host. A parent must be
 // static all the way down, including blockquotes nested in list items.
 export function renderStatic(blocks: Block[]) {
-    if (!engineEnabled("render")) return;
+    if (!hasCompiler()) return;
     function item(value: ListItem): boolean {
         if (typeof value === "string") return rustMarkdownSupported(value);
         if ("blocks" in value) return value.blocks.every(eligible);
@@ -49,5 +49,5 @@ export function renderStatic(blocks: Block[]) {
         if (!result.every((pieces) => Array.isArray(pieces) && pieces.every(validPiece)))
             throw new EngineError("response", "Invalid HTML pieces");
     });
-    if (pieces) return new Map(batch.map((block, index) => [block, pieces[index]]));
+    return new Map(batch.map((block, index) => [block, pieces[index]]));
 }

@@ -92,8 +92,8 @@ export function planTask(
     options: Options,
 ) {
     const { verify, bench, samples, record } = options;
-    const engine = options.engine ?? "typescript";
-    assert.ok(["typescript", "native", "wasm"].includes(engine), "Unknown benchmark engine");
+    const engine = options.engine ?? "wasm";
+    assert.ok(["native", "wasm"].includes(engine), "Unknown benchmark engine");
     const reuse = options["reuse-build"];
     assert.ok(
         bench || (!record && samples === undefined),
@@ -112,7 +112,7 @@ export function planTask(
     const preview = !verify && !bench;
     const commands: string[][] = [];
     const checking = verify || preview;
-    if (engine === "typescript") {
+    if (!options.engine) {
         if (reuse) commands.push(["node", "scripts/build/profile.mjs", engine, "--supports"]);
         else commands.push(["pnpm", "run", checking ? "check:build" : "build"]);
     } else {
@@ -123,13 +123,12 @@ export function planTask(
             );
         if (!reuse) commands.push(["pnpm", "run", `build:${engine}`]);
         commands.push(["node", "scripts/build/profile.mjs", engine, "--supports"]);
-        if (checking) commands.push(["pnpm", "run", "test:engine", engine]);
     }
     if (checking) {
+        commands.push(["pnpm", "run", "test:engine", engine]);
         for (const check of task.checks) {
             for (const script of checks[check]) commands.push(["pnpm", "run", script]);
-            if (engine !== "typescript" && check === "Packages")
-                commands.push(["pnpm", "run", "test:engine-package"]);
+            if (check === "Packages") commands.push(["pnpm", "run", "test:engine-package"]);
         }
     }
     if (bench || (preview && active.length))
@@ -172,7 +171,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const execute = values.verify || values.bench;
     if (!execute) console.log("Plan only. Use --verify for checks and --bench for timings.");
     const commands = planTask(task, classes, values);
-    const engine = values.engine ?? "typescript";
+    const engine = values.engine ?? "wasm";
     console.log(`Selected engine · ${engine}`);
     for (const [program, ...args] of commands) {
         assert.ok(program);
@@ -185,7 +184,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
                 stdio: "inherit",
                 env: {
                     ...process.env,
-                    DOOC_ENGINE: portable ? "typescript" : engine,
+                    DOOC_ENGINE: portable ? "wasm" : engine,
                 },
             });
         }

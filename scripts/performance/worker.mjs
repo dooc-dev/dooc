@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { fileDocumentId } from "../../dist/engine/core/files.js";
+import { bundleWorkspace } from "../../dist/server/serve.js";
 import { observeWorkerEngine } from "../test/engine-probe.mjs";
 import { summarize } from "./report.ts";
 
@@ -20,8 +21,7 @@ const stamp = JSON.parse(readFileSync("dist/build-profile.json", "utf8"));
 execFileSync(process.execPath, ["scripts/build/profile.mjs", stamp.profile, "--verify"], {
     stdio: "inherit",
 });
-const expected = ["wasm", "combined"].includes(stamp.profile);
-const program = readFileSync("dist/workspace-worker.global.js", "utf8");
+const program = (await bundleWorkspace()).toString("utf8");
 const hash = (text) => createHash("sha256").update(text).digest("hex");
 const file = `${fileDocumentId("content/welcome.md")}.md`;
 const draft = Array.from(
@@ -118,12 +118,11 @@ async function trial(page, name, create) {
     const metrics = await worker.evaluate(() => self.engineCounts);
     await page.evaluate(() => window.active.terminate());
     assert.deepEqual(replies.late, []);
-    assert.equal(metrics.instances, Number(expected));
+    assert.equal(metrics.instances, 1);
     assert.equal(metrics.releases, metrics.calls);
     assert.equal(metrics.allocations, metrics.calls);
     assert.equal(metrics.errors, 0);
-    if (expected) assert.ok(metrics.calls > 1 && metrics.memory_bytes && metrics.output_bytes);
-    else assert.equal(metrics.calls, 0);
+    assert.ok(metrics.calls > 1 && metrics.memory_bytes && metrics.output_bytes);
     const summaries = {};
     for (const [key, title] of [
         ["first", "First"],
@@ -184,7 +183,7 @@ try {
                     key,
                     summarize(
                         rows.map((row) => row[kind][key]),
-                        expected ? "Wasm" : "TypeScript",
+                        "Wasm",
                     ).median_ms,
                 ]),
         );

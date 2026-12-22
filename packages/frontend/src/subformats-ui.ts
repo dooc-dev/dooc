@@ -10,7 +10,7 @@ import {
 import { CHECK_ICON, FOLDER_ICON_PATH, SUBFORMATS_ICON } from "../../engine/src/core/icons.js";
 import { subformatSchemaPath } from "../../engine/src/core/routing.js";
 import {
-    matchesSubformatRecord,
+    filterSubformatRecords,
     SUBFORMAT_FILTER_OPERATORS,
     SUBFORMAT_SCHEMA_TEMPLATE,
     type Subformat,
@@ -891,14 +891,15 @@ const render = (
     const filters = state.filters.get(collection.ext) ?? [];
     const descending = view.sort_order === "desc";
     const filteredRecords = sortSubformatRecords(
-        collection.records.filter((record) => {
-            const text = `${record.file} ${record.content}`.normalize("NFKC").toLowerCase();
-            return (
-                words.every((word) => text.includes(word)) &&
-                (!collection.resource || inFormatFolder(record.file, view.folder ?? ".")) &&
-                matchesSubformatRecord(record, { filters }, collection.fields)
-            );
-        }),
+        filterSubformatRecords(
+            collection.resource
+                ? collection.records.filter((record) =>
+                      inFormatFolder(record.file, view.folder ?? "."),
+                  )
+                : collection.records,
+            { filters, q: words.join(" ") },
+            collection.fields,
+        ),
         sorting,
         descending,
     );

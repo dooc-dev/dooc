@@ -4,7 +4,7 @@
 
 import type { Heading, Table as MdTable, RootContent } from "mdast";
 import { type Block, slugify, type TocEntry } from "../core/blocks.js";
-import { compute, EngineError, engineEnabled } from "../core/compute.js";
+import { compute, EngineError } from "../core/compute.js";
 import { parseFileEmbed } from "../core/file-embed.js";
 import { visibleText } from "../core/inline.js";
 import { inlineToText, listItems, type MarkdownPage, standaloneImages } from "../core/markdown.js";
@@ -175,34 +175,22 @@ export const markdownBlocks = (
         text: labels[i] as string,
         slug: "",
     }));
-    const anchors =
-        toc.length && engineEnabled("anchors")
-            ? compute<string[]>("anchors", labels, undefined, (result) => {
-                  if (
-                      result.some(
-                          (s) =>
-                              typeof s !== "string" ||
-                              !/^[a-z0-9_][a-z0-9_-]*$/.test(s) ||
-                              s.endsWith("-"),
-                      ) ||
-                      new Set(result).size !== result.length
-                  )
-                      throw new EngineError("response", "Invalid heading anchors");
-              })
-            : undefined;
-    const lastSuffix = new Map<string, number>();
-    let unslugged = 0;
+    const anchors = toc.length
+        ? compute<string[]>("anchors", labels.map(slugify), undefined, (result) => {
+              if (
+                  result.some(
+                      (s) =>
+                          typeof s !== "string" ||
+                          !/^[a-z0-9_][a-z0-9_-]*$/.test(s) ||
+                          s.endsWith("-"),
+                  ) ||
+                  new Set(result).size !== result.length
+              )
+                  throw new EngineError("response", "Invalid heading anchors");
+          })
+        : [];
     toc.forEach((entry, index) => {
-        let slug = anchors?.[index];
-        if (!slug) {
-            // A generated slug can itself be the base of a later heading.
-            const base = slugify(entry.text) || `section-${++unslugged}`;
-            slug = base;
-            let suffix = lastSuffix.get(base) ?? 0;
-            while (lastSuffix.has(slug)) slug = `${base}-${++suffix}`;
-            lastSuffix.set(base, suffix);
-            if (slug !== base) lastSuffix.set(slug, 0);
-        }
+        const slug = anchors[index] as string;
         entry.slug = slug;
         const block = headings[index];
         if (block) block.slug = slug;

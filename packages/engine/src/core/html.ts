@@ -194,35 +194,40 @@ const figureHtml = (
     }</figure>`;
 };
 
+export const dataTableHtml = (
+    b: Extract<Block, { type: "table" }>,
+    source: string,
+    renderCell = escapeHtml,
+): string => {
+    const rows = [b.headers, ...b.rows];
+    const mode = b.tableMode ?? "data";
+    const header = mode === "header";
+    const body = rows.slice(header ? 1 : 0);
+    const headings = b.headers
+        .map(
+            (cell, index) =>
+                `<th scope="col">${header ? renderCell(cell) : `<span data-i18n="Column">Column</span> ${index + 1}`}</th>`,
+        )
+        .join("");
+    const content = body
+        .map(
+            (row, index) =>
+                `<tr><th scope="row">${index + (header ? 2 : 1)}</th>${row.map((cell) => `<td>${renderCell(cell)}</td>`).join("")}</tr>`,
+        )
+        .join("");
+    return `<section class="data-table" data-table-source="${escapeHtml(source)}" data-table-mode="${mode}">
+<div class="data-table-scroll" tabindex="0" role="region" aria-label="${escapeHtml(b.alt ?? b.caption ?? source)}"><table><thead title="Click a column to sort; row numbers refer to the source" data-i18n-title="Click a column to sort; row numbers refer to the source"><tr><th scope="col">#</th>${headings}</tr></thead><tbody>${content}</tbody></table></div>
+<div class="data-table-resize" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize table" data-i18n-aria-label="Resize table"></div>
+<span hidden data-table-column-label data-i18n="Column">Column</span>
+<template data-table-rows>${escapeHtml(JSON.stringify(rows))}</template></section>`;
+};
+
 const tableHtml = (
     b: Extract<Block, { type: "table" }>,
     ctx: RenderCtx,
     seg: Segmenter,
 ): string => {
-    if (b.dataSource) {
-        const renderCell = ctx.inlineText ?? escapeHtml;
-        const rows = [b.headers, ...b.rows];
-        const mode = b.tableMode ?? "data";
-        const header = mode === "header";
-        const body = rows.slice(header ? 1 : 0);
-        const headings = b.headers
-            .map(
-                (cell, index) =>
-                    `<th scope="col">${header ? renderCell(cell) : `<span data-i18n="Column">Column</span> ${index + 1}`}</th>`,
-            )
-            .join("");
-        const content = body
-            .map(
-                (row, index) =>
-                    `<tr><th scope="row">${index + (header ? 2 : 1)}</th>${row.map((cell) => `<td>${renderCell(cell)}</td>`).join("")}</tr>`,
-            )
-            .join("");
-        return `<section class="data-table" data-table-source="${escapeHtml(b.dataSource)}" data-table-mode="${mode}">
-<div class="data-table-scroll" tabindex="0" role="region" aria-label="${escapeHtml(b.alt ?? b.caption ?? b.dataSource)}"><table><thead title="Click a column to sort; row numbers refer to the source" data-i18n-title="Click a column to sort; row numbers refer to the source"><tr><th scope="col">#</th>${headings}</tr></thead><tbody>${content}</tbody></table></div>
-<div class="data-table-resize" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize table" data-i18n-aria-label="Resize table"></div>
-<span hidden data-table-column-label data-i18n="Column">Column</span>
-<template data-table-rows>${escapeHtml(JSON.stringify(rows))}</template></section>`;
-    }
+    if (b.dataSource) return dataTableHtml(b, b.dataSource, ctx.inlineText);
     const th = b.headers.map((h) => `<th>${segmentsHtml(h, ctx, seg)}</th>`).join("");
     const trs = b.rows
         .map((r) => `<tr>${r.map((c) => `<td>${segmentsHtml(c, ctx, seg)}</td>`).join("")}</tr>`)
@@ -289,7 +294,7 @@ const schemaBoxHtml = (t: SchemaLayoutTable): string => {
 // figures, and linked hover (highlighting related edges) is done entirely with CSS :has() (no JS =
 // same behavior on every consumer). Classes / marker ids are namespaced by the model hash, so
 // multiple graphs on the same page don't collide.
-const schemaGraphHtml = (b: Extract<Block, { type: "schemaGraph" }>): string => {
+export const schemaGraphHtml = (b: Extract<Block, { type: "schemaGraph" }>): string => {
     if (b.graph.tables.length === 0) {
         return `<div class="ph">${escapeHtml(b.alt || "schema graph")}<span> — no tables declared</span></div>`;
     }
@@ -613,6 +618,29 @@ const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
     });
 };
 
+/** Code files and fenced code share markup without pulling in the page renderer. */
+export const codeHtml = (b: Extract<Block, { type: "code" }>): string => {
+    const filename = b.filename ? textfileName(b.filename) : "";
+    const lang = b.filename ? /^.+(\.[^.]+)$/.exec(filename)?.[1] : (b.lang ?? "text");
+    const langLabel = lang ? `<span class="codeblk-lang">${escapeHtml(lang)}</span>` : "";
+    const filenameLabel = filename
+        ? `<span class="codeblk-filename">${escapeHtml(filename)}</span>`
+        : "";
+    const title = b.filename
+        ? ` title="${escapeHtml(`${b.filename}${b.range ?? ""}`)}"${b.alt ? ` role="region" aria-label="${escapeHtml(b.alt)}"` : ""}`
+        : "";
+    if (b.filename && b.unavailable) {
+        const message = b.unavailable === "missing" ? "File not found" : "File could not be loaded";
+        return `<div class="codeblk textfile unavailable"${title}><span class="codeblk-head">${langLabel}${filenameLabel}</span><p class="textfile-unavailable" role="status">${b.alt ? `${escapeHtml(b.alt)} — ` : ""}<span data-i18n="${message}">${message}</span></p></div>`;
+    }
+    const source = b.lines.join("\n");
+    const viewer = isOpenApiSource(source, b.lang)
+        ? `<button class="code-openapi" type="button" aria-pressed="false" aria-label="OpenAPI viewer" title="OpenAPI viewer" data-i18n-title="OpenAPI viewer" data-i18n-aria-label="OpenAPI viewer">${OPENAPI_ICON}</button>`
+        : "";
+    // Copy/fold behavior and border-label styling are shared by the page shell.
+    return `<div class="codeblk${b.filename ? " textfile" : ""}" data-lang="${escapeHtml(b.lang ?? "text")}"${title}><span class="codeblk-head">${langLabel}${filenameLabel}${viewer}${resourceExpand("Expand code block")}<button class="codecopy" type="button" title="copy" aria-label="copy code"><svg class="ic-copy" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>${CHECK_ICON}</button><button class="codefold" type="button" aria-expanded="true" aria-label="Collapse code" title="Collapse code" data-i18n-aria-label="Collapse code" data-i18n-title="Collapse code"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7.5 5 5 5-5"/></svg></button></span><pre><code>${escapeHtml(source)}</code></pre></div>`;
+};
+
 const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
     switch (b.type) {
         case "themeVariants":
@@ -659,26 +687,7 @@ const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
             }
             if (b.lang === "mermaid" && !b.unavailable)
                 return `<pre data-mermaid="pending" aria-label="${escapeHtml(b.alt || "Mermaid diagram")}" style="overflow:auto;background:var(--doc-bg);color:var(--doc-fg);padding:1rem">${escapeHtml(b.lines.join("\n"))}</pre>`;
-            const filename = b.filename ? textfileName(b.filename) : "";
-            const lang = b.filename ? /^.+(\.[^.]+)$/.exec(filename)?.[1] : (b.lang ?? "text");
-            const langLabel = lang ? `<span class="codeblk-lang">${escapeHtml(lang)}</span>` : "";
-            const filenameLabel = filename
-                ? `<span class="codeblk-filename">${escapeHtml(filename)}</span>`
-                : "";
-            const title = b.filename
-                ? ` title="${escapeHtml(`${b.filename}${b.range ?? ""}`)}"${b.alt ? ` role="region" aria-label="${escapeHtml(b.alt)}"` : ""}`
-                : "";
-            if (b.filename && b.unavailable) {
-                const message =
-                    b.unavailable === "missing" ? "File not found" : "File could not be loaded";
-                return `<div class="codeblk textfile unavailable"${title}><span class="codeblk-head">${langLabel}${filenameLabel}</span><p class="textfile-unavailable" role="status">${b.alt ? `${escapeHtml(b.alt)} — ` : ""}<span data-i18n="${message}">${message}</span></p></div>`;
-            }
-            const source = b.lines.join("\n");
-            const viewer = isOpenApiSource(source, b.lang)
-                ? `<button class="code-openapi" type="button" aria-pressed="false" aria-label="OpenAPI viewer" title="OpenAPI viewer" data-i18n-title="OpenAPI viewer" data-i18n-aria-label="OpenAPI viewer">${OPENAPI_ICON}</button>`
-                : "";
-            // Copy/fold behavior and border-label styling are shared by the page shell.
-            return `<div class="codeblk${b.filename ? " textfile" : ""}" data-lang="${escapeHtml(b.lang ?? "text")}"${title}><span class="codeblk-head">${langLabel}${filenameLabel}${viewer}${resourceExpand("Expand code block")}<button class="codecopy" type="button" title="copy" aria-label="copy code"><svg class="ic-copy" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>${CHECK_ICON}</button><button class="codefold" type="button" aria-expanded="true" aria-label="Collapse code" title="Collapse code" data-i18n-aria-label="Collapse code" data-i18n-title="Collapse code"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7.5 5 5 5-5"/></svg></button></span><pre><code>${escapeHtml(source)}</code></pre></div>`;
+            return codeHtml(b);
         }
         case "table":
             return tableHtml(b, ctx, seg);

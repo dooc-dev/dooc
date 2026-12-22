@@ -1,6 +1,6 @@
 import { visit } from "unist-util-visit";
 import { Document, isSeq, parseDocument } from "yaml";
-import { engineEnabled, selectRows } from "../core/compute.js";
+import { selectRows } from "../core/compute.js";
 import {
     type DocNode,
     flattenTree,
@@ -94,43 +94,24 @@ export interface ProjectFile {
 }
 
 const names = new Intl.Collator("en", { numeric: true });
-const compareFilePaths = (left: string[], right: string[]): number => {
-    for (let i = 0; i < Math.min(left.length, right.length); i++) {
-        const kind = Number(i < right.length - 1) - Number(i < left.length - 1);
-        if (kind) return kind;
-        const first = left[i] as string;
-        const second = right[i] as string;
-        if (first === second) continue;
-        return names.compare(first, second) || (first < second ? -1 : 1);
-    }
-    return left.length - right.length;
-};
-
 function sortedPaths(paths: string[]): string[] {
     if (paths.length < 2) return paths;
     const parts = paths.map((path) => path.split("/"));
-    if (engineEnabled("inventory")) {
-        // Rank each unique name under the host collator, including the empty
-        // component of a directory completion.
-        const ranks = new Map<string, number>();
-        for (const row of parts) for (const name of row) ranks.set(name, 0);
-        const ordered = [...ranks.keys()].sort(
-            (a, b) => names.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0),
-        );
-        ordered.forEach((name, i) => {
-            ranks.set(name, i);
-        });
-        const sorted = selectRows(
-            "inventory",
-            paths,
-            parts.map((row) => row.map((name) => ranks.get(name))),
-        );
-        if (sorted) return sorted;
-    }
-    return paths
-        .map((_, i) => i)
-        .sort((a, b) => compareFilePaths(parts[a] as string[], parts[b] as string[]))
-        .map((i) => paths[i] as string);
+    // Rank each unique name under the host collator, including the empty
+    // component of a directory completion.
+    const ranks = new Map<string, number>();
+    for (const row of parts) for (const name of row) ranks.set(name, 0);
+    const ordered = [...ranks.keys()].sort(
+        (a, b) => names.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0),
+    );
+    ordered.forEach((name, i) => {
+        ranks.set(name, i);
+    });
+    return selectRows(
+        "inventory",
+        paths,
+        parts.map((row) => row.map((name) => ranks.get(name))),
+    );
 }
 
 export const completeFilePaths = (

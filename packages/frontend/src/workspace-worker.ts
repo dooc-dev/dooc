@@ -1,6 +1,6 @@
 import git from "isomorphic-git";
 import { projectRoot, readManifest, sectionManifest } from "../../engine/src/compiler/manifest.js";
-import { configureEngine } from "../../engine/src/core/compute.js";
+import { configureEngine, EngineError, requireEngine } from "../../engine/src/core/compute.js";
 import {
     flattenTree,
     isManifestFile,
@@ -13,7 +13,7 @@ import {
     selectVersions,
 } from "../../engine/src/core/document-version.js";
 import { docPath } from "../../engine/src/core/routing.js";
-import { wasmBinding } from "../../engine/src/core/wasm.js";
+import { type EmbeddedWasm, loadEmbedded } from "../../engine/src/core/widget.js";
 import type { WorkspaceSource } from "../../engine/src/core/workspace.js";
 import {
     type BrowserGitOptions,
@@ -21,7 +21,7 @@ import {
     gitOptions,
 } from "../../workspace/src/browser-git.js";
 import { branchObjects } from "../../workspace/src/browser-git-conflicts.js";
-import { basename, dirname, fs, join } from "../../workspace/src/browser-host.js";
+import { basename, createHash, dirname, fs, join } from "../../workspace/src/browser-host.js";
 import { prepareBrowserSources } from "../../workspace/src/browser-manifests.js";
 import { messagePort } from "../../workspace/src/browser-port.js";
 import {
@@ -50,25 +50,15 @@ import { gitDiffHtml } from "./document-diff-report.js";
 import { defaultFontFile, readerFontFace } from "./font-settings.js";
 import { createMcpOperations } from "./mcp-operations.js";
 
-declare const DOOC_WORKER_ENGINE: null | {
-    bytes: string;
-    digest: string;
-    profile: string;
-    toolchain: string;
-};
+declare const DOOC_WORKER_ENGINE: EmbeddedWasm;
 
-// This instance belongs to the workspace worker and dies with it. Compile on
-// first use so opening the picker and remote-only clients incur no Wasm work.
-if (typeof DOOC_WORKER_ENGINE !== "undefined" && DOOC_WORKER_ENGINE) {
-    const { bytes, ...artifact } = DOOC_WORKER_ENGINE;
-    configureEngine("auto", () => ({
-        target: "wasm",
-        ...artifact,
-        ...wasmBinding(
-            new WebAssembly.Instance(new WebAssembly.Module(Buffer.from(bytes, "base64"))),
-        ),
-    }));
-}
+// Validate the embedded module before opening any workspace storage.
+configureEngine("wasm", () =>
+    loadEmbedded(DOOC_WORKER_ENGINE, (bytes) => {
+        if (createHash("sha256").update(bytes).digest("hex") !== DOOC_WORKER_ENGINE.digest)
+            throw new EngineError("integrity", "Invalid embedded Wasm");
+    }),
+);
 
 const repository = "/workspace";
 declare const DOOC_READ_ONLY: boolean;
@@ -247,6 +237,7 @@ const openDocument = async (path: string, before: FileSnapshot) => {
 };
 
 const initialize = async (input: Record<string, unknown>) => {
+    requireEngine();
     if (pendingDocuments) {
         const path = input.manifest;
         if (typeof path !== "string" || !pendingDocuments.paths.includes(path))

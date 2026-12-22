@@ -14,7 +14,7 @@ const stats = {
 };
 
 observeEngine((event) => {
-    if (event.fallback || event.target !== process.env.DOOC_ENGINE)
+    if (event.target !== process.env.DOOC_ENGINE)
         throw new Error("Unexpected engine during cold measurement");
     operations.add(event.operation);
     stats.calls++;
@@ -32,7 +32,7 @@ process.on("exit", () => {
         process.env.DOOC_PROBE_REPORT,
         JSON.stringify({
             ...stats,
-            target: engine?.target ?? "typescript",
+            target: engine?.target,
             digest: engine?.digest,
             peak_rss_bytes: process.resourceUsage().maxRSS * 1024,
             operations: [...operations].sort(),

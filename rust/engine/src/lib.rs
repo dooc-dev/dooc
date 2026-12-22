@@ -45,10 +45,10 @@ pub(crate) struct Diagnostic {
 }
 
 #[derive(Deserialize)]
-struct Request {
+struct Request<T = Operation> {
     v: u32,
     id: u32,
-    op: Operation,
+    op: T,
 }
 
 #[derive(Deserialize)]
@@ -132,7 +132,7 @@ fn dispatch(input: &[u8]) -> Result<Vec<u8>> {
     if input.starts_with(b"DOCE") || input.starts_with(b"DOCC") {
         return extensions::inspect(input);
     }
-    let Request { v, id, op } = serde_json::from_slice(input).map_err(|_| "invalid")?;
+    let Request { v, id, op }: Request = serde_json::from_slice(input).map_err(|_| "invalid")?;
     if v != VERSION {
         return Err("version");
     }
@@ -164,10 +164,17 @@ fn dispatch(input: &[u8]) -> Result<Vec<u8>> {
     }
 }
 
-pub fn execute(input: &[u8]) -> Vec<u8> {
-    dispatch(input)
-        .unwrap_or_else(|code| format!(r#"{{"v":{VERSION},"error":"{code}"}}"#).into_bytes())
+fn response(result: Result<Vec<u8>>) -> Vec<u8> {
+    result.unwrap_or_else(|code| format!(r#"{{"v":{VERSION},"error":"{code}"}}"#).into_bytes())
 }
+
+pub fn execute(input: &[u8]) -> Vec<u8> {
+    response(dispatch(input))
+}
+
+// Standalone browser widgets link only the operations they can perform.
+// Keep the full compiler, language models and filesystem out of the UI.
+pub mod widgets;
 
 #[cfg(test)]
 mod tests {

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { widgetOptions } from "./widgets.mjs";
 
 const viewers = fileURLToPath(
     new URL("../../packages/frontend/src/file-viewers/", import.meta.url),
@@ -54,6 +55,7 @@ export async function compileViewer(name) {
         target: "es2022",
         minify: true,
         write: false,
+        ...widgetOptions(`file-viewers/${name}.ts`),
         ...(name === "dooc-model-viewer" ? modelOptions() : {}),
     });
     return compiled.outputFiles[0].text;

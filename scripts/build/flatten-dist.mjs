@@ -1,4 +1,5 @@
 // Flatten the mirrored package and SDK sources into their published dist/<name>/ paths.
+
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const sources = [

@@ -13,6 +13,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import type { FileViewerRelease } from "../../../plugins/src/index.js";
+import { workerEngine } from "../../engine/src/compiler/host.js";
 import { manifestFile } from "../../engine/src/compiler/manifest.js";
 import { assembleDoc } from "../../engine/src/compiler/ops.js";
 import { MAX_EXTENSION_BYTES } from "../../engine/src/core/extension-package.js";
@@ -122,6 +123,7 @@ const PREBUILT: Record<string, string> = {
     "edit-client.ts": "edit.global.js",
     "manifest-client.ts": "manifest.global.js",
     "client-entry.ts": "client.global.js",
+    "controls.js": "controls.global.js",
     "ui-client.ts": "ui.global.js",
     "document-download-client.ts": "download.global.js",
     "code-highlight.ts": "code.global.js",
@@ -135,27 +137,21 @@ export const bundleWorkspace = async (
     mcp = false,
     minimum = false,
 ): Promise<Buffer> => {
-    if (usePrebuiltAssets) {
-        // Fix capabilities in the generated script, never in client initialization messages.
-        return Buffer.concat([
-            Buffer.from(
-                `const DOOC_READ_ONLY=${readOnly === true},DOOC_MCP=${mcp === true},DOOC_MINIMUM_VIEWERS=${minimum};\n`,
-            ),
-            readReaderAsset("workspace-worker.global.js"),
-        ]);
-    }
+    // Fix capabilities in the script, never in client initialization messages.
+    const header = `const DOOC_READ_ONLY=${readOnly === true},DOOC_MCP=${mcp === true},DOOC_MINIMUM_VIEWERS=${minimum};\n`;
+    const prefix = Buffer.from(header + workerEngine());
+    if (usePrebuiltAssets)
+        return Buffer.concat([prefix, readReaderAsset("workspace-worker.global.js")]);
     const script = new URL("../../../scripts/build/client.mjs", import.meta.url).href;
     const { buildBrowserWorkspace } = await import(script);
-    const result = await buildBrowserWorkspace({
-        write: false,
-        define: {
-            DOOC_READ_ONLY: String(readOnly === true),
-            DOOC_MCP: String(mcp === true),
-            DOOC_MINIMUM_VIEWERS: String(minimum),
-        },
-    });
-    return Buffer.from(result.outputFiles[0].contents);
+    const result = await buildBrowserWorkspace({ write: false });
+    return Buffer.concat([prefix, result.outputFiles[0].contents]);
 };
+
+async function browserWidget(entry: string): Promise<import("esbuild").BuildOptions> {
+    const script = new URL("../../../scripts/build/widgets.mjs", import.meta.url).href;
+    return (await import(script)).widgetOptions(entry);
+}
 
 /** Minified client bundle shared by local viewing and published HTML. */
 export const bundleClient = async (entry: string): Promise<string> => {
@@ -165,6 +161,10 @@ export const bundleClient = async (entry: string): Promise<string> => {
     if (usePrebuiltAssets && prebuilt) {
         return readReaderAsset(prebuilt).toString("utf8");
     }
+    if (entry === "controls.js") {
+        const script = new URL("../../../scripts/build/widgets.mjs", import.meta.url).href;
+        return (await import(script)).controlsScript();
+    }
     if (viewer) {
         const script = new URL("../../../scripts/build/compile-viewer.mjs", import.meta.url).href;
         const { compileViewer } = await import(script);
@@ -172,6 +172,7 @@ export const bundleClient = async (entry: string): Promise<string> => {
     }
     const esbuild = await import("esbuild");
     const out = await esbuild.build({
+        ...(await browserWidget(entry)),
         entryPoints: [join(frontendRoot, entry)],
         bundle: true,
         format: "iife",
@@ -208,6 +209,7 @@ export const bundleGraph = async (): Promise<Map<string, Buffer>> => {
     if (usePrebuiltAssets) return readGraphAssets();
     const esbuild = await import("esbuild");
     const output = await esbuild.build({
+        ...(await browserWidget("schema-graph-global.tsx")),
         entryPoints: [join(frontendRoot, "schema-graph-global.tsx")],
         bundle: true,
         splitting: true,
@@ -450,23 +452,25 @@ export const startServer = async (
         const viewer = PREVIEWERS.find(({ id }) => path === `/assets/viewers/${id}.js`);
         const clientEntry = viewer
             ? `file-viewers/${viewer.id}.ts`
-            : path === "/assets/client.js"
-              ? "client-entry.ts"
-              : path === "/assets/workspace-worker.js"
-                ? "workspace-worker.ts"
-                : path === "/assets/code.js"
-                  ? "code-highlight.ts"
-                  : path === "/assets/code-worker.js"
-                    ? "code-worker.ts"
-                    : mode === "edit" && path === "/assets/edit.js"
-                      ? "edit-client.ts"
-                      : mode === "edit" && path === "/assets/manifest.js"
-                        ? "manifest-client.ts"
-                        : path === "/assets/download.js"
-                          ? "document-download-client.ts"
-                          : path === "/assets/ui.js"
-                            ? "ui-client.ts"
-                            : undefined;
+            : path === "/assets/controls.js"
+              ? "controls.js"
+              : path === "/assets/client.js"
+                ? "client-entry.ts"
+                : path === "/assets/workspace-worker.js"
+                  ? "workspace-worker.ts"
+                  : path === "/assets/code.js"
+                    ? "code-highlight.ts"
+                    : path === "/assets/code-worker.js"
+                      ? "code-worker.ts"
+                      : mode === "edit" && path === "/assets/edit.js"
+                        ? "edit-client.ts"
+                        : mode === "edit" && path === "/assets/manifest.js"
+                          ? "manifest-client.ts"
+                          : path === "/assets/download.js"
+                            ? "document-download-client.ts"
+                            : path === "/assets/ui.js"
+                              ? "ui-client.ts"
+                              : undefined;
         const graphName =
             path === "/assets/graph.js"
                 ? "schema-graph-global.js"

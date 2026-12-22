@@ -4415,13 +4415,14 @@ ${fontCss(Boolean(opts.publish))}${CSS}${mode === "edit" ? EDIT_CSS : ""}`;
         const stylesheet = output
             ? `<link${readerStyleId} rel="stylesheet" href="${escapeHtml(output.asset(css, "css"))}">`
             : `<style${readerStyleId}>${css}</style>`;
+        const controls = '<script src="/assets/controls.js"></script>';
         const bootScripts =
             opts.boot != null
                 ? `<script id="boot" type="application/json">${JSON.stringify(opts.boot).replace(/</g, "\\u003c")}</script>
-<script src="/assets/edit.js"></script>
+${controls}<script src="/assets/edit.js"></script>
 <script src="/assets/client.js"></script>`
                 : !opts.publish
-                  ? `<script src="/assets/${mode === "edit" ? "manifest" : "ui"}.js"></script>`
+                  ? `${controls}<script src="/assets/${mode === "edit" ? "manifest" : "ui"}.js"></script>`
                   : opts.publish.subformatJs
                     ? script(opts.publish.subformatJs)
                     : "";

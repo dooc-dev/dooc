@@ -16,10 +16,11 @@ const ALLOWED: Record<string, string[]> = {
     frontend: ["engine", "workspace", "plugins"],
     server: ["engine", "workspace", "frontend", "plugins"],
 };
-// The engine's door to the platform (public-file.ts is part of that door).
+// The engine's door to the platform (network and Rust access are part of that door).
 const HOST = [
     "packages/engine/src/compiler/host.ts",
     "packages/engine/src/compiler/public-file.ts",
+    "packages/engine/src/compiler/engine-host.ts",
 ];
 
 const root = new URL("../../", import.meta.url);

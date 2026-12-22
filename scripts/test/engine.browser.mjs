@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -8,9 +8,7 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { observeNextWorkspaceWorker } from "./engine-probe.mjs";
 
-const hasWasm = existsSync("dist/engine/rust/engine.wasm");
-
-test("offline editor reuses a worker and survives blocked, exhausted or trapped Wasm", {
+test("offline editor requires Rust, reports errors before writing and recovers on retry", {
     timeout: 120000,
 }, async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "dooc-engine-browser-"));
@@ -20,7 +18,7 @@ test("offline editor reuses a worker and survives blocked, exhausted or trapped 
     });
     const browser = await chromium.launch();
     t.after(() => browser.close());
-    for (const mode of hasWasm ? ["healthy", "blocked", "exhausted", "trap"] : ["portable"]) {
+    for (const mode of ["healthy", "blocked", "exhausted", "trap"]) {
         const page = await browser.newPage({ offline: true });
         page.setDefaultTimeout(30000);
         await page.goto(pathToFileURL(join(directory, "dooc-editor.html")).href);
@@ -35,18 +33,30 @@ test("offline editor reuses a worker and survives blocked, exhausted or trapped 
             mode,
         );
         const editor = page.locator("#cm .cm-content");
+        if (mode === "blocked") {
+            const error = chooser.locator('[role="status"][data-error]');
+            await error.waitFor();
+            assert.match(await error.textContent(), /Wasm blocked by policy/);
+            assert.equal(await editor.count(), 0);
+            const databases = await page.evaluate(() => indexedDB.databases());
+            assert.ok(!databases.some(({ name }) => name === "dooc-workspaces"));
+            await page.close();
+            continue;
+        }
+        if (mode === "trap") {
+            await page.getByRole("button", { name: "Retry", exact: true }).click();
+        }
         await editor.fill("# Offline 🚀\n\nA **saved** document.\n");
         await editor.press("Control+s");
         await page.waitForFunction(
             () => document.querySelector("#save")?.dataset.state === "saved",
         );
         const counts = await worker.evaluate(() => self.engineCounts);
-        assert.equal(counts.instances, hasWasm ? 1 : 0);
+        assert.equal(counts.instances, mode === "trap" ? 2 : 1);
         assert.equal(counts.releases, counts.calls);
-        if (mode === "healthy" || mode === "exhausted") {
-            assert.ok(counts.calls > 1, "Expected repeated successful Wasm calls");
-            assert.equal(counts.allocations, counts.calls + Number(mode === "exhausted"));
-        } else assert.equal(counts.calls, mode === "trap" ? 2 : 0);
+        assert.ok(counts.calls > 2, "Expected repeated successful Wasm calls");
+        assert.equal(counts.allocations, counts.calls + Number(mode === "exhausted"));
+        assert.equal(counts.errors, 0);
         await page.reload();
         await page.locator("#editor-open-workspace:enabled").click();
         await chooser.getByLabel("Open from", { exact: true }).selectOption({ index: 0 });

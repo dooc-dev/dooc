@@ -21,7 +21,7 @@ pub(crate) fn apply(request: Replacements) -> Result<[String; 1]> {
         source,
         mut changes,
     } = request;
-    if changes.len() > 100_000 || source.len() > 4 << 20 {
+    if changes.len() > 100_000 {
         return Err("limit");
     }
     let index = Index::new(&source);

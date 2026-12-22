@@ -5,10 +5,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 #[derive(Deserialize)]
 pub(crate) struct Page {
-    conflicts: Vec<u32>,
+    conflicts: Vec<u64>,
     failed: Vec<String>,
-    files: Vec<(String, u32)>,
-    links: Vec<(String, u32)>,
+    files: Vec<(String, u64)>,
+    links: Vec<(String, u64)>,
     errors: Vec<String>,
 }
 
@@ -23,7 +23,7 @@ enum Kind {
 #[derive(Debug, PartialEq, Serialize)]
 pub(crate) struct Issue {
     kind: Kind,
-    line: u32,
+    line: u64,
 }
 
 // The host uses a greedy, single-line capture. Match the last qualifying
@@ -40,7 +40,7 @@ fn document_link(error: &str) -> Option<&str> {
     (end != 0).then_some(&first[..end])
 }
 
-fn message_line(error: &str) -> Result<u32> {
+fn message_line(error: &str) -> Result<u64> {
     let Some((line, _)) = error
         .strip_prefix('L')
         .and_then(|rest| rest.split_once(':'))
@@ -97,7 +97,7 @@ pub(crate) fn aggregate(page: &Page) -> Result<Vec<Issue>> {
             });
         }
     }
-    let mut positions: HashMap<&str, VecDeque<u32>> = HashMap::new();
+    let mut positions: HashMap<&str, VecDeque<u64>> = HashMap::new();
     for (url, line) in &page.links {
         positions.entry(url).or_default().push_back(*line);
     }

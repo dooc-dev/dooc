@@ -49,16 +49,18 @@ it("builds once, runs checks in order and labels only the linked active classes"
         samples: "3",
         record: true,
     });
-    expect(commands.slice(0, -1)).toEqual(
-        [
-            "check:build",
+    expect(commands.slice(0, -1)).toEqual([
+        ["pnpm", "run", "check:build"],
+        ["pnpm", "run", "test:engine", "wasm"],
+        ...[
             "test",
             "test:browser",
             "check:packages",
+            "test:engine-package",
             "build:binary",
             "test:binary",
         ].map((script) => ["pnpm", "run", script]),
-    );
+    ]);
     expect(commands.at(-1)).toEqual([
         "node",
         "--import",
@@ -75,7 +77,7 @@ it("builds once, runs checks in order and labels only the linked active classes"
     expect(planTask(task, classes, { bench: true })[0]).toEqual(["pnpm", "run", "build"]);
     expect(
         planTask(task, classes, { bench: true, samples: "3", record: true, "reuse-build": true }),
-    ).toEqual([["node", "scripts/build/profile.mjs", "typescript", "--supports"], commands.at(-1)]);
+    ).toEqual([["node", "scripts/build/profile.mjs", "wasm", "--supports"], commands.at(-1)]);
     expect(planTask(task, classes, { verify: true })).toEqual(commands.slice(0, -1));
 });
 
@@ -83,6 +85,7 @@ it("keeps missing workloads and incompatible options from starting the full suit
     for (const options of [
         { record: true },
         { engine: "auto" },
+        { engine: "typescript" },
         { engine: "release" },
         { bench: true, samples: "0" },
         { "reuse-build": true },

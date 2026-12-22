@@ -1,4 +1,6 @@
+import { writeFileSync } from "node:fs";
 import { build } from "esbuild";
+import { controlsScript, widgetOptions } from "./widgets.mjs";
 
 // These script tags also run offline. Budget the minified bytes of each complete
 // script, including the diagram engines in flow and CodeMirror in the two editors.
@@ -19,23 +21,32 @@ const groups = {
 };
 const entries = groups[process.argv[2]];
 if (!entries) throw new Error("Expected a standalone bundle group: flow or edit");
-const { metafile } = await build({
-    entryPoints: Object.entries(entries).map(([name, [file]]) => ({
-        in: `packages/frontend/src/${file}`,
-        out: `${name}.global`,
-    })),
-    outdir: "dist",
-    bundle: true,
-    format: "iife",
-    target: "es2022",
-    minify: true,
-    metafile: true,
-});
-
-for (const [name, [, limit]] of Object.entries(entries)) {
-    const file = `dist/${name}.global.js`;
-    const { bytes } = metafile.outputs[file];
-    const size = `${file}  ${(bytes / 1024).toFixed(1)} / ${limit} KiB`;
-    if (bytes > limit * 1024) throw new Error(`Standalone size budget exceeded: ${size}`);
-    console.log(size);
+await Promise.all(
+    Object.entries(entries).map(async ([name, [entry, limit]]) => {
+        const file = `dist/${name}.global.js`;
+        const options = {
+            entryPoints: [`packages/frontend/src/${entry}`],
+            bundle: true,
+            target: "es2022",
+            minify: true,
+            ...widgetOptions(entry),
+        };
+        const { metafile } = await build({
+            ...options,
+            format: "iife",
+            outfile: file,
+            metafile: true,
+        });
+        const { bytes } = metafile.outputs[file];
+        const size = `${file}  ${(bytes / 1024).toFixed(1)} / ${limit} KiB`;
+        if (bytes > limit * 1024) throw new Error(`Standalone size budget exceeded: ${size}`);
+        console.log(size);
+        if (name === "flow")
+            await build({ ...options, format: "esm", splitting: true, outdir: "dist/graph" });
+    }),
+);
+if (entries === groups.edit) {
+    const script = controlsScript();
+    if (Buffer.byteLength(script) > 144 * 1024) throw new Error("Controls exceed 144 KiB");
+    writeFileSync("dist/controls.global.js", script);
 }
