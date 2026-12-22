@@ -1,4 +1,6 @@
+import { mountBranchShortcuts } from "../../packages/frontend/src/branch-sync.ts";
 import { mountFiles } from "../../packages/frontend/src/files-ui.ts";
+import { actionButton } from "../../packages/frontend/src/git-controls.ts";
 import { mountGit } from "../../packages/frontend/src/git-ui.ts";
 import { mountSearch, searchSections } from "../../packages/frontend/src/search.ts";
 import { mountThemePickers } from "../../packages/frontend/src/theme-picker.ts";
@@ -12,6 +14,48 @@ const wait = async (condition) => {
         await new Promise(requestAnimationFrame);
     }
     throw new Error("UI state did not settle");
+};
+
+const checkRing = (icon, label) => {
+    const svg = icon.querySelector("svg");
+    const ring = getComputedStyle(icon, "::after");
+    assert(getComputedStyle(icon).animationName === "none", `${label} keeps the icon still`);
+    assert(getComputedStyle(svg).animationName === "none", `${label} keeps the SVG still`);
+    assert(getComputedStyle(svg).width === "12px", `${label} fits inside the ring`);
+    assert(
+        ring.animationName === "merge-spin" && ring.animationDuration === "0.85s",
+        `${label} uses the Push ring`,
+    );
+};
+
+window.testGitProgress = () => {
+    const host = document.createElement("div");
+    host.className = "workspace-select";
+    const selector = document.createElement("select");
+    host.append(selector);
+    document.body.append(host);
+    const project = { branch: "main", defaultBranch: "main", project: "docs", remoteChanged: true };
+    const sync = mountBranchShortcuts(selector, (action) => sync(project, action));
+    sync(project);
+    const pull = host.querySelector(".workspace-pull");
+    const icon = pull.querySelector(".git-icon");
+    for (const labels of [false, true]) {
+        document.body.classList.toggle("git-labels", labels);
+        const width = pull.offsetWidth;
+        pull.click();
+        checkRing(icon, "Pull");
+        assert(icon.offsetWidth === 16 && pull.offsetWidth === width, "Pull keeps its size");
+        sync(project);
+        assert(getComputedStyle(icon, "::after").content === "none", "Pull clears the ring");
+    }
+    document.body.classList.remove("git-labels");
+    for (const label of ["Pull (fast-forward)", "Stage", "Unstage", "Stash"]) {
+        const button = actionButton(label);
+        host.append(button);
+        button.setAttribute("aria-busy", "true");
+        checkRing(button.querySelector(".git-icon"), label);
+    }
+    host.remove();
 };
 
 window.testFilesFocusAndLanguage = async () => {
@@ -53,6 +97,11 @@ window.testFilesFocusAndLanguage = async () => {
     );
     try {
         await wait(() => hosts.every((host) => host.querySelector(".files-folder")));
+        const refresh = hosts[0].querySelector('.files-toolbar button[aria-label="Reload"]');
+        refresh.click();
+        checkRing(refresh, "Reload");
+        await wait(() => !refresh.disabled);
+        assert(getComputedStyle(refresh, "::after").content === "none", "Reload clears the ring");
         assert(
             hosts[1].querySelectorAll("tr[data-path]").length === 2 &&
                 hosts[1].querySelector(".files-folder").getAttribute("aria-expanded") === "false",

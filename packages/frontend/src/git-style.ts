@@ -133,18 +133,12 @@ body.git-labels :is(.workspace-select > .pbtn, .merge-comparison .pbtn):has(> .g
 body.git-labels :is(.workspace-select > .pbtn, .merge-comparison .pbtn):has(> .git-label) > .git-icon { display: none; }
 body.git-labels :is(.workspace-select > .pbtn, .merge-comparison .pbtn) > .git-label { display: inline; }
 body.git-labels #editor-header-workspace { gap: 4px; }
-[aria-busy=true] > .git-icon-ring { position: relative; width: 16px; height: 16px; }
-[aria-busy=true] > .git-icon-ring svg { width: 12px; height: 12px; }
-[aria-busy=true] > .git-icon-ring::after { content: ""; position: absolute; inset: -1px; border: 1.5px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; }
-:is(.workspace-select > .pbtn, .git-button)[aria-busy=true] > .git-icon:not(.git-icon-ring),
-[aria-busy=true] > .git-icon-ring::after { animation: merge-spin .85s linear infinite; }
+button[aria-busy=true] > .git-icon { width: 16px; height: 16px; }
 body.git-labels .workspace-select > .pbtn[aria-busy=true]:not([hidden]) { display: grid; justify-items: center; }
 body.git-labels .workspace-select > .pbtn[aria-busy=true] > .git-label { visibility: hidden; grid-area: 1 / 1; }
 body.git-labels .workspace-select > .pbtn[aria-busy=true]:has(> .git-label) > .git-icon { display: flex; grid-area: 1 / 1; }
 body.git-labels .workspace-open-request > .git-label { min-width: 16px; }
 @media (prefers-reduced-motion: reduce) {
-  :is(.workspace-select > .pbtn, .git-button)[aria-busy=true] > .git-icon:not(.git-icon-ring) { animation-duration: 2.4s; }
-  [aria-busy=true] > .git-icon-ring::after { animation: none; }
   .workspace-open-request[aria-busy=true] .git-icon { color: var(--c-accent); }
 }
 .merge-request { order: -1; flex: none; padding: 0 4px; color: var(--c-accent); font: 500 11px var(--font-sans); font-variant-numeric: tabular-nums; text-decoration: none; }

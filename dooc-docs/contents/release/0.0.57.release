@@ -1,3 +1,27 @@
 version: 0.0.57
-status: Unreleased
-summary: Changes since 0.0.56.
+status: Released
+date: 2026-12-22
+tag: dooc-v0.0.57
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.57
+commit: 1ae579f6e0956fbcdddcc69f66373a20478b1d09
+summary: Review pull requests in the editor with tools supplied by your workspace.
+changes:
+  - A hosted workspace can add its own Web Component to the pull request overview, link comments to files and lines, and block merging until a review is complete. Other workspaces keep the standard review form.
+  - The editor keeps the review open while you move between files and asks before discarding unsent changes.
+  - Git and preview icons stay in place while a progress ring shows activity. The ring stays still when reduced motion is enabled.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.57
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.57
+  integrity: sha512-X2RfsIp8rJDT8Vs9MOeqIKzYnynRkRgWAamD1b4Jr5j8PQVfPS4Q/5zim2BL71wXzcgbg4zZbSvvLgXCobVTvQ==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: 12441866e3f2aeb4b64a25ee766777bee70c192c23fa1be5e4632f17ed42b29a
+  - file: dooc-darwin-x64.tar.gz
+    sha256: e9c2eee482571b81ffc1760c043b4071d2437786dafac02c13164864d9397e46
+  - file: dooc-linux-arm64.tar.gz
+    sha256: 12e18932aaa440b397a81bf2e023c9f5ff964026a1b9f43fd3538e3deee3594e
+  - file: dooc-linux-x64.tar.gz
+    sha256: 4d7bcaec1c075ff4bc0f5bcc6f2247f6cdb148b558fbf4431709c2487b492240
+pull_requests:
+  - https://github.com/dooc-dev/dooc/pull/4

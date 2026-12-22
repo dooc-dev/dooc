@@ -1,28 +1,28 @@
 class Dooc < Formula
   desc "Compile, preview, and edit documentation"
   homepage "https://github.com/dooc-dev/dooc"
-  version "0.0.56"
+  version "0.0.57"
   version_scheme 1
 
   on_macos do
     on_arm do
-      url "https://github.com/dooc-dev/dooc/releases/download/dooc-v0.0.56/dooc-darwin-arm64.tar.gz"
-      sha256 "9b2020758532a348f67cdbc295d509706c2d653a350617699fc35ddb7aee7279"
+      url "https://github.com/dooc-dev/dooc/releases/download/dooc-v0.0.57/dooc-darwin-arm64.tar.gz"
+      sha256 "12441866e3f2aeb4b64a25ee766777bee70c192c23fa1be5e4632f17ed42b29a"
     end
     on_intel do
-      url "https://github.com/dooc-dev/dooc/releases/download/dooc-v0.0.56/dooc-darwin-x64.tar.gz"
-      sha256 "600530efbf1089848c74a491581db5864ee83d9141ca61a49d2df6abe727789f"
+      url "https://github.com/dooc-dev/dooc/releases/download/dooc-v0.0.57/dooc-darwin-x64.tar.gz"
+      sha256 "e9c2eee482571b81ffc1760c043b4071d2437786dafac02c13164864d9397e46"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/dooc-dev/dooc/releases/download/dooc-v0.0.56/dooc-linux-arm64.tar.gz"
-      sha256 "6acd29431fe0c1f4339c9afd58ce4726802456b403139441fa9320c944d15bcf"
+      url "https://github.com/dooc-dev/dooc/releases/download/dooc-v0.0.57/dooc-linux-arm64.tar.gz"
+      sha256 "12e18932aaa440b397a81bf2e023c9f5ff964026a1b9f43fd3538e3deee3594e"
     end
     on_intel do
-      url "https://github.com/dooc-dev/dooc/releases/download/dooc-v0.0.56/dooc-linux-x64.tar.gz"
-      sha256 "ad2cc36be96be78dcad33740f44fcbbbfc561e092a6a6e76b942bf65d726b471"
+      url "https://github.com/dooc-dev/dooc/releases/download/dooc-v0.0.57/dooc-linux-x64.tar.gz"
+      sha256 "4d7bcaec1c075ff4bc0f5bcc6f2247f6cdb148b558fbf4431709c2487b492240"
     end
   end
 

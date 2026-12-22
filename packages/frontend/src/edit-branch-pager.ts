@@ -6,7 +6,7 @@ import { mountSelectPickers } from "./language-picker.js";
 
 export type ReviewLocation =
     | BranchChange
-    | ({ kind: "review" } & GitReviewFiles["files"][number])
+    | ({ kind: "review"; page: number } & GitReviewFiles["files"][number])
     | { kind: "conflict"; path: string; from: number; line?: number };
 
 const kinds = ["new", "conflict", "updated", "deleted"] as const;

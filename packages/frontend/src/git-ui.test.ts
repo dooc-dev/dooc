@@ -217,6 +217,19 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+it("anchors deleted lines on the old side and context on the new side across hunks", async () => {
+    const { showPatch } = await import("./git-patch.js");
+    const marks: string[] = [];
+    showPatch(
+        document.createElement("div"),
+        "--- a/file\n+++ b/file\n@@ -3,2 +4,3 @@\n-old\n+new\n+\n kept\n@@ -80 +90 @@\n-before\n\\ No newline at end of file\n+after",
+        false,
+        true,
+        (_row, number, side) => marks.push(side + number),
+    );
+    expect(marks).toEqual(["LEFT3", "RIGHT4", "RIGHT5", "RIGHT6", "LEFT80", "RIGHT90"]);
+});
+
 it("keeps a local-only list short and distinguishes duplicate filenames even after filtering", async () => {
     const value = state();
     delete value.origin;
@@ -421,7 +434,7 @@ it("keeps an in-flight action and its refresh on the mounted workspace", async (
     );
     expect(host.querySelector(".git-controls")?.disabled).toBe(false);
     expect(host.querySelector(".git-primary")?.attributes.get("aria-busy")).toBe("true");
-    expect(host.querySelector(".git-primary .git-icon-ring")).toBeDefined();
+    expect(host.querySelector(".git-primary .git-icon")).toBeDefined();
     type(field("Commit message"), "Next commit to A");
     workspaces.active = "b";
     complete();
