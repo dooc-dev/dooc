@@ -14,6 +14,8 @@ const { values, positionals: hosts } = parseArgs({
     options: { capture: { type: "boolean" }, reference: { type: "string" } },
 });
 assert.ok(!values.capture || !values.reference, "Choose --capture or --reference");
+for (const host of hosts)
+    assert.ok(["native", "wasm"].includes(host), `Unknown engine target: ${host}`);
 const temp = mkdtempSync(join(tmpdir(), "dooc-engine-"));
 try {
     const digest = fixtures(temp);
@@ -61,7 +63,6 @@ try {
     };
     for (const [path, source] of Object.entries(inputs)) writeFileSync(join(edge, path), source);
     function run(host) {
-        assert.ok(["native", "wasm"].includes(host));
         const file = join(temp, `${host}.json`);
         execFileSync(process.execPath, ["scripts/test/engine-output.mjs", temp, file], {
             env: {

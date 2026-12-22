@@ -6,6 +6,7 @@ import { cpus, devNull, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { gzipSync } from "node:zlib";
+import { bundleWorkspace } from "../../dist/server/serve.js";
 import { isolatedGitEnv } from "../dev-workspace.ts";
 import { fixtures } from "./fixtures.mjs";
 import { summarize } from "./report.ts";
@@ -29,6 +30,8 @@ for (const path of [
     const bytes = readFileSync(join("dist", path));
     sizes[path] = { bytes: bytes.length, gzip: gzipSync(bytes).length };
 }
+const worker = await bundleWorkspace();
+sizes["assets/workspace-worker.js"] = { bytes: worker.length, gzip: gzipSync(worker).length };
 const temp = mkdtempSync(join(tmpdir(), "dooc-cold-"));
 try {
     const inputs = fixtures(temp);

@@ -16,10 +16,11 @@ function ready() {
         const root = "dist/engine/rust";
         const binding = read(`${root}/manifest.json`);
         return (
-            binding.version === read("package.json").version &&
+            binding?.version === read("package.json").version &&
             binding.inputs === bindingInputs() &&
             binding.revision === stamp.revision &&
             binding.profile === stamp.profile &&
+            typeof binding.wasm?.digest === "string" &&
             binding.wasm.digest === digest(`${root}/engine.wasm`) &&
             binding.licenses === digest(`${root}/LICENSES.txt`) &&
             (!combined ||

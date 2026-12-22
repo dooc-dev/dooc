@@ -16,6 +16,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { parseContentSource } from "../../dist/engine/compiler/code-blocks.js";
+import { blocksHtml } from "../../dist/engine/core/html.js";
 import { clientContentType } from "../../dist/server/static-client.js";
 import { observeNextWorkspaceWorker } from "./engine-probe.mjs";
 
@@ -100,6 +102,57 @@ async function verifyViewerModules(page) {
     }
 }
 
+// Each small standalone viewer must preserve the compiler's HTML and diagnostics.
+async function verifyFileRendering(page) {
+    const cases = [
+        ["table", "data.csv", 'x,y\r\n1,"a,b"'],
+        ["table", "data.tsv", "x\ty\n1\t東京", true],
+        ["table", "data.csv", '1,"unclosed'],
+        ["graphth", "sample.graphth", "[a]: One\n[b]: Two\n[a] -> [b]"],
+        ["graphth", "empty.graphth", ""],
+        ["schemath", "sample.schemath", "items:\n  id: pk"],
+        ["termth", "sample.termth", "name: 案内\ndefinition: A guide"],
+        ["termth", "empty.termth", "name: Test"],
+        ["callouth", "sample.callouth", "Use **bold**\n\n- Item"],
+        ["code", "example.ts", "const title = '<&>';\r\n"],
+    ];
+    const rendered = await page.evaluate(async (cases) => {
+        const results = [];
+        for (const [viewer, name, source, header] of cases) {
+            const url = globalThis.__doocClientAssets[`/assets/viewers/${viewer}.js`];
+            const module = await import(url);
+            const Viewer = header ? module.Header : module.default;
+            const tag = `dooc-test-viewer-${results.length}`;
+            customElements.define(tag, class extends Viewer {});
+            const element = document.createElement(tag);
+            element.file = new File([source], name);
+            try {
+                results.push({ html: await element.renderFile() });
+            } catch (error) {
+                results.push({ error: error.message });
+            }
+        }
+        return results;
+    }, cases);
+    for (const [index, [viewer, name, source, header]] of cases.entries()) {
+        const lang = name.split(".").pop();
+        const { blocks, errors } =
+            viewer === "code"
+                ? {
+                      blocks: [
+                          { type: "code", filename: name, lang, lines: source.split(/\r?\n/) },
+                      ],
+                      errors: [],
+                  }
+                : parseContentSource(lang, source, name);
+        if (header) blocks[0].tableMode = "header";
+        const expected = errors.length
+            ? { error: errors.map((e) => e.message).join("\n") }
+            : { html: blocksHtml(blocks) };
+        assert.deepEqual(rendered[index], expected, name);
+    }
+}
+
 async function editAndReadWorkspace(page, urls, split = false) {
     const open = (action) => observeNextWorkspaceWorker(page, action);
     const verify = async (worker) => {
@@ -115,7 +168,10 @@ async function editAndReadWorkspace(page, urls, split = false) {
     };
     await page.goto(urls.editor);
     await page.locator("#editor-open-workspace:enabled").click();
-    if (!split) await verifyViewerModules(page);
+    if (!split) {
+        await verifyViewerModules(page);
+        await verifyFileRendering(page);
+    }
     const chooser = page.locator(".workspace-dialog");
     await chooser.getByRole("tab", { name: "New" }).click();
     await chooser.getByRole("radio", { name: "Browser storage" }).check();
@@ -123,22 +179,24 @@ async function editAndReadWorkspace(page, urls, split = false) {
         chooser.getByRole("button", { name: "Create project" }).click(),
     );
     const editor = page.locator("#cm .cm-content");
-    await editor.fill([
-        "# Portable handbook",
-        "",
-        "Saved from the editor.",
-        "",
-        "~~~mermaid",
-        "flowchart LR",
-        "A --> B",
-        "~~~",
-        "",
-        "~~~schemath",
-        "items:",
-        "  id: pk",
-        "~~~",
-        "",
-    ].join("\n"));
+    await editor.fill(
+        [
+            "# Portable handbook",
+            "",
+            "Saved from the editor.",
+            "",
+            "~~~mermaid",
+            "flowchart LR",
+            "A --> B",
+            "~~~",
+            "",
+            "~~~schemath",
+            "items:",
+            "  id: pk",
+            "~~~",
+            "",
+        ].join("\n"),
+    );
     await editor.press("Control+s");
     await page.waitForFunction(() => document.querySelector("#save")?.dataset.state === "saved");
     await verify(editorWorker);
