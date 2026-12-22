@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import { expectOperationWarnings } from "../../../scripts/test/operation-warnings.js";
 import { createWorkspaceClient } from "../../workspace/src/client.js";
 import { buildApplication, parseApplicationOptions, runApplication } from "./application.js";
 import { splitApplication } from "./application-html.js";
@@ -375,6 +376,7 @@ it("opens the reader and its workspace at the root without serving native MCP", 
             closed: (handler) => socket.on("close", handler),
         });
         expect(await workspace.request("hello")).toMatchObject({ readOnly: true });
+        expectOperationWarnings("files operation failed");
         await expect(workspace.request("files", { action: "upload" })).rejects.toThrow("read-only");
         for (const name of ["guide", "client", "server", "mcp"])
             expect(await (await fetch(`${origin}/${name}`)).text()).toBe("Static client");
@@ -505,6 +507,13 @@ it.each([
         expect(response.body.includes('src="/assets/download.js"')).toBe(!readOnly);
         expect(response.body).toContain("Uncommitted development content.");
         if (readOnly) {
+            expectOperationWarnings(
+                "POST /api/save failed",
+                "files operation failed",
+                "git operation failed",
+                "history operation failed",
+                "workspaces operation failed",
+            );
             for (const [op, args] of [
                 ["http", { method: "POST", url: "/api/save", body: "{}", headers: {} }],
                 ["files", { action: "upload", name: "test.txt", data: "eA==" }],
