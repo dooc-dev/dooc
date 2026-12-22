@@ -1,0 +1,6 @@
+name: Moving Markdown destinations
+area: Editor
+feature: editor
+status: Active
+priority: Normal
+opportunity: Rewrite 180 local destinations in a document with emoji, titles, fragments and CRLF. Keep labels and surrounding source intact.

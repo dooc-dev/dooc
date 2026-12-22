@@ -1,4 +1,3 @@
-import { type StructuredPatchHunk, structuredPatch } from "diff";
 import { compute, engineEnabled } from "../core/compute.js";
 import type { ParsedManifest } from "../core/content-metadata.js";
 import { fileExtension } from "../core/files.js";
@@ -14,6 +13,7 @@ import {
     relative,
     sep,
 } from "./host.js";
+import { linePatches } from "./line-patches.js";
 import { manifestFile, readManifest } from "./manifest.js";
 
 export const diffHash = (value: string | Buffer): string =>
@@ -111,6 +111,7 @@ export const compareDocuments = (
     after: DiffSnapshot,
 ) => {
     const changes = [];
+    const patches = linePatches();
     for (const [fromPath, toPath] of changePairs(before, after)) {
         const path = (fromPath ?? toPath) as string;
         const old = fromPath === null ? undefined : before.files.get(fromPath);
@@ -125,20 +126,8 @@ export const compareDocuments = (
         const left = diffFileText(old, path);
         const right = diffFileText(next, toPath ?? path);
         const binary = left === null || right === null;
-        let hunks: StructuredPatchHunk[] = [];
-        if (!binary && old?.hash !== next?.hash) {
-            const patch = structuredPatch(
-                fromPath ?? "/dev/null",
-                toPath ?? "/dev/null",
-                left,
-                right,
-                undefined,
-                undefined,
-                { context: 3, timeout: 3000 },
-            );
-            if (!patch) throw new Error(`Text comparison timed out: ${path}`);
-            hunks = patch.hunks;
-        }
+        const hunks =
+            !binary && old?.hash !== next?.hash ? patches.add(fromPath, toPath, left, right) : [];
         changes.push({
             kind,
             fromPath,
@@ -155,6 +144,7 @@ export const compareDocuments = (
             afterLink: next?.link,
         });
     }
+    patches.flush();
     return {
         schemaVersion: 1,
         comparisonId: diffHash(

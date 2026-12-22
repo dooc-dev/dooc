@@ -1,6 +1,7 @@
 import { type DefaultTreeAdapterTypes as Html, parseFragment, serialize } from "parse5";
 import postcss from "postcss";
 import valueParser from "postcss-value-parser";
+import { applySourceEdits, type SourceEdit } from "../core/edits.js";
 import { embeddedImages, parseMdast } from "../core/markdown.js";
 import { isRemoteTextfile } from "../core/textfile.js";
 import { assetTypes } from "./asset-references.js";
@@ -310,8 +311,8 @@ export const embedBundleUrls = async (
             result.set(entry.name, { name: entry.name, data: data.data });
         }
         if (!/\.(md|callouth)$/.test(entry.name)) continue;
-        let source = decode(entry.data);
-        const changes: { start: number; end: number; value: string }[] = [];
+        const source = decode(entry.data);
+        const changes: SourceEdit[] = [];
         const images = embeddedImages(parseMdast(source));
         for (const image of images) {
             if (!isRemoteTextfile(image.url)) continue;
@@ -346,14 +347,15 @@ export const embedBundleUrls = async (
                 throw new Error(`Cannot rewrite embed: ${image.url}`);
             const alt = (image.alt ?? "").replace(/[\\[\]]/g, "\\$&");
             changes.push({
-                start,
-                end,
-                value: `![${alt}](${name}${range}${image.title ? ` "${image.title.replace(/[\\"]/g, "\\$&")}"` : ""})`,
+                from: start,
+                to: end,
+                text: `![${alt}](${name}${range}${image.title ? ` "${image.title.replace(/[\\"]/g, "\\$&")}"` : ""})`,
             });
         }
-        for (const change of changes.sort((a, b) => b.start - a.start))
-            source = source.slice(0, change.start) + change.value + source.slice(change.end);
-        result.set(entry.name, { name: entry.name, data: Buffer.from(source) });
+        result.set(entry.name, {
+            name: entry.name,
+            data: Buffer.from(applySourceEdits(source, changes)),
+        });
     }
     return [...result.values()];
 };

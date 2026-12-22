@@ -1,0 +1,6 @@
+name: Diagram layout and rerouting
+area: Compiler
+feature: graphs
+status: Active
+priority: Normal
+opportunity: Place 12, 80 and 240 linked tables. Route the schema and move the boxes to recompute both styles of connector.

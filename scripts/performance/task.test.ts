@@ -73,7 +73,9 @@ it("builds once, runs checks in order and labels only the linked active classes"
         "--record",
     ]);
     expect(planTask(task, classes, { bench: true })[0]).toEqual(["pnpm", "run", "build"]);
-    expect(planTask(task, classes, { bench: true, "reuse-build": true })).toHaveLength(1);
+    expect(
+        planTask(task, classes, { bench: true, samples: "3", record: true, "reuse-build": true }),
+    ).toEqual([["node", "scripts/build/profile.mjs", "typescript", "--supports"], commands.at(-1)]);
     expect(planTask(task, classes, { verify: true })).toEqual(commands.slice(0, -1));
 });
 

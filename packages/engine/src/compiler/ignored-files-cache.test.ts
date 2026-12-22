@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { checkSite } from "./check.js";
 import { createCompiler } from "./compile.js";
-import { markdownTree, parseDoc } from "./dialect.js";
+import { markdownResources, markdownTree, parseDoc } from "./dialect.js";
 import { exportEntries } from "./export.js";
 import * as host from "./host.js";
 import { ignoredFiles, withIgnoredFilesCache } from "./ignored-files.js";
@@ -16,10 +16,24 @@ it("shares exact Markdown sources only during the current read", () => {
     withIgnoredFilesCache(() => {
         markdownTree(original);
         expect(parseDoc(original.source).root).toBe(original.root);
+        expect(markdownResources(original.source)).toBe(original.root);
         expect(markdownTree("[A](b.md)")).not.toBe(original.root);
         expect(markdownTree("[A](nested/a.md)")).not.toBe(original.root);
     });
     expect(markdownTree(original.source)).not.toBe(original.root);
+});
+
+it("shares a resource projection only for identical text in the same synchronous read", () => {
+    const raw = "[Book](guide.md)\n\n![Image](logo.png)";
+    const scan = withIgnoredFilesCache(() => {
+        const first = markdownResources(raw);
+        expect(markdownResources(raw)).toBe(first);
+        expect(markdownResources(`${raw} changed`)).not.toBe(first);
+        const parsed = parseDoc(raw);
+        expect(markdownResources(raw)).toBe(parsed.root);
+        return first;
+    });
+    expect(markdownResources(raw)).not.toBe(scan);
 });
 
 it("batches listed Git paths and still checks tracked children, symlinks and changed rules", () => {

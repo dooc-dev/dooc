@@ -6,12 +6,16 @@ mod blocks;
 mod collection;
 mod coordinates;
 mod delimited;
+mod edits;
+mod geometry;
 mod graph;
 mod index;
 mod inline;
 mod labels;
 mod language;
 mod markdown;
+mod patches;
+mod placement;
 mod render;
 mod resources;
 mod revisions;
@@ -46,6 +50,11 @@ struct Request {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Operation {
+    Edits(edits::Replacements),
+    Patches(Vec<[String; 2]>),
+    Placement(placement::Diagram),
+    GraphRoutes(geometry::Graph),
+    SchemaRoutes(geometry::Schema),
     Anchors(Vec<String>),
     Graph(Vec<String>),
     Routes(Vec<index::Page>),
@@ -59,7 +68,6 @@ enum Operation {
     Versions(revisions::History),
     Changes(revisions::Snapshots),
     Language(language::Batch),
-    Delimited(delimited::Table),
     Positions(Vec<coordinates::Document>),
     Markdown(Vec<markdown::Document>),
 }
@@ -110,11 +118,19 @@ fn dispatch(input: &[u8]) -> Result<Vec<u8>> {
     if input.starts_with(b"DOCZ") {
         return zip::archive(input);
     }
+    if input.starts_with(b"DOCT") {
+        return delimited::parse(input);
+    }
     let Request { v, id, op } = serde_json::from_slice(input).map_err(|_| "invalid")?;
     if v != VERSION {
         return Err("version");
     }
     match op {
+        Operation::Edits(edits) => reply(id, edits::apply(edits)?),
+        Operation::Patches(pairs) => reply(id, patches::batch(pairs)?),
+        Operation::Placement(diagram) => reply(id, placement::place(diagram)?),
+        Operation::GraphRoutes(graph) => reply(id, geometry::graph(graph)?),
+        Operation::SchemaRoutes(schema) => reply(id, geometry::schema(schema)?),
         Operation::Anchors(labels) => reply(id, blocks::anchors(labels)),
         Operation::Schema(batch) => reply(id, schema::batch(&batch)?),
         Operation::Graph(batch) => reply(id, graph::batch(&batch)?),
@@ -128,7 +144,6 @@ fn dispatch(input: &[u8]) -> Result<Vec<u8>> {
         Operation::Versions(history) => reply(id, revisions::select(history)?),
         Operation::Changes(snapshots) => reply(id, revisions::changes(&snapshots)),
         Operation::Language(batch) => reply(id, language::rank(batch)?),
-        Operation::Delimited(table) => reply(id, delimited::parse(table)?),
         Operation::Positions(batch) => reply(id, coordinates::convert(batch)?),
         Operation::Markdown(batch) => reply(id, markdown::batch(batch)?),
     }

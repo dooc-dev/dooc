@@ -32,7 +32,7 @@ import {
     type NodeLabel as DagreNodeLabel,
     default as dagre,
 } from "@dagrejs/dagre";
-import { compute, engineEnabled } from "./compute.js";
+import { compute, EngineError, engineEnabled } from "./compute.js";
 import { hashId, orthPath, round1, textW } from "./graph-common.js";
 
 /** Edge kind = line style. solid / dashed are directed (with arrow); undirected has no arrow. */
@@ -550,6 +550,51 @@ export const routeGraphEdges = (
     boxes: readonly GraphLayoutNode[],
     edges: readonly GraphEdge[],
 ): GraphLayoutEdge[] => {
+    if (edges.length && engineEnabled("graphRoutes")) {
+        const position = new Map(boxes.map((box, i) => [box.id, i]));
+        const valid = edges.flatMap((edge) => {
+            const from = position.get(edge.from),
+                to = position.get(edge.to);
+            return from === undefined || to === undefined ? [] : [{ from, to, edge }];
+        });
+        type Path = Required<Pick<GraphLayoutEdge, "d" | "labelX" | "labelY" | "labelAnchor">>;
+        const paths = compute<Path[]>(
+            "graphRoutes",
+            {
+                corner: M.corner,
+                verticalEps: M.verticalEps,
+                boxes: boxes.map(({ x, y, w, h }) => [x, y, w, h]),
+                edges: valid.map(({ from, to }) => [from, to]),
+            },
+            undefined,
+            (paths) => {
+                if (
+                    paths.length !== valid.length ||
+                    !paths.every(
+                        (path) =>
+                            typeof path.d === "string" &&
+                            Number.isFinite(path.labelX) &&
+                            Number.isFinite(path.labelY) &&
+                            (path.labelAnchor === "start" || path.labelAnchor === "middle"),
+                    )
+                )
+                    throw new EngineError("response", "Invalid graph routes");
+            },
+        );
+        if (paths)
+            return valid.map(({ from, to, edge }, i) => {
+                const { d, labelX, labelY, labelAnchor } = paths[i] as Path;
+                return {
+                    from: (boxes[from] as GraphLayoutNode).index,
+                    to: (boxes[to] as GraphLayoutNode).index,
+                    kind: edge.kind,
+                    d,
+                    ...(edge.label == null
+                        ? {}
+                        : { label: edge.label, labelX, labelY, labelAnchor }),
+                };
+            });
+    }
     const byId = new Map(boxes.map((b) => [b.id, b]));
     const cx = (b: GraphLayoutNode): number => b.x + b.w / 2;
     const cy = (b: GraphLayoutNode): number => b.y + b.h / 2;

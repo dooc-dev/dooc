@@ -113,7 +113,8 @@ export function planTask(
     const commands: string[][] = [];
     const checking = verify || preview;
     if (engine === "typescript") {
-        if (!reuse) commands.push(["pnpm", "run", checking ? "check:build" : "build"]);
+        if (reuse) commands.push(["node", "scripts/build/profile.mjs", engine, "--supports"]);
+        else commands.push(["pnpm", "run", checking ? "check:build" : "build"]);
     } else {
         if (checking)
             commands.push(

@@ -38,7 +38,7 @@
 // in ascending level; groups of the same level stack top → bottom in declaration order (a band
 // may hold several groups).
 
-import { compute, engineEnabled } from "./compute.js";
+import { compute, EngineError, engineEnabled } from "./compute.js";
 import { depthLevels, hashId, orthPath, round1, splitByHeight, textW } from "./graph-common.js";
 import { scanSchemaComments } from "./schema-comments.js";
 
@@ -899,6 +899,85 @@ const splitColumns = (indices: number[], measured: Measured[]): number[][] =>
         }),
     );
 
+interface Placement {
+    tables: [index: number, x: number, y: number][];
+    frames: [group: number, x: number, y: number, w: number, h: number][];
+    bottom: number;
+}
+
+// Keep measured text and table identity on the rendering side of the boundary.
+function placeTables(
+    model: SchemaModel,
+    measured: Measured[],
+    indexOf: Map<string, number>,
+    refsOf: Set<number>[],
+): Placement {
+    const groups = model.groups.map((group) => ({
+        tables: group.tables.map((name) => indexOf.get(name)).filter((i): i is number => i != null),
+        labeled: !!group.label,
+    }));
+    if (engineEnabled("placement") && groups.length) {
+        const plan = compute<Placement[]>(
+            "placement",
+            {
+                sizes: measured.map(({ w, h }) => [w, h]),
+                groups: groups.map((group, i) => ({ ...group, deps: [...(refsOf[i] ?? [])] })),
+                settings: M,
+            },
+            undefined,
+            ([item]) => {
+                const valid = (row: number[], size: number, limit: number) =>
+                    row.length === size &&
+                    row.every(Number.isFinite) &&
+                    Number.isInteger(row[0]) &&
+                    (row[0] as number) >= 0 &&
+                    (row[0] as number) < limit;
+                if (
+                    !item ||
+                    !Number.isFinite(item.bottom) ||
+                    !item.tables.every((r) => valid(r, 3, measured.length)) ||
+                    !item.frames.every((r) => valid(r, 5, groups.length))
+                )
+                    throw new EngineError("response", "Invalid table placement");
+            },
+        )?.[0];
+        if (plan) return plan;
+    }
+    const levels = depthLevels(refsOf);
+    const bands = [...new Set(levels)].sort((a, b) => a - b);
+    const output: Placement = { tables: [], frames: [], bottom: M.margin };
+    let bandX: number = M.margin;
+    for (const level of bands) {
+        let bandWidth = 0;
+        let groupTop: number = M.margin;
+        for (const [i, group] of groups.entries()) {
+            if (levels[i] !== level || !group.tables.length) continue;
+            const padding = group.labeled ? M.framePad : 0;
+            const top = groupTop + (group.labeled ? M.frameLabelH : 0);
+            let x = bandX + padding;
+            let bottom = top;
+            for (const column of splitColumns(group.tables, measured)) {
+                const width = column.reduce((w, index) => Math.max(w, measured[index]?.w ?? 0), 0);
+                let y = top;
+                for (const index of column) {
+                    output.tables.push([index, x, y]);
+                    y += (measured[index]?.h ?? 0) + M.gapY;
+                }
+                bottom = Math.max(bottom, y - M.gapY);
+                x += width + M.gapInnerX;
+            }
+            const occupied = x - M.gapInnerX + padding - bandX;
+            if (group.labeled)
+                output.frames.push([i, bandX, top - padding, occupied, bottom - top + padding * 2]);
+            bandWidth = Math.max(bandWidth, occupied);
+            output.bottom = Math.max(output.bottom, bottom + padding);
+            groupTop = bottom + padding + M.gapGroupY;
+        }
+        bandX += bandWidth + M.gapGroupX;
+    }
+    return output;
+}
+
 interface Routed {
     edge: SchemaEdge;
     from: number;
@@ -1018,97 +1097,33 @@ export const layoutSchemaGraph = (model: SchemaModel): SchemaLayout => {
         refsOf[gf]?.add(gt);
     }
 
-    // level(g) = 0 if it references nothing, otherwise 1 + max(level of referenced groups)
-    // (SoT for the rule, including cycle cutting = graph-common.depthLevels).
-    const level = depthLevels(refsOf);
-
-    // Bands = ascending level. Within a band, stack top-down in declaration order (single rule:
-    // level → band. filter keeps the original order, so the order within a band is deterministic).
-    const bandLevels = [...new Set(level)].sort((a, b) => a - b);
-
-    const tables: SchemaLayoutTable[] = [];
-    const groups: SchemaLayoutGroup[] = [];
-    // Annotate explicitly as `number`: M.margin etc. have literal types from `as const`
-    // (non-widening), so without it later assignments (e.g. Math.max results) are rejected.
-    let bandX: number = M.margin;
-    let bottom: number = M.margin;
-
-    for (const lv of bandLevels) {
-        const bandGroups = model.groups.filter((_, gi) => level[gi] === lv);
-        let bandWidth = 0;
-        let groupTop: number = M.margin;
-
-        for (const group of bandGroups) {
-            const indices = group.tables
-                .map((name) => indexOf.get(name))
-                .filter((i): i is number => i != null);
-            if (indices.length === 0) {
-                continue;
-            }
-            const labeled = group.label != null && group.label !== "";
-            // Reserve the label area (frameLabelH) per group (contentTop is set per group so a
-            // lower stacked group's label doesn't collide with the frame of the group above).
-            const contentTop = groupTop + (labeled ? M.frameLabelH : 0);
-            const left = bandX + (labeled ? M.framePad : 0);
-            let colX = left;
-            let groupBottom = contentTop;
-            for (const col of splitColumns(indices, measured)) {
-                const colW = col.reduce((w, i) => Math.max(w, measured[i]?.w ?? 0), 0);
-                let y = contentTop;
-                for (const i of col) {
-                    const m = measured[i];
-                    const table = model.tables[i];
-                    if (m == null || table == null) {
-                        continue;
-                    }
-                    tables.push({
-                        name: table.name,
-                        index: i,
-                        x: colX,
-                        y,
-                        w: m.w,
-                        h: m.h,
-                        headerH: M.headerH,
-                        headerBaseline: y + M.headerH / 2 + M.baselineDrop,
-                        radius: M.radius,
-                        rows: m.rows.map((r) => ({
-                            ...r,
-                            y: r.y + y,
-                            baseline: r.y + y + M.baselineDrop,
-                            x: colX + M.padX,
-                            typeX: colX + m.w - M.padX,
-                        })),
-                    });
-                    y += m.h + M.gapY;
-                }
-                groupBottom = Math.max(groupBottom, y - M.gapY);
-                colX += colW + M.gapInnerX;
-            }
-            const contentW = colX - M.gapInnerX - left;
-            let groupTotalBottom: number;
-            if (labeled) {
-                groups.push({
-                    label: group.label ?? "",
-                    x: left - M.framePad,
-                    y: contentTop - M.framePad,
-                    w: contentW + M.framePad * 2,
-                    h: groupBottom - contentTop + M.framePad * 2,
-                    members: group.tables,
-                });
-                groupTotalBottom = groupBottom + M.framePad;
-            } else {
-                groupTotalBottom = groupBottom;
-            }
-            // Band width = max width of the band's groups (frame pad included). Groups in a band
-            // are left-aligned to the band's left edge (bandX), so the occupied width is
-            // "(framePad margin if labeled) + contentW + (same)".
-            const occupiedW = (labeled ? M.framePad * 2 : 0) + contentW;
-            bandWidth = Math.max(bandWidth, occupiedW);
-            bottom = Math.max(bottom, groupTotalBottom);
-            groupTop = groupTotalBottom + M.gapGroupY;
-        }
-        bandX += bandWidth + M.gapGroupX;
-    }
+    const { tables: positions, frames, bottom } = placeTables(model, measured, indexOf, refsOf);
+    const tables: SchemaLayoutTable[] = positions.map(([index, x, y]) => {
+        const table = model.tables[index] as SchemaTable;
+        const size = measured[index] as Measured;
+        return {
+            name: table.name,
+            index,
+            x,
+            y,
+            w: size.w,
+            h: size.h,
+            headerH: M.headerH,
+            headerBaseline: y + M.headerH / 2 + M.baselineDrop,
+            radius: M.radius,
+            rows: size.rows.map((row) => ({
+                ...row,
+                y: row.y + y,
+                baseline: row.y + y + M.baselineDrop,
+                x: x + M.padX,
+                typeX: x + size.w - M.padX,
+            })),
+        };
+    });
+    const groups: SchemaLayoutGroup[] = frames.map(([index, x, y, w, h]) => {
+        const group = model.groups[index] as SchemaGroup;
+        return { label: group.label ?? "", x, y, w, h, members: group.tables };
+    });
 
     const routed = routeSchemaEdgesWithExtent(tables, model.edges);
     const edges = routed.edges;
@@ -1145,6 +1160,49 @@ const routeSchemaEdgesWithExtent = (
 ): RoutedSchemaEdges => {
     const indexOf = new Map(boxes.map((t) => [t.name, t.index]));
     const byIndex = new Map(boxes.map((t) => [t.index, t]));
+    if (edges.length && engineEnabled("schemaRoutes")) {
+        // Model indices may be sparse after a drag or deletion. The numeric
+        // request uses the current box order and carries no labels.
+        const positions = new Map(boxes.map((box, i) => [box.index, i]));
+        const valid = edges.flatMap((edge) => {
+            const from = indexOf.get(edge.from),
+                to = indexOf.get(edge.to);
+            if (from === undefined || to === undefined) return [];
+            const source = byIndex.get(from) as SchemaRouteBox;
+            const row = source.rows.find((r) => r.fieldIndex === edge.fieldIndex);
+            const y = row?.y ?? source.y + source.headerH / 2;
+            return [{ from, to, y, fieldIndex: edge.fieldIndex, list: edge.list }];
+        });
+        const result = compute<{ paths: string[]; bottom: number }[]>(
+            "schemaRoutes",
+            {
+                ...M,
+                boxes: boxes.map(({ x, y, w, h, headerH }) => [x, y, w, h, headerH]),
+                edges: valid.map(({ from, to, y }) => [positions.get(from), positions.get(to), y]),
+            },
+            undefined,
+            ([route]) => {
+                if (
+                    !route ||
+                    !Number.isFinite(route.bottom) ||
+                    route.paths.length !== valid.length ||
+                    !route.paths.every((d) => typeof d === "string")
+                )
+                    throw new EngineError("response", "Invalid schema routes");
+            },
+        )?.[0];
+        if (result)
+            return {
+                edges: valid.map(({ from, to, fieldIndex, list }, i) => ({
+                    from,
+                    to,
+                    fieldIndex,
+                    list,
+                    d: result.paths[i] as string,
+                })),
+                bottom: result.bottom,
+            };
+    }
     // Right edge of each column (= boxes sharing an x) and the gutters next to columns (vertical
     // free lanes that carry trunks).
     const colRight = new Map<number, number>();

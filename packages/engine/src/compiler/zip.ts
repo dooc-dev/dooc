@@ -6,6 +6,7 @@ import {
     EngineError,
     engineEnabled,
     exchange,
+    frameView,
     maxInput,
     protocolVersion,
 } from "../core/compute.js";
@@ -51,15 +52,9 @@ export const zip = (entries: readonly ZipEntry[]): Buffer => {
             "zip",
             (id) => zipRequest(entries, id),
             (output, id) => {
-                const bytes = Buffer.from(output.buffer, output.byteOffset, output.length);
-                if (
-                    bytes.length < 34 ||
-                    bytes.toString("ascii", 0, 4) !== "DOCZ" ||
-                    bytes.readUInt32LE(4) !== protocolVersion ||
-                    bytes.readUInt32LE(8) !== id
-                )
-                    throw new EngineError("response", "Invalid ZIP response");
-                return bytes.subarray(12);
+                frameView(output, id, "DOCZ");
+                if (output.length < 34) throw new EngineError("response", "Invalid ZIP response");
+                return Buffer.from(output.buffer, output.byteOffset + 12, output.length - 12);
             },
         );
         if (archive) return archive;

@@ -5,6 +5,7 @@ import type { TermEntry } from "../core/content-types.js";
 import { parseFigureLink, parseFileEmbed } from "../core/file-embed.js";
 import { formatReference } from "../core/format-collections.js";
 import { analyzeMdast, contentLinks, embeddedImages, markdownAnalysis } from "../core/markdown.js";
+import { type ResourceScan, scanResources } from "../core/markdown-resources.js";
 import type { PreviewSettings } from "../core/previewers.js";
 import { isReferenceUrl, parseDocLink } from "../core/routing.js";
 import { parseTermReference } from "../core/term-reference.js";
@@ -73,12 +74,23 @@ const checkLink = (n: Link, errors: string[]): void => {
     }
 };
 
-/** Share read-only trees for identical source within a single synchronous compiler pass. */
+/** A compiled page already has a tree. Export and collection scans can also
+ * share a smaller projection for the lifetime of this read. */
+const markdownEntry = (source: string) =>
+    withinRead<{ tree?: Root; scan?: ResourceScan }>(`markdown\0${source}`, () => ({}));
+
 export const markdownTree = (input: string | ParsedDoc): Root => {
     const source = typeof input === "string" ? input : input.source;
-    return withinRead(`markdown\0${source}`, () =>
-        typeof input === "string" ? analyzeMdast(source) : input.root,
-    );
+    const entry = markdownEntry(source);
+    entry.tree ??= typeof input === "string" ? analyzeMdast(source) : input.root;
+    return entry.tree;
+};
+
+export const markdownResources = (source: string) => {
+    const entry = markdownEntry(source);
+    if (entry.tree) return entry.tree;
+    entry.scan ??= scanResources(source);
+    return entry.scan ?? markdownTree(source);
 };
 
 export const parseDoc = (raw: string, settings?: PreviewSettings, file?: string): ParsedDoc => {
@@ -164,16 +176,25 @@ export const parseDoc = (raw: string, settings?: PreviewSettings, file?: string)
 /**
  * Collect files referenced by Markdown links and embeds for validation and export.
  */
-export const collectRefs = (
-    root: Root,
+export const collectRefs = (root: Root, settings?: PreviewSettings) =>
+    collectUrlRefs(
+        {
+            embeds: embeddedImages(root).map((image) => image.url),
+            links: contentLinks(root).map((link) => link.url),
+        },
+        settings,
+    );
+
+export const collectUrlRefs = (
+    urls: { embeds: string[]; links: string[] },
     settings?: PreviewSettings,
 ): { figures: string[]; terms: string[]; textfiles: string[] } => {
     const figures: string[] = [];
     const terms: string[] = [];
     const textfiles: string[] = [];
-    for (const image of embeddedImages(root)) {
+    for (const url of urls.embeds) {
         try {
-            const { file, kind } = parseFileEmbed(image.url, settings);
+            const { file, kind } = parseFileEmbed(url, settings);
             if (kind === "toc" || kind === "link-graph" || formatReference(file) !== undefined)
                 continue;
             if (kind === "textfile") textfiles.push(file);
@@ -182,11 +203,11 @@ export const collectRefs = (
             // Invalid references are reported by parseDoc and must not reach file I/O.
         }
     }
-    for (const node of contentLinks(root)) {
+    for (const url of urls.links) {
         try {
-            const file = parseTermReference(node.url);
+            const file = parseTermReference(url);
             if (file) terms.push(file);
-            const figure = parseFigureLink(node.url);
+            const figure = parseFigureLink(url);
             if (figure) figures.push(figure.file);
         } catch {
             /* Validation reports invalid file paths. */

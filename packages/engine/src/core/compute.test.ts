@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { parseContentSource } from "../compiler/code-blocks.js";
 import {
     type Adapter,
     compute,
@@ -9,7 +10,9 @@ import {
     protocolVersion,
     selectRows,
 } from "./compute.js";
+import { parseTable } from "./delimited.js";
 import { parseMdast } from "./markdown.js";
+import { dependencyUrls } from "./markdown-resources.js";
 import { wasmBinding } from "./wasm.js";
 
 const encode = (obj: unknown) => new TextEncoder().encode(JSON.stringify(obj));
@@ -33,6 +36,74 @@ afterEach(() => {
 });
 
 describe("optional engine", () => {
+    it("keeps mixed results out of automatic selection and respects explicit overrides", () => {
+        const load = vi.fn(() => adapter());
+        configureEngine("auto", load);
+        for (const op of ["changes", "collection", "zip", "placement"] as const)
+            expect(compute(op, {})).toBeUndefined();
+        expect(load).not.toHaveBeenCalled();
+        expect(engineEnabled("language")).toBe(true);
+        configureEngine("auto", load, ["zip"]);
+        expect(engineEnabled("zip")).toBe(true);
+        expect(engineEnabled("language")).toBe(false);
+        configureEngine("wasm", load);
+        expect(engineEnabled("collection")).toBe(true);
+    });
+
+    it("distinguishes a failed binding from a table authoring error", () => {
+        configureEngine("native", () => adapter({ version: () => 0 }));
+        expect(() => parseContentSource("tsv", "a\tb", "sample")).toThrow(/version/);
+        configureEngine("auto", () => adapter({ version: () => 0 }));
+        expect(parseContentSource("tsv", '"a', "sample")?.errors).toEqual([
+            { line: 0, message: "Unclosed quoted field" },
+        ]);
+    });
+
+    it("rejects malformed references before the host follows any URLs", () => {
+        const load = () =>
+            adapter({
+                execute(input) {
+                    const scan = { events: [null], direct: [0], embeds: [0] };
+                    return encode({ ...decode(input), result: [scan] });
+                },
+            });
+        configureEngine("native", load);
+        expect(() => dependencyUrls("![a](here.png)")).toThrow(/response/);
+        configureEngine("auto", load);
+        expect(dependencyUrls("![a](here.png)")).toEqual({
+            images: ["here.png"],
+            embeds: ["here.png"],
+            links: [],
+        });
+        expect(loadedEngine()).toBeUndefined();
+    });
+
+    it.each([
+        "order",
+        "stale",
+        "count",
+        "truncated",
+    ])("rejects a malformed table reply (%s)", (kind) => {
+        configureEngine("native", () =>
+            adapter({
+                execute(request) {
+                    const result = new Uint8Array(29);
+                    result.set(request.subarray(0, 12));
+                    const view = new DataView(result.buffer);
+                    if (kind === "stale") result[8] = (result[8] ?? 0) ^ 1;
+                    view.setUint32(12, 2, true);
+                    view.setUint32(16, kind === "count" ? 1 : 2, true);
+                    result[20] = 65;
+                    view.setUint32(21, 1, true);
+                    view.setUint32(25, kind === "order" ? 0 : 1, true);
+                    return kind === "truncated" ? result.subarray(0, 15) : result;
+                },
+            }),
+        );
+        expect(() => parseTable("A,", ",")).toThrow(/response/);
+        expect(loadedEngine()).toBeUndefined();
+    });
+
     it.each([
         [[-1]],
         [[1.5]],

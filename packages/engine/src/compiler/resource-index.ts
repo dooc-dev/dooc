@@ -8,7 +8,7 @@ import type { SchemaModel } from "../core/schema-graph.js";
 import { subformatReferences } from "../core/subformat-references.js";
 import type { SubformatCollection } from "../core/subformats.js";
 import { parseTextfileRange } from "../core/textfile.js";
-import { markdownTree } from "./dialect.js";
+import { markdownResources } from "./dialect.js";
 import { rebaseFileLinks } from "./files.js";
 import { PROJECT_FONTS_DIR } from "./fonts.js";
 import { formatFiles } from "./format-files.js";
@@ -315,7 +315,7 @@ const indexResources = (
                 const source = rebaseFileLinks(raw, sourceOrigin(manifest, file));
                 // Inline collections can reuse the compiler's trees. A standalone index only
                 // needs the original text for its source blocks once the scan is complete.
-                const events = resourceEvents(inlineFolder ? markdownTree(source) : source);
+                const events = resourceEvents(inlineFolder ? markdownResources(source) : source);
                 scan(events, file);
                 if (inlineFolder) continue;
                 if (collected.has(file)) documents.set(file, raw);

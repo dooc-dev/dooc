@@ -10,6 +10,7 @@ import {
     pageUrlKind,
     serializeManifest,
 } from "../core/content-metadata.js";
+import { applySourceEdits, type SourceEdit } from "../core/edits.js";
 import {
     defaultFilePath,
     docFile,
@@ -27,7 +28,8 @@ import {
 import { formatReference } from "../core/format-collections.js";
 import { fileFormat } from "../core/formats.js";
 import { libraryReference, libraryUrl } from "../core/library-reference.js";
-import { codeBlockAt, contentLinks, embeddedImages, parseMdast } from "../core/markdown.js";
+import { codeBlockAt, parseMdast } from "../core/markdown.js";
+import { dependencyUrls } from "../core/markdown-resources.js";
 import { documentRoutes } from "../core/routing.js";
 import { termFileUrl } from "../core/term-reference.js";
 import { isRemoteTextfile, parseFileReference } from "../core/textfile.js";
@@ -309,7 +311,7 @@ const imageDestination = (source: string): number => {
 /** Rewrite destinations only: examples, labels, titles and code stay byte-for-byte intact. */
 export const rewriteFileLinks = (raw: string, moves: ReadonlyMap<string, string>): string => {
     if (!moves.size) return raw;
-    const changes: { from: number; to: number; text: string }[] = [];
+    const changes: SourceEdit[] = [];
     visit(parseMdast(raw), (node) => {
         if (node.type === "code" && node.lang === "callouth" && node.position) {
             const block = codeBlockAt(raw, node.position.start.offset ?? 0);
@@ -379,17 +381,15 @@ export const rewriteFileLinks = (raw: string, moves: ReadonlyMap<string, string>
         const fragment = suffix < 0 ? "" : node.url.slice(suffix);
         changes.push({ from: from + start, to: from + end, text: termFileUrl(next) + fragment });
     });
-    for (const change of changes.sort((a, b) => b.from - a.from))
-        raw = raw.slice(0, change.from) + change.text + raw.slice(change.to);
-    return raw;
+    return applySourceEdits(raw, changes);
 };
 
 /** Included documents keep references relative to their own manifest, not the selected root. */
 export const rebaseFileLinks = (raw: string, origin?: string): string => {
     if (!origin?.includes("/")) return raw;
-    const tree = parseMdast(raw);
+    const { links, embeds } = dependencyUrls(raw);
     const moves = new Map<string, string>();
-    for (const { url } of [...contentLinks(tree), ...embeddedImages(tree)]) {
+    for (const url of [...links, ...embeds]) {
         if (/^(?:[a-z][\w+.-]*:|[/#])/i.test(url)) continue;
         const file = parseFileReference(url, true).file.replace(/^(\.\/)+/, "");
         if (formatReference(file) !== undefined) continue;

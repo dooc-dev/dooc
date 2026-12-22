@@ -3,13 +3,18 @@
 import assert from "node:assert/strict";
 import { parseContentSource } from "../../dist/engine/compiler/code-blocks.js";
 import { compareDocuments, diffHash } from "../../dist/engine/compiler/document-diff.js";
+import { rewriteFileLinks } from "../../dist/engine/compiler/files.js";
 import { formatMarkdown } from "../../dist/engine/compiler/format.js";
 import { rankProse } from "../../dist/engine/compiler/language-ranking.js";
 import { parseVersionSelection, selectVersions } from "../../dist/engine/core/document-version.js";
-import { parseGraphSource } from "../../dist/engine/core/graph.js";
+import { parseGraphSource, routeGraphEdges } from "../../dist/engine/core/graph.js";
 import { blocksHtml } from "../../dist/engine/core/html.js";
 import { parseMdast } from "../../dist/engine/core/markdown.js";
-import { parseSchemaSource } from "../../dist/engine/core/schema-graph.js";
+import {
+    layoutSchemaGraph,
+    parseSchemaSource,
+    routeSchemaEdges,
+} from "../../dist/engine/core/schema-graph.js";
 import { filterSubformatRecords, sortSubformatRecords } from "../../dist/engine/core/subformats.js";
 
 const range = (n, generate) => Array.from({ length: n }, (_, i) => generate(i));
@@ -181,6 +186,94 @@ export function engineWorkloads(selected) {
                 assert.equal(links.model.edges.length, size);
                 assert.equal(tables.model.tables.length, size);
                 assert.equal(tables.model.edges.at(-1).to, "T0");
+            },
+        };
+    });
+    add("diagram-layout", () => {
+        const diagrams = [12, 80, 240].map((count) => {
+            const model = parseSchemaSource(
+                range(count, (i) =>
+                    [
+                        ...(i % 8 === 0 ? [`### Group${i}`] : []),
+                        `T${i}:`,
+                        "  id: pk",
+                        `  next: fk(T${(i + 1) % count})`,
+                        "  owners: fk[](T0)",
+                    ].join("\n"),
+                ).join("\n"),
+            );
+            assert.deepEqual(model.errors, []);
+            return model.model;
+        });
+        return {
+            run: () =>
+                diagrams.map((model) => {
+                    const layout = layoutSchemaGraph(model);
+                    const boxes = layout.tables.map((t, i) => ({
+                        ...t,
+                        id: t.name,
+                        x: t.x + (i % 3) * 5.25,
+                    }));
+                    const links = model.edges.map(({ from, to, field, list }) => ({
+                        from,
+                        to,
+                        label: field,
+                        kind: list ? "dashed" : "solid",
+                    }));
+                    return [
+                        layout.edges,
+                        routeSchemaEdges(boxes, model.edges),
+                        routeGraphEdges(boxes, links),
+                    ];
+                }),
+            check(results) {
+                for (const [i, rows] of results.entries())
+                    for (const paths of rows) {
+                        assert.equal(paths.length, diagrams[i].edges.length);
+                        assert.ok(paths.every(({ d }) => d.startsWith("M") && !d.includes("NaN")));
+                    }
+            },
+        };
+    });
+    add("line-patches", () => {
+        const source = range(144, (i) => `日本語 文書 ${i % 12} 🚀\r\n`);
+        const snapshot = (edited) => ({
+            contentHash: String(edited),
+            files: new Map(
+                range(90, (n) => {
+                    const data = Buffer.from(
+                        source
+                            .map((line, i) => (edited && (i + n) % 23 === 0 ? "Edited\r\n" : line))
+                            .join(""),
+                    );
+                    return [`chapter-${n}.md`, { data, mode: "100644", hash: diffHash(data) }];
+                }),
+            ),
+        });
+        const before = snapshot(false),
+            after = snapshot(true);
+        const base = { revision: "v1", selector: "v1" },
+            current = { revision: "v2", selector: "v2" };
+        return {
+            run: () => compareDocuments("dooc.yaml", base, before, current, after),
+            check(report) {
+                assert.equal(report.changes.length, 90);
+                for (const change of report.changes) {
+                    assert.ok(change.hunks.length >= 6);
+                    assert.ok(change.hunks.every((h) => h.lines.includes("+Edited\r")));
+                }
+            },
+        };
+    });
+    add("rewrite-links", () => {
+        const doc = range(180, (i) => `日本語 🚀 [Part ${i}](section.md#p-${i} "Title")`).join(
+            "\r\n\r\n",
+        );
+        const moves = new Map([["section.md", "guide/intro.md"]]);
+        return {
+            run: () => rewriteFileLinks(doc, moves),
+            check(result) {
+                assert.equal(result, doc.replaceAll("section.md", "guide/intro.md"));
             },
         };
     });

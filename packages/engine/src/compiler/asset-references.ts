@@ -1,6 +1,7 @@
 import { type DefaultTreeAdapterTypes as Html, parseFragment } from "parse5";
 import postcss from "postcss";
 import valueParser from "postcss-value-parser";
+import { applySourceEdits, type SourceEdit } from "../core/edits.js";
 
 export const assetTypes: Record<string, string> = {
     html: "text/html",
@@ -55,7 +56,7 @@ const cssReferences = (source: string, replace: Replace): string => {
 /** Visit real asset URLs and preserve surrounding markup, examples and scripts. */
 export const assetReferences = (source: string, extension: string, replace: Replace): string => {
     if (extension === "css") return cssReferences(source, replace);
-    const changes: { from: number; to: number; text: string }[] = [];
+    const changes: SourceEdit[] = [];
     const walk = (parent: Html.ParentNode): void => {
         for (const node of parent.childNodes) {
             if (!("tagName" in node)) continue;
@@ -124,9 +125,7 @@ export const assetReferences = (source: string, extension: string, replace: Repl
         }
     };
     walk(parseFragment(source, { sourceCodeLocationInfo: true }));
-    for (const change of changes.sort((a, b) => b.from - a.from))
-        source = source.slice(0, change.from) + change.text + source.slice(change.to);
-    return source;
+    return applySourceEdits(source, changes);
 };
 
 /** Inline local figure dependencies from the same allowlisted files as the source archive. */

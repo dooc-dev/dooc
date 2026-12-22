@@ -1,0 +1,6 @@
+name: Text comparison
+area: Editor
+feature: document-diff
+status: Active
+priority: Normal
+opportunity: Compare ninety revisions with repeated prose and distant edits. Include the three lines of context on either side and preserve carriage returns.

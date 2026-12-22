@@ -1,16 +1,15 @@
-import { visit } from "unist-util-visit";
 import { flattenTree, isContentPage, pageUrlKind } from "../core/content-metadata.js";
 import { docFile, docIconFile, fileExtension, localFile } from "../core/files.js";
 import { formatReference, parseFormatQuery } from "../core/format-collections.js";
 import { libraryReference, missingLibrarySource } from "../core/library-reference.js";
-import { contentLinks } from "../core/markdown.js";
+import { dependencyUrls } from "../core/markdown-resources.js";
 import { resolvePreviewer } from "../core/previewers.js";
 import { visitSchema } from "../core/schema-refs.js";
 import { isRemoteTextfile, parseFileReference } from "../core/textfile.js";
 import { assetReferences } from "./asset-references.js";
 import { CODE_LANGUAGES_DIR } from "./code-languages.js";
 import { CONFIG_FILE } from "./config.js";
-import { collectRefs, markdownTree } from "./dialect.js";
+import { collectUrlRefs, markdownResources } from "./dialect.js";
 import { projectFiles, rebaseFileLinks, rewriteFileLinks } from "./files.js";
 import { PROJECT_FONTS_DIR } from "./fonts.js";
 import { readFormatCollection } from "./format-collections.js";
@@ -191,8 +190,8 @@ const collectEntries = (
                 entry.data = Buffer.from(
                     sources.relocated?.size ? rewriteFileLinks(raw, sources.relocated) : raw,
                 );
-            const tree = markdownTree(raw);
-            const refs = collectRefs(tree);
+            const urls = dependencyUrls(markdownResources(raw));
+            const refs = collectUrlRefs(urls);
             for (const file of refs.figures) if (!isRemoteTextfile(file)) add(file, origin);
             for (const file of [...refs.terms, ...refs.textfiles])
                 if (!isRemoteTextfile(file)) {
@@ -215,15 +214,15 @@ const collectEntries = (
                     ).records)
                         add(record.file, origin);
             };
-            visit(tree, "image", (node) => {
-                const library = libraryReference(node.url);
-                if (!library) reference(node.url);
+            for (const url of urls.images) {
+                const library = libraryReference(url);
+                if (!library) reference(url);
                 else if (sources?.markdown?.has(library.file))
                     add(library.file, sourceOrigin(manifest, library.file));
                 else if (!hasContentsSource(manifest, file, library.file))
                     throw new Error(missingLibrarySource(library.view, library.file));
-            });
-            for (const link of contentLinks(tree)) reference(link.url);
+            }
+            for (const url of urls.links) reference(url);
         } else if (["html", "htm", "svg", "css"].includes(ext))
             assetReferences(entry.data.toString("utf8"), ext, (url, embedded) => {
                 if (embedded) relative(url, entry.name);

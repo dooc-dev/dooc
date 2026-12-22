@@ -12,6 +12,11 @@ export const operations = [
     "resources",
     "versions",
     "changes",
+    "edits",
+    "patches",
+    "placement",
+    "graphRoutes",
+    "schemaRoutes",
     "language",
     "delimited",
     "graph",
@@ -25,6 +30,21 @@ export const operations = [
 export type Operation = (typeof operations)[number];
 export type Target = "native" | "wasm";
 export type Selection = Target | "auto" | "typescript";
+
+// Both hosts use this subset unless the caller requests specific operations.
+// Keep experiments with mixed timings behind an explicit selection.
+const automatic: readonly Operation[] = [
+    "markdown",
+    "anchors",
+    "inline",
+    "render",
+    "resources",
+    "versions",
+    "edits",
+    "patches",
+    "language",
+    "delimited",
+];
 
 export class EngineError extends Error {
     constructor(
@@ -77,7 +97,7 @@ let nextId = 0;
 export function configureEngine(
     selection: string,
     load: () => Adapter,
-    enabled: readonly string[] = operations,
+    enabled: readonly string[] = selection === "auto" ? automatic : operations,
 ) {
     if (selection === "typescript") {
         config = undefined;
@@ -141,11 +161,7 @@ export function compute<T>(
             if (reply.v !== protocolVersion) throw new EngineError("version", operation);
             if (typeof reply.error === "string") throw new EngineError(reply.error, operation);
             const result = reply.result;
-            if (
-                reply.id !== id ||
-                (!Array.isArray(result) &&
-                    !(operation === "delimited" && typeof result === "string"))
-            )
+            if (reply.id !== id || !Array.isArray(result))
                 throw new EngineError("response", operation);
             if (Array.isArray(payload) && result.length !== payload.length)
                 throw new EngineError("response", "Unexpected batch length");
@@ -160,6 +176,23 @@ export function compute<T>(
         },
         signal,
     );
+}
+
+export function frameView(bytes: Uint8Array, id: number, magic: "DOCT" | "DOCZ") {
+    if (bytes[0] === 123) {
+        const reply = JSON.parse(decoder.decode(bytes));
+        if (reply.v === protocolVersion && typeof reply.error === "string")
+            throw new EngineError(reply.error, magic);
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (
+        bytes.length < 12 ||
+        decoder.decode(bytes.subarray(0, 4)) !== magic ||
+        view.getUint32(4, true) !== protocolVersion ||
+        view.getUint32(8, true) !== id
+    )
+        throw new EngineError("response", "Invalid binary response header");
+    return view;
 }
 
 export function exchange<T>(

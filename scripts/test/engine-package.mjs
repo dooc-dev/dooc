@@ -27,7 +27,7 @@ observeEngine(event => calls.add(event.target));
 const report = checkSite(".", {only:["render"]});
 console.log(JSON.stringify({report,calls:[...calls],target:loadedEngine()?.target}));
 `;
-const options = (engine) => ({
+const options = (engine, operations) => ({
     cwd: temp,
     encoding: "utf8",
     timeout: 30000,
@@ -36,12 +36,16 @@ const options = (engine) => ({
         PATH: "",
         DOOC_USER_DIR: join(temp, "user"),
         DOOC_ENGINE: engine,
-        DOOC_ENGINE_OPERATIONS: undefined,
+        DOOC_ENGINE_OPERATIONS: operations,
     },
 });
-const api = (engine) =>
+const api = (engine, operations) =>
     JSON.parse(
-        execFileSync(process.execPath, ["--input-type=module", "-e", code], options(engine)),
+        execFileSync(
+            process.execPath,
+            ["--input-type=module", "-e", code],
+            options(engine, operations),
+        ),
     );
 const check = (engine) =>
     JSON.parse(execFileSync(process.execPath, [cli, "check", "--only", "render"], options(engine)));
@@ -86,6 +90,7 @@ try {
     assert.equal(reference.report.exitCode, 0);
     assert.deepEqual(reference.calls, []);
     assert.deepEqual(check("typescript"), reference.report);
+    rejected("unknown", /dooc engine \(selection\)/);
     const stamp = JSON.parse(readFileSync(join(root, "dist/build-profile.json"), "utf8"));
     const targets =
         stamp.profile === "combined"
@@ -107,10 +112,14 @@ try {
         }
         const result = api(target);
         assert.deepEqual(result, { report: reference.report, calls: [target], target });
+        assert.deepEqual(api(target, "markdown"), result);
+        assert.deepEqual(api(target, "positions"), reference);
         assert.deepEqual(check(target), reference.report);
         const bytes = readFileSync(binary);
         writeFileSync(binary, bytes.subarray(0, 16));
         rejected(target, /dooc engine \(integrity\)/);
+        assert.deepEqual(api(target, "positions"), reference);
+        assert.deepEqual(api("typescript"), reference);
         assert.equal(
             execFileSync(process.execPath, [cli, "--version"], options(target)).trim(),
             packed.version,
@@ -131,6 +140,9 @@ try {
             rejected(targets[0], /dooc engine \(version\)/);
         }
         if (original.native) {
+            const incompatible = { ...original.native, napi: Number(process.versions.napi) + 1 };
+            writeFileSync(manifest, JSON.stringify({ ...original, native: incompatible }));
+            rejected("native", /dooc engine \(target\)/);
             original.native.platform = "another-os";
             writeFileSync(manifest, JSON.stringify(original));
             rejected("native", /dooc engine \(target\)/);

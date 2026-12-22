@@ -167,7 +167,7 @@ async function collect(temp) {
     const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
     const measured_at = new Date().toISOString();
     const run = {
-        suite: 1,
+        suite: 2,
         samples,
         commit: git("rev-parse", "HEAD"),
         dirty: Boolean(git("status", "--porcelain")),

@@ -1,23 +1,35 @@
 import assert from "node:assert/strict";
 import { unzipSync } from "fflate";
 import { francAll } from "franc";
+import { assetReferences } from "../../dist/engine/compiler/asset-references.js";
 import { checkProse, markdownProse } from "../../dist/engine/compiler/check-prose.js";
 import { parseContentSource } from "../../dist/engine/compiler/code-blocks.js";
 import { collectRefs, parseDoc } from "../../dist/engine/compiler/dialect.js";
 import { compareDocuments, diffHash } from "../../dist/engine/compiler/document-diff.js";
+import { rebaseFileLinks, rewriteFileLinks } from "../../dist/engine/compiler/files.js";
 import { formatMarkdown } from "../../dist/engine/compiler/format.js";
 import { toBlocks } from "../../dist/engine/compiler/from-mdast.js";
 import { rankProse } from "../../dist/engine/compiler/language-ranking.js";
 import { zip } from "../../dist/engine/compiler/zip.js";
 import { compute, EngineError, loadedEngine } from "../../dist/engine/core/compute.js";
 import { parseVersionSelection, selectVersions } from "../../dist/engine/core/document-version.js";
-import { graphUid, parseGraphSource } from "../../dist/engine/core/graph.js";
+import {
+    graphUid,
+    layoutGraph,
+    parseGraphSource,
+    routeGraphEdges,
+} from "../../dist/engine/core/graph.js";
 import { blocksHtml } from "../../dist/engine/core/html.js";
 import { inlineSegmenter } from "../../dist/engine/core/inline.js";
 import { rustMarkdownSupported } from "../../dist/engine/core/markdown.js";
-import { resourceEvents } from "../../dist/engine/core/markdown-resources.js";
+import { dependencyUrls, resourceEvents } from "../../dist/engine/core/markdown-resources.js";
 import { documentPathErrors, documentRoutes } from "../../dist/engine/core/routing.js";
-import { parseSchemaSource, schemaGraphUid } from "../../dist/engine/core/schema-graph.js";
+import {
+    layoutSchemaGraph,
+    parseSchemaSource,
+    routeSchemaEdges,
+    schemaGraphUid,
+} from "../../dist/engine/core/schema-graph.js";
 import {
     filterSubformatRecords,
     matchesSubformatRecord,
@@ -104,6 +116,80 @@ export function verifyArchive(entries, archive) {
 }
 
 export function cases(capture) {
+    const graph = parseGraphSource(
+        "[A]: Start @One\n[B]: 途中 @One\n[C]: End\n[A]->[B]: run\n[A]--[C]\n[B]-->[C]: optional\n[C]->[A]",
+    ).model;
+    const diagram = layoutGraph(graph);
+    const adjusted = diagram.nodes.map((node, i) => ({
+        ...node,
+        x: i === 2 ? 92.25 : -45.5,
+        y: 12.25 + i * 71,
+    }));
+    capture("graph-layout", { diagram, moved: routeGraphEdges(adjusted, graph.edges) });
+    const schema = parseSchemaSource(
+        [
+            "### Accounts",
+            "User:",
+            "  id: pk",
+            "  owner: fk(User)",
+            "### Books",
+            "Book:",
+            "  owner: fk(User)",
+            "  title: string",
+            "  unique(title)",
+            "### Revisions",
+            ...Array.from({ length: 25 }, (_, i) => [
+                `Version${i}:`,
+                "  book: fk(Book)",
+                "  authors: fk[](User)",
+                "  author: fk(User)",
+            ]).flat(),
+        ].join("\n"),
+    ).model;
+    const layout = layoutSchemaGraph(schema);
+    const dragged = layout.tables.map((table, i) => ({
+        ...table,
+        x: table.x + (i % 2) * 18.5,
+        y: table.y - 7.75,
+    }));
+    capture("schema-layout", { layout, moved: routeSchemaEdges(dragged, schema.edges) });
+    const markdown = [
+        "# 日本語🚀",
+        '[a](book.md#heading "Do not edit this") and [b](book.md?view=grid)',
+        "",
+        "![caption](image.png)",
+        "",
+        "~~~callouth Note",
+        "[a](book.md#heading)",
+        "~~~",
+        "",
+        "~~~md",
+        "[example](book.md)",
+        "~~~",
+    ].join("\r\n");
+    const renamed = rewriteFileLinks(
+        markdown,
+        new Map([
+            ["book.md", "new folder/guide.md"],
+            ["image.png", "図.png"],
+        ]),
+    );
+    const visits = [];
+    const html = assetReferences(
+        '<div>日本語🚀</div><img src="cover.png" srcset="a.png 1x, b.png 2x"><a href="chapter.md#top">See</a><style>body{background:url(bg.svg)}</style>',
+        "html",
+        (url, embedded) => {
+            visits.push([url, embedded]);
+            return embedded ? `saved/${url}?width=50&scale=2` : url;
+        },
+    );
+    assert.equal(visits.length, 5);
+    capture("rewrites", {
+        renamed,
+        rebased: rebaseFileLinks(markdown, "ebooks/dooc.yaml"),
+        html,
+        visits,
+    });
     const pages = [
         { id: "root", root: true, url: "redirect:first" },
         { id: "first", name: "東京 👋", parent: "root" },
@@ -223,6 +309,10 @@ export function cases(capture) {
             format: formatMarkdown(raw),
         });
     }
+    capture(
+        "export-dependencies",
+        [...examples, ...hostExamples].map((source) => dependencyUrls(source)),
+    );
     const hostile = '><" & <script> 日本語';
     const content = [
         { type: "h", level: 3, slug: hostile, text: "**Hello** [**go**](book.md)" },
@@ -320,6 +410,25 @@ export function cases(capture) {
         ),
     });
     const endpoint = (revision) => ({ selector: revision, revision });
+    const shifted = Array.from({ length: 18 }, (_, i) => `paragraph ${i} 🚀\r\n`);
+    const repeated = ["x\nz\nx\n", "z\nx\nz\n"];
+    const changed = [
+        ["", "added"],
+        ["deleted\n", ""],
+        ["a\r\nb\r\n", "a\nb\r\n"],
+        ["old", "new"],
+        repeated,
+        [
+            shifted.join(""),
+            shifted.map((s, i) => ([0, 7, 15].includes(i) ? "edited\n" : s)).join(""),
+        ],
+        ["large\n".repeat(1100), `${"large\n".repeat(1099)}last`],
+    ];
+    const revision = (side) => snapshot(changed.map((pair, i) => [`part-${i}.md`, pair[side]]));
+    capture(
+        "text-changes",
+        compareDocuments("dooc.yaml", endpoint("base"), revision(0), endpoint("next"), revision(1)),
+    );
     capture(
         "document-changes",
         compareDocuments(
@@ -391,6 +500,10 @@ export function cases(capture) {
         ",",
         "日,😀\n1,2\n",
     ];
+    capture("table-unicode", [
+        parseContentSource("csv", '\uFEFF"\uFEFF🚀\u0000a",1\r\n値,"last"', "data"),
+        parseContentSource("tsv", "🥬\t🍆\r\n日本語\t\t", "data"),
+    ]);
     for (const lang of ["csv", "tsv"])
         capture(
             lang,
