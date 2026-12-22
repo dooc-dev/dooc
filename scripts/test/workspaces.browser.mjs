@@ -1156,6 +1156,16 @@ document: {title: Formats, url: guide.md}
             const rows = svgPage.locator("tbody tr");
             await rows.nth(2).waitFor();
             assert.equal(await rows.count(), 3);
+            // A late workspace refresh must keep the user's view on the same format page.
+            const previous = await svgPage.elementHandle();
+            await page.evaluate(() => window.__docsHmr.onContent(["assets/logo.svg"]));
+            await page.waitForFunction((board) => !board.isConnected, previous);
+            await rows.nth(2).waitFor();
+            assert.equal(await rows.count(), 3);
+            assert.equal(
+                await svgPage.locator('[data-format-view="table"]').getAttribute("aria-pressed"),
+                "true",
+            );
         }
     },
 );

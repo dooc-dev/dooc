@@ -101,6 +101,8 @@ const FORMAT_VIEWS = [
     ],
 ] as const;
 const states = new WeakMap<HTMLElement, State>();
+// Format pages mount via the embed observer after the resource pane is replaced.
+const refreshedViews = new WeakMap<HTMLElement, Pick<State, "workspace" | "views">>();
 let nextId = 0;
 const cardPositions = (board: HTMLElement): Map<HTMLElement, DOMRect> =>
     new Map(
@@ -260,12 +262,14 @@ export const filterSubformats = (
         const pane = root.closest<HTMLElement>("[data-pane-id]");
         const workspace =
             root.closest<HTMLElement>("[data-workspace]")?.dataset.workspace ?? workspaceId();
+        const previous = refreshedViews.get(root);
+        refreshedViews.delete(root);
         state = {
             id: ++nextId,
             workspace,
             fetch: (url, init) => workspaceFetch(url, init, workspace),
             collections: JSON.parse(template.content.textContent ?? "[]"),
-            views: new Map(),
+            views: previous?.workspace === workspace ? previous.views : new Map(),
             parameterOrders: new Map(),
             hiddenFields: new Map(),
             filters: new Map(),
@@ -731,6 +735,13 @@ const addSubformat = (root: HTMLElement, state: State, select: HTMLSelectElement
 };
 
 export const restoreSubformatViews = (previous: Element, next: Element): void => {
+    const selector = ".res-page > .format-collection[data-subformat-embed]";
+    const oldPage = previous.querySelector<HTMLElement>(selector);
+    const newPage = next.querySelector<HTMLElement>(selector);
+    if (oldPage && newPage && oldPage.dataset.subformatEmbed === newPage.dataset.subformatEmbed) {
+        const state = states.get(oldPage) ?? refreshedViews.get(oldPage);
+        if (state) refreshedViews.set(newPage, { workspace: state.workspace, views: state.views });
+    }
     const before = previous.querySelector<HTMLElement>("[data-resource-results]");
     const after = next.querySelector<HTMLElement>("[data-resource-results]");
     const from = before && states.get(before);
