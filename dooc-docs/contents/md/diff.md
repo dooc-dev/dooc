@@ -1,15 +1,21 @@
-Run `dooc diff` to compare committed HEAD with the saved document. Text and JSON go to stdout by default. HTML produces a self-contained review of the titles declared in the selected manifest. PDF prints the review using an installed Chrome or Chromium. Set `DOOC_CHROMIUM` to the browser executable if it is outside your PATH. The CLI works with the npm package and standalone binary.
+Run `dooc diff` to compare committed HEAD with the saved document. Text and JSON go to stdout by default. HTML produces a self-contained review of the selected document and its dependencies. PDF prints the review using an installed Chrome or Chromium. Set `DOOC_CHROMIUM` to the browser executable if it is outside your PATH. The CLI works with the npm package and standalone binary.
 
 ## Command
 
-In the editor, open the **Git** card, select **Diff only** or **Diff in all**, then choose **Generate diff viewer**. The preview compares the current commit with the saved document. The frame shows your branch name. Use its download icon to save the review on screen for offline use, or close it with **Escape**. Both views let you switch between the rendered page and its source. This works after the first commit in Git repositories opened through the workspace server or in the browser.
+In the editor, open the **Git** card, select **Diff only** or **Diff in all**, then choose **Generate diff viewer**. The preview compares the current commit with the saved document. The frame shows your branch name. Use its download icon to save the review on screen for offline use, or close it with **Escape**. The header counts files under **Updated**, **Created**, **Deleted** and **Renamed**. Expand the file count for paths, added and deleted line counts, and links to each comparison. This works after the first commit in Git repositories opened through the workspace server or in the browser.
 
 | View | How to read it |
 | --- | --- |
 | **Diff in all** | Navigate the document sidebar, including muted unchanged titles. Green marks additions, orange marks edits, and red marks deletions. A moved reference has a gray row at its old location and a green row at its new location. Both rows open the page and link to the other location. |
-| **Diff only** | Read the changed sidebar titles in order. Each title shows the changed blocks under their enclosing headings, with the old text on the left and the new text on the right. Switch **Preview** to **Native** to compare the saved source. A missing side is labeled for additions and deletions. |
+| **Diff only** | Each heading shows the document path. On narrow screens the middle of the path shortens first. Read the previous text on the left and the new text on the right. The background highlights only the changed characters, even when an entire line was added or removed. A rename shows both paths with an arrow. An addition or deletion leaves the opposite column blank. |
 
-The views follow the manifest’s `document` hierarchy and its included sections. Each page is compared with its declared reference, title, icon, and directly referenced content. The text and JSON formats also cover the wider source dependency graph.
+The file counts sit beside the two revisions. In **Diff only**, a changed project manifest appears first. **Directly referenced files** includes the document pages in sidebar order and assets declared in either manifest, such as icons. **Files without a direct reference** includes inputs used by those pages, such as an embedded CSV. Empty groups are hidden.
+
+Each Markdown and SVG comparison has its own switch. **Reader** opens the rendered content. Choose **Editor** to inspect the source without editing it. Both columns switch together. Other comparisons keep their current view. Text comparisons keep their height when you switch. Plain text and configuration files open as source. Images use a visual comparison.
+
+The numbers beside the text refer to the original line positions in each file. **Reader** shows the first source line of each passage. **Editor** shows each source line. A vertical line beside each changed passage marks deletions in red and additions in green. Use the expand icon above a comparison to reveal the complete file on both sides. Select it again to return to the excerpts. Both sides scroll together in long comparisons.
+
+When a file has references, each side shows a **References** count. Select either count to expand the comparison and see the corresponding paths and source lines below each version. Two chapters embedding the same CSV in the same way share a table preview on each side. In **Diff in all**, the left and right panel icons at an embed switch between the previous and current versions. Active HTML and unsupported media keep a file reference without running embedded code.
 
 ```text
 dooc diff [<to> | <from> <to>] [options]
@@ -121,7 +127,7 @@ Do not make the reader reconstruct a complete document from a patch, and do not 
 | `comparisonId` | Deterministic digest of ordered snapshot identities, manifest scope, and contract version; not an authorization token |
 | `scope` | Selected manifest and source identity; portable metadata excludes local absolute paths and credential-bearing URLs |
 | `from`, `to` | Requested selector, resolved revision, optional document version, immutable content digest, and dirty/draft state |
-| `changes` | Changed file entries, old/new paths, presence in each document graph, change kind, content hashes, and text hunks or binary metadata |
+| `changes` | Changed file entries, old/new paths, presence in each document graph, change kind, content hashes, and text hunks with character edits or binary metadata |
 | `affectedDocuments` | Documents whose rendered content is affected by a changed dependency, with the reason and responsible changed file |
 | `diagnostics` | Structured failures or limitations, including unavailable fine-grained rendering; never silently missing changes |
 
@@ -133,11 +139,11 @@ Match identical paths first. A unique equal-content deletion/addition pair may b
 
 ### Automatic review selection
 
-Text and JSON select changed files across the source graphs for both endpoints. They include additions, deletions, renames and changed references. Text hunks carry three lines of context on either side. JSON declares `coverage: "changes"`.
+Text and JSON select changed files across the source graphs for both endpoints. They include additions, deletions, renames and changed references. Text hunks carry three lines of context on either side. JSON declares `coverage: "changes"`. Each text change has an ordered `edits` array. The `insert`, `delete` and `replace` entries include exact `from` and `to` text, zero-based UTF-16 offsets with an exclusive end, and one-based starting line and column. The comparison keeps Unicode grapheme clusters intact. A large replacement can have `coarse: true` when the character comparison reaches its limit.
 
-HTML and PDF follow sidebar titles. Adding a sibling leaves the existing titles in place. When an identical reference, title and content have a new position, the full sidebar retains a link at the previous position. Ambiguous cross-branch references stay separate. A shared dependency gets its own viewer entry only when a sidebar title directly declares it.
+HTML and PDF follow sidebar titles. Adding a sibling leaves the existing titles in place. When an identical reference, title and content have a new position, the full sidebar retains a link at the previous position. Ambiguous cross-branch references stay separate. A changed dependency with no direct page gets its own entry with the locations that use it in either snapshot.
 
-**Diff only** includes the two versions of each changed title. Unchanged chapters are omitted from the file. **Diff in all** includes unchanged pages so they can be opened offline. Deleted titles open their earlier content. The selected view determines what a recipient can read after downloading the HTML.
+**Diff only** includes both versions of each compared file, including unchanged text hidden in collapsed cards. It omits unrelated unchanged chapters. **Diff in all** includes unchanged pages so they can be opened offline. Deleted titles open their earlier content. Consider what recipients can read before sharing a downloaded HTML file.
 
 ## Reader and editor
 
@@ -153,9 +159,11 @@ Reader publication rules apply to both endpoints before any snapshot or diff dat
 
 ## Portable HTML and PDF
 
-The standalone HTML uses the reader’s sidebar links, typography, theme palette, and Markdown renderer. In **Diff only**, edited blocks and native source lines are marked on their respective sides. Supported images open inline. Other binary files show their size and content hash. The comparison header expands to show the revision identities. Sidebar navigation and source switching work directly from disk with scripts disabled.
+The standalone HTML uses the reader’s sidebar links, typography, theme palette, and Markdown renderer. In **Diff only**, edited blocks and native source lines are marked on their respective sides. Supported images open inline. Other binary files show their size and content hash. The comparison header identifies both revisions and expands to list file changes. Sidebar navigation and source switching work directly from disk with scripts disabled.
 
-PDF prints every page in the selected review using the Preview presentation. The CLI uses Chrome or Chromium installed on the machine. Set `DOOC_CHROMIUM` to an executable path when needed. A missing browser or failed print returns status 2 and preserves an existing output file.
+`dooc diff --format pdf` prints the file inventory and every comparison fully expanded in Reader view. The default `--view only` includes unchanged passages in the compared files and the complete reference lists on both sides. Use `--view all` to include unchanged chapters too. Printing the HTML in a browser uses the same layout and preserves your on-screen selections.
+
+The CLI uses Chrome or Chromium installed on the machine. Set `DOOC_CHROMIUM` to an executable path when needed. A missing browser or failed print returns status 2 and preserves an existing output file.
 
 ## Future connected comments
 

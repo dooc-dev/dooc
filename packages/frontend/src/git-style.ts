@@ -1,3 +1,4 @@
+import { primaryAction } from "./form-controls.js";
 import { stateOn } from "./layout-state.js";
 
 export const GIT_CSS = `
@@ -70,6 +71,7 @@ ${stateOn("branch-conflicts", 0, 2)} #panel #phead {
 .merge-history .git-more { padding: 5px 10px; border: 1px solid var(--c-line); border-radius: 5px; background: var(--c-bg0); color: var(--c-fg); font: inherit; cursor: pointer; }
 .merge-history .git-more:hover { background: var(--c-raised); }
 @container (max-width: 360px) { .merge-commit time { display: none; } }
+.merge-file-patch .git-line.review-target { box-shadow: inset 3px 0 var(--c-accent); outline: 1px solid color-mix(in srgb, var(--c-accent) 40%, transparent); outline-offset: -1px; }
 .merge-overview-list { margin: 0; padding: 0; list-style: none; }
 .merge-overview-list li { display: flex; align-items: stretch; border-top: 1px solid var(--c-line-soft); }
 .merge-overview-list li > button:first-child { flex: 1; min-width: 0; }
@@ -109,9 +111,20 @@ ${stateOn("branch-conflicts", 0, 2)} #panel #phead {
 .merge-decision button[data-take=false] { border-color: color-mix(in srgb, var(--c-danger) 55%, var(--c-line)); }
 .merge-decision button[aria-pressed=true][data-take=true] { background: color-mix(in srgb, var(--c-ok) 24%, transparent); }
 .merge-decision button[aria-pressed=true][data-take=false] { background: color-mix(in srgb, var(--c-danger) 24%, transparent); }
-.merge-decision .merge-finish { border-color: transparent; color: var(--c-bg0); background: var(--c-fg); font-weight: 600; }
-.merge-decision .merge-finish:enabled:hover { background: var(--c-fg-muted); }
-.merge-decision .merge-finish:disabled { opacity: .55; cursor: default; }
+.merge-overview > .git-pr-body:empty { display: none; }
+.merge-decision:has(.merge-pr-title) .merge-decision-buttons { flex: none; grid-template-columns: auto; }
+.merge-decision .merge-pr-title { flex: 1; min-width: 0; margin: 0 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 600 13px/1.4 var(--font-sans); }
+.merge-pr-actions { flex: none; display: flex; align-items: center; max-width: 40%; }
+.merge-changes-actions { display: flex; align-items: center; margin-inline-start: auto; }
+.merge-pr-actions:empty, .merge-changes-actions:empty { display: none; }
+.merge-pr-head { display: inline-flex; align-items: center; gap: 5px; margin-inline-start: auto; min-height: 28px; padding: 0 4px; border: 0; border-radius: 4px; color: var(--c-fg-muted); background: transparent; font: 12px var(--doc-mono); cursor: pointer; }
+.merge-pr-head:is(:hover,:focus-visible) { color: var(--c-fg); background: var(--c-bg2); }
+.merge-pr-head .git-icon { display: flex; }
+.merge-pr-head svg { width: 14px; height: 14px; }
+@container (max-width: 340px) {
+    .merge-decision .merge-pr-title { order: 1; flex-basis: 100%; margin-inline: 0; white-space: normal; overflow-wrap: anywhere; }
+}
+${primaryAction(".merge-decision .merge-finish")}
 .merge-spinner { flex: none; width: 13px; height: 13px; margin-inline: 4px 2px; border: 2px solid color-mix(in srgb, var(--c-ok) 30%, transparent); border-top-color: var(--c-ok); border-radius: 50%; animation: merge-spin .8s linear infinite; }
 .merge-progress { color: var(--c-fg); font: 500 12px var(--font-sans); }
 .merge-comparison[data-applying] .merge-count > .pbtn { opacity: .4; }

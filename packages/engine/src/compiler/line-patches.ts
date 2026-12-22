@@ -22,7 +22,7 @@ interface Request {
     to: string | null;
     left: string;
     right: string;
-    hunks: StructuredPatchHunk[];
+    complete: (hunks: StructuredPatchHunk[]) => void;
 }
 
 function portable(request: Request) {
@@ -37,7 +37,7 @@ function portable(request: Request) {
         { context: 3, timeout: 3000 },
     );
     if (!patch) throw new Error(`Text comparison timed out: ${from ?? to}`);
-    for (const hunk of patch.hunks) request.hunks.push(hunk);
+    request.complete(patch.hunks);
 }
 
 /** Hold at most one bounded batch. Results belong to this comparison only. */
@@ -58,15 +58,21 @@ export function linePatches() {
         );
         for (const [index, item] of pending.entries()) {
             const result = results?.[index];
-            if (result) item.hunks.push(...result);
+            if (result) item.complete(result);
             else portable(item);
         }
         pending.length = 0;
         units = lines = 0;
     }
 
-    function add(from: string | null, to: string | null, left: string, right: string) {
-        const request: Request = { from, to, left, right, hunks: [] };
+    function add(
+        from: string | null,
+        to: string | null,
+        left: string,
+        right: string,
+        complete: Request["complete"],
+    ) {
+        const request: Request = { from, to, left, right, complete };
         const length = left.length + right.length;
         const count =
             engineEnabled("patches") && length <= maxUnits
@@ -82,7 +88,6 @@ export function linePatches() {
             lines += count;
             units += length;
         }
-        return request.hunks;
     }
     return { add, flush };
 }

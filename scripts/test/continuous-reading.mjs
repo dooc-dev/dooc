@@ -101,30 +101,41 @@ async function testFastScroll(page, pane, mode) {
     const length = await page.evaluate(() => history.length);
     await pane.hover();
     await page.mouse.wheel(0, 1);
-    const moveToCard = (path) =>
-        pane.evaluate(async (scroller, path) => {
-            const section = scroller.querySelector(`.reading-section[data-reading-path="${path}"]`);
-            const start = () => section.querySelector(":scope > .reading-placeholder");
-            const line = scroller.getBoundingClientRect().top + 80;
-            scroller.scrollTop += start().getBoundingClientRect().top - line;
-            await new Promise(requestAnimationFrame);
-            await new Promise(requestAnimationFrame);
-            const rows = [...document.querySelectorAll("#sidebar a.cur")];
-            return {
-                card:
-                    section.querySelector(".reading-placeholder")?.getBoundingClientRect().height >
-                    0,
-                row: rows.map((row) => row.closest("[data-reading-path]")?.dataset.readingPath),
-                document: document.body.dataset.documentPath,
-                top: start().getBoundingClientRect().top,
-            };
-        }, path);
-    const passing = await moveToCard("/index");
+    const moveToCards = (...paths) =>
+        pane.evaluate(async (scroller, paths) => {
+            const positions = [];
+            for (const path of paths) {
+                const section = scroller.querySelector(
+                    `.reading-section[data-reading-path="${path}"]`,
+                );
+                const start = () => section.querySelector(":scope > .reading-placeholder");
+                const line = scroller.getBoundingClientRect().top + 80;
+                scroller.scrollTop += start().getBoundingClientRect().top - line;
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+                const rows = [...document.querySelectorAll("#sidebar a.cur")];
+                positions.push({
+                    card:
+                        section.querySelector(".reading-placeholder")?.getBoundingClientRect()
+                            .height > 0,
+                    row: rows.map((row) => row.closest("[data-reading-path]")?.dataset.readingPath),
+                    document: document.body.dataset.documentPath,
+                    top: start().getBoundingClientRect().top,
+                });
+            }
+            return positions;
+        }, paths);
+    // Inline chapters have no transport gate. Keep the gesture in the browser so a slow
+    // round trip to the test runner cannot turn the first card into a stop.
+    const [passing, next] =
+        mode === "standalone"
+            ? await moveToCards("/index", "/guide/details")
+            : await moveToCards("/index");
     assert.equal(passing.card, true);
     assert.deepEqual(passing.row, ["/index"]);
     assert.equal(passing.document, "/guide");
     if (mode !== "standalone") await page.waitForFunction(() => window.skippedRequest);
-    const landing = await moveToCard("/guide/details");
+    const landing = next ?? (await moveToCards("/guide/details"))[0];
     assert.equal(landing.card, true);
     assert.ok(landing.row.length === 1 && ["/guide", "/guide/details"].includes(landing.row[0]));
     if (mode !== "standalone") {

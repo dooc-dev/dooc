@@ -20,12 +20,14 @@ import { confirmDialog, showDialog, showNotice } from "./edit-dialog.js";
 import { issueLines } from "./edit-issue-lines.js";
 import { requestDetails, reviewPatches } from "./edit-provider-review.js";
 import { editorSetup } from "./edit-setup.js";
+import { OVERVIEW_CONTROL_CSS } from "./form-controls.js";
 import { element, gitIcon, gitLabel } from "./git-controls.js";
 import { showBranchChange, showPatch } from "./git-patch.js";
 import { t } from "./i18n.js";
 import { mountSelectPickers } from "./language-picker.js";
 import { mergeCommitList } from "./merge-history.js";
 import { confirmPullRequestMerge, type PullRequestMergeProvider } from "./pull-request-merge.js";
+import { completeLocations } from "./review-locations.js";
 
 const control = (label: string, action: () => void, caption = label) => {
     const button = element("button", "", caption);
@@ -335,6 +337,8 @@ export const openBranchConflicts = (
     let patches: Awaited<ReturnType<typeof reviewPatches>> | undefined;
     let details: ReturnType<typeof requestDetails> | undefined;
     let extension: PullRequestOverviewElement | undefined;
+    let overviewHeader: HTMLElement | undefined;
+    let changesHeader: HTMLElement | undefined;
     let lifetime: AbortController | undefined;
     let mergeBlock = "";
     const local = () => !provider && !patches;
@@ -351,6 +355,7 @@ export const openBranchConflicts = (
     let offered = 0;
     const pathLabel = element("span", "merge-path");
     const decision = element("div", "merge-decision");
+    const group = element("div", "merge-decision-buttons");
     decision.setAttribute("role", "group");
     // The side chosen for each conflict of a file, by the position of the conflict in the text
     // of the comparison, in the order the choices were made. A choice can be changed later: the
@@ -487,6 +492,8 @@ export const openBranchConflicts = (
                 );
             const item = element("li");
             item.append(row);
+            if (file && extension?.fileAction)
+                item.append(extension.fileAction({ path, page: file.page }));
             if (kind !== "open" && kind !== "conflict") {
                 // Takes the decision of this row back, and stays on the overview.
                 const revert = control(`${t("Undo")} · ${path}`, () => revertDecision(path), "");
@@ -499,6 +506,7 @@ export const openBranchConflicts = (
         const changes = element("section", "git-group");
         const title = element("h3", "git-group-title", t("Changes"));
         title.append(element("span", "git-count", String(rows.length)));
+        if (changesHeader) title.append(changesHeader);
         changes.append(title, list);
         if (patches) changes.append(patches.footer);
         fileOverview.replaceChildren(changes);
@@ -642,8 +650,16 @@ export const openBranchConflicts = (
             }
         }
         // One group, so that every button takes the width of the widest label.
-        const group = element("div", "merge-decision-buttons");
-        group.append(...parts);
+        group.replaceChildren(...parts);
+        if (details && !overview.hidden) {
+            // A status update must preserve focus and open popovers in the host's controls.
+            if (details.title.parentElement !== decision) {
+                decision.replaceChildren(group, details.title);
+                if (overviewHeader) decision.append(overviewHeader);
+                decision.append(details.head);
+            }
+            return;
+        }
         // Beside the choices: take the decision of the change on display back.
         const revert = control(
             spot ? `${t("Undo")} · ${spot.path}` : t("Undo"),
@@ -743,6 +759,10 @@ export const openBranchConflicts = (
         lifetime?.abort();
         lifetime = undefined;
         extension = undefined;
+        overviewHeader?.remove();
+        overviewHeader = undefined;
+        changesHeader?.remove();
+        changesHeader = undefined;
         mergeBlock = "";
         review.extensionDirty = false;
         details = undefined;
@@ -1119,8 +1139,13 @@ export const openBranchConflicts = (
                     workspaceConnection(workspace) === connection &&
                     connection.pullRequestOverview === create;
                 const isCurrent = () => valid() && workspaceId() === workspace && !panel.hidden;
+                overviewHeader = element("div", "merge-pr-actions");
+                changesHeader = element("span", "merge-changes-actions");
                 extension = create({
                     workspace,
+                    header: overviewHeader,
+                    changesHeader,
+                    controlStyles: OVERVIEW_CONTROL_CSS,
                     signal,
                     pullRequest: Object.freeze({ ...review.pr }),
                     isCurrent,
@@ -1138,6 +1163,11 @@ export const openBranchConflicts = (
                     showOverview() {
                         if (isCurrent() && preview) showOverview();
                     },
+                    completeLocations(token, file) {
+                        return isCurrent() && patches
+                            ? completeLocations(patches.files, token, file ?? selected)
+                            : [];
+                    },
                     async showFile(at) {
                         if (!isCurrent() || !preview) return;
                         if (patches && !(await patches.find(at.path, signal))) {
@@ -1147,10 +1177,17 @@ export const openBranchConflicts = (
                         if (!isCurrent()) return;
                         pager.show(at.path);
                         if (at.line) {
-                            const line = Array.from(
+                            const start = at.line;
+                            const rows = Array.from(
                                 filePatch.querySelectorAll<HTMLElement>("[data-line]"),
-                            ).find((row) => row.dataset.line === at.side + String(at.line));
-                            if (line) line.scrollIntoView({ block: "center" });
+                            ).filter((row) => {
+                                const key = row.dataset.line ?? "";
+                                if (!at.side || !key.startsWith(at.side)) return false;
+                                const n = Number(key.slice(at.side.length));
+                                return n >= start && n <= (at.endLine ?? start);
+                            });
+                            for (const row of rows) row.classList.add("review-target");
+                            if (rows[0]) rows[0].scrollIntoView({ block: "center" });
                             else await showNotice(t("Preview unavailable"));
                         }
                     },

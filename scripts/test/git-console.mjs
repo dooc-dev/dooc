@@ -2,7 +2,22 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { mock } from "node:test";
 import { build } from "esbuild";
+import { terminal } from "../../dist/server/terminal.js";
+
+async function expectGitWarning(run) {
+    const warn = mock.method(terminal, "warn", () => {});
+    try {
+        await run();
+        assert.deepEqual(
+            warn.mock.calls.map((call) => call.arguments),
+            [["git operation failed"]],
+        );
+    } finally {
+        warn.mock.restore();
+    }
+}
 
 export async function testGitConsole(page, root, start) {
     const repo = join(root, "field-guide");
@@ -153,9 +168,42 @@ export async function testGitConsole(page, root, start) {
         assert.doesNotMatch(preview, /Reviewed text|Personal notes/);
         assert.equal(await frame.locator(".before .changed-block").innerText(), "Original.");
         assert.equal(await frame.locator(".after .changed-block").innerText(), "Unfinished text.");
-        await frame.getByText("Native", { exact: true }).click();
+        const textPage = frame.locator(".page-group .page").first();
+        assert.equal(
+            await frame.locator(".inventory summary [data-state]").innerText(),
+            "Updated 1",
+        );
+        assert.equal(await frame.locator(".report-tools .switch").count(), 0);
+        const rules = (blocks) =>
+            blocks.map((block) => getComputedStyle(block).borderInlineStartStyle);
+        assert.deepEqual(await textPage.locator(".changed-block").evaluateAll(rules), [
+            "solid",
+            "solid",
+        ]);
+        const position = () => textPage.evaluate((card) => card.getBoundingClientRect().top);
+        const height = () => textPage.evaluate((card) => card.getBoundingClientRect().height);
+        const readerHeight = await height();
+        await textPage.getByText("Editor", { exact: true }).click();
         assert.match(await frame.locator(".before pre.native:visible").innerText(), /# Guide/);
         assert.equal(await frame.locator(".preview:visible").count(), 0);
+        assert.equal(await height(), readerHeight);
+        const lines = () =>
+            textPage
+                .locator(".after .native [data-line]:visible")
+                .evaluateAll((rows) => rows.map((row) => Number(row.dataset.line)));
+        assert.deepEqual(await lines(), [1, 3]);
+        const cardTop = await position();
+        await textPage.locator(".expand").click();
+        assert.deepEqual(await lines(), [1, 2, 3]);
+        assert.deepEqual(await textPage.locator(".after .native [data-line]").evaluateAll(rules), [
+            "none",
+            "none",
+            "solid",
+        ]);
+        assert.equal(await position(), cardTop);
+        await textPage.locator(".expand").click();
+        assert.deepEqual(await lines(), [1, 3]);
+        assert.equal(await position(), cardTop);
         const download = viewer.getByRole("link", { name: "Download HTML" });
         assert.equal(
             await download.getAttribute("href"),
@@ -163,7 +211,16 @@ export async function testGitConsole(page, root, start) {
         );
         const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
         assert.equal(file.suggestedFilename(), "diff.html");
-        assert.match(readFileSync(await file.path(), "utf8"), /Unfinished text\./);
+        // Character highlights split the saved sentence into multiple text nodes.
+        const downloaded = await page.evaluate(
+            (source) => {
+                const doc = new DOMParser().parseFromString(source, "text/html");
+                const passage = doc.querySelector(".after .preview .changed-block");
+                return { text: passage?.textContent, marked: !!passage?.querySelector(".edit") };
+            },
+            readFileSync(await file.path(), "utf8"),
+        );
+        assert.deepEqual(downloaded, { text: "Unfinished text.", marked: true });
         await viewer.getByRole("button", { name: "Close" }).click();
         // The dialog loses its accessible role before the close handler restores focus.
         await page.locator(".git-report-preview").waitFor({ state: "detached" });
@@ -171,12 +228,13 @@ export async function testGitConsole(page, root, start) {
         await host.getByRole("combobox", { name: "Diff viewer layout" }).selectOption("all");
         await generate.click();
         await frame.locator("body.all").waitFor();
-        await frame.getByText("Native", { exact: true }).click();
+        const visiblePage = frame.locator(".page:visible");
+        await visiblePage.getByText("Editor", { exact: true }).click();
         assert.match(
             await frame.locator(".initial pre.native:visible").innerText(),
             /Unfinished text/,
         );
-        await frame.getByText("Preview", { exact: true }).click();
+        await visiblePage.getByText("Reader", { exact: true }).click();
         const reference = frame.getByRole("link", { name: "Reference", exact: true });
         assert.equal(await reference.locator("..").getAttribute("data-state"), "unchanged");
         await reference.click();
@@ -219,10 +277,12 @@ export async function testGitConsole(page, root, start) {
         await host.getByLabel("Commit message").fill("  ");
         assert.ok(await commit.isEnabled());
         await host.getByLabel("Commit message").fill("Update the release guide");
-        await commit.click();
-        await host
-            .getByText("Committed locally. Push failed: Remote is offline", { exact: true })
-            .waitFor();
+        await expectGitWarning(async () => {
+            await commit.click();
+            await host
+                .getByText("Committed locally. Push failed: Remote is offline", { exact: true })
+                .waitFor();
+        });
         const committed = git("rev-parse", "HEAD").trim();
         assert.match(git("show", "HEAD:guide.md"), /Reviewed text/);
         assert.match(readFileSync(guide, "utf8"), /Unfinished text/);
@@ -1941,15 +2001,21 @@ export async function testMergeRefresh(page, root, start, mode) {
             await page.getByRole("menuitem", { name: /#19/ }).click();
             await page.locator(".merge-comparison").getByRole("button", button).click();
         }
-        await page.getByRole("dialog").getByRole("button", button).click();
-        await chip.waitFor({ state: "hidden" });
+        const confirmMerge = async () => {
+            await page.getByRole("dialog").getByRole("button", button).click();
+            await chip.waitFor({ state: "hidden" });
+        };
         if (mode === "offline") {
-            await page
-                .getByText(/Pull request merged.*Offline/)
-                .first()
-                .waitFor();
+            await expectGitWarning(async () => {
+                await confirmMerge();
+                await page
+                    .getByText(/Pull request merged.*Offline/)
+                    .first()
+                    .waitFor();
+            });
             assert.equal(git("rev-parse", "HEAD"), pr.baseCommit);
         } else {
+            await confirmMerge();
             await page
                 .locator("#sidebar")
                 .getByText("New chapter", { exact: true })
@@ -2138,9 +2204,11 @@ export async function testOriginPullRequests(page, root, start) {
         await headerMerge.click();
         await dialog.waitFor();
         pr.headCommit = "a".repeat(40);
-        await dialog.getByRole("button", { name: "Merge pull request" }).click();
         const notice = page.getByRole("dialog", { name: "Notice" });
-        assert.match(await notice.innerText(), /Pull request changed/);
+        await expectGitWarning(async () => {
+            await dialog.getByRole("button", { name: "Merge pull request" }).click();
+            assert.match(await notice.innerText(), /Pull request changed/);
+        });
         await notice.getByRole("button", { name: "OK" }).click();
         assert.equal(providerActions.length, 1);
         await comparison.getByRole("button", { name: "Remove comparison" }).click();
@@ -2216,6 +2284,14 @@ export async function testInjectedMerge(page, root, start) {
             );
             items.get(active).pullRequestOverview = (context) => {
                 window.reviewContext = context;
+                const action = document.createElement("button");
+                action.textContent = "Host action";
+                action.onclick = () => context.setStatus({ blockMerge: "Waiting for the host" });
+                context.header.append(action);
+                const approve = document.createElement("button");
+                approve.textContent = "Host approval";
+                approve.onclick = () => context.setStatus({});
+                context.changesHeader.append(approve);
                 const checklist = document.createElement("test-pr-checklist");
                 const root = checklist.attachShadow({ mode: "open" });
                 const item = document.createElement("button");
@@ -2266,12 +2342,53 @@ export async function testInjectedMerge(page, root, start) {
             await action("Merge pull request").getAttribute("title"),
             /Check the copy first/,
         );
+        const bar = panel.locator(".merge-decision");
+        assert.equal(await bar.locator(".merge-pr-title").textContent(), pr.title);
+        assert.equal(await panel.locator(".merge-overview .git-pr-route").count(), 0);
+        const copy = bar.locator(".merge-pr-head");
+        assert.equal(await copy.innerText(), pr.headCommit.slice(0, 7));
+        await page.evaluate(() => {
+            Object.defineProperty(navigator, "clipboard", {
+                configurable: true,
+                value: {
+                    writeText: async (value) => {
+                        window.copiedHead = value;
+                    },
+                },
+            });
+        });
+        await copy.click();
+        assert.equal(await page.evaluate(() => window.copiedHead), pr.headCommit);
+        const hostAction = bar.getByRole("button", { name: "Host action" });
+        const slot = bar.locator(".merge-pr-title + .merge-pr-actions");
+        assert.equal(await slot.innerText(), "Host action");
+        const approval = panel.locator(".git-group-title .git-count + .merge-changes-actions");
+        assert.equal(await approval.innerText(), "Host approval");
+        assert.equal(
+            await approval.evaluate((slot) => slot === window.reviewContext.changesHeader),
+            true,
+        );
+        await hostAction.click();
+        assert.equal(
+            await hostAction.evaluate((button) => button === document.activeElement),
+            true,
+        );
         const checklist = panel.locator("test-pr-checklist");
         assert.equal(await checklist.count(), 1);
         assert.deepEqual(await page.evaluate(() => window.reviewContext.pullRequest), pr);
         await page.evaluate(() => window.reviewContext.showFile({ path: "extra.md" }));
+        assert.equal(await hostAction.count(), 0);
         await action("Overview").click();
+        assert.equal(await hostAction.isVisible(), true);
         assert.equal(await page.evaluate(() => window.overviewMounts), 1);
+        assert.equal(
+            await approval.evaluate((slot) => slot === window.reviewContext.changesHeader),
+            true,
+        );
+        await approval.getByRole("button", { name: "Host approval" }).click();
+        assert.equal(await headerMerge.isEnabled(), true);
+        await hostAction.click();
+        assert.equal(await headerMerge.isEnabled(), false);
         await checklist.getByRole("button", { name: "Check copy #19" }).click();
         assert.equal(await headerMerge.isDisabled(), false);
         assert.deepEqual(await page.evaluate(() => window.mergeCalls), []);
@@ -2295,7 +2412,12 @@ export async function testInjectedMerge(page, root, start) {
                 const context = window.reviewContext;
                 context.setStatus({ blockMerge: "Stale callback" });
                 context.showOverview();
-                return context.signal.aborted && !context.isCurrent();
+                return (
+                    context.signal.aborted &&
+                    !context.isCurrent() &&
+                    !context.header.isConnected &&
+                    !context.changesHeader.isConnected
+                );
             }),
             true,
         );

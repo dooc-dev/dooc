@@ -34,13 +34,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.4'
+      - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
       - name: Apply the release version
         if: inputs.bump != ''
@@ -56,10 +56,9 @@ jobs:
         run: tar -czf "build/dooc-$PLATFORM.tar.gz" LICENSE -C build/bin dooc
         env:
           PLATFORM: ${{ matrix.platform }}
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
-          name: dooc-${{ matrix.platform }}
           path: build/dooc-${{ matrix.platform }}.tar.gz
-          compression-level: 0
+          archive: false
           if-no-files-found: error
           retention-days: 7

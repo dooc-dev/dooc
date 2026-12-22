@@ -1,3 +1,27 @@
 version: 0.0.58
-status: Unreleased
-summary: Changes since 0.0.57.
+status: Released
+date: 2026-12-22
+tag: dooc-v0.0.58
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.58
+commit: 175e4b88ed9470757ea414102f4627de296fab77
+summary: Link review comments to changed files and line ranges from the editor.
+changes:
+  - The pull request title sits beside the merge button. Copy the full commit ID from the short ID in the header.
+  - Hosted workspaces can place controls in the overview header, beside the change count and next to each file. They can use the same checkboxes, input focus and action colors as the editor.
+  - Review tools can search loaded patches for files and line ranges, then open the matching lines on the correct side of the change.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.58
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.58
+  integrity: sha512-Y4DXXYalLwMxpduX5ICxs0r7kxkdMR3yR9RVpI7+8wjDvfDgPWf0Q+ozETrkpHmAzpBcuwj3HMkEE/ojaMgFAw==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: 8d37a352fc63c131ba9394d349da6ffd967d268a7674ed2943df45f42fe8fe6f
+  - file: dooc-darwin-x64.tar.gz
+    sha256: 1d77b0b6b95b66a55c6b202818a9156924cf46c032df805d35dc94691fca47f6
+  - file: dooc-linux-arm64.tar.gz
+    sha256: 34bea8e23a6d2644da9f9fae061f3eb640f2fc92d5b0a574c1d926ed45ff01a5
+  - file: dooc-linux-x64.tar.gz
+    sha256: 93808435f945d5a9296f1da69fc14a3a41a0540f56f10d48e69a767321c72b8d
+pull_requests:
+  - https://github.com/dooc-dev/dooc/pull/5

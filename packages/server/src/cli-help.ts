@@ -236,8 +236,9 @@ Report:
             options: diffOptions,
             notes: `Selectors include current, latest, latest~N, X.Y.Z and git:<ref>.
 One historical selector shows the change introduced by that version or commit.
-HTML and PDF default to build/diff.html and build/diff.pdf. For PDF, set
-DOOC_CHROMIUM to the Chrome or Chromium executable if needed.`,
+HTML and PDF default to build/diff.html and build/diff.pdf.
+PDF expands every comparison and reference list in the selected view.
+Set DOOC_CHROMIUM to the Chrome or Chromium executable if needed.`,
         },
         {
             name: "relay",

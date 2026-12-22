@@ -4,6 +4,7 @@ import {
     findNode,
     flattenTree,
     isContentPage,
+    manifestAssets,
     pageUrlKind,
     serializeManifest,
 } from "../core/content-metadata.js";
@@ -89,23 +90,7 @@ function inspect(root: string, id: string) {
             : entry.url && pageUrlKind(entry.url) === "file"
               ? entry.url
               : undefined;
-    const assets = [
-        manifest.icon,
-        manifest.licence,
-        manifest.gitignore,
-        ...Object.values(manifest.themeIcons ?? {}),
-        ...Object.values(manifest.files?.icons ?? {}),
-        ...(manifest.includedAssets ?? []),
-        ...(manifest.skills ?? []),
-        ...(manifest.subformats ?? []).flatMap((format) => [
-            format.icon,
-            format.schema,
-            ...(format.files ?? []),
-        ]),
-        ...[manifest.formats, ...Object.values(manifest.includedFormats ?? {})].flatMap(
-            (settings) => Object.values(settings ?? {}).flatMap((format) => format.files ?? []),
-        ),
-    ];
+    const assets = manifestAssets(manifest);
     const protectedSources = (ids: Set<string>) =>
         new Set([
             ...assets,

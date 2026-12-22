@@ -1,3 +1,5 @@
+import { lineReference } from "./line-reference.js";
+
 export const LLM_PROVIDERS = {
     openai: {
         name: "OpenAI",
@@ -75,17 +77,9 @@ export const llmReferences = (message: string): LlmReference[] => {
     )) {
         const token = match[1] ?? "";
         if (token.startsWith("@L")) {
-            const lines = /^@L(\d+)(?:-L?(\d+))?$/.exec(token);
-            const start = Number(lines?.[1]),
-                end = Number(lines?.[2] ?? lines?.[1]);
-            if (
-                !Number.isSafeInteger(start) ||
-                !Number.isSafeInteger(end) ||
-                start < 1 ||
-                end < start
-            )
-                throw new Error("Use a valid line reference such as @L36 or @L36-L48.");
-            result.push({ kind: "lines", start, end });
+            const range = lineReference(token);
+            if (!range) throw new Error("Use a valid line reference such as @L36 or @L36-L48.");
+            result.push({ kind: "lines", ...range });
         } else if (token.startsWith("$")) result.push({ kind: "skill", name: token.slice(1) });
         else {
             const name = token.startsWith('/"') ? token.slice(2, -1) : token.slice(1);

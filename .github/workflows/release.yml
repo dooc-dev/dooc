@@ -43,14 +43,15 @@ jobs:
     timeout-minutes: 25
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      archive: ${{ steps.version.outputs.archive }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
-      - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
       - name: Bump package version
         id: version
@@ -62,22 +63,25 @@ jobs:
             *) echo "Invalid version increment" >&2; exit 1 ;;
           esac
           npm version "$BUMP" --no-git-tag-version --ignore-scripts --package-lock=false
-          echo "tag=dooc-v$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+          version=$(node -p 'require("./package.json").version')
+          echo "tag=dooc-v$version" >> "$GITHUB_OUTPUT"
+          echo "archive=dooc-dev-dooc-$version.tgz" >> "$GITHUB_OUTPUT"
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: pnpm run check:build
       - run: pnpm run check:packages
       - run: pnpm run test:browser:smoke
       - name: Pack tested npm package
+        shell: bash
+        env:
+          ARCHIVE: ${{ steps.version.outputs.archive }}
         run: |
           mkdir -p build/packages
           npm pack --ignore-scripts --pack-destination build/packages
-      - uses: actions/upload-artifact@v6
+          tar -xOzf "build/packages/$ARCHIVE" package/package.json | cmp package.json -
+      - uses: actions/upload-artifact@v7
         with:
-          name: npm-package
-          path: |
-            package.json
-            build/packages/dooc-dev-dooc-*.tgz
-          compression-level: 0
+          path: build/packages/${{ steps.version.outputs.archive }}
+          archive: false
           if-no-files-found: error
           retention-days: 7
   release:
@@ -93,6 +97,7 @@ jobs:
     env:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       TAG: ${{ needs.prepare.outputs.tag }}
+      ARCHIVE: ${{ needs.prepare.outputs.archive }}
     steps:
       - name: Require the default branch
         run: |
@@ -104,20 +109,22 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
-          name: npm-package
-          path: .
-      - uses: pnpm/action-setup@v5
+          name: ${{ needs.prepare.outputs.archive }}
+          path: build/packages
+      - name: Restore the tested manifest
+        run: tar -xOzf "build/packages/$ARCHIVE" package/package.json > package.json
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
+      - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
-          pattern: dooc-*
+          pattern: dooc-*.tar.gz
           path: build/releases
           merge-multiple: true
       - name: Prepare checksums
@@ -138,7 +145,7 @@ jobs:
           git tag "$TAG"
           git push --atomic origin "HEAD:refs/heads/$DEFAULT_BRANCH" "refs/tags/$TAG"
       - name: Publish npm package ${{ needs.prepare.outputs.tag }}
-        run: npm publish "build/packages/dooc-dev-dooc-${TAG#dooc-v}.tgz" --ignore-scripts --access public
+        run: npm publish "build/packages/$ARCHIVE" --ignore-scripts --access public
       - name: Publish GitHub release ${{ needs.prepare.outputs.tag }}
         run: |
           gh release create "$TAG" build/releases/*.tar.gz build/releases/SHA256SUMS scripts/release/install.sh --draft --verify-tag --title "$TAG" --generate-notes
