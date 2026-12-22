@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
     mkdirSync,
     mkdtempSync,
@@ -57,6 +58,13 @@ export async function testApplicationHtml(page, directory) {
         if (["file:", "http:", "https:"].includes(url.protocol)) requests.add(url.href);
     });
 
+    for (const product of ["editor", "reader"]) {
+        const destination = join(directory, product);
+        mkdirSync(destination);
+        const file = join(destination, "移動済み.html");
+        renameSync(fileURLToPath(urls[product]), file);
+        urls[product] = pathToFileURL(file).href;
+    }
     await editAndReadWorkspace(page, urls);
     const hosted = "http://localhost/dooc/apps/reader.html";
     await page.route(hosted, (route) =>
@@ -66,10 +74,35 @@ export async function testApplicationHtml(page, directory) {
     assert.deepEqual([...requests].sort(), [...Object.values(urls), hosted].sort());
 }
 
-async function editAndReadWorkspace(page, urls, probe = false) {
-    const open = async (action) => (probe ? observeNextWorkspaceWorker(page, action) : action());
+async function verifyViewerModules(page) {
+    const digests = await page.evaluate(async () => {
+        const hashes = {};
+        for (const [path, url] of Object.entries(globalThis.__doocClientAssets)) {
+            if (!path.startsWith("/assets/viewers/") || !path.endsWith(".js")) continue;
+            if (!url.startsWith("blob:")) throw new Error("Expected a local viewer blob");
+            const bytes = await (await fetch(url)).arrayBuffer();
+            const digest = await crypto.subtle.digest("SHA-256", bytes);
+            hashes[path.slice("/assets/".length)] = Array.from(new Uint8Array(digest), (b) =>
+                b.toString(16).padStart(2, "0"),
+            ).join("");
+        }
+        return hashes;
+    });
+    const folder = new URL("../../dist/viewers/", import.meta.url);
+    const entries = readdirSync(folder).filter((name) => name.endsWith(".js"));
+    assert.ok(entries.length > 0);
+    assert.equal(Object.keys(digests).length, entries.length);
+    for (const entry of entries) {
+        const expected = createHash("sha256")
+            .update(readFileSync(new URL(entry, folder)))
+            .digest("hex");
+        assert.equal(digests[`viewers/${entry}`], expected, entry);
+    }
+}
+
+async function editAndReadWorkspace(page, urls, split = false) {
+    const open = (action) => observeNextWorkspaceWorker(page, action);
     const verify = async (worker) => {
-        if (!probe) return;
         const counts = await worker.evaluate(() => self.engineCounts);
         assert.equal(counts.instances, 1);
         assert.equal(counts.calls, counts.releases);
@@ -82,6 +115,7 @@ async function editAndReadWorkspace(page, urls, probe = false) {
     };
     await page.goto(urls.editor);
     await page.locator("#editor-open-workspace:enabled").click();
+    if (!split) await verifyViewerModules(page);
     const chooser = page.locator(".workspace-dialog");
     await chooser.getByRole("tab", { name: "New" }).click();
     await chooser.getByRole("radio", { name: "Browser storage" }).check();
@@ -122,6 +156,7 @@ async function editAndReadWorkspace(page, urls, probe = false) {
 
     await page.goto(urls.reader);
     await chooser.waitFor();
+    if (!split) await verifyViewerModules(page);
     assert.ok(
         await page.evaluate(
             async () => (await document.fonts.load("14px 'UDEV Gothic'")).length > 0,

@@ -13,7 +13,7 @@ flag "--editor-port <port>" default="2000" help="Editor port (also --port)" {
 }
 flag "--reader-port <port>" help="Reader port (defaults to editor port + 1)"
 '''
-run = 'node --import tsx scripts/dev-live.ts docs "$usage_editor_port" ${usage_reader_port+"$usage_reader_port"}'
+run = 'node scripts/build/ensure-engine.mjs && node --import tsx scripts/dev-live.ts docs "$usage_editor_port" ${usage_reader_port+"$usage_reader_port"}'
 
 [tasks.tmp]
 quiet = true
@@ -25,21 +25,21 @@ flag "--editor-port <port>" default="2000" help="Editor port (also --port)" {
 }
 flag "--reader-port <port>" help="Reader port (defaults to editor port + 1)"
 '''
-run = 'node --import tsx scripts/dev-live.ts tmp "$usage_editor_port" ${usage_reader_port+"$usage_reader_port"}'
+run = 'node scripts/build/ensure-engine.mjs && node --import tsx scripts/dev-live.ts tmp "$usage_editor_port" ${usage_reader_port+"$usage_reader_port"}'
 
 [tasks.editor]
 quiet = true
 description = "Run the editor playground with in-tab WebMCP"
 dir = "{{config_root}}"
 usage = 'flag "--port <port>" default="2000"'
-run = 'node --import tsx scripts/dev-live.ts editor "$usage_port"'
+run = 'node scripts/build/ensure-engine.mjs && node --import tsx scripts/dev-live.ts editor "$usage_port"'
 
 [tasks.reader]
 quiet = true
 description = "Run the read-only reader playground"
 dir = "{{config_root}}"
 usage = 'flag "--port <port>" default="2001"'
-run = 'node --import tsx scripts/dev-live.ts reader "$usage_port"'
+run = 'node scripts/build/ensure-engine.mjs && node --import tsx scripts/dev-live.ts reader "$usage_port"'
 
 [tasks.dooc]
 description = "Run the source CLI. e.g. mise run dooc editor run ."
