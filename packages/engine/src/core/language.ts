@@ -1,4 +1,4 @@
-import { iso6393, iso6393To1 } from "iso-639-3";
+import { iso6393To1 } from "iso-639-3";
 // Language socket (browser-safe). Every rule that depends on the document language lives behind
 // LanguageAdapter, so the rest of the core stays language-neutral; languages without an adapter
 // get the generic Unicode rules below. Slugs / anchors are deliberately NOT part of the socket:
@@ -7,13 +7,14 @@ import { iso6393, iso6393To1 } from "iso-639-3";
 // The doc language is a BCP 47 tag: the translation language, else the site default
 // (dooc.yaml `defaultLang`, else DEFAULT_LANG).
 import type { TermEntry } from "./content-types.js";
+import { languages } from "./language-list.js";
 
 export const DEFAULT_LANG = "en";
 
 let contentCodes: Set<string> | undefined;
 const from1 = new Map(Object.entries(iso6393To1).map(([three, two]) => [two, three]));
 export const isContentLanguage = (code: string): boolean => {
-    contentCodes ??= new Set(iso6393.map((language) => language.iso6393));
+    contentCodes ??= new Set(languages.map(([code]) => code));
     return contentCodes.has(code);
 };
 

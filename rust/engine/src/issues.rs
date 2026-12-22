@@ -50,7 +50,12 @@ fn message_line(error: &str) -> Result<u64> {
     if line.is_empty() || !line.bytes().all(|byte| byte.is_ascii_digit()) {
         return Ok(0);
     }
-    line.parse().map_err(|_| "invalid")
+    // Line numbers must round-trip through a JavaScript number.
+    let value = line.parse::<u64>().map_err(|_| "invalid")?;
+    if value > (1 << 53) - 1 {
+        return Err("invalid");
+    }
+    Ok(value)
 }
 
 // Remove prefixes already covered by a shorter one. The last string no
@@ -155,7 +160,9 @@ mod tests {
         assert_eq!(document_link("Document link \"\" is unresolved"), None);
         assert_eq!(message_line("L0004: invalid"), Ok(4));
         assert_eq!(message_line("L+4: invalid"), Ok(0));
-        assert_eq!(message_line("L4294967296: overflow"), Err("invalid"));
+        assert_eq!(message_line("L4294967296: large"), Ok(1 << 32));
+        assert_eq!(message_line("L9007199254740991: exact"), Ok((1 << 53) - 1));
+        assert_eq!(message_line("L9007199254740992: overflow"), Err("invalid"));
     }
 
     #[test]

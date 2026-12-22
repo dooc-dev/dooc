@@ -101,6 +101,14 @@ function ambiguousDelimiter(text: string) {
 // The two tokenizers disagree on these constructs.
 // Decide before dispatch so all consumers of a source see the same tree.
 export function rustMarkdownSupported(text: string): boolean {
+    // UTF-8 uses at most three bytes per UTF-16 unit. Only measure pages
+    // that could reach the parser's one-MiB source limit.
+    const maxBytes = 1 << 20;
+    if (
+        text.length > maxBytes ||
+        (text.length * 3 > maxBytes && new TextEncoder().encode(text).length > maxBytes)
+    )
+        return false;
     if (/[\uD800-\uDFFF]/u.test(text)) return false;
     if (ambiguousDelimiter(text) || ambiguousContainer(text) || ambiguousTable(text)) return false;
     if (text.includes("[")) {

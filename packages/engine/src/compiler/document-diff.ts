@@ -41,17 +41,23 @@ export interface DiffEndpoint {
     version?: string;
 }
 
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const binaryExtensions = new Set([
+    ...(FORMAT_TRAITS.media ?? []).filter((ext) => ext !== "svg" && ext !== "dxf"),
+    "bin",
+    "zip",
+    "woff",
+    "woff2",
+    "ttf",
+    "otf",
+]);
+const binaryPath = (path: string) => binaryExtensions.has(fileExtension(path));
+
 export const diffFileText = (file: DiffFile | undefined, path: string): string | null => {
     if (!file) return "";
-    const ext = fileExtension(path);
-    if (
-        file.data.includes(0) ||
-        (FORMAT_TRAITS.media?.includes(ext) && ext !== "svg" && ext !== "dxf") ||
-        ["bin", "zip", "woff", "woff2", "ttf", "otf"].includes(ext)
-    )
-        return null;
+    if (file.data.includes(0) || binaryPath(path)) return null;
     try {
-        return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(file.data);
+        return decoder.decode(file.data);
     } catch {
         return null;
     }
@@ -60,17 +66,30 @@ export const diffFileText = (file: DiffFile | undefined, path: string): string |
 type ChangePair = [from: string | null, to: string | null];
 
 const changePairs = (before: DiffSnapshot, after: DiffSnapshot): ChangePair[] => {
-    const metadata = (snapshot: DiffSnapshot) =>
-        Array.from(snapshot.files, ([path, { hash, mode, link }]) => ({
-            path,
-            hash,
-            mode,
-            link,
-        }));
-    return compute<ChangePair[]>("changes", {
-        before: metadata(before),
-        after: metadata(after),
-    });
+    // Only equality matters for hashes, modes and symlink targets. Keep their
+    // strings local and send each path once, including unchanged entries.
+    const values = new Map<string, number>();
+    function intern(value: string) {
+        const found = values.get(value);
+        if (found !== undefined) return found;
+        const id = values.size + 1;
+        values.set(value, id);
+        return id;
+    }
+    const fields = (file?: DiffFile) =>
+        file
+            ? [
+                  intern(file.hash),
+                  intern(file.mode),
+                  file.link === undefined ? 0 : intern(file.link),
+              ]
+            : null;
+    const files = [];
+    for (const [path, file] of before.files)
+        files.push([path, fields(file), fields(after.files.get(path))]);
+    for (const [path, file] of after.files)
+        if (!before.files.has(path)) files.push([path, null, fields(file)]);
+    return compute<ChangePair[]>("changes", { files });
 };
 
 export const compareDocuments = (
@@ -94,7 +113,14 @@ export const compareDocuments = (
                 ? "modified"
                 : "renamed";
         const left = diffFileText(old, path);
-        const right = diffFileText(next, toPath ?? path);
+        // A rename or mode change reuses the same bytes but the extension may
+        // have changed. Never decode identical content twice.
+        const right =
+            old && next && old.hash === next.hash
+                ? binaryPath(toPath ?? path)
+                    ? null
+                    : left
+                : diffFileText(next, toPath ?? path);
         const binary = left === null || right === null;
         const change = {
             kind,

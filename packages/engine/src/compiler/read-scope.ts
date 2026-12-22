@@ -18,13 +18,12 @@ export function withinRead<T>(key: string, read: () => T): T {
     return scope.get(key) as T;
 }
 
-/** Prime distinct short sources for the same read. On automatic fallback,
- * leave unfilled entries for their usual single-source reader. */
+/** Prime distinct short sources for the same read. */
 export function prepareSources<T>(
     sources: readonly string[],
     key: (source: string) => string,
     eligible: (source: string) => boolean,
-    decode: (batch: string[]) => T[] | undefined,
+    decode: (batch: string[]) => T[],
 ) {
     if (!scope || sources.length < 2) return;
     const cache = scope;
@@ -33,7 +32,7 @@ export function prepareSources<T>(
     const flush = () => {
         if (!batch.length) return;
         const rows = decode(batch);
-        if (rows) for (const [i, source] of batch.entries()) cache.set(key(source), rows[i]);
+        for (const [i, source] of batch.entries()) cache.set(key(source), rows[i]);
         units = batch.length = 0;
     };
     const limit = 32 << 10;

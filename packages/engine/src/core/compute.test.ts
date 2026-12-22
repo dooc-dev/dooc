@@ -16,7 +16,7 @@ import { parseTable } from "./delimited.js";
 import { parseVersionSelection, selectVersions } from "./document-version.js";
 import { inlineSegmenter } from "./inline.js";
 import { aggregateIssues } from "./issues.js";
-import { analyzeMdast, parseMdast } from "./markdown.js";
+import { analyzeMdast, parseMdast, rustMarkdownSupported } from "./markdown.js";
 import { dependencyUrls } from "./markdown-resources.js";
 import { renderStatic } from "./render-static.js";
 import { filterSubformatRecords } from "./subformats.js";
@@ -47,10 +47,17 @@ afterEach(() => {
 });
 
 describe("Rust engine", () => {
+    it("accounts for UTF-8 width before requesting a Markdown tree", () => {
+        const near = "日".repeat(Math.floor((1 << 20) / 3));
+        expect(rustMarkdownSupported(`${near}x`)).toBe(true);
+        expect(rustMarkdownSupported(`${near}日`)).toBe(false);
+        expect(rustMarkdownSupported("a".repeat((1 << 20) + 1))).toBe(false);
+    });
+
     it("uses one Rust binding across all operations by default", () => {
         const load = vi.fn(() => real);
         configureEngine("auto", load);
-        expect(compute("changes", { before: [], after: [] })).toEqual([]);
+        expect(compute("changes", { files: [] })).toEqual([]);
         expect(compute("collection", { text: { query: "one", rows: ["one"] } })).toEqual([0]);
         expect(parseTable("one,two", ",")).toEqual([["one", "two"]]);
         expect(load).toHaveBeenCalledOnce();
@@ -106,6 +113,10 @@ describe("Rust engine", () => {
             [
                 { kind: "conflict", line: 3 },
                 { kind: "validation", line: -1 },
+            ],
+            [
+                { kind: "conflict", line: 3 },
+                { kind: "validation", line: Number.MAX_SAFE_INTEGER + 1 },
             ],
             [
                 { kind: "conflict", line: 3 },

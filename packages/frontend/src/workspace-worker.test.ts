@@ -77,6 +77,21 @@ beforeEach(async () => {
     vi.clearAllMocks();
 });
 
+it("rejects a mismatched embedded compiler before touching workspace storage", async () => {
+    vi.stubGlobal("DOOC_WORKER_ENGINE", {
+        bytes: deflateRawSync(engine).toString("base64"),
+        digest: "invalid",
+    });
+    vi.resetModules();
+    await import("./workspace-worker.js");
+    const directory = { kind: "directory", name: "blocked" };
+    expect(await reply("initialize", { directory, create: true })).toMatchObject({
+        error: expect.stringContaining("Invalid embedded Wasm"),
+    });
+    expect(readDirectory).not.toHaveBeenCalled();
+    expect(persistFiles).not.toHaveBeenCalled();
+});
+
 describe("reader Worker", () => {
     it("rejects workspace creation and mutations, renders previews, and never persists files", async () => {
         vi.stubGlobal("DOOC_READ_ONLY", true);

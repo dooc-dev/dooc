@@ -108,72 +108,55 @@ pub(crate) fn select(history: History) -> Result<Vec<usize>> {
     Ok(rows.into_iter().map(|(i, _)| i).collect())
 }
 
-#[derive(Deserialize, PartialEq)]
-struct File {
-    path: String,
-    hash: String,
-    mode: String,
-    link: Option<String>,
-}
+// Metadata IDs are scoped to a snapshot pair. Their numeric order has no meaning.
+type File = [u32; 3]; // content, mode, link target
+type Row = (String, Option<File>, Option<File>);
 
 #[derive(Deserialize)]
 pub(crate) struct Snapshots {
-    before: Vec<File>,
-    after: Vec<File>,
-}
-
-type Files<'a> = HashMap<&'a str, &'a File>;
-
-fn unique<'a>(files: &Files<'a>, other: &Files<'_>) -> HashMap<&'a str, Option<&'a str>> {
-    let mut unmatched = HashMap::new();
-    for (&path, file) in files {
-        if !other.contains_key(path) {
-            unmatched
-                .entry(file.hash.as_str())
-                .and_modify(|existing| *existing = None)
-                .or_insert(Some(path));
-        }
-    }
-    unmatched
+    files: Vec<Row>,
 }
 
 pub(crate) fn changes(snapshots: &Snapshots) -> Vec<[Option<&str>; 2]> {
-    let before: Files = snapshots
-        .before
-        .iter()
-        .map(|f| (f.path.as_str(), f))
-        .collect();
-    let after: Files = snapshots
-        .after
-        .iter()
-        .map(|f| (f.path.as_str(), f))
-        .collect();
-    let removed = unique(&before, &after);
-    let added = unique(&after, &before);
+    let mut removed = HashMap::new();
+    let mut added = HashMap::new();
     let mut changes = Vec::new();
-
-    for (&path, old) in &before {
-        if let Some(new) = after.get(path) {
-            if old != new {
-                changes.push([Some(path), Some(path)]);
+    for (name, before, after) in &snapshots.files {
+        let path = name.as_str();
+        let (index, hash) = match (before, after) {
+            (Some(old), Some(new)) => {
+                if old != new {
+                    changes.push([Some(path), Some(path)]);
+                }
+                continue;
             }
-        } else {
-            let hash = old.hash.as_str();
-            let rename = if removed[hash] == Some(path) {
-                added.get(hash).copied().flatten()
-            } else {
-                None
-            };
-            changes.push([Some(path), rename]);
-        }
+            (Some(old), None) => (&mut removed, old[0]),
+            (None, Some(new)) => (&mut added, new[0]),
+            (None, None) => continue,
+        };
+        // Only a unique removal and addition with equal content form a rename.
+        index
+            .entry(hash)
+            .and_modify(|entry| *entry = None)
+            .or_insert(Some(path));
     }
-    for (&path, new) in &after {
-        if before.contains_key(path) {
-            continue;
-        }
-        let hash = new.hash.as_str();
-        if added[hash] != Some(path) || !matches!(removed.get(hash), Some(Some(_))) {
-            changes.push([None, Some(path)]);
+    for (name, before, after) in &snapshots.files {
+        let path = name.as_str();
+        match (before, after) {
+            (Some([hash, ..]), None) => {
+                let rename = if removed[hash].is_some() {
+                    added.get(hash).copied().flatten()
+                } else {
+                    None
+                };
+                changes.push([Some(path), rename]);
+            }
+            (None, Some([hash, ..]))
+                if added[hash].is_none() || !matches!(removed.get(hash), Some(Some(_))) =>
+            {
+                changes.push([None, Some(path)]);
+            }
+            _ => {}
         }
     }
     // JavaScript's Array.sort orders by UTF-16 code units, including astral names.
@@ -226,18 +209,18 @@ mod tests {
 
     #[test]
     fn unique_renames_and_ambiguous_additions() {
-        let file = |path: &str, hash: &str| File {
-            path: path.into(),
-            hash: hash.into(),
-            mode: "644".into(),
-            link: None,
-        };
+        let old = Some([1, 2, 0]);
+        let same = Some([2, 2, 0]);
         let snapshots = Snapshots {
-            before: vec![file("d", "old"), file("e", "same")],
-            after: vec![
-                file("a", "old"),
-                file("\u{e000}", "same"),
-                file("😀", "same"),
+            files: vec![
+                ("d".into(), old, None),
+                ("e".into(), same, None),
+                ("a".into(), None, old),
+                ("\u{e000}".into(), None, same),
+                ("😀".into(), None, same),
+                ("mode".into(), old, Some([1, 3, 0])),
+                ("link".into(), same, Some([2, 2, 4])),
+                ("unchanged".into(), same, same),
             ],
         };
         assert_eq!(
@@ -245,6 +228,8 @@ mod tests {
             vec![
                 [Some("d"), Some("a")],
                 [Some("e"), None],
+                [Some("link"), Some("link")],
+                [Some("mode"), Some("mode")],
                 [None, Some("😀")],
                 [None, Some("\u{e000}")],
             ]

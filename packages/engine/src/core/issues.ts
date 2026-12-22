@@ -25,7 +25,7 @@ export function aggregateIssues(input: IssueInput): PageIssue[] {
             rows.length > conflicts.length + files.length + errors.length ||
             rows.some(
                 (row, index) =>
-                    !Number.isInteger(row?.line) ||
+                    !Number.isSafeInteger(row?.line) ||
                     row.line < 0 ||
                     (index < conflicts.length
                         ? row.kind !== "conflict" || row.line !== conflicts[index]

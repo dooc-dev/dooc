@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { iso6393 } from "iso-639-3";
 
 const root = new URL("../../", import.meta.url);
 export const browserBuild = {
@@ -8,10 +9,9 @@ export const browserBuild = {
     platform: "browser",
     target: "es2022",
     format: "iife",
-    minifyWhitespace: true,
-    minifySyntax: true,
-    // Page event handlers are serialized with toString(), so their local names must survive.
-    minifyIdentifiers: false,
+    // Serialized page callbacks are self-contained. Test both single-file and
+    // split apps with the exact minified worker included in the package.
+    minify: true,
     inject: [fileURLToPath(new URL("packages/workspace/src/browser-globals.ts", root))],
     alias: {
         "node:buffer": "buffer",
@@ -24,6 +24,10 @@ export const browserBuild = {
         {
             name: "browser-host",
             setup(context) {
+                // Keep all language choices, without shipping the unused ISO fields.
+                context.onLoad({ filter: /[\\/]core[\\/]language-list\.ts$/ }, () => ({
+                    contents: `export const languages = ${JSON.stringify(iso6393.map(({ iso6393, name }) => [iso6393, name]))};`,
+                }));
                 context.onResolve({ filter: /^decode-named-character-reference$/ }, (args) => ({
                     path: createRequire(args.importer).resolve(args.path),
                 }));
