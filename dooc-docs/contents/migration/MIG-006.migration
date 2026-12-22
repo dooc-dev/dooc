@@ -1,6 +1,6 @@
 id: MIG-006
 title: Build and initialize the Wasm adapter
-status: Planned
+status: Done
 area: Foundation
 target: Wasm
 depends_on:
@@ -18,9 +18,17 @@ sources:
   - packages/frontend/src/workspace-worker.ts
   - packages/workspace/src/browser-host.ts
   - packages/server/src/static-client.ts
+  - rust/wasm/src/lib.rs
+  - packages/engine/src/core/wasm.ts
+  - scripts/test/engine.browser.mjs
+  - scripts/performance/worker.mjs
+  - scripts/test/engine-probe.mjs
 work: Generate a small Wasm module and JS bindings. Initialize once per worker, pass batches across
   the boundary and release handles when a workspace closes. Keep the UI thread free of synchronous
   compilation.
 acceptance: Browser and Node harnesses agree on shared fixtures. Tests cover cold and repeated
   calls, failed initialization, cancellation, worker restart and memory growth.
-benchmark_gap: Add an isolated worker start and buffer transfer benchmark.
+resolution: Node and offline editor workers use the same module. The offline trial checks queued
+  cancellation, worker restart, digest stability and balanced releases. Batching the 49 headings
+  in each of two previews reduced the observed calls for two previews and a search from 209 to 14.
+  Tests also cover memory growth, blocked startup, exhaustion and traps.

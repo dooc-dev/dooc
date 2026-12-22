@@ -1,6 +1,6 @@
 id: MIG-041
 title: Evaluate native CLI startup and local processing
-status: Candidate
+status: In progress
 area: Runtime
 target: Rust Native
 depends_on:
@@ -21,8 +21,13 @@ sources:
   - packages/server/src/application.ts
   - packages/engine/src/compiler/host.ts
   - scripts/build/binary.mjs
+  - scripts/test/engine-package.mjs
+  - scripts/performance/resources.mjs
 work: Profile process startup and module loading separately. Evaluate a minimal native command path
   for local work only when it reduces total launch time. Keep existing flags and programmatic
   exports.
 acceptance: Match version, help, exit status, JSON output, working directory, error formatting and
   startup with no workspace. Verify npm and standalone entry points without extra installations.
+resolution: The existing Node CLI loads the selected engine lazily. Package tests exercise version
+  and check commands outside the checkout. Resource runs compare fresh checks. A separate native
+  executable remains unevaluated.

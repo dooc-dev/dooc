@@ -1,6 +1,6 @@
 id: MIG-040
 title: Prepare editor changes and save plans
-status: Candidate
+status: In progress
 area: Runtime
 target: Shared Rust
 depends_on:
@@ -10,6 +10,7 @@ classes:
   - editor-save
   - editor-navigate
   - reader-navigate
+  - rewrite-links
 checks:
   - Unit
   - Browser
@@ -19,8 +20,14 @@ sources:
   - packages/workspace/src/file-operation.ts
   - packages/frontend/src/preview-update.ts
   - packages/frontend/src/edit-client.ts
+  - rust/engine/src/edits.rs
+  - packages/engine/src/core/edits.ts
+  - scripts/test/engine.browser.mjs
 work: Calculate source edits, link rebases and affected preview sections from a versioned snapshot.
   Apply changes once through the existing workspace API. Retain focus, undo, autosave, scheduling
   and DOM behavior in TypeScript.
 acceptance: Keep draft and saved bytes identical. Simulate rapid typing, stale previews, moves,
   simultaneous edits and failed writes. Measure latency through visible preview and completed save.
+resolution: The pure engine prepares link edits and compiles preview content. The editor owns
+  stale request handling, concurrent modifications and the single save. Browser checks exercise
+  saving after a worker fault.

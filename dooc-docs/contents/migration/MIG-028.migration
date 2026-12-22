@@ -1,6 +1,6 @@
 id: MIG-028
 title: Discover and rewrite asset references
-status: Candidate
+status: In progress
 area: Compiler
 target: Shared Rust
 depends_on:
@@ -10,6 +10,7 @@ classes:
   - check-render
   - export
   - publish-html
+  - rewrite-links
 checks:
   - Unit
   - Browser
@@ -18,7 +19,12 @@ sources:
   - packages/engine/src/compiler/bundle-urls.ts
   - packages/engine/src/compiler/schema-file-references.ts
   - packages/engine/src/core/file-embed.ts
+  - rust/engine/src/edits.rs
+  - rust/engine/src/resources.rs
+  - packages/engine/src/core/edits.ts
 work: Extract local URLs from HTML, CSS, schema references and embedded media. Batch deterministic
   rewrites while keeping network requests and file reads with the host.
 acceptance: Match relative bases, data URLs, encoded fragments, cyclic imports and duplicate assets.
   Offline validation performs no network requests and exports contain only required files.
+resolution: Resource events and checked splices support Markdown, HTML and CSS rewrites. The host
+  parses HTML and CSS and keeps URL policy, import traversal and file access.

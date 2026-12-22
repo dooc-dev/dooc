@@ -1,6 +1,6 @@
 id: MIG-009
 title: Compare real engines and account for conversion costs
-status: Planned
+status: Done
 area: Foundation
 target: Host
 depends_on:
@@ -22,10 +22,16 @@ sources:
   - scripts/performance/report.ts
   - scripts/performance/classes.ts
   - .github/workflows/performance.yml
+  - scripts/performance/engine.ts
+  - scripts/performance/engine.test.ts
+  - scripts/performance/resources.mjs
+  - scripts/performance/cold-probe.mjs
 work: Run each selected implementation against the same fixtures and trials. Record the actual
   module, build profile, toolchain, enabled operation and artifact digest. Separate initialization,
   data transfer and computation from end-to-end duration.
 acceptance: No fallback receives credit for a requested engine. Mixed trials are rejected. Compare
   matching class IDs and environments, preserve retired histories and separate automatic baselines
   by target.
-benchmark_gap: Add cold startup, copy volume, native peak memory, Wasm memory and compressed size metrics.
+resolution: Suite 2 records observed calls, target digests, initialization, bytes, binding time
+  and conversion time. It rejects mixed trials and fallback. Automatic baselines stay separate by
+  target. The resource runner compares fresh CLI processes, peak memory and compressed sizes.

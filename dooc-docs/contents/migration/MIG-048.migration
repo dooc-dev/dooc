@@ -1,6 +1,6 @@
 id: MIG-048
 title: Test resource budgets and recovery on packaged builds
-status: Planned
+status: In progress
 area: Delivery
 target: Host
 depends_on:
@@ -30,8 +30,15 @@ sources:
   - scripts/test/application-html.mjs
   - scripts/test/binary.mjs
   - packages/server/src/build-split.ts
+  - scripts/performance/resources.mjs
+  - scripts/test/engine-package.mjs
+  - scripts/test/engine.browser.mjs
+  - scripts/performance/worker.mjs
 work: Evaluate candidate builds on the same inputs and hardware. Compare end-to-end median, slow
   trials, peak memory, startup, payload and archive costs against the budgets agreed for that host.
 acceptance: Save evidence for each supported target. Rehearse absent and corrupt assets,
   out-of-memory errors, cancellation and a disabled module. A failed candidate leaves the TypeScript
   package usable.
+resolution: Cold checks report elapsed time, resident memory, module initialization, transfer
+  volume, Wasm memory and compressed sizes. Package and worker rehearsals exercise missing,
+  corrupt, blocked and failing modules. Repeat on each release host.

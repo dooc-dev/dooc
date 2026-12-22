@@ -1,6 +1,6 @@
 id: MIG-025
 title: Plan incremental compilation and cache invalidation
-status: Candidate
+status: In progress
 area: Compiler
 target: Shared Rust
 depends_on:
@@ -14,6 +14,7 @@ classes:
   - feature-board
   - editor-preview
   - editor-save
+  - outline-edit
 checks:
   - Unit
   - Browser
@@ -22,7 +23,15 @@ sources:
   - packages/engine/src/compiler/file-cache.ts
   - packages/engine/src/compiler/resource-index.ts
   - packages/frontend/src/subformat-drafts.ts
+  - rust/engine/src/index.rs
+  - packages/engine/src/compiler/page-cache.ts
+  - packages/engine/src/compiler/page-cache.test.ts
+  - scripts/test/engine-cases.mjs
 work: Build a revision-scoped dependency graph for pages, documents, schemas, variants and assets.
   Invalidate affected results on edits, file moves and switches between workspaces.
 acceptance: After each mutation compare a warm compile with a fresh one, including diagnostics and
   sources. Bound retained memory and prevent shared cache state across unrelated workspaces.
+resolution: Both implementations reuse parses by source path and manifest base under matching
+  locale and preview settings. All 48 page parses survived each of six outline reversals. The
+  replay compares warm and fresh compiles after moves, removals, edits and drafts. Each revision
+  still checks file contents, links, assets and schemas.

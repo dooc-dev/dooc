@@ -1,6 +1,6 @@
 id: MIG-024
 title: Evaluate collection queries and relationships
-status: Candidate
+status: In progress
 area: Compiler
 target: Shared Rust
 depends_on:
@@ -10,6 +10,7 @@ classes:
   - feature-board
   - draft
   - recompile
+  - collection-query
 checks:
   - Unit
   - Browser
@@ -18,8 +19,11 @@ sources:
   - packages/engine/src/core/format-collections.ts
   - packages/engine/src/compiler/format-collections.ts
   - packages/frontend/src/subformats-ui.ts
+  - rust/engine/src/collection.rs
 work: Index record relationships and execute filter, grouping and sort operations on typed data.
   Keep controls, forms and rendering in TypeScript.
 acceptance: Preserve empty values, locale-aware comparisons, tie order, nested field filters, linked
   records and draft visibility. Verify the same rows in published and edited views.
-benchmark_gap: Add a large collection query class with repeated filters and sorts.
+resolution: Rust evaluates predicates on projected fields and returns source row indices. The host
+  prepares dates and numbers, sorts with locale rules and retains relationships and draft
+  visibility. Conversion costs still limit the benefit.

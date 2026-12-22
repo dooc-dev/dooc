@@ -1,6 +1,6 @@
 id: MIG-027
 title: Serialize safe HTML and inline markup
-status: Candidate
+status: In progress
 area: Compiler
 target: Shared Rust
 depends_on:
@@ -12,6 +12,7 @@ classes:
   - publish-html
   - reader-open
   - editor-preview
+  - block-render
 checks:
   - Unit
   - Browser
@@ -20,8 +21,14 @@ sources:
   - packages/engine/src/core/escape-html.ts
   - packages/engine/src/core/figure-markup.ts
   - packages/engine/src/compiler/serialize.ts
+  - rust/engine/src/render.rs
+  - rust/engine/src/inline.rs
+  - packages/engine/src/core/render-static.ts
 work: Render pure block, table, heading, glossary and figure markup into a contiguous buffer. Leave
   events, live components and DOM updates in the browser.
 acceptance: Compare escaped text and attributes, navigation IDs, links, whitespace, accessible
   labels and offline rendering. Test hostile input and non-ASCII content before comparing
   throughput.
+resolution: Rust renders escaped static blocks and inline segments. The host resolves URLs,
+  downloads, terms, viewers and interactive controls. The replay compares rendered pages and the
+  focused class exercises hostile and mixed-script content.

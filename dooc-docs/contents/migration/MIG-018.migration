@@ -1,11 +1,13 @@
 id: MIG-018
 title: Format Markdown and calculate safe text edits
-status: Candidate
+status: In progress
 area: Compiler
 target: Shared Rust
 depends_on:
   - MIG-013
-classes: []
+classes:
+  - format-markdown
+  - rewrite-links
 checks:
   - Unit
   - Browser
@@ -14,8 +16,14 @@ sources:
   - packages/engine/src/core/markdown.ts
   - packages/frontend/src/edit-client.ts
   - packages/engine/src/compiler/files.ts
+  - rust/engine/src/edits.rs
+  - rust/engine/src/phrasing.rs
+  - packages/engine/src/core/edits.ts
+  - scripts/performance/engine-workloads.mjs
 work: Generate Markdown formatting edits and rebase relative references from syntax spans. Preserve
   existing formatting choices and untouched bytes.
 acceptance: Compare output and edit ranges, ensure a second pass is unchanged and verify comments,
   trailing newlines, cursor positions and undo behavior.
-benchmark_gap: Add a format-and-reapply class for clean and edited Markdown with front matter.
+resolution: Checked UTF-16 splices apply link and asset edits. The formatter can use the Rust
+  parser and retains the canonical host serializer. Tests cover second-pass formatting. Cursor
+  placement and undo remain editor responsibilities.

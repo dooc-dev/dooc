@@ -1,6 +1,6 @@
 id: MIG-021
 title: Normalize manifests, routes and content variants
-status: Candidate
+status: In progress
 area: Compiler
 target: Shared Rust
 depends_on:
@@ -19,7 +19,10 @@ sources:
   - packages/engine/src/core/routing.ts
   - packages/engine/src/compiler/locales.ts
   - packages/engine/src/compiler/theme-variants.ts
+  - rust/engine/src/index.rs
 work: Flatten manifest trees, validate route keys and precompute language and theme lookup tables.
   Leave fetching, credentials and workspace trust in the host.
 acceptance: Preserve included roots, relative links, duplicate-route errors, language fallback,
   overlay order and deterministic navigation. Test offline checks with remote references.
+resolution: Rust indexes routes and detects ambiguity and parent cycles. The host keeps manifest
+  loading, included roots, locale negotiation, overlays and network policy.

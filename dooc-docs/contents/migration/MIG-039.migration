@@ -1,6 +1,6 @@
 id: MIG-039
 title: Assemble standalone and split publications
-status: Candidate
+status: In progress
 area: Runtime
 target: Shared Rust
 depends_on:
@@ -21,7 +21,13 @@ sources:
   - packages/server/src/application-html.ts
   - packages/server/src/build-output.ts
   - packages/frontend/src/document-download-html.ts
+  - rust/engine/src/render.rs
+  - rust/engine/src/edits.rs
+  - packages/engine/src/compiler/bundle-urls.ts
 work: Batch deterministic encoding, asset deduplication, URL replacement and HTML assembly. Keep
   plugin invocation, downloads and output writes under host control.
 acceptance: Compare rendered output, split references, media selection and size accounting. Verify
   offline opening, nested paths, source downloads and standalone editor startup.
+resolution: Static HTML and bundled Markdown rewrites can run in Rust. The host assembles
+  standalone pages and split folders, selects media and serves source downloads. Continue
+  comparing packaged sizes and offline behavior.

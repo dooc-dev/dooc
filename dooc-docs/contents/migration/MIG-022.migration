@@ -1,6 +1,6 @@
 id: MIG-022
 title: Decode and edit JSON, YAML and TOML records
-status: Candidate
+status: In progress
 area: Compiler
 target: Shared Rust
 depends_on:
@@ -10,6 +10,8 @@ classes:
   - compile
   - draft
   - editor-save
+  - record-decode
+  - index
 checks:
   - Unit
   - Browser
@@ -18,7 +20,14 @@ sources:
   - packages/engine/src/compiler/subformats.ts
   - packages/engine/src/core/json-tools.ts
   - packages/engine/src/core/schema-comments.ts
+  - rust/engine/src/records.rs
+  - packages/engine/src/compiler/record-batch.ts
+  - packages/engine/src/compiler/record-batch.test.ts
+  - packages/engine/src/compiler/resource-index.ts
 work: Batch structured record parsing and typed field conversion. Evaluate lossless editing
   separately from read-only decoding.
 acceptance: Match nulls, numeric precision, date handling, multiline values and parse errors. A
   round trip preserves comments and untouched fields. Saving still detects concurrent edits.
+resolution: Compilation and indexing batch read-only YAML, including plain continuations, simple
+  lists and one level of nested fields. Unsupported rows use the original decoder in order. JSON,
+  TOML, schema checks and lossless editing remain in the host.

@@ -1,6 +1,6 @@
 id: MIG-012
 title: Batch prose extraction and sentence preparation
-status: Candidate
+status: In progress
 area: Pilot
 target: Shared Rust
 depends_on:
@@ -13,7 +13,11 @@ sources:
   - packages/engine/src/compiler/check-prose.ts
   - packages/engine/src/compiler/code-blocks.ts
   - packages/engine/src/core/markdown.ts
+  - rust/engine/src/analysis.rs
 work: Extract rendered prose from Markdown, nested callouts, terms and figures. Test normalization,
   URL exclusion and bounded chunks. Keep host sentence segmentation where locale behavior differs.
 acceptance: Compare extracted text, line and column pairs, CJK thresholds, short-document fallback
   and language diagnostics. Demonstrate an additional gain over ranking alone.
+resolution: The Markdown pass returns text and coordinates for paragraphs, headings, image
+  descriptions and table cells. The host handles structured code, locale-aware sentence splitting,
+  thresholds and chunking. Compare this path with ranking alone.

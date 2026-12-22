@@ -1,6 +1,6 @@
 id: MIG-037
 title: Resolve the transitive source export set
-status: Candidate
+status: In progress
 area: Runtime
 target: Shared Rust
 depends_on:
@@ -19,7 +19,13 @@ sources:
   - packages/engine/src/core/download-selection.ts
   - packages/frontend/src/document-download-content.ts
   - packages/workspace/src/resource-download.ts
+  - rust/engine/src/resources.rs
+  - packages/engine/src/core/markdown-resources.ts
+  - packages/engine/src/compiler/dialect.ts
 work: Collect reachable documents, schemas, records and assets in one dependency traversal.
   Normalize paths and deduplicate entries before the host reads bytes.
 acceptance: Compare ordered paths and exact file contents. Reopen the exported handbook and samples
   independently, including nested manifests, themes and selected subtrees.
+resolution: The exporter shares compact Markdown dependency scans with the resource index. The
+  replay checks ordered source paths and exact bytes. The host follows transitive links and
+  enforces file and subtree policy.

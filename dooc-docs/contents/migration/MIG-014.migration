@@ -1,6 +1,6 @@
 id: MIG-014
 title: Convert Markdown into validated document blocks
-status: Candidate
+status: In progress
 area: Pilot
 target: Shared Rust
 depends_on:
@@ -10,6 +10,7 @@ classes:
   - draft
   - check-render
   - editor-preview
+  - block-render
 checks:
   - Unit
   - Browser
@@ -18,8 +19,19 @@ sources:
   - packages/engine/src/compiler/from-mdast.ts
   - packages/engine/src/compiler/markdown-blocks.ts
   - packages/engine/src/core/blocks.ts
+  - rust/engine/src/blocks.rs
+  - rust/engine/src/analysis.rs
+  - rust/engine/src/phrasing.rs
+  - packages/engine/src/compiler/markdown-plan.ts
+  - packages/engine/src/core/markdown-plan.ts
+  - scripts/test/engine-cases.mjs
 work: Combine dialect validation and block construction with the parser. Keep source spans on
   headings, lists, code, quotes, tables and figure placeholders. Avoid transferring unused tree
   nodes.
 acceptance: Compare block contents, order, anchors, diagnostics and clickable source locations. The
   reader and editor render equivalent pages for valid and invalid drafts.
+resolution: Rust plans blocks, checks the dialect, allocates heading anchors and prints common
+  inline text and canonical links. Analysis returns only subtrees required by host checks or
+  printing. Replay compares references, source lines, entries, errors and prose against a full
+  tree. The worker trial reduced Markdown and other responses from 528,246 to 298,204 bytes for
+  the same two previews and a search.

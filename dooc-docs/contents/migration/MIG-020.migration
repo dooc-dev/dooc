@@ -1,6 +1,6 @@
 id: MIG-020
 title: Build the resource and reverse-reference index
-status: Candidate
+status: In progress
 area: Compiler
 target: Shared Rust
 depends_on:
@@ -19,7 +19,13 @@ sources:
   - packages/engine/src/compiler/file-cache.ts
   - packages/engine/src/compiler/schema-file-references.ts
   - packages/frontend/src/file-tree.ts
+  - rust/engine/src/resources.rs
+  - packages/engine/src/core/markdown-resources.ts
+  - packages/engine/src/compiler/dialect.ts
 work: Index normalized paths, source spans, asset usage, backlinks and issue counts in batches.
   Return compact updates for edits and renames.
 acceptance: Match the file list, links and diagnostics on clean and changed trees. Repeated scans
   avoid stale entries after a deletion, an ignore-rule edit or a branch change.
+resolution: A compact scan returns ordered links, definitions and standalone previews. The
+  compiler can reuse a parsed tree in the same read. The host still owns invalidation between
+  snapshots and resolves filesystem and ignore rules.

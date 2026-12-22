@@ -1,6 +1,6 @@
 id: MIG-015
 title: Resolve document links and collect references
-status: Candidate
+status: In progress
 area: Compiler
 target: Shared Rust
 depends_on:
@@ -11,6 +11,7 @@ classes:
   - draft
   - editor-issues
   - export
+  - rewrite-links
 checks:
   - Unit
   - Browser
@@ -20,7 +21,14 @@ sources:
   - packages/engine/src/core/routing.ts
   - packages/engine/src/core/subformat-references.ts
   - packages/frontend/src/file-references.ts
+  - rust/engine/src/resources.rs
+  - packages/engine/src/core/markdown-resources.ts
+  - packages/engine/src/core/edits.ts
+  - scripts/test/engine-output.mjs
 work: Build compact tables of definitions, headings, relative URLs, fragments and embeds while
   walking parsed pages. Reuse the tables in compilation and indexing.
 acceptance: Match encoded paths, duplicate anchors, nested manifest bases, theme overrides, link
   rewrites and missing-resource diagnostics. No host policy check moves into the parser.
+resolution: Rust collects ordered references, definitions and embed positions. The compiler, index
+  and exporter reuse scans. The host resolves manifest bases, permissions and targets. Replay
+  covers missing resources, multiple anchors, nested manifests, rewrites and ordered exports.

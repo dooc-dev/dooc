@@ -1,6 +1,6 @@
 id: MIG-003
 title: Define the shared Rust boundary and text coordinates
-status: Planned
+status: Done
 area: Foundation
 target: Shared Rust
 depends_on:
@@ -16,9 +16,16 @@ sources:
   - packages/engine/src/compiler/check-types.ts
   - packages/engine/src/compiler/host.ts
   - packages/workspace/src/browser-host.ts
+  - rust/engine/src/lib.rs
+  - rust/engine/src/coordinates.rs
+  - packages/engine/src/core/compute.ts
+  - packages/engine/src/core/compute.test.ts
 work: Specify a versioned batch request with stable document IDs, text buffers, spans and typed
   errors. Isolate pure code from filesystem, Git and browser access. Define buffer lifetimes and
   maximum input sizes.
 acceptance: Round trips preserve UTF-8 byte offsets and editor UTF-16 positions for mixed scripts,
   surrogate pairs and line endings. Invalid inputs, incompatible versions and cancelled work release
   memory and return predictable errors.
+resolution: Protocol 1 checks request identity, document order and size limits. Coordinate tests
+  cover UTF-8, UTF-16, mixed line endings and invalid spans. The host rejects cancelled and stale
+  responses and releases Wasm buffers after each call.

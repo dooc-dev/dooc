@@ -1,6 +1,6 @@
 id: MIG-016
 title: Index glossary entries and segment inline terms
-status: Candidate
+status: In progress
 area: Compiler
 target: Shared Rust
 depends_on:
@@ -10,6 +10,7 @@ classes:
   - recompile
   - draft
   - reader-navigate
+  - search-index
 checks:
   - Unit
   - Browser
@@ -18,7 +19,13 @@ sources:
   - packages/engine/src/core/inline.ts
   - packages/engine/src/core/term-reference.ts
   - packages/engine/src/core/language.ts
+  - rust/engine/src/inline.rs
+  - rust/engine/src/render.rs
+  - rust/engine/src/records.rs
+  - packages/engine/src/compiler/record-batch.ts
 work: Parse term definitions and aliases and build a reusable matching index per language. Return
   annotated text spans for the host renderer.
 acceptance: Match overlapping terms, punctuation, Unicode word boundaries, link exclusions, locale
   order and glossary updates. Repeated drafts invalidate only affected dictionaries.
+resolution: Rust decodes simple term records and segments inline text. Glossary construction,
+  locale comparison, dictionary invalidation and link policy stay in the host.

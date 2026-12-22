@@ -1,6 +1,6 @@
 id: MIG-010
 title: Gate each candidate on correctness and end-to-end benefit
-status: Planned
+status: Done
 area: Foundation
 target: Host
 depends_on:
@@ -23,9 +23,17 @@ sources:
   - scripts/performance/browser.mjs
   - scripts/performance/report.test.ts
   - packages/engine/src/compiler/check.ts
+  - scripts/test/engine.mjs
+  - scripts/test/engine-cases.mjs
+  - scripts/test/engine.browser.mjs
+  - scripts/performance/resources.mjs
+  - dooc-docs/contents/md/performance.md
 work: Build a differential test harness for the three engines. Run the same documents, boundary
   cases, invalid input and edits, including repeated opens and cancellations. Agree on latency,
   memory and distribution budgets before testing each candidate.
 acceptance: Report any output differences with a minimal fixture. Only promote a candidate with
   repeatable end-to-end gains beyond run variation, matching behavior and acceptable startup and
   size. Keep the baseline when the gain is unclear.
+resolution: Replay checks each named case in isolation from the other engines. The handbook sets a
+  two-run threshold for whole-operation medians and limits for startup, resident memory and worker
+  size. Promotion is a separate manual decision for each target.

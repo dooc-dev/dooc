@@ -6,7 +6,7 @@ Each **benchmark class** measures one operation. The list below ranks active cla
 
 Each `.performance` file gives a class its permanent ID. Every recorded run adds a dated `.speed` file for each measured class. **Speed history** lists the newest observations first. Filter by **Benchmark class** to follow one operation and by **Engine** to isolate an implementation. Open a speed for the class link, run label, output size where relevant, revision and environment. Each class shows the engine and timings of its latest speed and links to that record.
 
-The engine belongs to the measured operation. Keep the same class ID when comparing TypeScript, Rust Native and Wasm implementations of that operation. The current workloads all run TypeScript. The runner identifies the engine in code, independently of the run label.
+Keep the same class ID when comparing TypeScript, Rust Native and Wasm. Suite 2 observes the calls made during each timed operation. A Rust result lists the operations that ran, the module digest, build profile and toolchain. A class that makes no binding call in the measured process keeps the TypeScript label. An automatic fallback or a change of implementation between timed trials invalidates the measurement.
 
 Several classes can measure different parts of the same feature. For example, `check-render` and `check-all` share the feature ID `validation`. A feature ID stays the same when its display name changes.
 
@@ -33,7 +33,7 @@ pnpm run performance --record --label "After the compiler change"
 
 The command builds production assets first. On an unchanged build, run `node --import tsx scripts/performance/run.mjs` with the same options to skip rebuilding. The runner uses temporary copies of the current handbook and the Atlas project sample. It omits class, speed and migration records from the input so updating the boards leaves the workload unchanged. Browser edits, saves and Git operations stay in temporary workspaces.
 
-Each operation gets one untimed warm-up followed by five timed trials by default. The median is the middle duration or the mean of the middle pair. The maximum is the slowest measured trial. Times are elapsed milliseconds. Peak memory covers the Node runner over the whole suite and excludes its child processes.
+Each operation gets one untimed warm-up followed by five timed trials by default. The median is the middle duration or the mean of the middle pair. The maximum is the slowest measured trial. Times are elapsed milliseconds. Peak memory covers the Node runner over the whole suite and excludes its child processes. The JSON report keeps warm-up observations separate and includes the call count, byte counts, binding time, conversion time and Wasm memory for each measured Rust trial. Use the offline worker test to check browser execution separately.
 
 Ordinary runs write a timestamped folder under `build/performance/` containing `report.json` with individual timings, `summary.md` and the linked class and speed records. The summary automatically compares medians for the same class and engine in the last complete local run. A positive change means slower. Repeat a surprising result on an idle machine. The timings are observations and have no pass threshold.
 
@@ -57,17 +57,73 @@ node --import tsx scripts/performance/run.mjs \
 
 Open **Performance → Migration tasks** for the numbered backlog. Each row lists the source files, work, prerequisites, acceptance criteria, build checks and benchmark classes. **MIG-001** tracks the overall decision.
 
-### Progress in 0.0.52
+### Build and select an engine
 
-The handbook includes 70 TypeScript observations across 22 active classes. The compiler reuses Markdown trees within a read and the resource index batches Git ignore checks. The first release of the migration board has one task in progress, 18 planned tasks and 31 candidates.
+TypeScript is the default for Node and the standalone Bun executable. You can run `pnpm run build` without installing Rust. To try the shared engine, install rustup, finish the standard [development setup](dooc-docs/contents/md/development.md#set-up-and-run) and run the following from the repository root. The workspace pins Rust 1.95.0 and uses a locked dependency graph. The Wasm builds require an additional compilation target.
 
-| Work | What remains |
-| --- | --- |
-| MIG-002 · Reference outputs | Timings are available. Capture the expected output, diagnostics and source positions so each implementation can replay the same fixtures. |
-| MIG-003 to MIG-010 · Build and comparison | The task runner selects checks and the report records engines. Add the shared interface, Native and Wasm artifacts, per-operation selection and comparison of equivalent outputs. |
-| MIG-011 and MIG-013 · First experiments | Compare language ranking and Markdown parsing independently. Include startup, data conversion and the full operation in the decision. |
-| MIG-018, MIG-029, MIG-034 and MIG-043 · Missing workloads | Add dedicated classes for formatting, search, document comparison and workspace queries before timing these candidates. |
-| MIG-044 to MIG-050 · Delivery | Automated tests run in parallel. Target-specific builds, distribution checks and rollback trials are still open. |
+```sh
+(cd rust && rustup show active-toolchain && rustup target add wasm32-unknown-unknown)
+pnpm run build:rust
+node scripts/build/profile.mjs combined --verify
+DOOC_ENGINE=native node dist/server/cli.js check
+DOOC_ENGINE=wasm node dist/server/cli.js check
+```
+
+| Build command | Node options in this build | Browser workspace |
+| --- | --- | --- |
+| `pnpm run build` | TypeScript | TypeScript |
+| `pnpm run build:native` | TypeScript and the local Node-API 8 addon | TypeScript |
+| `pnpm run build:wasm` | TypeScript and Wasm | Automatic Wasm in the worker |
+| `pnpm run build:rust` | TypeScript, the local addon and Wasm | Automatic Wasm in the worker |
+
+Each build assembles and verifies a private distribution before replacing `dist`. The profile records a digest of build inputs, the worker and the finished files. The Rust manifest records the package version, protocol, compiler, target, license inventory and module digests. Native builds use the current operating system and CPU architecture. The portable package remains the release build. There is no download or compilation step for an installed consumer.
+
+Set `DOOC_ENGINE` before starting Node. The choices `native` and `wasm` require the requested artifact the first time a selected operation runs. A missing or incompatible binding fails the experiment. `auto` prefers a matching native build, chooses Wasm when there is no matching native target, and can continue in TypeScript if the chosen binding fails. It retries only a pure calculation. The host owns file reads, URL and permission checks, Git, network, plugins and writes. A save runs once.
+
+`DOOC_ENGINE_OPERATIONS` takes a comma-separated list of operations. Omit an operation to keep that part of the pipeline in TypeScript. Use the same input to test one pilot at a time.
+
+```sh
+DOOC_ENGINE=native DOOC_ENGINE_OPERATIONS=language node dist/server/cli.js check
+DOOC_ENGINE=wasm DOOC_ENGINE_OPERATIONS=markdown,inline,visibleText,anchors node dist/server/cli.js check
+DOOC_ENGINE=typescript node dist/server/cli.js check
+```
+
+Use the exact operation names listed below. `auto` uses the middle column unless you specify an operation list. A forced target enables all supported operations unless you narrow the selection. The list controls which calls the host can make. A specific document may need only some of them.
+
+| Work | Automatic operations | Additional experiments |
+| --- | --- | --- |
+| Parse and render a document | `markdown`, `anchors`, `inline`, `visibleText`, `render` | `positions` for coordinate tests |
+| Index files and reuse sources | `resources` | `routes`, `inventory`, `retainSources` |
+| Check prose and merge diagnostics | `language` | `diagnostics`, `issues` |
+| Parse records and evaluate queries | `delimited` | `records`, `collection` |
+| Parse and lay out diagrams | — | `graph`, `schema`, `placement`, `graphRoutes`, `schemaRoutes` |
+| Handle edits and history | `versions`, `edits`, `patches` | `changes` |
+| Write archives and inspect viewers | — | `zip`, `extensionDirectory`, `extensionCrc` |
+
+The compiler can request a read-only plan with just the subtrees it still needs. Editors that change Markdown receive a full tree. Ambiguous syntax uses the canonical parser or printer. The host also handles locale-sensitive comparisons, sentence boundaries, complex YAML and schema validation. Large revision comparisons keep their timed line differ.
+
+Messages have a 32 MiB request limit and a 64 MiB reply limit. The Markdown tree path accepts up to 1 MiB of UTF-8 source and 100,000 nodes per batch. Separate frames carry delimited tables and archive bytes. Browser builds with Wasm embed the module in the workspace worker for offline use. Each worker initializes lazily and releases its request buffers after each call. The server environment does not change a previously built worker.
+
+For rollback, remove `DOOC_ENGINE` or set it to `typescript` and restart Node. To remove the addon and embedded worker module, run `pnpm run build`, verify with `node scripts/build/profile.mjs typescript --verify` and regenerate any standalone editor or split distribution. This leaves source documents and recorded speeds unchanged.
+
+### Compare output before timing
+
+```sh
+pnpm run build:rust
+pnpm run test:engine-build
+pnpm run test:engine
+pnpm run test:engine-package
+pnpm run performance:resources --samples 5
+pnpm run performance:worker --samples 5
+```
+
+The replay runs the handbook, Atlas, drafts, reopened documents and invalid inputs in separate processes. It compares ordered diagnostics, source positions, block trees, HTML, references, indexes and exported bytes. ZIP checks cover names, extracted content and reproducibility within each implementation. To keep a reference across builds, use `pnpm run test:engine --capture typescript` and then `pnpm run test:engine --reference /path/to/reference.json.gz`. A different fixture digest or runtime rejects the reference. On a single-target build, pass `native` or `wasm` as the final argument to `test:engine`.
+
+The build check rehearses a failed rebuild in a temporary copy and verifies that stale inputs and damaged outputs prevent reuse. The package check unpacks the npm tarball into a temporary consumer and tests the API and CLI with an empty executable search path. It covers damaged and missing artifacts and a disabled engine. The resource run rotates fresh Node processes over the same handbook and compares their check results. It reports cold elapsed time, initialization, peak resident memory, Wasm linear memory and compressed artifact sizes. Run it on the portable build as well to measure the extra worker bytes.
+
+The worker run uses the packaged script in offline Chromium. It measures startup from worker creation to the protocol handshake, storage initialization, two draft previews and a search request. Each trial starts a new project and then opens it again in a replacement worker. It checks cancellation, compares the returned content and records calls, buffer releases, bytes and peak Wasm memory. Compare the portable and Wasm profiles with the same browser and input digest.
+
+For the initial pilots, look for a repeatable gain of at least 10% on the whole operation in two runs of five or more trials. Inspect the slowest trials and adjacent operations. The initial comparison budgets are 64 MiB of extra resident memory, 100 ms of extra startup time and 1 MiB of extra gzip-compressed worker data. Keep the portable default while any target lacks evidence.
 
 ### Task ranges
 
@@ -84,7 +140,7 @@ The handbook includes 70 TypeScript observations across 22 active classes. The c
 | MIG-039 to MIG-043 | Publication, editing, CLI startup, extension packages and workspace queries |
 | MIG-044 to MIG-050 | CI, npm, standalone executables, offline Wasm, resource budgets, release and rollback |
 
-The proposed **Target** describes where to try an operation. Shared Rust means a single computation behind both adapters. The host retains file access, network requests, permissions, credentials, UI events and writes. Only TypeScript runs today. The native and Wasm builds are open tasks.
+The proposed **Target** describes where to try an operation. Shared Rust means a single computation behind both adapters. The task's **Decision and evidence** field records what runs now and any work still needed.
 
 ### Inspect and verify a task
 
@@ -93,10 +149,12 @@ From the checkout root, give the task ID alone to see its prerequisites and comm
 ```sh
 node --import tsx scripts/performance/task.ts MIG-011
 node --import tsx scripts/performance/task.ts MIG-011 --verify --bench
-node --import tsx scripts/performance/task.ts MIG-013 --bench --reuse-build --samples 5
+pnpm run build:rust
+node --import tsx scripts/performance/task.ts MIG-011 --engine native --bench --reuse-build
+node --import tsx scripts/performance/task.ts MIG-013 --engine wasm --bench --samples 5
 ```
 
-Verification runs `check:build` and then the checks named in the task. **Unit** runs Vitest, **Browser** runs the browser suite, **Packages** checks installation and the npm packages, and **Binary** builds and tests the executable on this machine. A fresh build replaces `dist`. Use an isolated checkout when another build is running. Use `--reuse-build` only for a benchmark on a current production build.
+TypeScript verification runs `check:build`. Rust verification checks formatting and types, builds the requested profile and runs the differential tests. Then **Unit** runs Vitest, **Browser** runs the browser suite, **Packages** checks installation and the npm packages, and **Binary** builds and tests the portable executable on this machine, according to the task. Use `--reuse-build` only for benchmarks. It verifies the current profile, inputs and artifacts. A combined build supports either Rust target. For direct comparisons on that build, start `node --import tsx scripts/performance/run.mjs` with a different `DOOC_ENGINE` value for each run.
 
 Add `--record` to a benchmark to append speeds with the task ID as the run label. The engine comes from the workload. If no active class covers a task, add its missing benchmark before measuring. Prerequisites describe the implementation order. You can measure the reference before implementing them.
 
@@ -109,10 +167,21 @@ Keep a task's ID and its `.migration` filename together. Mark speculative work a
 | `cli-version` | Start a fresh Node process, print the built CLI version and exit. |
 | `compile`, `recompile` | Compile the whole handbook with a new compiler or reuse one across trials. Both run in an already loaded process. |
 | `draft`, `feature-board` | Compile a new draft of Workspaces & branches or just the Feature gaps collection. |
+| `outline-edit` | Recompile after reversing 48 pages in the manifest. The source files and links stay unchanged. |
 | `files`, `index`, `index-git` | Build a file snapshot, then index the same list separately in a plain folder and in a clean Git repository. |
 | `git-status` | Read the editor's local Git state with one branch and no remote. |
 | `editor-issues` | Request the first sidebar issue scan from a fresh document application. |
+| `issue-aggregation` | Merge 500 failed file previews and 5,000 line diagnostics, retaining repeated references and unlocated findings. |
+| `search-index`, `search-query` | Build 600 sections and file entries from a mixed-language book or run five queries over the completed index. |
+| `mcp-search` | Search handbook documents with the read-only MCP handler, including the compiler and snippet creation. |
 | `check-render`, `check-all` | Run the offline render check or all checks including language and theme checks. |
+| `language-ranking`, `markdown-parse` | Rank 300 multilingual samples or parse a CRLF document with a large GFM table, nested list and incomplete fence. |
+| `block-render`, `format-markdown`, `rewrite-links` | Render 480 blocks, format a document twice or move 180 link destinations while preserving the surrounding text. |
+| `table-parse`, `structured-graphs`, `diagram-layout` | Parse quoted CSV and TSV, read graph and schema definitions or reroute diagrams after moving their boxes. |
+| `nested-fences` | Check and convert 80 callouts and 80 term definitions with CRLF line endings. |
+| `record-decode`, `collection-query` | Decode 1,800 YAML records or filter and sort 6,000 in-memory records. |
+| `document-diff`, `line-patches`, `history-select` | Compare snapshots with 600 renames, compute hunks across 90 edited files or select revisions from 10,000 versions. |
+| `extension-inspect` | Inspect a compressed viewer, including a large binary asset, without installing or running it. |
 | `export`, `zip` | Collect handbook sources, then compress the collected entries. Bytes show total source size and ZIP size. |
 | `publish-html`, `editor-html` | Build the Atlas standalone publication or assemble the standalone editor and its assets in memory. Bytes show the UTF-8 file size. |
 | `reader-open`, `editor-open` | In a fresh Chromium context at 1440 × 900, open the handbook and wait for the first heading. The editor also waits for its source pane. Server startup is outside the timer. |
@@ -136,4 +205,4 @@ Retirement records the date and reason on the affected classes. It performs no m
 
 Add an operation under `scripts/performance/`. Check the result outside the timer. Create a file named `<id>.performance` under `dooc-docs/contents/performance/` using the [class schema](dooc-docs/contents/json/performance.schema.json). Set its name, feature ID, area, priority, status and next experiment. Set the status to `Active`. The runner fills in the measured fields and creates the [speed record](dooc-docs/contents/json/speed.schema.json) when you run with `--record`. Bump the suite number when the timing method changes.
 
-When adding another implementation, pass its engine as the third argument to `time(id, operation, engine)`. The default is `TypeScript`. Use the same engine for warm-up and every timed trial of a class. Verify equivalent results on the same inputs before comparing timings.
+Wrap the measured work in `time(id, operation)`. Keep preparation and assertions outside the timer. The runner attributes the result to the observed implementation. Verify equivalent results on the same inputs before comparing timings.

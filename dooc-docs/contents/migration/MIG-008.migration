@@ -1,6 +1,6 @@
 id: MIG-008
 title: Isolate build profiles, outputs and caches
-status: Planned
+status: Done
 area: Foundation
 target: Host
 depends_on:
@@ -21,6 +21,10 @@ sources:
   - scripts/build/flatten-dist.mjs
   - scripts/build/client.mjs
   - scripts/build/self-assets.mjs
+  - scripts/build/profile-inputs.mjs
+  - scripts/build/profile.mjs
+  - scripts/build/rust.mjs
+  - scripts/test/engine-build.mjs
 work: Provide explicit TypeScript-only, native, Wasm and combined build profiles. Build each
   required artifact once before bundling. Use target-specific staging directories and a manifest of
   versions, features and file digests.
@@ -29,3 +33,6 @@ acceptance: Clean and incremental builds agree. Switching profiles drops stale a
   verification detects a different profile or revision.
 benchmark_gap: Measure clean build time, no-op rebuild time, cache hits and artifact sizes
   separately from runtime latency.
+resolution: Four profiles assemble in private staging directories and lock the final replacement.
+  Verification checks input, worker and distribution digests. An isolated rehearsal rejects
+  changed inputs and outputs and preserves the previous build when tools are missing.

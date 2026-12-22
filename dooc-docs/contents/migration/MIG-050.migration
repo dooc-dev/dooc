@@ -1,6 +1,6 @@
 id: MIG-050
 title: Roll out individual operations and retain a safe exit
-status: Planned
+status: In progress
 area: Delivery
 target: Host
 depends_on:
@@ -29,9 +29,14 @@ sources:
   - dooc-docs/contents/md/release.md
   - scripts/performance/classes.ts
   - scripts/performance/run.mjs
+  - packages/engine/src/core/compute.ts
+  - scripts/test/engine-package.mjs
 work: Review both pilots independently. Enable only verified operations and targets, first as opt-in
   and then by default if the budgets hold. Record rejected experiments and the reason for each
   fallback.
 acceptance: Document the selected engine by operation, compatibility, rollback steps and
   measurements. Rehearse disabling one implementation while retaining its class and prior speeds.
   Retire a class only if its operation disappears.
+resolution: The handbook documents optional profiles, operation selection, automatic recovery and
+  rollback. Explicit targets include experiments with mixed results. The release default and prior
+  benchmark history stay unchanged pending per-host review.

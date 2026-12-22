@@ -1,6 +1,6 @@
 id: MIG-013
 title: Pilot a position-preserving Markdown parser
-status: Planned
+status: In progress
 area: Pilot
 target: Shared Rust
 depends_on:
@@ -12,6 +12,7 @@ classes:
   - check-render
   - check-all
   - editor-issues
+  - markdown-parse
 checks:
   - Unit
   - Browser
@@ -19,9 +20,18 @@ sources:
   - packages/engine/src/core/markdown.ts
   - packages/engine/src/compiler/dialect.ts
   - packages/engine/src/compiler/compile.ts
+  - rust/engine/src/markdown.rs
+  - rust/engine/src/labels.rs
+  - rust/engine/src/analysis.rs
+  - rust/engine/src/resources.rs
+  - scripts/performance/engine-workloads.mjs
+  - scripts/test/engine-cases.mjs
 work: Parse front matter, GFM and dooc extension fences in Rust. Compare a compact event stream with
   returning a full syntax tree. Reuse one parse per source revision and batch needed results.
 acceptance: Match headings, lists, tables, references, embedded files, invalid-input diagnostics and
   all source positions. Include object creation and transfer in cold compilation and repeated draft
   measurements.
-benchmark_gap: Add parser-only fixtures with large tables, nested lists, links and malformed fences.
+resolution: The parser returns complete trees for mutable consumers and compact plans for
+  compilation. Both adapters matched all 652 CommonMark examples and 35,345 generated documents
+  against the original host. Rust parsed 33,084 generated inputs. Ambiguous constructs use the
+  same canonical parser for all consumers.

@@ -1,6 +1,6 @@
 id: MIG-038
 title: Compare deterministic archive compression
-status: Candidate
+status: In progress
 area: Runtime
 target: Shared Rust
 depends_on:
@@ -17,7 +17,12 @@ sources:
   - packages/engine/src/compiler/host.ts
   - packages/workspace/src/browser-host.ts
   - packages/server/src/extension-pack.ts
+  - rust/engine/src/zip.rs
+  - scripts/test/engine-output.mjs
 work: Benchmark batched archive assembly and compression against the existing native and browser
   compressors. Avoid copying entire inputs repeatedly.
 acceptance: Preserve UTF-8 names, permissions, order, fixed timestamps, integrity and uncompressed
   bytes. Verify repeatability, supported size limits, memory and final archive size.
+resolution: The shared writer produces reproducible ZIP files with fixed metadata. Tests compare
+  extracted entries and repeatability within each implementation. Compression speed and transfer
+  costs still vary by host, so the Rust path requires explicit selection.
