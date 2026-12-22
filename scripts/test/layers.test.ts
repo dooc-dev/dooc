@@ -62,6 +62,20 @@ describe("layers", () => {
         expect(bad).toEqual([]);
     });
 
+    it.each([
+        "ui-client",
+        "published-subformats",
+    ])("%s keeps the manifest editor out of the reader", async (entry) => {
+        const { metafile } = await build({
+            entryPoints: [`packages/frontend/src/${entry}.ts`],
+            bundle: true,
+            metafile: true,
+            write: false,
+            target: "es2022",
+        });
+        expect(Object.keys(metafile.inputs)).not.toContain("packages/frontend/src/manifest-ui.ts");
+    });
+
     it("the engine bundles for a browser once the host is substituted", async () => {
         const names = [
             ...readFileSync(new URL(HOST[0] ?? "", root), "utf8").matchAll(/export \{([^}]+)\}/g),

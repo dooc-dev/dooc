@@ -1,12 +1,6 @@
 import { tocUrl } from "../../engine/src/core/toc-library.js";
 import { t } from "./i18n.js";
-import { mountRootPageEditor } from "./root-page-ui.js";
-import { mountSidebarRemoval } from "./sidebar-removal.js";
-import {
-    filterSubformats,
-    mountSubformatPageActions,
-    restoreSubformatViews,
-} from "./subformats-ui.js";
+import { filterSubformats, restoreSubformatViews } from "./subformats-ui.js";
 
 export const restoreResourceFilters = (previous: Element | undefined, next: Element): void => {
     for (const root of next.querySelectorAll<HTMLElement>("[data-subformat-page]"))
@@ -32,11 +26,6 @@ export const restoreResourceFilters = (previous: Element | undefined, next: Elem
 
 /** Delegation keeps controls working when the editor replaces a resource page. */
 export const mountResourceLibrary = (openSource?: (file: string, line: number) => void): void => {
-    if (document.body.classList.contains("edit")) {
-        mountSubformatPageActions();
-        mountSidebarRemoval();
-        mountRootPageEditor();
-    }
     const contentsTrees = new WeakMap<HTMLElement, Element>();
     document.addEventListener("change", (event) => {
         const target = event.target;
