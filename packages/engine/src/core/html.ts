@@ -72,6 +72,11 @@ export const emptyCtx: RenderCtx = { figures: new Map(), terms: [] };
 
 type Segmenter = (text: string) => InlineSegment[];
 
+const sectionButtons = (slug: string, ctx: RenderCtx): string =>
+    ctx.sectionUrl === undefined
+        ? ""
+        : `<button class="section-fold" type="button" aria-expanded="true" title="Collapse section" aria-label="Collapse section" data-i18n-title="Collapse section" data-i18n-aria-label="Collapse section"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><button class="section-copy" type="button" data-section-url="${escapeHtml(ctx.sectionUrl)}#${encodeURIComponent(slug)}" title="Copy section URL" aria-label="Copy section URL" data-i18n-title="Copy section URL" data-i18n-aria-label="Copy section URL"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m8 12 4-4m-5 2-2 2a3 3 0 0 0 4 4l2-2m-2-8 2-2a3 3 0 0 1 4 4l-2 2"/></svg>${CHECK_ICON}</button>`;
+
 // File links open their resource page; figures and terms carry reusable hover previews.
 const segmentsHtml = (text: string, ctx: RenderCtx, seg: Segmenter): string =>
     inlineHtml(seg(text), ctx);
@@ -620,7 +625,7 @@ const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
         }
         case "h":
             // id = slug (a single-doc page, so no namespace is needed).
-            return `<h${b.level} id="${escapeHtml(b.slug)}">${segmentsHtml(b.text, ctx, seg)}${ctx.sectionUrl === undefined ? "" : `<button class="section-fold" type="button" aria-expanded="true" title="Collapse section" aria-label="Collapse section" data-i18n-title="Collapse section" data-i18n-aria-label="Collapse section"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><button class="section-copy" type="button" data-section-url="${escapeHtml(ctx.sectionUrl)}#${encodeURIComponent(b.slug)}" title="Copy section URL" aria-label="Copy section URL" data-i18n-title="Copy section URL" data-i18n-aria-label="Copy section URL"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m8 12 4-4m-5 2-2 2a3 3 0 0 0 4 4l2-2m-2-8 2-2a3 3 0 0 1 4 4l-2 2"/></svg>${CHECK_ICON}</button>`}</h${b.level}>`;
+            return `<h${b.level} id="${escapeHtml(b.slug)}">${segmentsHtml(b.text, ctx, seg)}${sectionButtons(b.slug, ctx)}</h${b.level}>`;
         case "p":
             return `<p>${segmentsHtml(b.text, ctx, seg)}</p>`;
         case "quote":
@@ -727,15 +732,17 @@ const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
 
 export const blocksHtml = (blocks: Block[], ctx: RenderCtx = emptyCtx): string => {
     const { segment, resolve } = inlineParser(ctx);
-    const rendered = renderStatic(blocks, ctx.sectionUrl !== undefined);
+    const rendered = renderStatic(blocks);
     return blocks
         .map((b) => {
             const pieces = rendered?.get(b);
             if (!pieces) return blockHtml(b, ctx, segment);
             return pieces
-                .map((piece) =>
-                    typeof piece === "string" ? piece : inlineHtml([resolve(piece)], ctx),
-                )
+                .map((piece) => {
+                    if (typeof piece === "string") return piece;
+                    if ("section" in piece) return sectionButtons(piece.section, ctx);
+                    return inlineHtml([resolve(piece)], ctx);
+                })
                 .join("");
         })
         .filter((h) => h !== "")

@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { unzipSync, zipSync } from "fflate";
 import { francAll } from "franc";
 import { assetReferences } from "../../dist/engine/compiler/asset-references.js";
 import { checkProse, markdownProse } from "../../dist/engine/compiler/check-prose.js";
 import { parseContentSource } from "../../dist/engine/compiler/code-blocks.js";
+import { createCompiler } from "../../dist/engine/compiler/compile.js";
 import { collectRefs, parseDoc } from "../../dist/engine/compiler/dialect.js";
 import { compareDocuments, diffHash } from "../../dist/engine/compiler/document-diff.js";
 import { rebaseFileLinks, rewriteFileLinks } from "../../dist/engine/compiler/files.js";
@@ -188,6 +191,34 @@ function recordCases(capture) {
         errors,
     );
     capture("yaml-records", { records, errors });
+}
+
+export function outlineCases(temp, capture) {
+    const root = join(temp, "outline");
+    const write = (name, value) => writeFileSync(join(root, name), value);
+    mkdirSync(join(root, "content"), { recursive: true });
+    write("dooc.yaml", "- alpha\n- beta\n");
+    write("content/alpha.md", "# One\n\n**東京** 🚀\n");
+    write("content/beta.md", "[Read](content/alpha.md#one)\n");
+    const compiler = createCompiler(root);
+    const snapshot = (label, draft) => {
+        const current = compiler.compile(undefined, draft);
+        assert.deepEqual(current, createCompiler(root).compile(undefined, draft));
+        capture(`outline/${label}`, current);
+    };
+    snapshot("initial");
+    write("dooc.yaml", "- beta:\n    - alpha\n");
+    snapshot("reorder");
+    snapshot("draft", { id: "alpha", raw: "# Two\n" });
+    snapshot("reopened");
+    write("content/alpha.md", "# Two\n\n**東京** 🚀\n");
+    snapshot("edit");
+    write("dooc.yaml", "- beta\n");
+    rmSync(join(root, "content/alpha.md"));
+    snapshot("missing");
+    write("dooc.yaml", "- beta\n- alpha\n");
+    write("content/alpha.md", "# One\n\nNew section\n");
+    snapshot("restore");
 }
 
 export function cases(capture) {

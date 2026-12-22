@@ -60,7 +60,7 @@ pub(crate) fn parse(text: String) -> Result<Vec<Segment>> {
     Ok(output)
 }
 
-// Search uses visible labels without formatting. An empty link may acquire
+// Search and outlines use labels without formatting. An empty link may acquire
 // a term name from the host dictionary, including inside nested emphasis.
 fn append_text(node: &Node, output: &mut String) -> bool {
     match node {

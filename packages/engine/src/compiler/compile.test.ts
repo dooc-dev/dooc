@@ -162,6 +162,45 @@ describe("createCompiler (incremental compile for the reader)", () => {
         expect(third[1]?.blocks).toBe(first[1]?.blocks);
     });
 
+    it("reuses only active pages across outline edits and checks links against the new revision", () => {
+        const { root, all } = fixture();
+        const manifest = join(root, "dooc.yaml");
+        const compiler = createCompiler(root);
+        const read = () => {
+            const result = compiler.compile();
+            expect(result).toEqual(compileSite(root));
+            return result;
+        };
+        try {
+            writeFileSync(join(all, "a.md"), "# One\n");
+            writeFileSync(join(all, "b.md"), "[See](content/a.md#one)\n");
+            const [a, b] = read().docs;
+            writeFileSync(manifest, "- b:\n    - a\n");
+            const moved = read();
+            expect(moved.docs[0]?.blocks).toBe(b?.blocks);
+            expect(moved.docs[1]?.blocks).toBe(a?.blocks);
+            expect(moved.docs[1]?.parent).toBe("b");
+            expect(moved.errors).toEqual([]);
+            const draft = { id: "a", raw: "# Two\n" };
+            expect(compiler.compile(undefined, draft)).toEqual(
+                createCompiler(root).compile(undefined, draft),
+            );
+            expect(read().docs[1]?.blocks).toBe(a?.blocks);
+            writeFileSync(join(all, "a.md"), draft.raw);
+            const edited = read();
+            expect(edited.docs[0]?.blocks).toBe(b?.blocks);
+            expect(edited.errors.join()).toContain("missing heading");
+            writeFileSync(manifest, "- a\n");
+            rmSync(join(all, "b.md"));
+            expect(read().docs[0]?.blocks).toBe(edited.docs[1]?.blocks);
+            writeFileSync(join(all, "b.md"), "[See](content/a.md#one)\n");
+            writeFileSync(manifest, "- b\n- a\n");
+            expect(read().docs[0]?.blocks).not.toBe(b?.blocks);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it("keeps docs with front-matter available for editing (title = file name) and returns errors per doc", () => {
         const { root, all } = fixture();
         writeFileSync(join(all, "a.md"), "---\ntags: [x]\n---\n\nBody\n");

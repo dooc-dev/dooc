@@ -16,7 +16,7 @@ import { observeEngine, operations } from "../../dist/engine/core/compute.js";
 import { blocksHtml } from "../../dist/engine/core/html.js";
 import { createMcpOperations } from "../../dist/frontend/mcp-operations.js";
 import { searchIndex, searchSections } from "../../dist/frontend/search.js";
-import { cases, extensionCases, verifyArchive } from "./engine-cases.mjs";
+import { cases, extensionCases, outlineCases, verifyArchive } from "./engine-cases.mjs";
 
 const [temp, target] = process.argv.slice(2);
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -36,6 +36,7 @@ observeEngine((event) => {
     observed.add(event.operation);
 });
 cases(capture);
+outlineCases(temp, capture);
 await extensionCases(capture);
 for (const folder of ["handbook", "project", "edge"]) {
     const root = join(temp, folder);

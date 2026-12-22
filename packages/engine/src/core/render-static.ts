@@ -1,11 +1,20 @@
 import type { Block, ListItem } from "./blocks.js";
-import { compute, engineEnabled } from "./compute.js";
-import type { InlineSegment } from "./inline.js";
+import { compute, EngineError, engineEnabled } from "./compute.js";
+import { type InlineSegment, validSegment } from "./inline.js";
 import { rustMarkdownSupported } from "./markdown.js";
+
+type Piece = string | InlineSegment | { section: string };
+
+function validPiece(piece: Piece) {
+    if (typeof piece === "string") return true;
+    if (!piece || typeof piece !== "object") return false;
+    if ("section" in piece) return typeof piece.section === "string" && !("kind" in piece);
+    return piece.kind === "link" && validSegment(piece);
+}
 
 // Leave interactive and file-backed content in the host. A parent must be
 // static all the way down, including blockquotes nested in list items.
-export function renderStatic(blocks: Block[], sectionActions: boolean) {
+export function renderStatic(blocks: Block[]) {
     if (!engineEnabled("render")) return;
     function item(value: ListItem): boolean {
         if (typeof value === "string") return rustMarkdownSupported(value);
@@ -16,7 +25,6 @@ export function renderStatic(blocks: Block[], sectionActions: boolean) {
         if (block.sourceFile || block.inlineFile) return false;
         switch (block.type) {
             case "h":
-                return !sectionActions && rustMarkdownSupported(block.text);
             case "p":
                 return rustMarkdownSupported(block.text);
             case "quote":
@@ -37,6 +45,9 @@ export function renderStatic(blocks: Block[], sectionActions: boolean) {
     }
     const batch = blocks.filter(eligible);
     if (!batch.length) return;
-    const pieces = compute<(string | InlineSegment)[][]>("render", batch);
+    const pieces = compute<Piece[][]>("render", batch, undefined, (result) => {
+        if (!result.every((pieces) => Array.isArray(pieces) && pieces.every(validPiece)))
+            throw new EngineError("response", "Invalid HTML pieces");
+    });
     if (pieces) return new Map(batch.map((block, index) => [block, pieces[index]]));
 }

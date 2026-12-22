@@ -1,5 +1,5 @@
 import type { Block, ListItem } from "../../engine/src/core/blocks.js";
-import { searchText } from "../../engine/src/core/inline.js";
+import { visibleText } from "../../engine/src/core/inline.js";
 import { documentRoutes } from "../../engine/src/core/routing.js";
 import { docDisplayName } from "../../engine/src/core/taxonomy.js";
 import type { Site } from "../../server/src/serve.js";
@@ -19,7 +19,7 @@ export interface SearchSection {
 export const searchIndex = (site: Site, files: readonly string[] = []): SearchSection[] => {
     const parents = new Set(site.entries.map((entry) => entry.parent));
     const routes = documentRoutes(site.entries);
-    const visible = searchText({ terms: site.ctx.terms });
+    const visible = visibleText({ terms: site.ctx.terms });
 
     // Literal strings are already searchable. Numbers refer to inline Markdown
     // in this page's batch, including headings and nested list items.

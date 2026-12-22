@@ -12,6 +12,31 @@ export type InlineSegment =
     | { kind: "link"; text: string; url: string; children?: InlineSegment[] }
     | { kind: "term"; id: string; text: string; children?: InlineSegment[] };
 
+// Terms are resolved in the host only after the entire response passes validation.
+export function validSegment(part: InlineSegment, depth = 0): boolean {
+    if (depth > 100 || typeof part?.text !== "string") return false;
+    switch (part.kind) {
+        case "code":
+        case "text":
+            return true;
+        case "link":
+            if (typeof part.url !== "string") return false;
+            if (part.children === undefined) return true;
+            return (
+                Array.isArray(part.children) &&
+                part.children.every((c) => validSegment(c, depth + 1))
+            );
+        case "strong":
+        case "emphasis":
+            return (
+                Array.isArray(part.children) &&
+                part.children.every((c) => validSegment(c, depth + 1))
+            );
+        default:
+            return false;
+    }
+}
+
 export const termMap = (terms: readonly TermEntry[]): Map<string, TermEntry> =>
     new Map(terms.map((entry) => [entry.id, entry]));
 
@@ -57,7 +82,10 @@ export const inlineParser = (ctx: InlineContext = {}) => {
     };
     const segment = (text: string) => {
         if (engineEnabled("inline") && rustMarkdownSupported(text)) {
-            const parts = compute<InlineSegment[]>("inline", text);
+            const parts = compute<InlineSegment[]>("inline", text, undefined, (result) => {
+                if (!result.every((part) => validSegment(part)))
+                    throw new EngineError("response", "Invalid inline segment");
+            });
             if (parts) return parts.map(resolve);
         }
         return segments(parseMdast(text).children);
@@ -67,23 +95,23 @@ export const inlineParser = (ctx: InlineContext = {}) => {
 
 export const inlineSegmenter = (ctx: InlineContext = {}) => inlineParser(ctx).segment;
 
-/** Keep glossary resolution local to the current search snapshot. */
-export function searchText(ctx: InlineContext) {
+/** Keep glossary resolution local to the current document snapshot. */
+export function visibleText(ctx: InlineContext) {
     const segment = inlineSegmenter(ctx);
     const plain = (text: string) =>
         segment(text)
             .map((part) => part.text)
             .join("");
     return (sources: readonly string[]): string[] => {
-        if (!engineEnabled("searchText")) return sources.map(plain);
+        if (!engineEnabled("visibleText")) return sources.map(plain);
         const output: string[] = [];
         const batch: string[] = [];
         let size = 0;
         const flush = () => {
             if (!batch.length) return;
-            const rows = compute<(string | null)[]>("searchText", batch, undefined, (result) => {
+            const rows = compute<(string | null)[]>("visibleText", batch, undefined, (result) => {
                 if (result.some((row) => row !== null && typeof row !== "string"))
-                    throw new EngineError("response", "Invalid search text");
+                    throw new EngineError("response", "Invalid visible text");
             });
             for (const [index, text] of batch.entries()) output.push(rows?.[index] ?? plain(text));
             batch.length = size = 0;

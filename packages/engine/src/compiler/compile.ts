@@ -30,7 +30,7 @@ import { isRemoteTextfile } from "../core/textfile.js";
 import { parseContentSource } from "./code-blocks.js";
 import { collectRefs, markdownTree, type ParsedDoc, parseDoc } from "./dialect.js";
 import { figureName, isProjectFigure, loadFigures } from "./figures.js";
-import { createFileCache, createSigCache, dirSig, fileSig } from "./file-cache.js";
+import { createSigCache, dirSig, fileSig } from "./file-cache.js";
 import { projectFilePath, projectFiles, rebaseFileLinks } from "./files.js";
 import { formatCollectionBlock, readFormatCollection } from "./format-collections.js";
 import { toBlocks } from "./from-mdast.js";
@@ -40,6 +40,7 @@ import { assertNotIgnored, ignoredFiles, withIgnoredFilesCache } from "./ignored
 import { contentLanguageCode, isContentLanguage } from "./language-codes.js";
 import { siteContentLanguages, translationFile } from "./locales.js";
 import { hasContentsSource, manifestFile, readManifest, sourceOrigin } from "./manifest.js";
+import { createPageCache } from "./page-cache.js";
 import { readRecords } from "./record-batch.js";
 import { subformatText } from "./subformat-schema.js";
 import {
@@ -578,8 +579,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
         throw new Error("Expected an ISO 639-3 language code");
     const contentDir = join(root, "content");
     const figuresDir = join(root, "figures");
-    let docCache = createFileCache<ParsedFile>();
-    let docCacheKey = "";
+    const pagesForRevision = createPageCache<ParsedFile>();
     const figuresCache = createSigCache<ReturnType<typeof loadFigures>>();
 
     const compile = (documentIds?: ReadonlySet<string>, draft?: DocumentDraft): Compiled => {
@@ -614,7 +614,14 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
             siteErrors.push("defaultLang must be a BCP 47 language tag");
         }
         const previews = parsePreviewSettings(options.previews ?? defaultPreviewSettings());
+        const cachedPage = pagesForRevision(
+            pages
+                .filter(isContentPage)
+                .map(({ id, origin }) => [docFile(id, manifest.files), origin ?? null]),
+            JSON.stringify([previews, options.locale]),
+        );
         const readSource = (file: string, origin?: string) => {
+            const docCache = cachedPage(file, origin ?? null);
             let parsed = docCache.get(textfilePath(root, file), (raw) =>
                 parseFile(raw, previews, file, origin),
             );
@@ -674,14 +681,6 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
             siteErrors.push(`${contentDir}: content/ is missing`);
         } else {
             const { title: manifestTitle, icon: manifestIcon, errors: manifestErrors } = manifest;
-            const nextCacheKey = JSON.stringify([
-                previews,
-                pages.map(({ id, origin }) => [id, origin]),
-            ]);
-            if (nextCacheKey !== docCacheKey) {
-                docCache = createFileCache<ParsedFile>();
-                docCacheKey = nextCacheKey;
-            }
             title =
                 manifest.titles?.[options.locale ?? contentLanguageCode(defaultLang)] ??
                 manifestTitle;

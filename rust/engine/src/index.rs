@@ -1,8 +1,32 @@
-//! Stable indices over immutable host snapshots. Paths reaching this module
-//! have already passed the host's file access and ignore checks.
+//! Stable indices over immutable host snapshots. Logical paths are strings.
+//! Only the host can check permissions or read the associated files.
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::{cmp::Ordering, collections::HashMap};
+
+type Source = (String, Option<String>);
+
+#[derive(Deserialize)]
+pub(crate) struct Sources {
+    previous: Vec<Source>,
+    current: Vec<Source>,
+}
+
+// A document from another included manifest can have the same text but a
+// different base for links. Reordering or renaming its title is harmless.
+pub(crate) fn retained(sources: &Sources) -> Vec<usize> {
+    let active: HashMap<_, _> = sources
+        .current
+        .iter()
+        .map(|(file, origin)| (file, origin))
+        .collect();
+    sources
+        .previous
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (file, origin))| (active.get(file) == Some(&origin)).then_some(index))
+        .collect()
+}
 
 #[derive(Deserialize)]
 pub(crate) struct Page {
@@ -116,6 +140,18 @@ pub(crate) fn diagnostics(findings: &Findings) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retains_only_unchanged_source_contexts_in_prior_order() {
+        let sources: Sources = serde_json::from_str(
+            r#"{
+            "previous":[["a",null],["b","old"],["c","here"],["d",null]],
+            "current":[["c","here"],["x",null],["b","old"],["b","new"],["a",null]]
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(retained(&sources), [0, 2]);
+    }
+
     #[test]
     fn cycles_stop_before_repeating_an_ancestor() {
         let pages=serde_json::from_str::<Vec<Page>>(r#"[{"id":"a","parent":"b","segment":"a"},{"id":"b","parent":"a","segment":"b"},{"id":"c","segment":"a/b"}]"#).unwrap();

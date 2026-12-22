@@ -6,7 +6,7 @@ import type { Heading, Table as MdTable, Root, RootContent } from "mdast";
 import { type Block, slugify, type TocEntry } from "../core/blocks.js";
 import { compute, engineEnabled } from "../core/compute.js";
 import { parseFileEmbed } from "../core/file-embed.js";
-import { inlineSegmenter } from "../core/inline.js";
+import { visibleText } from "../core/inline.js";
 import { inlineToText, listItems, markdownAnalysis, standaloneImages } from "../core/markdown.js";
 import type { PreviewSettings } from "../core/previewers.js";
 import { textfileName } from "../core/textfile.js";
@@ -38,17 +38,11 @@ export const markdownBlocks = (
     figureName?: (file: string) => string,
     viewerSources = false,
 ): { blocks: Block[]; toc: TocEntry[]; lines: number[] } => {
-    const toc: TocEntry[] = [];
     const lines: number[] = [];
-    const inline = inlineSegmenter();
     const headings: Extract<Block, { type: "h" }>[] = [];
     const heading = (level: Heading["depth"], text: string): Block => {
-        const label = inline(text)
-            .map((part) => part.text)
-            .join("");
         const block = { type: "h" as const, level, text, slug: "" };
         headings.push(block);
-        toc.push({ depth: level, text: label, slug: "" });
         return block;
     };
     const convert = (nodes: RootContent[], topLevel = false): Block[] => {
@@ -175,13 +169,14 @@ export const markdownBlocks = (
     const blocks = analysis
         ? plannedBlocks(analysis, lines, heading, convert)
         : convert(root.children, true);
+    const labels = visibleText({})(headings.map((h) => h.text));
+    const toc = headings.map(({ level }, i) => ({
+        depth: level,
+        text: labels[i] as string,
+        slug: "",
+    }));
     const anchors =
-        toc.length && engineEnabled("anchors")
-            ? compute<string[]>(
-                  "anchors",
-                  toc.map((t) => t.text),
-              )
-            : undefined;
+        toc.length && engineEnabled("anchors") ? compute<string[]>("anchors", labels) : undefined;
     const lastSuffix = new Map<string, number>();
     let unslugged = 0;
     toc.forEach((entry, index) => {

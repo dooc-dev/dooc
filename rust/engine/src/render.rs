@@ -60,6 +60,7 @@ pub(crate) enum Block {
 pub(crate) enum Piece {
     Html(String),
     Link(Segment),
+    Section { section: String },
 }
 
 #[derive(Default)]
@@ -166,6 +167,8 @@ impl Renderer {
                 self.escape(&slug);
                 self.html.push_str("\">");
                 self.inline(text)?;
+                self.flush();
+                self.pieces.push(Piece::Section { section: slug });
                 write!(self.html, "</h{level}>").unwrap();
             }
             Block::Quote { blocks } => {
@@ -269,6 +272,7 @@ mod tests {
             "<h3 id=\"&quot;&lt;&amp;&gt;\"><strong>日本語</strong> "
         );
         assert_eq!(html[0][1]["url"], "javascript:foo");
-        assert_eq!(html[0][2], "</h3>");
+        assert_eq!(html[0][2]["section"], "\"<&>");
+        assert_eq!(html[0][3], "</h3>");
     }
 }

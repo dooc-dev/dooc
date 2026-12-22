@@ -8,7 +8,7 @@ export const operations = [
     "markdown",
     "anchors",
     "inline",
-    "searchText",
+    "visibleText",
     "render",
     "resources",
     "versions",
@@ -24,6 +24,7 @@ export const operations = [
     "schema",
     "routes",
     "inventory",
+    "retainSources",
     "diagnostics",
     "collection",
     "records",
@@ -41,6 +42,7 @@ const automatic: readonly Operation[] = [
     "markdown",
     "anchors",
     "inline",
+    "visibleText",
     "render",
     "resources",
     "versions",
@@ -136,7 +138,7 @@ export function validateIndices(indices: number[], size: number) {
 
 /** Keep object identity in the host and resolve only against the request's snapshot. */
 export function selectRows<T>(
-    operation: "inventory" | "diagnostics" | "versions" | "collection",
+    operation: "inventory" | "diagnostics" | "versions" | "collection" | "retainSources",
     rows: readonly T[],
     payload: unknown,
 ) {

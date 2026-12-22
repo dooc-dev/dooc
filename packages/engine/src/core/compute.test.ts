@@ -11,8 +11,10 @@ import {
     selectRows,
 } from "./compute.js";
 import { parseTable } from "./delimited.js";
+import { inlineSegmenter } from "./inline.js";
 import { parseMdast } from "./markdown.js";
 import { dependencyUrls } from "./markdown-resources.js";
+import { renderStatic } from "./render-static.js";
 import { wasmBinding } from "./wasm.js";
 
 const encode = (obj: unknown) => new TextEncoder().encode(JSON.stringify(obj));
@@ -57,6 +59,33 @@ describe("optional engine", () => {
         expect(parseContentSource("tsv", '"a', "sample")?.errors).toEqual([
             { line: 0, message: "Unclosed quoted field" },
         ]);
+    });
+
+    it.each([
+        null,
+        { section: 1 },
+        { kind: "term", id: "unknown", text: "label" },
+        { kind: "link", url: 123, text: "label" },
+        { kind: "link", url: "p.md", text: "label", children: [null] },
+        { kind: "link", url: "p.md", text: "label", section: "mixed" },
+    ])("rejects malformed HTML slots %j before resolving them", (piece) => {
+        const load = () =>
+            adapter({ execute: (input) => encode({ ...decode(input), result: [[piece]] }) });
+        const render = () => renderStatic([{ type: "h", level: 2, text: "title", slug: "title" }]);
+        configureEngine("native", load);
+        expect(render).toThrow(/response/);
+        configureEngine("auto", load);
+        expect(render()).toBeUndefined();
+        expect(loadedEngine()).toBeUndefined();
+    });
+
+    it("uses the host parser after a malformed nested segment", () => {
+        const result = [{ kind: "strong", text: "ok", children: [{ kind: "link" }] }];
+        configureEngine("auto", () =>
+            adapter({ execute: (input) => encode({ ...decode(input), result }) }),
+        );
+        expect(inlineSegmenter()("ok")).toEqual([{ kind: "text", text: "ok" }]);
+        expect(loadedEngine()).toBeUndefined();
     });
 
     it("rejects malformed references before the host follows any URLs", () => {
