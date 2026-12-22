@@ -5,13 +5,16 @@ on:
     paths:
       - 'rust/**'
       - 'packages/**'
+      - 'plugins/**'
       - 'scripts/build/**'
       - 'scripts/performance/**'
+      - 'scripts/test/application-html.mjs'
       - 'scripts/test/engine*'
       - 'dooc-docs/contents/migration/**'
       - 'dooc-docs/contents/performance/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
+      - 'tsconfig*.json'
       - '.github/workflows/rust-engine.yml'
   workflow_dispatch:
 
@@ -65,6 +68,7 @@ jobs:
           cargo test --workspace --locked
       - run: pnpm run build:${{ matrix.engine }}
       - run: node scripts/build/profile.mjs ${{ matrix.engine }} --verify
+      - run: pnpm run test:engine-build
       - run: pnpm run test:engine ${{ matrix.engine }}
       - run: pnpm run test:engine-package
       - run: pnpm run performance:resources --samples 1
@@ -73,15 +77,25 @@ jobs:
           name: rust-engine-${{ matrix.engine }}-${{ github.sha }}
           path: build/performance/*/resources.json
           if-no-files-found: error
-      - run: pnpm exec vitest run packages/engine scripts/performance
+      - run: pnpm exec vitest run packages/engine packages/frontend/src/page-issues.test.ts scripts/performance
         env:
           DOOC_ENGINE: ${{ matrix.engine }}
       - if: matrix.engine == 'wasm'
         run: |
           pnpm exec playwright install --with-deps --only-shell chromium
           node --import tsx --test scripts/test/application-html.mjs scripts/test/engine.browser.mjs
+          pnpm run performance:worker --samples 1
       - name: Check the portable rollback
         run: |
           pnpm run build
           node scripts/build/profile.mjs typescript --verify
+          pnpm run test:engine-build
           pnpm run test:engine-package
+      - if: matrix.engine == 'wasm'
+        run: pnpm run performance:worker --samples 1
+      - if: matrix.engine == 'wasm'
+        uses: actions/upload-artifact@v6
+        with:
+          name: worker-startup-${{ github.sha }}
+          path: build/performance/*/worker.json
+          if-no-files-found: error

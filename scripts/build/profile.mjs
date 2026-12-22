@@ -16,6 +16,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { join, relative } from "node:path";
+import { rustSources, sources } from "./profile-inputs.mjs";
 import { buildRust, digest } from "./rust.mjs";
 
 const [requested = "typescript", flag] = process.argv.slice(2);
@@ -30,28 +31,6 @@ if (flag === "--supports")
         profile === requested || (profile === "combined" && ["native", "wasm"].includes(requested)),
         `Build ${profile} does not support ${requested}`,
     );
-const sources = [
-    "package.json",
-    "pnpm-lock.yaml",
-    "tsconfig.json",
-    "tsconfig.build.json",
-    "scripts/build",
-    "scripts/release/install.sh",
-    "plugins/src",
-    "plugins/package.json",
-    ...["engine", "workspace", "frontend", "server"].flatMap((pkg) => [
-        `packages/${pkg}/src`,
-        `packages/${pkg}/package.json`,
-    ]),
-];
-const rustSources = [
-    "rust/Cargo.toml",
-    "rust/Cargo.lock",
-    "rust/rust-toolchain.toml",
-    "rust/engine",
-    "rust/native",
-    "rust/wasm",
-];
 function hashFiles(inputs, root = ".", skip) {
     const hash = createHash("sha256");
     function add(file) {

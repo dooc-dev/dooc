@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    statSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +17,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { clientContentType } from "../../dist/server/static-client.js";
+import { observeNextWorkspaceWorker } from "./engine-probe.mjs";
 
 const cli = fileURLToPath(new URL("../../dist/server/cli.js", import.meta.url));
 
@@ -57,17 +67,36 @@ export async function testApplicationHtml(page, directory) {
     assert.deepEqual([...requests].sort(), [...Object.values(urls), hosted].sort());
 }
 
-async function editAndReadWorkspace(page, urls) {
+async function editAndReadWorkspace(page, urls, probe = false) {
+    const open = async (action) => (probe ? observeNextWorkspaceWorker(page, action) : action());
+    const verify = async (worker) => {
+        if (!probe) return;
+        const wasm = existsSync(new URL("../../dist/engine/rust/engine.wasm", import.meta.url));
+        const counts = await worker.evaluate(() => self.engineCounts);
+        assert.equal(counts.instances, Number(wasm));
+        assert.equal(counts.calls, counts.releases);
+        assert.equal(counts.allocations, counts.calls);
+        assert.equal(counts.errors, 0);
+        if (wasm)
+            assert.ok(
+                counts.calls > 1 && counts.operations.markdown,
+                "Expected the packaged workspace compiler",
+            );
+        else assert.equal(counts.calls, 0);
+    };
     await page.goto(urls.editor);
     await page.locator("#editor-open-workspace:enabled").click();
     const chooser = page.locator(".workspace-dialog");
     await chooser.getByRole("tab", { name: "New" }).click();
     await chooser.getByRole("radio", { name: "Browser storage" }).check();
-    await chooser.getByRole("button", { name: "Create project" }).click();
+    const editorWorker = await open(() =>
+        chooser.getByRole("button", { name: "Create project" }).click(),
+    );
     const editor = page.locator("#cm .cm-content");
     await editor.fill("# Portable handbook\n\nSaved from the editor.\n");
     await editor.press("Control+s");
     await page.waitForFunction(() => document.querySelector("#save")?.dataset.state === "saved");
+    await verify(editorWorker);
     await page.evaluate(async () => {
         const connection = window.__doocConnections.items.get(window.__doocConnections.active);
         let state = await connection.client.request("git", { action: "read" });
@@ -102,9 +131,10 @@ async function editAndReadWorkspace(page, urls) {
             async () => (await document.fonts.load("14px 'UDEV Gothic'")).length > 0,
         ),
     );
-    await openSaved();
+    const readerWorker = await open(openSaved);
     await page.locator("body[data-dooc-reader]").waitFor();
     assert.match(await page.locator("main").innerText(), /Saved from the editor/);
+    await verify(readerWorker);
     assert.equal(await editor.count(), 0);
     assert.equal(new URL(page.url()).pathname, new URL(urls.reader).pathname);
 }
@@ -147,10 +177,14 @@ async function checkReaderNavigation(page, hosted) {
     await secondPage.waitFor();
 }
 
-export async function testSplitApplications(page, directory) {
-    mkdirSync(directory, { recursive: true });
+export async function testSplitApplications(page, temp) {
+    const staging = join(temp, "staging");
+    const directory = join(temp, "nested", "Published 日本語");
+    mkdirSync(staging, { recursive: true });
+    mkdirSync(join(temp, "nested"), { recursive: true });
     for (const product of ["editor", "reader"])
-        execFileSync(process.execPath, [cli, product, "build", "--split"], { cwd: directory });
+        execFileSync(process.execPath, [cli, product, "build", "--split"], { cwd: staging });
+    renameSync(staging, directory);
 
     const prefix = "/releases/dooc/v1/";
     const requested = new Set();
@@ -174,13 +208,23 @@ export async function testSplitApplications(page, directory) {
     try {
         const base = `http://127.0.0.1:${server.address().port}${prefix}`;
         const urls = { editor: `${base}dooc-editor/`, reader: `${base}dooc-reader/index.html` };
-        await editAndReadWorkspace(page, urls);
+        await editAndReadWorkspace(page, urls, true);
         await checkReaderNavigation(page, urls.reader);
         assert.deepEqual(missing, []);
+        const worker = readFileSync(
+            new URL("../../dist/workspace-worker.global.js", import.meta.url),
+        );
         for (const product of ["editor", "reader"]) {
             const site = `dooc-${product}`;
             assert.ok(requested.has(`${site}/index.html`));
             const [release] = readdirSync(join(directory, site, "dooc-assets"));
+            const shipped = readFileSync(
+                join(directory, site, "dooc-assets", release, "assets/workspace-worker.js"),
+            );
+            assert.ok(
+                shipped.subarray(-worker.length).equals(worker),
+                `Unexpected ${product} worker`,
+            );
             for (const name of [
                 "dooc-client.json",
                 "assets/client.js",

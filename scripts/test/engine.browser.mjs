@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { observeNextWorkspaceWorker } from "./engine-probe.mjs";
 
 const hasWasm = existsSync("dist/engine/rust/engine.wasm");
 
@@ -28,54 +29,11 @@ test("offline editor reuses a worker and survives blocked, exhausted or trapped 
         await chooser.getByRole("tab", { name: "New" }).click();
         await chooser.getByRole("radio", { name: "Browser storage" }).check();
 
-        // Hold the first request so the test observes the original worker
-        // before it opens any documents. The shipped script is left intact.
-        await page.evaluate(() => {
-            const send = Worker.prototype.postMessage;
-            Worker.prototype.postMessage = function (...args) {
-                if (args[0]?.op !== "initialize") return send.apply(this, args);
-                Worker.prototype.postMessage = send;
-                window.initializeWorker = () => send.apply(this, args);
-            };
-        });
-        const pending = page.waitForEvent("worker");
-        await chooser.getByRole("button", { name: "Create project" }).click();
-        const worker = await pending;
-        await worker.evaluate((mode) => {
-            const counts = { instances: 0, calls: 0, releases: 0, allocations: 0 };
-            self.engineCounts = counts;
-            WebAssembly.Instance = new Proxy(WebAssembly.Instance, {
-                construct(target, args) {
-                    if (!WebAssembly.Module.exports(args[0]).some(({ name }) => name === "reserve"))
-                        return Reflect.construct(target, args);
-                    counts.instances++;
-                    if (mode === "blocked") throw new Error("Wasm blocked by policy");
-                    const { exports } = Reflect.construct(target, args);
-                    return {
-                        exports: {
-                            ...exports,
-                            reserve(length) {
-                                counts.allocations++;
-                                if (mode === "exhausted" && counts.allocations === 1) return 0;
-                                return exports.reserve(length);
-                            },
-                            execute() {
-                                counts.calls++;
-                                if (mode === "trap" && counts.calls === 2)
-                                    throw new WebAssembly.RuntimeError("Simulated worker failure");
-                                return exports.execute();
-                            },
-                            release() {
-                                counts.releases++;
-                                exports.release();
-                            },
-                        },
-                    };
-                },
-            });
-        }, mode);
-        await page.waitForFunction(() => !!window.initializeWorker);
-        await page.evaluate(() => window.initializeWorker());
+        const worker = await observeNextWorkspaceWorker(
+            page,
+            () => chooser.getByRole("button", { name: "Create project" }).click(),
+            mode,
+        );
         const editor = page.locator("#cm .cm-content");
         await editor.fill("# Offline 🚀\n\nA **saved** document.\n");
         await editor.press("Control+s");
