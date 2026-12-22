@@ -1,0 +1,6 @@
+name: Decode YAML records
+area: Compiler
+feature: collections
+status: Active
+priority: Normal
+opportunity: Read 1,800 ordered records with literal blocks, sequences and CRLF in memory. Compare the entire feature board separately for schema validation and storage.

@@ -81,15 +81,10 @@ impl<'a> Entry<'a> {
     }
 
     fn inline(&self) -> Inline {
-        if let [entry] = self.children.as_slice()
-            && let Node::Text(t) = entry.node
-            && !t.value.starts_with(' ')
-            && !t.value.ends_with(' ')
-            && t.value.chars().all(|c| c.is_alphanumeric() || c == ' ')
-        {
-            return Inline::Plain(t.value.clone());
-        }
-        Inline::Print(self.id)
+        self.node
+            .children()
+            .and_then(|nodes| crate::phrasing::print(nodes))
+            .map_or(Inline::Print(self.id), Inline::Plain)
     }
 
     fn items(&self) -> Vec<Item> {

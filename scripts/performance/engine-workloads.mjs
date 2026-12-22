@@ -1,12 +1,16 @@
 // Construct deterministic inputs once. Time public operations including the
 // host boundary, and check the result outside the timed section.
 import assert from "node:assert/strict";
+import { inflateRawSync } from "node:zlib";
+import { zipSync } from "fflate";
 import { parseContentSource } from "../../dist/engine/compiler/code-blocks.js";
 import { compareDocuments, diffHash } from "../../dist/engine/compiler/document-diff.js";
 import { rewriteFileLinks } from "../../dist/engine/compiler/files.js";
 import { formatMarkdown } from "../../dist/engine/compiler/format.js";
 import { rankProse } from "../../dist/engine/compiler/language-ranking.js";
+import { readRecords } from "../../dist/engine/compiler/record-batch.js";
 import { parseVersionSelection, selectVersions } from "../../dist/engine/core/document-version.js";
+import { readExtensionZip } from "../../dist/engine/core/extension-package.js";
 import { parseGraphSource, routeGraphEdges } from "../../dist/engine/core/graph.js";
 import { blocksHtml } from "../../dist/engine/core/html.js";
 import { parseMdast } from "../../dist/engine/core/markdown.js";
@@ -142,6 +146,39 @@ export function engineWorkloads(selected) {
             },
         };
     });
+    add("extension-inspect", () => {
+        const entries = {
+            "package.json": Buffer.from(
+                JSON.stringify({
+                    name: "@dooc/example",
+                    version: "1.0.0",
+                    type: "module",
+                    main: "index.js",
+                    dooc: { fileViewer: true },
+                }),
+            ),
+            "index.js": Buffer.from("export default {};"),
+            ...Object.fromEntries(
+                range(128, (i) => [
+                    `assets/icon-${i}.svg`,
+                    Buffer.from(`<svg><title>Icon ${i}</title></svg>`),
+                ]),
+            ),
+            "assets/large.bin": Buffer.alloc(8 << 20, 97),
+        };
+        const archive = zipSync(entries);
+        const inflate = async (bytes, size) =>
+            inflateRawSync(bytes, { maxOutputLength: Math.max(1, size) });
+        return {
+            run: () => readExtensionZip(archive, inflate),
+            check(pkg) {
+                assert.equal(pkg.fileViewer, true);
+                assert.equal(pkg.files.length, Object.keys(entries).length);
+                assert.equal(pkg.files.at(-1).data.length, 8 << 20);
+                assert.equal(pkg.files.at(-1).data.at(-1), 97);
+            },
+        };
+    });
     add("document-diff", () => {
         const files = range(2400, (i) => {
             const data = Buffer.from(`# Page ${i}\n`);
@@ -274,6 +311,40 @@ export function engineWorkloads(selected) {
             run: () => rewriteFileLinks(doc, moves),
             check(result) {
                 assert.equal(result, doc.replaceAll("section.md", "guide/intro.md"));
+            },
+        };
+    });
+    add("record-decode", () => {
+        const files = range(1800, (i) => String(i));
+        const rows = files.map((id) =>
+            [
+                `name: Issue ${id}`,
+                `rank: ${id}`,
+                "changes:",
+                "  - Update documentation",
+                "  - Write tests",
+                "summary: |",
+                "  現在の状態を確認します。",
+                "  Second paragraph.",
+                "",
+            ].join("\r\n"),
+        );
+        return {
+            run: () =>
+                readRecords(
+                    files,
+                    "yaml",
+                    (id) => rows[Number(id)],
+                    () => {},
+                ),
+            check(result) {
+                assert.equal(result.length, rows.length);
+                assert.ok(result.every(({ data }, i) => data.rank === i));
+                assert.equal(result[100].data.changes.length, 2);
+                assert.equal(
+                    result[1799].data.summary,
+                    "現在の状態を確認します。\nSecond paragraph.\n",
+                );
             },
         };
     });

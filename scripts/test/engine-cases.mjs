@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { unzipSync } from "fflate";
+import { inflateRawSync } from "node:zlib";
+import { unzipSync, zipSync } from "fflate";
 import { francAll } from "franc";
 import { assetReferences } from "../../dist/engine/compiler/asset-references.js";
 import { checkProse, markdownProse } from "../../dist/engine/compiler/check-prose.js";
@@ -10,9 +11,11 @@ import { rebaseFileLinks, rewriteFileLinks } from "../../dist/engine/compiler/fi
 import { formatMarkdown } from "../../dist/engine/compiler/format.js";
 import { toBlocks } from "../../dist/engine/compiler/from-mdast.js";
 import { rankProse } from "../../dist/engine/compiler/language-ranking.js";
+import { readRecords } from "../../dist/engine/compiler/record-batch.js";
 import { zip } from "../../dist/engine/compiler/zip.js";
 import { compute, EngineError, loadedEngine } from "../../dist/engine/core/compute.js";
 import { parseVersionSelection, selectVersions } from "../../dist/engine/core/document-version.js";
+import { readExtensionZip } from "../../dist/engine/core/extension-package.js";
 import {
     graphUid,
     layoutGraph,
@@ -115,7 +118,76 @@ export function verifyArchive(entries, archive) {
     assert.equal(offset, archive.length - 22);
 }
 
+export async function extensionCases(capture) {
+    const inputs = {
+        "package.json": Buffer.from(
+            JSON.stringify({
+                name: "@dooc/viewer",
+                version: "1.0.0",
+                type: "module",
+                main: "lib/index.js",
+                dooc: { fileViewer: true },
+                icon: "assets/icon.svg",
+            }),
+        ),
+        "lib/index.js": Buffer.from("export default {};"),
+        "assets/icon.svg": Buffer.from("<svg/>"),
+        "assets/東京🚀.bin": new Uint8Array([0, 255, 129, 8, 13, 10]),
+        "empty.txt": new Uint8Array(),
+    };
+    for (const level of [0, 6]) {
+        const archive = zipSync(inputs, { level });
+        const buffer = new Uint8Array(archive.length + 11);
+        buffer.set(archive, 7);
+        let calls = 0;
+        const inflate = async (packed, size) => {
+            calls++;
+            return inflateRawSync(packed, { maxOutputLength: Math.max(1, size) });
+        };
+        const result = await readExtensionZip(buffer.subarray(7, 7 + archive.length), inflate);
+        for (const file of result.files) assert.deepEqual([...file.data], [...inputs[file.name]]);
+        capture(`extension-${level}`, { ...result, calls });
+        assert.equal(calls, level === 0 ? 0 : Object.keys(inputs).length);
+        const invalid = /Invalid or unsupported plugin ZIP/;
+        await assert.rejects(
+            readExtensionZip(archive.subarray(0, archive.length - 1), inflate),
+            invalid,
+        );
+        for (const extra of ["assets/ICON.svg", "lib", "nested/../entry.js"]) {
+            const other = zipSync({ ...inputs, [extra]: new Uint8Array([1]) }, { level });
+            await assert.rejects(readExtensionZip(other, inflate), invalid);
+        }
+    }
+}
+
+function recordCases(capture) {
+    const samples = [
+        "title: 詳細\r\nitems:\r\n  - A\r\n  - -12\r\nactive: true\r\n",
+        "title: A\ntext: |\n  hello\n\n  world\n",
+        "title: Broken\ntitle: Repeated\n",
+        "title: 'example' # comment\nvalue: 1.25",
+        "title: Alias\nvalues: &v [one, two]\ncopy: *v",
+        "title: Unsafe\nvalue: 9007199254740993",
+        "title: Schema",
+    ];
+    const errors = [];
+    const records = readRecords(
+        Array.from({ length: 147 }, (_, i) => String(i)),
+        "yaml",
+        (file) => {
+            if (file === "64") throw new Error("Missing record");
+            return samples[Number(file) % samples.length];
+        },
+        (data) => {
+            if (data.title === "Schema") throw new Error("Rejected record");
+        },
+        errors,
+    );
+    capture("yaml-records", { records, errors });
+}
+
 export function cases(capture) {
+    recordCases(capture);
     const graph = parseGraphSource(
         "[A]: Start @One\n[B]: 途中 @One\n[C]: End\n[A]->[B]: run\n[A]--[C]\n[B]-->[C]: optional\n[C]->[A]",
     ).model;
@@ -312,6 +384,22 @@ export function cases(capture) {
     capture(
         "export-dependencies",
         [...examples, ...hostExamples].map((source) => dependencyUrls(source)),
+    );
+    const phrasing = [
+        "Use __bold__ and `foo_bar`. 🚀",
+        "A `  padded  ` span.",
+        "**日本語** (a *label*).",
+        "\\# text",
+        "1\\. item",
+        "***nested***",
+        "Characters &amp; a\\*b",
+        "Prefix **!** suffix",
+        "[doc](./doc.md) with `code`",
+        "See `x` for /a/b.",
+    ];
+    capture(
+        "phrasing",
+        phrasing.map((raw) => toBlocks(parseDoc(raw).root, raw)),
     );
     const hostile = '><" & <script> 日本語';
     const content = [

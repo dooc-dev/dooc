@@ -14,7 +14,7 @@ import { resourceIndex } from "../../dist/engine/compiler/resource-index.js";
 import { zip } from "../../dist/engine/compiler/zip.js";
 import { observeEngine, operations } from "../../dist/engine/core/compute.js";
 import { blocksHtml } from "../../dist/engine/core/html.js";
-import { cases, verifyArchive } from "./engine-cases.mjs";
+import { cases, extensionCases, verifyArchive } from "./engine-cases.mjs";
 
 const [temp, target] = process.argv.slice(2);
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -34,6 +34,7 @@ observeEngine((event) => {
     observed.add(event.operation);
 });
 cases(capture);
+await extensionCases(capture);
 for (const folder of ["handbook", "project", "edge"]) {
     const root = join(temp, folder);
     const compiler = createCompiler(root);

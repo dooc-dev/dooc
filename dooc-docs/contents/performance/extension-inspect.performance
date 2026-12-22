@@ -1,0 +1,6 @@
+name: Inspect a viewer package
+area: Workspace
+feature: extensions
+status: Active
+priority: Normal
+opportunity: Inspect 131 entries in memory, including one 8 MiB asset. Compare archive traversal and checksum time with decompression included.

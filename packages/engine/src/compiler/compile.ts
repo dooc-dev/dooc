@@ -40,10 +40,10 @@ import { assertNotIgnored, ignoredFiles, withIgnoredFilesCache } from "./ignored
 import { contentLanguageCode, isContentLanguage } from "./language-codes.js";
 import { siteContentLanguages, translationFile } from "./locales.js";
 import { hasContentsSource, manifestFile, readManifest, sourceOrigin } from "./manifest.js";
+import { readRecords } from "./record-batch.js";
 import { subformatText } from "./subformat-schema.js";
 import {
     loadSubformat,
-    parseSubformatRecord,
     recordFiles,
     recordSubformat,
     subformatDirectory,
@@ -338,22 +338,19 @@ const resolveFiles = (
                     schema && manifest
                         ? recordFiles(root, manifest, config.ext, previews?.domains)
                         : [file];
-                const records: SubformatRecord[] = [];
-                for (const path of files) {
-                    referencedFiles.add(path);
-                    try {
-                        const content =
-                            path === file
-                                ? source
-                                : (textfiles?.get(path) ?? subformatText(root, path));
-                        const data = parseSubformatRecord(content, config.format);
-                        validateSubformatRecord(loaded, data);
-                        records.push({ file: path, content, data });
-                    } catch (error) {
-                        if (!schema) throw error;
-                        errors.push(`${path}: ${error instanceof Error ? error.message : error}`);
-                    }
-                }
+                const recordSource = source;
+                const records = readRecords(
+                    files,
+                    config.format,
+                    (path) => {
+                        referencedFiles.add(path);
+                        return path === file
+                            ? recordSource
+                            : (textfiles?.get(path) ?? subformatText(root, path));
+                    },
+                    (data) => validateSubformatRecord(loaded, data),
+                    schema ? errors : undefined,
+                );
                 return {
                     ...b,
                     lines: source.split("\n"),
@@ -900,23 +897,18 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                     collection.fields = loaded.fields;
                     collection.template = loaded.template;
                     collection.defaultFolder = subformatDirectory(manifest, config.ext);
-                    for (const path of recordFiles(root, manifest, config.ext, previews.domains)) {
-                        try {
-                            const content = subformatText(root, path);
-                            const data = parseSubformatRecord(content, config.format);
-                            validateSubformatRecord(loaded, data);
-                            collection.records.push({
-                                file: path,
-                                content,
-                                data,
-                                references: recordReferences.get(path) ?? [],
-                            });
-                        } catch (error) {
-                            pageErrors.push(
-                                `${path}: ${error instanceof Error ? error.message : error}`,
-                            );
-                        }
-                    }
+                    const records = readRecords(
+                        recordFiles(root, manifest, config.ext, previews.domains),
+                        config.format,
+                        (path) => subformatText(root, path),
+                        (data) => validateSubformatRecord(loaded, data),
+                        pageErrors,
+                    );
+                    for (const record of records)
+                        collection.records.push({
+                            ...record,
+                            references: recordReferences.get(record.file) ?? [],
+                        });
                 } catch (error) {
                     pageErrors.push(
                         `${config.schema}: ${error instanceof Error ? error.message : error}`,

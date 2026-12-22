@@ -7,6 +7,7 @@ mod collection;
 mod coordinates;
 mod delimited;
 mod edits;
+mod extensions;
 mod geometry;
 mod graph;
 mod index;
@@ -15,7 +16,9 @@ mod labels;
 mod language;
 mod markdown;
 mod patches;
+mod phrasing;
 mod placement;
+mod records;
 mod render;
 mod resources;
 mod revisions;
@@ -61,6 +64,7 @@ enum Operation {
     Inventory(Vec<Vec<u32>>),
     Diagnostics(index::Findings),
     Collection(collection::Query),
+    Records(Vec<String>),
     Schema(Vec<String>),
     Inline(String),
     Render(Vec<render::Block>),
@@ -121,6 +125,9 @@ fn dispatch(input: &[u8]) -> Result<Vec<u8>> {
     if input.starts_with(b"DOCT") {
         return delimited::parse(input);
     }
+    if input.starts_with(b"DOCE") || input.starts_with(b"DOCC") {
+        return extensions::inspect(input);
+    }
     let Request { v, id, op } = serde_json::from_slice(input).map_err(|_| "invalid")?;
     if v != VERSION {
         return Err("version");
@@ -138,6 +145,7 @@ fn dispatch(input: &[u8]) -> Result<Vec<u8>> {
         Operation::Inventory(paths) => reply(id, index::inventory(&paths)),
         Operation::Diagnostics(findings) => reply(id, index::diagnostics(&findings)),
         Operation::Collection(query) => reply(id, collection::select(query)?),
+        Operation::Records(sources) => reply(id, records::batch(&sources)?),
         Operation::Inline(text) => reply(id, inline::parse(text)?),
         Operation::Render(blocks) => reply(id, render::render(blocks)?),
         Operation::Resources(text) => reply(id, resources::scan(text)?),
