@@ -121,6 +121,7 @@ export const createBundleCache = (): BundleCache => {
 const PREBUILT: Record<string, string> = {
     "schema-graph-global.tsx": "flow.global.js",
     "published-graphs.ts": "graphs.global.js",
+    "workspace-graphs.ts": "diagrams.global.js",
     "edit-client.ts": "edit.global.js",
     "manifest-client.ts": "manifest.global.js",
     "client-entry.ts": "client.global.js",

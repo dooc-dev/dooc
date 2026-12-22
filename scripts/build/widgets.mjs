@@ -10,7 +10,12 @@ const folder =
 const rust = new URL("../../dist/engine/rust/", import.meta.url);
 
 function subset(file) {
-    if (file === "schema-graph-global.tsx" || file === "published-graphs.ts") return "flow";
+    if (
+        file === "schema-graph-global.tsx" ||
+        file === "published-graphs.ts" ||
+        file === "workspace-graphs.ts"
+    )
+        return "flow";
     if (file === "published-subformats.ts" || file === "controls.js") return "controls";
     if (/^file-viewers\/(termth|table)\.ts$/.test(file)) return "data";
     if (/^file-viewers\/(markdown|schemath|graphth)\.ts$/.test(file)) return "preview";

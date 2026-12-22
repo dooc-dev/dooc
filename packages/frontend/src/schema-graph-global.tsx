@@ -5,9 +5,11 @@
 // exposed on window for manual mounting.
 // The mount layer (`flow-css.ts`) injects the React Flow stylesheet, so this entry doesn't carry
 // it (so the script-tag path and the React-embed path load the same CSS = a single SoT).
-import { renderMermaid, watchMermaid } from "./mermaid-mount.js";
+import mermaid from "mermaid";
+import { BASE_CONFIG, mermaidMount } from "./mermaid-mount.js";
 import { startGraphs } from "./schema-graph-start.js";
 
-startGraphs({ watch: watchMermaid, render: renderMermaid });
+mermaid.initialize(BASE_CONFIG);
+startGraphs(mermaidMount(() => mermaid));
 
 export { mountSchemaGraphs, watchSchemaGraphs } from "./schema-graph-mount.js";

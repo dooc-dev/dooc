@@ -51,6 +51,8 @@ it("emits only selected assets and configures the shared Worker", async () => {
     expect(reader.has("assets/scalar.js")).toBe(true);
     expect(reader.has("assets/viewers/table.zip")).toBe(true);
     const minimum = await clientAssets(undefined, { viewers: "minimum", worker: false });
+    expect(reader.get("assets/graph.js")?.toString()).toBe("workspace-graphs.ts");
+    expect(minimum.get("assets/graph.js")?.toString()).toBe("schema-graph-global.tsx");
     expect([...minimum.keys()].filter((key) => key.startsWith("assets/viewers/")).sort()).toEqual([
         "assets/viewers/catalog.json",
         "assets/viewers/markdown.js",

@@ -36,6 +36,7 @@ group("ui.br", [
     "controls.global.js",
     "plugins.global.js",
     "graphs.global.js",
+    "diagrams.global.js",
     "subformats.global.js",
     "download.global.js",
     "code.global.js",

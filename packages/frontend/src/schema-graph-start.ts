@@ -1,10 +1,7 @@
-import type { renderMermaid, watchMermaid } from "./mermaid-mount.js";
+import type { mermaidMount } from "./mermaid-mount.js";
 import { mountSchemaGraphs, watchSchemaGraphs } from "./schema-graph-mount.js";
 
-export function startGraphs(mermaid?: {
-    watch: typeof watchMermaid;
-    render: typeof renderMermaid;
-}) {
+export function startGraphs(mermaid?: ReturnType<typeof mermaidMount>) {
     const start = () => {
         const root = document.querySelector("main") ?? document;
         watchSchemaGraphs(root);

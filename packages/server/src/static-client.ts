@@ -64,7 +64,8 @@ export const clientAssets = async (
             ui: "ui-client.ts",
             code: "code-highlight.ts",
             "code-worker": "code-worker.ts",
-            graph: "schema-graph-global.tsx",
+            graph:
+                options.viewers === "minimum" ? "schema-graph-global.tsx" : "workspace-graphs.ts",
         };
         for (const [name, entry] of Object.entries(entries)) {
             if ((name === "edit" || name === "manifest") && options.readOnly) continue;

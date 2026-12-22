@@ -123,7 +123,22 @@ async function editAndReadWorkspace(page, urls, split = false) {
         chooser.getByRole("button", { name: "Create project" }).click(),
     );
     const editor = page.locator("#cm .cm-content");
-    await editor.fill("# Portable handbook\n\nSaved from the editor.\n");
+    await editor.fill([
+        "# Portable handbook",
+        "",
+        "Saved from the editor.",
+        "",
+        "~~~mermaid",
+        "flowchart LR",
+        "A --> B",
+        "~~~",
+        "",
+        "~~~schemath",
+        "items:",
+        "  id: pk",
+        "~~~",
+        "",
+    ].join("\n"));
     await editor.press("Control+s");
     await page.waitForFunction(() => document.querySelector("#save")?.dataset.state === "saved");
     await verify(editorWorker);
@@ -165,6 +180,8 @@ async function editAndReadWorkspace(page, urls, split = false) {
     const readerWorker = await open(openSaved);
     await page.locator("body[data-dooc-reader]").waitFor();
     assert.match(await page.locator("main").innerText(), /Saved from the editor/);
+    await page.locator('main [data-mermaid="ready"] svg').first().waitFor();
+    await page.locator("main .doc-sg-flow .react-flow").first().waitFor();
     await verify(readerWorker);
     assert.equal(await editor.count(), 0);
     assert.equal(new URL(page.url()).pathname, new URL(urls.reader).pathname);
