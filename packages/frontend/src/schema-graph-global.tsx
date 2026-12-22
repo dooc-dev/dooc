@@ -6,29 +6,8 @@
 // The mount layer (`flow-css.ts`) injects the React Flow stylesheet, so this entry doesn't carry
 // it (so the script-tag path and the React-embed path load the same CSS = a single SoT).
 import { renderMermaid, watchMermaid } from "./mermaid-mount.js";
-import { mountSchemaGraphs, watchSchemaGraphs } from "./schema-graph-mount.js";
+import { startGraphs } from "./schema-graph-start.js";
 
-const start = (): void => {
-    const root = document.querySelector("main") ?? document;
-    watchSchemaGraphs(root);
-    watchMermaid(root);
-};
+startGraphs({ watch: watchMermaid, render: renderMermaid });
 
-if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", start, { once: true });
-} else {
-    start();
-}
-
-// For consumers that want manual control (re-mount / stop).
-(
-    window as unknown as {
-        docsSchemaGraph?: {
-            mount: typeof mountSchemaGraphs;
-            watch: typeof watchSchemaGraphs;
-            renderMermaid: typeof renderMermaid;
-        };
-    }
-).docsSchemaGraph = { mount: mountSchemaGraphs, watch: watchSchemaGraphs, renderMermaid };
-
-export { mountSchemaGraphs, watchSchemaGraphs };
+export { mountSchemaGraphs, watchSchemaGraphs } from "./schema-graph-mount.js";

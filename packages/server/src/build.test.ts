@@ -332,6 +332,13 @@ it("includes languages used by nested code and file embeds, along with their dep
     ).toEqual(["custom", "json", "yaml"]);
 });
 
+it("omits Mermaid from single-file graph-only publications", async () => {
+    write("content/guide.md", "~~~schemath\nitems:\n  id: pk\n~~~\n");
+    const { data } = await buildBundle(root, { format: "html" });
+    expect(data).toContain("data-sg-layout=");
+    expect(vi.mocked(bundleClient).mock.calls).toEqual([["published-graphs.ts"]]);
+});
+
 it("retains the complete diagram runtime for Mermaid without bundling unrelated code languages", async () => {
     write("content/guide.md", "```mermaid\nmindmap\n  root((Example))\n    Child\n```\n");
     const { data } = await buildBundle(root, { format: "html" });

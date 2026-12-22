@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+
 // Hash and stage the same source files for the compiler and the independent build checks.
 export const sources = [
     "package.json",
@@ -21,3 +25,23 @@ export const rustSources = [
     "rust/native",
     "rust/wasm",
 ];
+
+export function hashFiles(inputs, root = ".", skip) {
+    const hash = createHash("sha256");
+    function add(file) {
+        const bytes = readFileSync(file);
+        hash.update(`${relative(root, file)}\0${bytes.length}\0`).update(bytes);
+    }
+    for (const input of inputs) {
+        if (statSync(input).isFile()) add(input);
+        else
+            for (const name of readdirSync(input, { recursive: true, withFileTypes: true })
+                .filter((d) => d.isFile())
+                .map((d) => join(d.parentPath, d.name))
+                .sort())
+                if (name !== skip) add(name);
+    }
+    return hash.digest("hex");
+}
+
+export const bindingInputs = () => hashFiles([...rustSources, "scripts/build/rust.mjs"]);

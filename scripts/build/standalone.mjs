@@ -7,6 +7,7 @@ import { controlsScript, widgetOptions } from "./widgets.mjs";
 const groups = {
     flow: {
         flow: ["schema-graph-global.tsx", 4352],
+        graphs: ["published-graphs.ts", 640],
     },
     edit: {
         edit: ["edit-client.ts", 2048],

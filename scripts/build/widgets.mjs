@@ -2,17 +2,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
-import { digest } from "./rust.mjs";
+import { digest, widgetFolder } from "./rust.mjs";
 
 const folder =
     process.env.DOOC_WIDGET_FOLDER ??
-    fileURLToPath(
-        new URL("../../rust/target/wasm32-unknown-unknown/wasm/examples", import.meta.url),
-    );
+    fileURLToPath(new URL(`../../${widgetFolder}`, import.meta.url));
 const rust = new URL("../../dist/engine/rust/", import.meta.url);
 
 function subset(file) {
-    if (file === "schema-graph-global.tsx") return "flow";
+    if (file === "schema-graph-global.tsx" || file === "published-graphs.ts") return "flow";
     if (file === "published-subformats.ts" || file === "controls.js") return "controls";
     if (/^file-viewers\/(termth|table)\.ts$/.test(file)) return "data";
     if (/^file-viewers\/(markdown|schemath|graphth)\.ts$/.test(file)) return "preview";

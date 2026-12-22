@@ -2,22 +2,19 @@
 // leave an old native binding paired with a new worker or compiler.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
     cpSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
-    readdirSync,
     readFileSync,
     renameSync,
     rmSync,
-    statSync,
     writeFileSync,
 } from "node:fs";
-import { join, relative, resolve } from "node:path";
-import { rustSources, sources } from "./profile-inputs.mjs";
-import { buildRust, digest } from "./rust.mjs";
+import { join, resolve } from "node:path";
+import { hashFiles, rustSources, sources } from "./profile-inputs.mjs";
+import { buildRust, digest, widgetFolder } from "./rust.mjs";
 
 const [requested = "wasm", flag] = process.argv.slice(2);
 assert.ok(!flag || flag === "--verify" || flag === "--supports", "Invalid verification mode");
@@ -31,23 +28,6 @@ if (flag === "--supports")
         profile === requested || (profile === "combined" && ["native", "wasm"].includes(requested)),
         `Build ${profile} does not support ${requested}`,
     );
-function hashFiles(inputs, root = ".", skip) {
-    const hash = createHash("sha256");
-    function add(file) {
-        const bytes = readFileSync(file);
-        hash.update(`${relative(root, file)}\0${bytes.length}\0`).update(bytes);
-    }
-    for (const input of inputs) {
-        if (statSync(input).isFile()) add(input);
-        else
-            for (const name of readdirSync(input, { recursive: true, withFileTypes: true })
-                .filter((d) => d.isFile())
-                .map((d) => join(d.parentPath, d.name))
-                .sort())
-                if (name !== skip) add(name);
-    }
-    return hash.digest("hex");
-}
 const revision = () => hashFiles([...sources, ...rustSources]);
 const rustFolder = "dist/engine/rust";
 const worker = "dist/workspace-worker.global.js";
@@ -111,7 +91,7 @@ if (flag) {
         const env = {
             ...process.env,
             DOOC_ENGINE: "wasm",
-            DOOC_WIDGET_FOLDER: resolve("rust/target/wasm32-unknown-unknown/wasm/examples"),
+            DOOC_WIDGET_FOLDER: resolve(widgetFolder),
         };
         execFileSync("pnpm", ["run", "build:assets"], { cwd: stage, stdio: "inherit", env });
         assert.equal(revision(), input, "Build inputs changed while compiling");

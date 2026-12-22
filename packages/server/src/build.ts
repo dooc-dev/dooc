@@ -259,15 +259,16 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
         site.codeGrammars ?? [],
         code.map((block) => block.lang ?? "text"),
     );
+    const mermaid = blocks.some(
+        (block) => block.type === "code" && block.lang === "mermaid" && !block.unavailable,
+    );
     const diagrams =
         previews.viewers !== "minimum" &&
-        blocks.some(
-            (block) =>
-                block.type === "schemaGraph" ||
-                (block.type === "code" && block.lang === "mermaid" && !block.unavailable),
-        );
+        (mermaid || blocks.some((block) => block.type === "schemaGraph"));
     const [graphJs, codeJs, pluginJs, subformatJs] = await Promise.all([
-        diagrams && !split ? bundleClient("schema-graph-global.tsx") : "",
+        diagrams && !split
+            ? bundleClient(mermaid ? "schema-graph-global.tsx" : "published-graphs.ts")
+            : "",
         code.length ? bundleClient("code-highlight.ts") : "",
         options.mode === "live" && blocks.some((block) => block.type === "external")
             ? bundleClient("published-plugins.ts")

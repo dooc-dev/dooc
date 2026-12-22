@@ -3,6 +3,17 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+import { bindingInputs } from "./profile-inputs.mjs";
+
+export const widgetFolder = "rust/target/wasm32-unknown-unknown/wasm/examples";
+export const widgetDigests = () =>
+    Object.fromEntries(
+        ["flow", "controls", "preview", "data"].map((name) => [
+            name,
+            digest(join(widgetFolder, `${name}.wasm`)),
+        ]),
+    );
+
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 export const digest = (file) => sha(readFileSync(file));
 const rust = (command, ...args) =>
@@ -44,6 +55,7 @@ export function buildRust(folder, profile, revision) {
         protocol: 1,
         version,
         revision,
+        inputs: bindingInputs(),
         profile,
         toolchain: rust("rustc", "--version").trim(),
     };
@@ -77,6 +89,7 @@ export function buildRust(folder, profile, revision) {
         "--target",
         "wasm32-unknown-unknown",
     );
+    manifest.widgets = widgetDigests();
     manifest.wasm = stage("wasm32-unknown-unknown/wasm/dooc_wasm.wasm", "engine.wasm");
     writeFileSync(join(folder, "LICENSES.txt"), licenses());
     manifest.licenses = digest(join(folder, "LICENSES.txt"));
