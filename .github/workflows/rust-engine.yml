@@ -88,6 +88,8 @@ jobs:
         run: |
           pnpm exec playwright install --with-deps --only-shell chromium
           node --import tsx --test scripts/test/application-html.mjs scripts/test/engine.browser.mjs
+          DOOC_ENGINE=wasm node --import tsx scripts/performance/run.mjs --samples 2 \
+            --class editor-open --class editor-navigate --class editor-preview --class editor-save
           pnpm run performance:worker --samples 1
       - name: Check the portable rollback
         run: |

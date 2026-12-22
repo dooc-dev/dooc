@@ -18,14 +18,42 @@ async function openApplication(product, root) {
     return runApplication(options);
 }
 
+// The editor schedules its first workspace-wide validation after mounting.
+// Wait for that actual request outside the timers so its Rust calls cannot
+// land in a random navigation, preview or save trial.
+async function initialIssues(page, url) {
+    const host = new URL(url).host;
+    const workspace = await page.waitForEvent(
+        "websocket",
+        (socket) => new URL(socket.url()).host === host,
+    );
+    const sent = await workspace.waitForEvent("framesent", ({ payload }) => {
+        const { op, args } = JSON.parse(payload.toString());
+        return op === "http" && args.method === "GET" && args.url === "/api/editor-issues";
+    });
+    const { id } = JSON.parse(sent.payload.toString());
+    assert.ok(Number.isSafeInteger(id));
+    const reply = await workspace.waitForEvent(
+        "framereceived",
+        ({ payload }) => JSON.parse(payload.toString()).id === id,
+    );
+    const { value, error } = JSON.parse(reply.payload.toString());
+    assert.equal(error, undefined);
+    assert.equal(value.status, 200);
+    assert.deepEqual(JSON.parse(value.body), {});
+}
+
 async function visit(page, product, url, time, selected) {
     const editor = product === "editor";
+    const edit = editor && (selected.has("editor-preview") || selected.has("editor-save"));
+    const navigate = edit || selected.has(`${product}-navigate`);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.addInitScript(() => {
         if (window === window.top) localStorage.setItem("docs-edit:autosave", "0");
     });
-    await time(`${product}-open`, async () => {
+    const issues = editor && navigate ? initialIssues(page, url) : undefined;
+    const opened = time(`${product}-open`, async () => {
         await page.goto(url, { waitUntil: "domcontentloaded" });
         await page.waitForFunction(
             ({ selector, editor }) =>
@@ -34,8 +62,8 @@ async function visit(page, product, url, time, selected) {
             { selector: primaryArticle, editor },
         );
     });
-    const edit = editor && (selected.has("editor-preview") || selected.has("editor-save"));
-    if (!edit && !selected.has(`${product}-navigate`)) {
+    await Promise.all([opened, issues]);
+    if (!navigate) {
         assert.deepEqual(errors, []);
         return;
     }

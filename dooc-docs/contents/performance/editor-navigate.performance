@@ -3,8 +3,9 @@ area: Editor
 feature: editor
 status: Active
 priority: Normal
-opportunity: Trace the page response and editor replacement separately. Check
-  whether sidebar refreshes compete with the selected document.
+opportunity: The first sidebar scan finishes before the timed click. Measure
+  that scan with editor-issues. Trace the selected page response and editor
+  replacement separately.
 engine: TypeScript
 median_ms: 282.24
 max_ms: 307.62
