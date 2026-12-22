@@ -93,6 +93,9 @@ const examples = [
     "[*Doc* heading]\n\n[*Doc* heading]: book.md",
     "Use \u0060\r\nsample 🚀\r\n\u0060 and \u0060 \n \u0060.",
     "  | Code | Name |\r\n  | --- | --- |\r\n  | \\| | 😀 |",
+    "- [ ]  padded\n- [x] **bold**\n- [X] [link](book.md)",
+    "> 1. [X] \t甲\r\n> 2. [ ] _italic_\r\n",
+    "2) [ ]   \u0060code\u0060\n\n   other\n",
 ];
 
 // These forms deliberately use remark. Include every downstream consumer
@@ -103,6 +106,18 @@ const hostExamples = [
     "![Icon ![label](small.svg)](large.svg)",
     "- nested\n  - <code>\n\n  - next",
     "1.\t\tindented example",
+    "- [x]\r\n  continued",
+    "UTF-8：www.example.org",
+    "[Book](book.md)www.example.org",
+    "www.example.org+name@site.example",
+    "\\[、mail@site.example",
+    "https://site.example/a⚡️\\*ok\\*",
+    "~~~callouth Note\n🐾_italic_ <tag>\n~~~",
+    ">  \t \tindented",
+    "- parent\n  -     deeply indented",
+    "- list\n\n\t\tcontinued",
+    "/www.example.org",
+    "- [ ] [、https://example.org/part、~removed~",
 ];
 
 export function verifyArchive(entries, archive) {

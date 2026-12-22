@@ -83,7 +83,7 @@ fn setext_starts(children: &mut [Node], text: &str) {
 // remark starts block spans at the first content character, and includes
 // the escape in the span of a text token. Indented code and HTML retain
 // the original leading whitespace.
-fn normalize(node: &mut Node, text: &str) {
+fn normalize(node: &mut Node, text: &str, task_marker: Option<usize>) {
     let block = matches!(
         node,
         Node::Paragraph(_)
@@ -99,9 +99,18 @@ fn normalize(node: &mut Node, text: &str) {
             | Node::FootnoteDefinition(_)
     );
     let literal = matches!(node, Node::Text(_));
+    let task = task_marker.filter(|_| matches!(node, Node::Paragraph(_)));
+    let leading_text =
+        matches!(node, Node::Paragraph(p) if matches!(p.children.first(), Some(Node::Text(_))));
     if let Some(span) = node.position_mut() {
         let start = span.start.offset;
-        if block {
+        if let Some(marker) = task {
+            // GFM consumes one space after a checkbox. The paragraph only
+            // advances past it when the remaining text token is nonempty.
+            if !leading_text {
+                span.start.offset = marker;
+            }
+        } else if block {
             let raw = &text[start..span.end.offset];
             span.start.offset += raw.len() - raw.trim_start_matches([' ', '\t']).len();
         } else if literal
@@ -161,12 +170,20 @@ fn positions(
     budget: &mut usize,
     depth: usize,
     in_link: bool,
+    task_marker: Option<usize>,
 ) -> Result<()> {
     if depth > 100 || *budget == 0 {
         return Err("limit");
     }
     *budget -= 1;
-    normalize(node, text);
+    normalize(node, text, task_marker);
+    let mut marker = match node {
+        Node::ListItem(item) if item.checked.is_some() => item.position.as_ref().and_then(|span| {
+            let start = span.start.offset;
+            text[start..span.end.offset].find('[').map(|n| start + n)
+        }),
+        _ => None,
+    };
     // micromark ends a list before the blank line separating it from
     // the next block. markdown-rs includes that line in container spans.
     let phrasing = matches!(
@@ -201,7 +218,15 @@ fn positions(
             crate::labels::unresolved(children, text, 0, depth);
         }
         for child in children {
-            positions(child, text, index, budget, depth + 1, in_link)?;
+            positions(
+                child,
+                text,
+                index,
+                budget,
+                depth + 1,
+                in_link,
+                marker.take(),
+            )?;
         }
     }
     Ok(())
@@ -285,7 +310,7 @@ fn parse<T>(
     options.constructs.frontmatter = text.starts_with("---");
     let mut root = to_mdast(text, &options).map_err(|_| "markdown")?;
     let index = Index::new(text);
-    if let Err(code) = positions(&mut root, text, &index, budget, 0, false) {
+    if let Err(code) = positions(&mut root, text, &index, budget, 0, false, None) {
         // A deeply nested rejected tree must not recurse through Drop.
         let mut stack = vec![root];
         while let Some(mut node) = stack.pop() {
@@ -301,6 +326,24 @@ fn parse<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn task_paragraphs_preserve_the_first_authored_column() {
+        for (task, column) in [
+            ("- [ ]  padded", 7),
+            ("- [ ] \t🐾", 7),
+            ("1. [x] [link](guide.md)", 4),
+            ("- [X]\t**bold**", 3),
+            ("- [X]  **bold**", 7),
+            ("  - [ ] _italic_", 5),
+        ] {
+            let root = parse_root(task).unwrap();
+            let list = &root.children().unwrap()[0];
+            let item = &list.children().unwrap()[0];
+            let p = &item.children().unwrap()[0];
+            assert_eq!(p.position().unwrap().start.column, column, "{task}");
+        }
+    }
 
     #[test]
     fn compiler_only_receives_the_required_subtrees_in_order() {
