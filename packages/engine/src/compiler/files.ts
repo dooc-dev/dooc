@@ -94,31 +94,32 @@ export interface ProjectFile {
 }
 
 const names = new Intl.Collator("en", { numeric: true });
-const compareFilePaths = (a: string, b: string): number => {
-    const left = a.split("/");
-    const right = b.split("/");
+const compareFilePaths = (left: string[], right: string[]): number => {
     for (let i = 0; i < Math.min(left.length, right.length); i++) {
+        const kind = Number(i < right.length - 1) - Number(i < left.length - 1);
+        if (kind) return kind;
         const first = left[i] as string;
         const second = right[i] as string;
         if (first === second) continue;
-        return (
-            Number(i < right.length - 1) - Number(i < left.length - 1) ||
-            names.compare(first, second) ||
-            (first < second ? -1 : 1)
-        );
+        return names.compare(first, second) || (first < second ? -1 : 1);
     }
     return left.length - right.length;
 };
 
 function sortedPaths(paths: string[]): string[] {
-    if (paths.length > 1 && engineEnabled("inventory")) {
-        // Establish an exact locale rank once per unique segment. The engine
-        // then orders whole paths with directory precedence at each level.
-        const parts = paths.map((path) => path.split("/"));
-        const namesInOrder = [...new Set(parts.flat())].sort(
+    if (paths.length < 2) return paths;
+    const parts = paths.map((path) => path.split("/"));
+    if (engineEnabled("inventory")) {
+        // Rank each unique name under the host collator, including the empty
+        // component of a directory completion.
+        const ranks = new Map<string, number>();
+        for (const row of parts) for (const name of row) ranks.set(name, 0);
+        const ordered = [...ranks.keys()].sort(
             (a, b) => names.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0),
         );
-        const ranks = new Map(namesInOrder.map((name, index) => [name, index]));
+        ordered.forEach((name, i) => {
+            ranks.set(name, i);
+        });
         const sorted = selectRows(
             "inventory",
             paths,
@@ -126,7 +127,10 @@ function sortedPaths(paths: string[]): string[] {
         );
         if (sorted) return sorted;
     }
-    return paths.sort(compareFilePaths);
+    return paths
+        .map((_, i) => i)
+        .sort((a, b) => compareFilePaths(parts[a] as string[], parts[b] as string[]))
+        .map((i) => paths[i] as string);
 }
 
 export const completeFilePaths = (
@@ -159,11 +163,16 @@ export const completeFilePaths = (
     const ignored = ignoredFiles(root, entries);
     return sortedPaths(entries.filter((file) => !ignored.has(file))).slice(0, 200);
 };
-export const projectFiles = (root: string): ProjectFile[] => [
-    ...withinRead(`files\0${root}\0${manifestFile(root)}`, () => walkProjectFiles(root)),
-];
 
-const walkProjectFiles = (root: string): ProjectFile[] => {
+// Keep time and size from the same observation. Only the public file
+// descriptor leaves this read, and callers can reorder their own arrays.
+const projectInventory = (root: string) =>
+    withinRead(`files\0${root}\0${manifestFile(root)}`, () => walkProjectFiles(root));
+
+export const projectFiles = (root: string): ProjectFile[] =>
+    projectInventory(root).map(({ file }) => file);
+
+const walkProjectFiles = (root: string) => {
     const paths: string[] = [];
     const ignored = localIgnoreMatcher(root);
     const walk = (directory: string) => {
@@ -179,11 +188,10 @@ const walkProjectFiles = (root: string): ProjectFile[] => {
     const excluded = ignored ? undefined : ignoredFiles(root, paths);
     // The walk skips symbolic links, so every listed path resolves to itself under the root.
     const base = realpathSync(root);
-    return sortedPaths(paths.filter((path) => !excluded?.has(path))).map((path) => ({
-        path,
-        size: statSync(join(base, path)).size,
-        extension: fileExtension(path),
-    }));
+    return sortedPaths(paths.filter((path) => !excluded?.has(path))).map((path) => {
+        const { size, mtimeMs } = statSync(join(base, path));
+        return { file: { path, size, extension: fileExtension(path) }, mtimeMs };
+    });
 };
 
 /** Whether `projectFiles` lists this file, answered without walking the other folders. */
@@ -215,7 +223,7 @@ const readDirectory = (path: string) => readdirSync(path, { withFileTypes: true 
 export const filesSnapshot = (root: string) => {
     const manifest = readManifest(root);
     if (manifest.errors.length) throw new Error(manifest.errors.join("\n"));
-    const files = projectFiles(root);
+    const inventory = projectInventory(root);
     const layout: FileLayout = manifest.files ?? parseFileLayout({});
     const hash = createHash("sha256");
     hash.update(
@@ -223,17 +231,14 @@ export const filesSnapshot = (root: string) => {
             ? readFileSync(join(root, manifestFile(root)))
             : "",
     );
-    const base = realpathSync(root);
-    for (const file of files)
-        hash.update(file.path)
-            .update(String(statSync(join(base, file.path)).mtimeMs))
-            .update(String(file.size));
+    for (const { file, mtimeMs } of inventory)
+        hash.update(file.path).update(String(mtimeMs)).update(String(file.size));
     for (const file of translationFiles(root))
         hash.update(file).update(fileSig(textfilePath(root, file)));
     const docs = flattenTree(manifest.tree);
     const routes = documentRoutes(docs);
     return {
-        files,
+        files: inventory.map(({ file }) => file),
         layout,
         revision: hash.digest("hex"),
         documents: Object.fromEntries(

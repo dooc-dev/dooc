@@ -2,7 +2,7 @@
 //! Only the host can check permissions or read the associated files.
 use crate::Result;
 use serde::{Deserialize, Serialize};
-use std::{cmp::Ordering, collections::HashMap};
+use std::collections::HashMap;
 
 type Source = (String, Option<String>);
 
@@ -94,23 +94,19 @@ pub(crate) fn routes(pages: &[Page]) -> Result<Vec<Route>> {
     Ok(routes)
 }
 
-// Each segment is its rank under the host's numeric, locale-aware comparator.
-// Directories precede leaves even if their names would sort after them.
-fn path_order(a: &[u32], b: &[u32]) -> Ordering {
-    for (i, (left, right)) in a.iter().zip(b).enumerate() {
-        if left != right {
-            return (i + 1 == a.len())
-                .cmp(&(i + 1 == b.len()))
-                .then_with(|| left.cmp(right));
+pub(crate) fn inventory(mut paths: Vec<Vec<u32>>) -> Result<Vec<usize>> {
+    // A bounded request cannot contain 2^31 distinct names. Use the high bit
+    // of each final rank to order leaves after every directory at that depth.
+    const LEAF: u32 = 1 << 31;
+    for path in &mut paths {
+        if path.iter().any(|&rank| rank >= LEAF) {
+            return Err("invalid");
         }
+        *path.last_mut().ok_or("invalid")? |= LEAF;
     }
-    a.len().cmp(&b.len())
-}
-
-pub(crate) fn inventory(paths: &[Vec<u32>]) -> Vec<usize> {
     let mut indices: Vec<_> = (0..paths.len()).collect();
-    indices.sort_by(|&i, &j| path_order(&paths[i], &paths[j]));
-    indices
+    indices.sort_by(|&i, &j| paths[i].cmp(&paths[j]));
+    Ok(indices)
 }
 
 #[derive(Deserialize)]
@@ -162,11 +158,32 @@ mod tests {
     }
 
     #[test]
-    fn orders_folders_and_keeps_last_diagnostic() {
+    fn orders_folders_and_keeps_ties_stable() {
+        let paths = vec![vec![1], vec![2, 3], vec![2, 1], vec![2, 1]];
+        assert_eq!(inventory(paths), Ok(vec![2, 3, 1, 0]));
+        assert_eq!(inventory(vec![]), Ok(vec![]));
+    }
+
+    #[test]
+    fn rejects_empty_paths_and_reserved_ranks() {
+        assert_eq!(inventory(vec![vec![]]), Err("invalid"));
+        assert_eq!(inventory(vec![vec![1 << 31, 1]]), Err("invalid"));
+        assert_eq!(inventory(vec![vec![0, u32::MAX]]), Err("invalid"));
         assert_eq!(
-            inventory(&[vec![1], vec![2, 3], vec![2, 1], vec![2, 1]]),
-            [2, 3, 1, 0]
+            inventory(vec![vec![0], vec![(1 << 31) - 1, 0]]),
+            Ok(vec![1, 0])
         );
+    }
+
+    #[test]
+    fn orders_a_directory_before_a_leaf_even_when_their_names_match() {
+        // The leaf b and the directory in b/x must not create a cycle with a.
+        let paths = vec![vec![2], vec![2, 3], vec![1]];
+        assert_eq!(inventory(paths), Ok(vec![1, 2, 0]));
+    }
+
+    #[test]
+    fn keeps_last_diagnostic() {
         let rows = vec![
             ("x".into(), 1, "a".into()),
             ("x".into(), 0, "b".into()),

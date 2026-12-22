@@ -243,6 +243,31 @@ describe("optional engine", () => {
         expect(loadedEngine()).toBeUndefined();
     });
 
+    it.each([
+        [[]],
+        [[0]],
+        [[1, 1]],
+        [[1, 2]],
+    ])("requires a complete permutation for a file inventory, rejecting %j", (result) => {
+        const load = () => adapter({ execute: (input) => encode({ ...decode(input), result }) });
+        const run = () => selectRows("inventory", ["b", "a"], [[1], [0]]);
+        configureEngine("native", load);
+        expect(run).toThrow(/response/);
+        configureEngine("auto", load, ["inventory"]);
+        expect(run()).toBeUndefined();
+        expect(loadedEngine()).toBeUndefined();
+    });
+
+    it("maps reordered file indices to the original entries", () => {
+        const rows = [{ name: "b" }, { name: "a" }];
+        configureEngine("native", () =>
+            adapter({ execute: (input) => encode({ ...decode(input), result: [1, 0] }) }),
+        );
+        const sorted = selectRows("inventory", rows, [[1], [0]]);
+        expect(sorted?.[0]).toBe(rows[1]);
+        expect(sorted?.[1]).toBe(rows[0]);
+    });
+
     it("retains the canonical parser for multiline references and incomplete surrogate pairs", () => {
         const load = vi.fn(() => adapter());
         configureEngine("native", load);

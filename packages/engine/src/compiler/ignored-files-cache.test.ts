@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    realpathSync,
+    rmSync,
+    symlinkSync,
+    utimesSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -7,9 +15,46 @@ import { checkSite } from "./check.js";
 import { createCompiler } from "./compile.js";
 import { markdownResources, markdownTree, parseDoc, parsePage } from "./dialect.js";
 import { exportEntries } from "./export.js";
+import { filesSnapshot, projectFiles } from "./files.js";
 import * as host from "./host.js";
 import { ignoredFiles, withIgnoredFilesCache } from "./ignored-files.js";
 import { resourceIndex } from "./resource-index.js";
+
+it("reads file metadata once per snapshot and refreshes the revision on the next read", () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-inventory-"));
+    const file = join(realpathSync(root), "sample.txt");
+    const stat = vi.spyOn(host, "statSync");
+    try {
+        writeFileSync(join(root, "dooc.yaml"), "document: { url: guide.md }\n");
+        writeFileSync(join(root, "guide.md"), "Guide");
+        writeFileSync(file, "hello");
+        const calls = () => stat.mock.calls.filter(([name]) => name === file);
+        const first = withIgnoredFilesCache(() => {
+            const listed = projectFiles(root);
+            listed.pop();
+            const snapshot = filesSnapshot(root);
+            expect(snapshot.files).toEqual([
+                { path: "guide.md", size: 5, extension: "md" },
+                { path: "sample.txt", size: 5, extension: "txt" },
+            ]);
+            expect(snapshot).toEqual(filesSnapshot(root));
+            return snapshot;
+        });
+        expect(calls()).toHaveLength(1);
+
+        const timestamp = new Date("2020-01-01T00:00:00Z");
+        utimesSync(file, timestamp, timestamp);
+        const next = filesSnapshot(root);
+        expect(calls()).toHaveLength(2);
+        expect(next.files).toEqual(first.files);
+        expect(next.revision).not.toBe(first.revision);
+        rmSync(file);
+        expect(filesSnapshot(root).files.map(({ path }) => path)).toEqual(["guide.md"]);
+    } finally {
+        stat.mockRestore();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
 
 it("shares exact Markdown sources only during the current read", () => {
     const original = parseDoc("[A](a.md)");

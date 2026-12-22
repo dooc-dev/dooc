@@ -146,7 +146,7 @@ fn dispatch(input: &[u8]) -> Result<Vec<u8>> {
         Operation::Schema(batch) => reply(id, schema::batch(&batch)?),
         Operation::Graph(batch) => reply(id, graph::batch(&batch)?),
         Operation::Routes(pages) => reply(id, index::routes(&pages)?),
-        Operation::Inventory(paths) => reply(id, index::inventory(&paths)),
+        Operation::Inventory(paths) => reply(id, index::inventory(paths)?),
         Operation::RetainSources(sources) => reply(id, index::retained(&sources)),
         Operation::Diagnostics(findings) => reply(id, index::diagnostics(&findings)),
         Operation::Issues(page) => reply(id, issues::aggregate(&page)?),

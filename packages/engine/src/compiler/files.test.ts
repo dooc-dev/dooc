@@ -229,13 +229,21 @@ it("sorts folders first at every level and names in numeric order", () => {
         "z10/a.txt",
         "z2/file10.txt",
         "z2/file2.txt",
+        "z2/file1.txt",
+        "z2/file01.txt",
         "z2/nested/z.txt",
+        "z2/nested/目録10.txt",
+        "z2/nested/目録2.txt",
         "file10.txt",
         "file2.txt",
     ])
         writeFileSync(join(root, file), "");
     expect(filesSnapshot(root).files.map((file) => file.path)).toEqual([
         "z2/nested/z.txt",
+        "z2/nested/目録2.txt",
+        "z2/nested/目録10.txt",
+        "z2/file01.txt",
+        "z2/file1.txt",
         "z2/file2.txt",
         "z2/file10.txt",
         "z10/a.txt",
@@ -243,7 +251,17 @@ it("sorts folders first at every level and names in numeric order", () => {
         "file10.txt",
     ]);
     expect(completeFilePaths(root, "")).toEqual(["z2/", "z10/", "file2.txt", "file10.txt"]);
-    expect(completeFilePaths(root, "z2/")).toEqual(["z2/nested/", "z2/file2.txt", "z2/file10.txt"]);
+    expect(completeFilePaths(root, "z2/")).toEqual([
+        "z2/nested/",
+        "z2/file01.txt",
+        "z2/file1.txt",
+        "z2/file2.txt",
+        "z2/file10.txt",
+    ]);
+    expect(completeFilePaths(root, "z2/nested/目")).toEqual([
+        "z2/nested/目録2.txt",
+        "z2/nested/目録10.txt",
+    ]);
 });
 
 it("uses nested ignore rules without a Git repository, including negations and excluded parents", () => {
