@@ -1,5 +1,9 @@
 version: 0.0.60
-status: Unreleased
+status: Released
+date: 2026-12-22
+tag: dooc-v0.0.60
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.60
+commit: 9f5878690851200f5f68f874473232fa29731f12
 summary: A shared Rust engine speeds up document checks and compilation. Standalone editor and reader files are smaller and still work offline.
 changes:
   - The CLI, JavaScript API and browser workspaces use the same Rust engine through WebAssembly. Installed packages and standalone executables need no Rust toolchain.
@@ -7,3 +11,19 @@ changes:
   - Reader builds leave out editor-only scripts. Static documents with interactive graphs or schemas include Mermaid only when needed.
   - The selected collection view stays open when a delayed workspace refresh arrives.
   - Building from source requires Rust 1.95.0 and the wasm32-unknown-unknown target. Use pnpm run build:rust to include the optional native Node.js engine.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.60
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.60
+  integrity: sha512-6jLKZxhgWIlZzS4HQLqcULsf/9AHCiTJVesyaPVTKaR1ZQrGtbw6jEkeXo/D5SJnM1JBBRLCCt1Sqhjgpz0VSQ==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: 35556e1325e8ec5896ac2f5a0721ccfa91ee42bbc4e0d21a4f0b686e6f22629e
+  - file: dooc-darwin-x64.tar.gz
+    sha256: ddecbbefa829e8f05f7ab9670f379c726da4b0db3013763d794c3ba867b9a5d9
+  - file: dooc-linux-arm64.tar.gz
+    sha256: e1e457ab9ec96711119971134eec8fe969b9217619a5d42127fc9b744b37fb42
+  - file: dooc-linux-x64.tar.gz
+    sha256: ad2ef2d4c14760214d9feb06dd1f731d747615744182b4488a10239e9b4150e4
+pull_requests:
+  - https://github.com/dooc-dev/dooc/pull/6
