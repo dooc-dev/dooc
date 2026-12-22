@@ -59,7 +59,11 @@ function invalid(): never {
 
 // Fragments are disjoint and sorted by preorder. Re-enumerate the descendants
 // of a retained paragraph once so nested links can use the same objects.
-export function restorePlan({ fragments, ...analysis }: WirePlan, source: string): MarkdownPlan {
+export function restorePlan(
+    { fragments, ...analysis }: WirePlan,
+    source: string,
+    callout = false,
+): MarkdownPlan {
     const { count, scan, checks, embeds, links, prose, blocks } = analysis;
     if (
         !Number.isSafeInteger(count) ||
@@ -114,12 +118,13 @@ export function restorePlan({ fragments, ...analysis }: WirePlan, source: string
         typeof value === "string" || ["heading", "paragraph", "tableCell"].includes(kind(value));
     const item = (value: Item): boolean =>
         "blocks" in value
-            ? value.blocks.every(validBlock)
+            ? !callout && value.blocks.every(validBlock)
             : value.text.every(inline) &&
               value.children.every(item) &&
               typeof value.ordered === "boolean";
     function validBlock(block: BlockPlan): boolean {
         if (!Number.isInteger(block?.line) || block.line < 1) return false;
+        if (callout && block.type !== "p" && block.type !== "list") return false;
         switch (block.type) {
             case "host":
                 return ["code", "paragraph"].includes(kind(block.index));
@@ -143,5 +148,6 @@ export function restorePlan({ fragments, ...analysis }: WirePlan, source: string
         }
     }
     if (!blocks.every(validBlock)) invalid();
+    if (callout && (embeds.length || links.some((i) => kind(i) !== "link"))) invalid();
     return { ...analysis, type: "plan", nodes };
 }

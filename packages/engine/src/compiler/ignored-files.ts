@@ -13,29 +13,22 @@ import {
     statSync,
 } from "./host.js";
 import { configuredGitignore, manifestFile } from "./manifest.js";
+import { withinRead, withReadScope } from "./read-scope.js";
 import { textfilePath } from "./textfile.js";
 
+export { withinRead } from "./read-scope.js";
+
 let cached: Map<string, Map<string, boolean>> | undefined;
-let scope: Map<string, unknown> | undefined;
 
 /** Share Git checks within one synchronous read, never across requests or writes. */
 export const withIgnoredFilesCache = <T>(read: () => T): T => {
     if (cached) return read();
     cached = new Map();
-    scope = new Map();
     try {
-        return read();
+        return withReadScope(read);
     } finally {
         cached = undefined;
-        scope = undefined;
     }
-};
-
-/** Reuse one disk answer inside withIgnoredFilesCache; outside it every call reads again. */
-export const withinRead = <T>(key: string, read: () => T): T => {
-    if (!scope) return read();
-    if (!scope.has(key)) scope.set(key, read());
-    return scope.get(key) as T;
 };
 
 type IgnoreRules = { matcher: Ignore; data: Buffer; error?: never } | { error: string };

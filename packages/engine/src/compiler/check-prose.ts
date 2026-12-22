@@ -1,6 +1,7 @@
 import type { Root, RootContent } from "mdast";
 import { visit } from "unist-util-visit";
 import { analyzeMdast, type MarkdownPage } from "../core/markdown.js";
+import { readCallout } from "./callouts.js";
 import type { CheckDiagnostic } from "./check-types.js";
 import { parseContentSource } from "./code-blocks.js";
 import { rankProse, type Sample } from "./language-ranking.js";
@@ -31,7 +32,7 @@ export const markdownProse = (root: MarkdownPage, lineOffset = 0): ProseSegment[
         if (node.type !== "code") return;
         if (node.lang === "callouth") {
             if (node.meta) segments.push({ text: node.meta, line, column });
-            segments.push(...markdownProse(analyzeMdast(node.value), line));
+            segments.push(...markdownProse(readCallout(node.value), line));
             return;
         }
         const parsed = parseContentSource(node.lang ?? "", node.value, "check");

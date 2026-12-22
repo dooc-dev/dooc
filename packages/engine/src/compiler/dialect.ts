@@ -16,8 +16,10 @@ import type { PreviewSettings } from "../core/previewers.js";
 import { isReferenceUrl, parseDocLink } from "../core/routing.js";
 import { parseTermReference } from "../core/term-reference.js";
 import { parseTextfileRange } from "../core/textfile.js";
+import { prepareCallouts, readCallout } from "./callouts.js";
 import { parseContentCode } from "./code-blocks.js";
 import { withinRead } from "./ignored-files.js";
+import { prepareRecords } from "./record-batch.js";
 
 export { parseMdast } from "../core/markdown.js";
 
@@ -161,6 +163,15 @@ function validateDoc(root: MarkdownPage, raw: string, settings?: PreviewSettings
         }
     };
     if (root.type === "plan") {
+        const callouts: string[] = [];
+        const records: string[] = [];
+        for (const event of root.scan.events) {
+            if (event.type !== "code") continue;
+            if (event.lang === "callouth") callouts.push(event.value);
+            if (event.lang === "termth") records.push(event.value);
+        }
+        prepareCallouts(callouts);
+        prepareRecords(records);
         for (const check of root.checks) {
             if (typeof check === "string") errors.push(check);
             else checkNode(root.nodes[check.index] as RootContent, check.top);
@@ -200,7 +211,7 @@ export const collectRefs = (root: MarkdownPage, settings?: PreviewSettings) =>
     collectUrlRefs(
         {
             embeds: embeddedImages(root).map((image) => image.url),
-            links: contentLinks(root).map((link) => link.url),
+            links: contentLinks(root, readCallout).map((link) => link.url),
         },
         settings,
     );

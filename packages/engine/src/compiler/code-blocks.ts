@@ -1,15 +1,12 @@
 import type { Code } from "mdast";
-import { visit } from "unist-util-visit";
-import type { Block, CalloutItem } from "../core/blocks.js";
+import type { Block } from "../core/blocks.js";
 import { EngineError } from "../core/compute.js";
 import { parseTable } from "../core/delimited.js";
-import { parseFigureLink } from "../core/file-embed.js";
 import { parseGraphSource } from "../core/graph.js";
-import { inlineToText, listItems, parseMdast } from "../core/markdown.js";
-import { isReferenceUrl, parseDocLink } from "../core/routing.js";
 import { parseSchemaSource } from "../core/schema-graph.js";
 import { CODE_TEMPLATES } from "../core/taxonomy.js";
-import { parseTermReference } from "../core/term-reference.js";
+import { parseCallout } from "./callouts.js";
+import { withinRead } from "./read-scope.js";
 import { parseTermSource } from "./terms.js";
 
 const delimitedRows = (source: string, separator: string): string[][] => {
@@ -91,62 +88,7 @@ export const parseContentSource = (
             errors: [],
         };
     if (language === "callouth") {
-        const root = parseMdast(source);
-        const errors: { line: number; message: string }[] = [];
-        const allowed = new Set([
-            "root",
-            "paragraph",
-            "text",
-            "inlineCode",
-            "link",
-            "strong",
-            "emphasis",
-            "list",
-            "listItem",
-        ]);
-        if (!root.children.length) errors.push({ line: 0, message: "callout is empty" });
-        visit(root, (node, _index, parent) => {
-            const line = (node.position?.start.line ?? 1) - 1;
-            if (
-                !allowed.has(node.type) ||
-                (parent?.type === "listItem" && node.type !== "paragraph" && node.type !== "list")
-            )
-                errors.push({
-                    line,
-                    message: "use paragraphs and lists with text, code, or links",
-                });
-            if (node.type === "link") {
-                try {
-                    if (!isReferenceUrl(node.url))
-                        throw new Error(
-                            "links require a local reference, HTTP(S) URL or email address",
-                        );
-                    if (!node.url || node.url.startsWith("doc:"))
-                        throw new Error("Use a Markdown file link");
-                    parseDocLink(node.url);
-                    parseFigureLink(node.url);
-                    parseTermReference(node.url);
-                } catch (error) {
-                    errors.push({
-                        line,
-                        message: error instanceof Error ? error.message : String(error),
-                    });
-                }
-            }
-        });
-        const body = root.children.flatMap((node): CalloutItem[] =>
-            node.type === "paragraph"
-                ? [{ type: "p", text: inlineToText(node.children) }]
-                : node.type === "list"
-                  ? [
-                        {
-                            type: "list",
-                            items: listItems(node),
-                            ...(node.ordered ? { ordered: true } : {}),
-                        },
-                    ]
-                  : [],
-        );
+        const { body, errors } = parseCallout(source);
         return {
             blocks: [{ type: "callout", body, ...(caption ? { title: caption } : {}) }] as Block[],
             errors,
@@ -204,11 +146,13 @@ export const parseContentCode = (node: Code, raw: string, file = "inline") => {
         errors.push({ line: -1, message: "close the code fence" });
     if (node.lang === "termth" && node.meta)
         errors.push({ line: -1, message: "termth takes no ID; write name and definition as YAML" });
-    const parsed = parseContentSource(
-        node.lang,
-        node.value,
-        `${file}#L${node.position?.start.line ?? 1}`,
-        node.meta?.trim(),
+    const lang = node.lang;
+    const id = `${file}#L${node.position?.start.line ?? 1}`;
+    const caption = node.meta?.trim();
+    // Validation and block conversion read the same immutable semantic fence.
+    // Keep closing-marker diagnostics specific to the current raw source.
+    const parsed = withinRead(`fence\0${JSON.stringify([id, lang, caption, node.value])}`, () =>
+        parseContentSource(lang, node.value, id, caption),
     );
     return { blocks: parsed?.blocks ?? [], errors: [...errors, ...(parsed?.errors ?? [])] };
 };

@@ -1,6 +1,7 @@
 import { compute, EngineError, engineEnabled } from "../core/compute.js";
 import { parseSubformatRecord } from "../core/subformat-record.js";
 import type { Subformat, SubformatRecord } from "../core/subformats.js";
+import { prepareSources, withinRead } from "./read-scope.js";
 
 type Fields = Record<string, unknown>;
 
@@ -15,8 +16,14 @@ function project(sources: string[]) {
     });
 }
 
+const key = (source: string) => `yaml\0${source}`;
 export function simpleYamlRecord(source: string) {
-    if (engineEnabled("records") && eligible(source)) return project([source])?.[0];
+    if (engineEnabled("records") && eligible(source))
+        return withinRead(key(source), () => project([source])?.[0]);
+}
+
+export function prepareRecords(sources: string[]) {
+    if (engineEnabled("records")) prepareSources(sources, key, eligible, project);
 }
 
 /** Read in source order and keep validation with the current schema. A null

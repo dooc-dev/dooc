@@ -6,10 +6,11 @@ import { join } from "node:path";
 import { checkSite } from "../../dist/engine/compiler/check.js";
 import { checkProse, markdownProse } from "../../dist/engine/compiler/check-prose.js";
 import { createCompiler } from "../../dist/engine/compiler/compile.js";
-import { collectRefs, parseDoc } from "../../dist/engine/compiler/dialect.js";
+import { collectRefs, parseDoc, parsePage } from "../../dist/engine/compiler/dialect.js";
 import { exportEntries } from "../../dist/engine/compiler/export.js";
 import { filesSnapshot } from "../../dist/engine/compiler/files.js";
 import { toBlocks } from "../../dist/engine/compiler/from-mdast.js";
+import { withIgnoredFilesCache } from "../../dist/engine/compiler/ignored-files.js";
 import { resourceIndex } from "../../dist/engine/compiler/resource-index.js";
 import { zip } from "../../dist/engine/compiler/zip.js";
 import { observeEngine, operations } from "../../dist/engine/core/compute.js";
@@ -30,10 +31,36 @@ function capture(name, value) {
 }
 
 const observed = new Set();
+const calls = [];
 observeEngine((event) => {
     assert.equal(event.target, process.env.DOOC_ENGINE);
     assert.equal(event.fallback, undefined);
     observed.add(event.operation);
+    if (calls.length < 6) calls.push(event.operation);
+});
+withIgnoredFilesCache(() => {
+    const raw = Array.from({ length: 130 }, (_, i) =>
+        [
+            "~~~callouth A note",
+            `- Parent ${i}\n  - [Nested](page.md)`,
+            "~~~",
+            "",
+            "~~~termth",
+            `name: Term ${i}\ndefinition: Meaning ${i}`,
+            "~~~",
+        ].join("\r\n"),
+    ).join("\r\n\r\n");
+    const page = parsePage(raw);
+    const blocks = toBlocks(page.root, raw);
+    assert.deepEqual(page.errors, []);
+    assert.equal(blocks.blocks.length, 260);
+    assert.deepEqual(
+        calls,
+        process.env.DOOC_ENGINE === "typescript"
+            ? []
+            : ["markdown", "markdown", "markdown", "records", "records"],
+    );
+    capture("batched-fences", { blocks, terms: page.terms });
 });
 cases(capture);
 outlineCases(temp, capture);

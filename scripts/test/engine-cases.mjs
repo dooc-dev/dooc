@@ -5,6 +5,7 @@ import { inflateRawSync } from "node:zlib";
 import { unzipSync, zipSync } from "fflate";
 import { francAll } from "franc";
 import { assetReferences } from "../../dist/engine/compiler/asset-references.js";
+import { readCallout } from "../../dist/engine/compiler/callouts.js";
 import { checkProse, markdownProse } from "../../dist/engine/compiler/check-prose.js";
 import { parseContentSource } from "../../dist/engine/compiler/code-blocks.js";
 import { createCompiler } from "../../dist/engine/compiler/compile.js";
@@ -427,6 +428,25 @@ export function cases(capture) {
     const segment = inlineSegmenter({
         terms: [{ id: "v.termth", name: "Value", definition: "Meaning" }],
     });
+    const note = "Use *emphasis* and [**labels**](book.md#first).\r\n\r\n1. First\r\n   - Next";
+    assert.equal(readCallout(note).type, host === "typescript" ? "root" : "plan");
+    assert.equal(readCallout("- One\n  > Two").type, "root");
+    capture(
+        "callout-bodies",
+        [
+            note,
+            "A [link](javascript:run) and [empty]() and [term](../bad.termth)",
+            "- [x] Item\n  1. Nested\n  2. Another\n\n     Continued",
+            "> A quote\n\n# Title\n\n**text**\n\n- Item\n  > Inner quote",
+            "~~~termth\nname: Nested\ndefinition: Value\n~~~",
+            "![bad](figure.png)\n\n[Doc](./guide.md)\n\n<bad>",
+            "",
+            "   \t",
+            "::old\n\n[reference][id]\n\n[id]: book.md",
+            ...examples,
+            ...hostExamples,
+        ].map((source) => parseContentSource("callouth", source, "note.callouth", "A title")),
+    );
     for (const [index, raw] of [...examples, ...hostExamples].entries()) {
         const doc = parseDoc(raw);
         checkPage(doc, "edge.md");

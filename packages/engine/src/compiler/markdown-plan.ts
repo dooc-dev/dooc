@@ -1,7 +1,15 @@
 import type { Heading, Paragraph, RootContent, TableCell } from "mdast";
-import type { Block, ListItem } from "../core/blocks.js";
+import type { Block, CalloutItem, ListItem } from "../core/blocks.js";
 import { inlineToText } from "../core/markdown.js";
 import type { BlockPlan, Inline, Item, MarkdownPlan } from "../core/markdown-plan.js";
+
+// The response validator restricts callout plans to paragraphs and lists.
+export function plannedCallout(plan: MarkdownPlan): CalloutItem[] {
+    const unsupported = (): never => {
+        throw new Error("Unexpected block in callout plan");
+    };
+    return plannedBlocks(plan, [], unsupported, unsupported) as CalloutItem[];
+}
 
 export function plannedBlocks(
     plan: MarkdownPlan,

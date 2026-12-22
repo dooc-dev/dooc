@@ -26,6 +26,7 @@ import {
 import type { Frontmatter } from "../core/taxonomy.js";
 import { isTermFile } from "../core/term-reference.js";
 import { isRemoteTextfile } from "../core/textfile.js";
+import { readCallout } from "./callouts.js";
 import { parseContentSource } from "./code-blocks.js";
 import { collectRefs, markdownTree, type ParsedDoc, parsePage } from "./dialect.js";
 import { figureName, isProjectFigure, loadFigures } from "./figures.js";
@@ -62,7 +63,7 @@ export type {
 
 /** Authored links, including callout bodies; code examples do not create references. */
 const documentLinks = (root: MarkdownPage): { url: string; file: string }[] =>
-    contentLinks(root).flatMap(({ url }) => {
+    contentLinks(root, readCallout).flatMap(({ url }) => {
         try {
             const target = parseDocLink(url);
             return target ? [{ url, file: target.file }] : [];

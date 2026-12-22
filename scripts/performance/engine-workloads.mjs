@@ -4,9 +4,12 @@ import assert from "node:assert/strict";
 import { inflateRawSync } from "node:zlib";
 import { zipSync } from "fflate";
 import { parseContentSource } from "../../dist/engine/compiler/code-blocks.js";
+import { parsePage } from "../../dist/engine/compiler/dialect.js";
 import { compareDocuments, diffHash } from "../../dist/engine/compiler/document-diff.js";
 import { rewriteFileLinks } from "../../dist/engine/compiler/files.js";
 import { formatMarkdown } from "../../dist/engine/compiler/format.js";
+import { toBlocks } from "../../dist/engine/compiler/from-mdast.js";
+import { withIgnoredFilesCache } from "../../dist/engine/compiler/ignored-files.js";
 import { rankProse } from "../../dist/engine/compiler/language-ranking.js";
 import { readRecords } from "../../dist/engine/compiler/record-batch.js";
 import { parseVersionSelection, selectVersions } from "../../dist/engine/core/document-version.js";
@@ -67,6 +70,47 @@ export function engineWorkloads(selected) {
             };
         });
     }
+    add("nested-fences", () => {
+        const raw = range(80, (i) =>
+            [
+                `~~~callouth Note ${i}`,
+                `Read [Guide ${i}](doc.md#part-${i}) and **compare**. 東京 🚀`,
+                "",
+                "1. Parent",
+                "   - *Child*",
+                "   - Next",
+                "~~~",
+                "",
+                "~~~termth",
+                `name: Term ${i}`,
+                `definition: Meaning ${i}`,
+                "~~~",
+            ].join("\r\n"),
+        ).join("\r\n\r\n");
+        return {
+            run: () =>
+                withIgnoredFilesCache(() => {
+                    const doc = parsePage(raw, undefined, "notes.md");
+                    return {
+                        ...toBlocks(doc.root, raw, undefined, "notes.md"),
+                        errors: doc.errors,
+                        terms: doc.terms,
+                    };
+                }),
+            check({ blocks, errors, terms, lines }) {
+                assert.deepEqual(errors, []);
+                assert.equal(blocks.length, 160);
+                assert.equal(lines[2], 14);
+                assert.deepEqual(blocks[0].body[1], {
+                    type: "list",
+                    ordered: true,
+                    items: [{ text: "Parent", children: ["*Child*", "Next"] }],
+                });
+                assert.equal(terms.at(-1).name, "Term 79");
+                assert.equal(blocks.at(-1).entry.id, `notes.md#L${lines.at(-1)}`);
+            },
+        };
+    });
     add("markdown-parse", () => {
         const table = [
             "| Code | Description |",

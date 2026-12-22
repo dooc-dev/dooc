@@ -12,6 +12,8 @@ pub(crate) struct Document {
     text: String,
     #[serde(default)]
     analyze: bool,
+    #[serde(default)]
+    callout: bool,
 }
 
 #[derive(Serialize)]
@@ -214,7 +216,7 @@ pub(crate) fn batch(batch: Vec<Document>) -> Result<Vec<Parsed>> {
             remaining = remaining.checked_sub(doc.text.len()).ok_or("limit")?;
             parse(&doc.text, &mut budget, |root, text, index| {
                 let id = doc.id;
-                if doc.analyze {
+                if doc.analyze && (!doc.callout || callout_body(&root)) {
                     let analysis = Page::new(root, text, index)?;
                     Ok(Parsed::Plan { id, analysis })
                 } else {
@@ -223,6 +225,27 @@ pub(crate) fn batch(batch: Vec<Document>) -> Result<Vec<Parsed>> {
             })
         })
         .collect()
+}
+
+// An unsupported callout still has a partial body and ordered errors. Let
+// the host visitor report them against the same full tree without reparsing.
+fn callout_body(node: &Node) -> bool {
+    match node {
+        Node::Root(_) | Node::ListItem(_) => node.children().is_some_and(|children| {
+            children.iter().all(|child| {
+                matches!(child, Node::Paragraph(_) | Node::List(_)) && callout_body(child)
+            })
+        }),
+        Node::Paragraph(_)
+        | Node::List(_)
+        | Node::Strong(_)
+        | Node::Emphasis(_)
+        | Node::Link(_) => node
+            .children()
+            .is_some_and(|children| children.iter().all(callout_body)),
+        Node::Text(_) | Node::InlineCode(_) => true,
+        _ => false,
+    }
 }
 
 pub(crate) fn parse_root(input: &str) -> Result<Node> {
@@ -289,6 +312,7 @@ mod tests {
                     id: analyze.to_string(),
                     text: text.into(),
                     analyze,
+                    callout: false,
                 })
                 .into(),
         )
@@ -307,6 +331,32 @@ mod tests {
         assert_eq!(plan["links"][0], 6);
         assert_eq!(plan["embeds"][0], 9);
         assert_eq!(plan["scan"]["events"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn callouts_keep_the_original_tree_for_unsupported_nodes() {
+        let docs = [
+            "Use [a](book.md) and **b**.\n\n1. Outer\n   - Nested",
+            "- A\n  > Quote",
+            "![preview](missing.png)",
+            "A\n\n# Bad heading",
+            "~~deleted~~",
+            "",
+        ]
+        .map(|text| Document {
+            id: text.into(),
+            text: text.into(),
+            analyze: true,
+            callout: true,
+        });
+        let result = batch(docs.into()).unwrap();
+        assert!(matches!(result[0], Parsed::Plan { .. }));
+        assert!(
+            result[1..5]
+                .iter()
+                .all(|item| matches!(item, Parsed::Tree { .. }))
+        );
+        assert!(matches!(result[5], Parsed::Plan { .. }));
     }
 
     #[test]

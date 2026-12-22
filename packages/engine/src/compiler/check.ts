@@ -5,6 +5,7 @@ import { DEFAULT_LANG } from "../core/language.js";
 import { contentLinks, embeddedImages } from "../core/markdown.js";
 import { parseDocLink } from "../core/routing.js";
 import { themeVariantFile } from "../core/theme-variants.js";
+import { readCallout } from "./callouts.js";
 import { assetProse, checkProse, markdownProse } from "./check-prose.js";
 import {
     CHECK_KINDS,
@@ -417,7 +418,7 @@ const checkSources = (root: string, options: CheckOptions): CheckReport => {
                         context,
                         { line: image.position?.start.line },
                     );
-            for (const link of contentLinks(tree)) {
+            for (const link of contentLinks(tree, readCallout)) {
                 try {
                     const target = parseDocLink(link.url);
                     if (

@@ -44,36 +44,45 @@ export function rustMarkdownSupported(text: string): boolean {
     return true;
 }
 
-function parseTree(raw: string, analyze: false): Root;
-function parseTree(raw: string, analyze: true): MarkdownPage;
-function parseTree(raw: string, analyze: boolean): MarkdownPage {
-    if (engineEnabled("markdown") && rustMarkdownSupported(raw)) {
-        let page: MarkdownPage | undefined;
-        const result = compute<ParsedTree[]>(
-            "markdown",
-            [{ id: "0", text: raw, analyze }],
-            undefined,
-            ([item]) => {
+function parseEngine(sources: string[], analyze: boolean, callout?: boolean) {
+    const pages: MarkdownPage[] = [];
+    const result = compute<ParsedTree[]>(
+        "markdown",
+        sources.map((text, i) => ({ id: String(i), text, analyze, callout })),
+        undefined,
+        (items) => {
+            for (const [i, item] of items.entries()) {
                 if (analyze && item?.analysis && !item.root) {
-                    page = restorePlan(item.analysis, raw);
+                    pages.push(restorePlan(item.analysis, sources[i] as string, callout));
                 } else if (
-                    !analyze &&
+                    (!analyze || callout) &&
                     !item?.analysis &&
                     item?.root?.type === "root" &&
                     Array.isArray(item.root.children)
                 ) {
                     restoreFields(item.root);
-                    page = item.root;
+                    pages.push(item.root);
                 } else throw new EngineError("response", "Invalid Markdown tree");
-            },
-        );
-        if (result && page) return page;
+            }
+        },
+    );
+    if (result) return pages;
+}
+
+function parseTree(raw: string, analyze: false): Root;
+function parseTree(raw: string, analyze: true, callout?: boolean): MarkdownPage;
+function parseTree(raw: string, analyze: boolean, callout?: boolean): MarkdownPage {
+    if (engineEnabled("markdown") && rustMarkdownSupported(raw)) {
+        const page = parseEngine([raw], analyze, callout)?.[0];
+        if (page) return page;
     }
     return processor.parse(raw);
 }
 
 export const parseMdast = (raw: string): Root => parseTree(raw, false);
 export const analyzeMdast = (raw: string): MarkdownPage => parseTree(raw, true);
+export const analyzeCallout = (raw: string): MarkdownPage => parseTree(raw, true, true);
+export const analyzeCallouts = (sources: string[]) => parseEngine(sources, true, true);
 
 const recentTrees: { raw: string; tree: Root }[] = [];
 
@@ -236,17 +245,29 @@ export const listItems = (n: MdList, convert?: (nodes: RootContent[]) => Block[]
     });
 
 /** Links inside callouts are authored Markdown; other code fences remain opaque. */
-export const contentLinks = (root: MarkdownPage): Link[] => {
+export const contentLinks = (
+    root: MarkdownPage,
+    readCallout: (text: string) => MarkdownPage = parseMdast,
+): Link[] => {
     const links: Link[] = [];
     const collect = (node: MarkdownNode) => {
         if (node.type === "link") links.push(node);
         if (node.type === "code" && node.lang === "callouth") {
-            for (const link of contentLinks(parseMdast(node.value))) {
-                if (link.position) {
-                    link.position.start.line += node.position?.start.line ?? 0;
-                    link.position.end.line += node.position?.start.line ?? 0;
+            const offset = node.position?.start.line ?? 0;
+            for (const link of contentLinks(readCallout(node.value), readCallout)) {
+                if (!link.position) {
+                    links.push(link);
+                    continue;
                 }
-                links.push(link);
+                const { start, end } = link.position;
+                links.push({
+                    ...link,
+                    position: {
+                        ...link.position,
+                        start: { ...start, line: start.line + offset },
+                        end: { ...end, line: end.line + offset },
+                    },
+                });
             }
         }
     };

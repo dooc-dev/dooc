@@ -1,0 +1,6 @@
+name: Nested callouts and glossary fences
+area: Compiler
+feature: structured-content
+status: Active
+priority: Normal
+opportunity: Validate and convert 80 callouts with ordered and nested lists, links and emphasis alongside 80 term definitions. Include the source lines and term identities.
