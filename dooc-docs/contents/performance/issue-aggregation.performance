@@ -1,0 +1,6 @@
+name: Merge editor diagnostics and failed previews
+area: Editor
+feature: editor
+status: Active
+priority: Normal
+opportunity: Merge 500 failed file references, 5,000 line diagnostics with duplicates and two file-level errors. Check issue kinds, order and the first uncovered line.

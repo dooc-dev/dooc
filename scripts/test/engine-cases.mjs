@@ -45,6 +45,7 @@ import {
 } from "../../dist/engine/core/subformats.js";
 
 import { fileReferences } from "../../dist/frontend/file-references.js";
+import { documentIssues } from "../../dist/frontend/page-issues.js";
 
 const examples = [
     "",
@@ -249,6 +250,41 @@ export function checkPage(doc, file) {
 
 export function cases(capture) {
     recordCases(capture);
+    const body = [
+        "~~~text",
+        "<<<<<<< ignored",
+        "~~~",
+        "<<<<<<< ours",
+        "",
+        "[One](guide.md#part)",
+        "",
+        "![Lost](figures/lost.svg)",
+        "",
+        "[Two](guide.md#part)",
+    ].join("\r\n");
+    const missing = 'Document link "guide.md#part" refers to a missing heading';
+    capture(
+        "editor-issues",
+        documentIssues(
+            {
+                body,
+                errors: [
+                    missing,
+                    "L4: conflict",
+                    '"lost.svg" is not in figures/',
+                    "L6: duplicate",
+                    missing,
+                    missing,
+                    "L9: broken FiLe PrEvIeW",
+                    "L9: invalid",
+                    "file",
+                    "file",
+                ],
+            },
+            { "figures/lost.svg": ["File not found"] },
+            fileReferences(body),
+        ),
+    );
     const graph = parseGraphSource(
         "[A]: Start @One\n[B]: 途中 @One\n[C]: End\n[A]->[B]: run\n[A]--[C]\n[B]-->[C]: optional\n[C]->[A]",
     ).model;
@@ -657,6 +693,11 @@ export function cases(capture) {
         text: samples[i % samples.length],
         minimum: i % 2 ? 1 : 10,
     }));
+    inputs.push(
+        { text: "English ".repeat(400), minimum: 2500 },
+        { text: "a\ud800a\ud800a\udbffa\udbffaa", minimum: 1 },
+        { text: `${"abc".repeat(681)}a� a😀`, minimum: 1 },
+    );
     const rankings = rankProse(inputs);
     for (const [i, { text, minimum }] of inputs.entries())
         assert.deepEqual(rankings[i], francAll(text, { minLength: minimum }));

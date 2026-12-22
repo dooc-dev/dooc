@@ -23,7 +23,7 @@ function prepare({ text, minimum }: Sample) {
     const value = text.slice(0, 2048);
     let top = 0;
     let script = "und";
-    if (value.length >= minimum) {
+    if (text.length >= minimum) {
         for (const [name, pattern] of scripts) {
             const count = value.match(pattern)?.length ?? 0;
             if (count > top) {
@@ -32,14 +32,18 @@ function prepare({ text, minimum }: Sample) {
             }
         }
     }
+    const normalized = value
+        .replace(/[!-@\s]+/g, " ")
+        .trim()
+        .toLowerCase();
+    // A partial edit or the 2,048-unit cutoff can leave unmatched surrogates.
+    // Replacing them would merge distinct trigrams and change near-tie scores.
     return {
         script,
         length: value.length,
-        text: value
-            .replace(/[!-@\s]+/g, " ")
-            .trim()
-            .toLowerCase()
-            .replace(/[\uD800-\uDFFF]/gu, "�"),
+        text: /[\uD800-\uDFFF]/u.test(normalized)
+            ? Array.from({ length: normalized.length }, (_, i) => normalized.charCodeAt(i))
+            : normalized,
     };
 }
 
@@ -68,7 +72,23 @@ export function rankProse(samples: Sample[], keep?: string[]): [string, number][
                 },
                 undefined,
                 (rows) => {
-                    if (rows.length !== batch.length || !rows.every(Array.isArray))
+                    if (
+                        rows.length !== batch.length ||
+                        rows.some(
+                            (row) =>
+                                !Array.isArray(row) ||
+                                !row.length ||
+                                row.length > 256 ||
+                                row.some(
+                                    (item) =>
+                                        !Array.isArray(item) ||
+                                        item.length !== 2 ||
+                                        typeof item[0] !== "string" ||
+                                        !/^[a-z]{3}$/.test(item[0]) ||
+                                        !Number.isFinite(item[1]),
+                                ),
+                        )
+                    )
                         throw new EngineError("response", "Invalid ranking batch");
                 },
             );

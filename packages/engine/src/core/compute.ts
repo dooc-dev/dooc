@@ -26,6 +26,7 @@ export const operations = [
     "inventory",
     "retainSources",
     "diagnostics",
+    "issues",
     "collection",
     "records",
     "zip",

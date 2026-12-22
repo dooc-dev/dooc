@@ -19,8 +19,15 @@ pub(crate) struct Batch {
 #[derive(Deserialize)]
 struct Sample {
     script: String,
-    text: String,
+    text: Text,
     length: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Text {
+    String(String),
+    Units(Vec<u16>),
 }
 
 struct Model {
@@ -60,11 +67,16 @@ impl Model {
         Ok(model)
     }
 
-    fn rank(&self, sample: &Sample, keep: Option<&[String]>) -> Ranking {
+    fn rank(
+        &self,
+        length: usize,
+        units: impl Iterator<Item = u16>,
+        keep: Option<&[String]>,
+    ) -> Ranking {
         let mut counts = HashMap::new();
         let mut a = None;
         let mut b = u16::from(b' ');
-        for c in sample.text.encode_utf16().chain([u16::from(b' ')]) {
+        for c in units.chain([u16::from(b' ')]) {
             if let Some(first) = a {
                 *counts.entry([first, b, c]).or_insert(0i32) += 1;
             }
@@ -82,7 +94,7 @@ impl Model {
         let mut ordered: Vec<_> = self.codes.iter().zip(distances).collect();
         ordered.sort_by_key(|(_, distance)| *distance);
         let min = ordered[0].1;
-        let scale = (sample.length as i32 * 300 - min) as f64;
+        let scale = (length as i32 * 300 - min) as f64;
         ordered
             .into_iter()
             .enumerate()
@@ -127,11 +139,20 @@ pub(crate) fn rank(batch: Batch) -> Result<Vec<Ranking>> {
             .samples
             .into_iter()
             .map(|sample| {
-                if sample.length > 2048 || sample.text.len() > 8192 || sample.script.len() > 64 {
+                let length = sample.length;
+                let size = match &sample.text {
+                    Text::String(text) => text.len(),
+                    Text::Units(units) => units.len() * 2,
+                };
+                if length > 2048 || size > 8192 || sample.script.len() > 64 {
                     return Err("limit");
                 }
                 Ok(if let Some(model) = models.get(&sample.script) {
-                    model.rank(&sample, batch.keep.as_deref())
+                    let keep = batch.keep.as_deref();
+                    match sample.text {
+                        Text::String(text) => model.rank(length, text.encode_utf16(), keep),
+                        Text::Units(units) => model.rank(length, units.into_iter(), keep),
+                    }
                 } else {
                     vec![(sample.script, 1.0)]
                 })
@@ -151,19 +172,25 @@ mod tests {
             ("thr".into(), "xyz".into()),
         ])
         .unwrap();
-        let input = Sample {
-            script: "Latin".into(),
-            text: "aaaa".into(),
-            length: 4,
-        };
+        let input = "aaaa".encode_utf16();
         assert_eq!(
-            model.rank(&input, None),
+            model.rank(4, input.clone(), None),
             [
                 ("one".into(), 1.0),
                 ("two".into(), 1.0),
                 ("thr".into(), 1.0 - 898.0 / 1198.0)
             ]
         );
-        assert_eq!(model.rank(&input, Some(&[])), [("one".into(), 1.0)]);
+        assert_eq!(model.rank(4, input, Some(&[])), [("one".into(), 1.0)]);
+    }
+
+    #[test]
+    fn preserves_incomplete_code_units_and_rejects_overflow() {
+        let Text::Units(units) = serde_json::from_str("[55296,56319,65533]").unwrap() else {
+            panic!("expected UTF-16 units");
+        };
+        assert_eq!(units, [0xd800, 0xdbff, 0xfffd]);
+        assert!(serde_json::from_str::<Text>("[65536]").is_err());
+        assert!(serde_json::from_str::<Text>("[-1]").is_err());
     }
 }

@@ -42,3 +42,47 @@ it("preserves validation markers when the save response arrives last", () => {
     }).state;
     expect(edited.field(toolIssues.field).gutter.size).toBe(0);
 });
+
+it("retains repeated missing links and suppresses only occupied diagnostic lines", () => {
+    const body = "[A](x.md)\n\n[A](x.md)\n\n<<<<<<< ours";
+    const missing = 'Document link "x.md" is unresolved';
+    const errors = [
+        "L5: invalid",
+        missing,
+        "L1: invalid",
+        missing,
+        missing,
+        "figures/a:variant: missing",
+        '"a:variant" is not in figures/',
+        "L4: duplicate",
+        "L0007: broken REFERENCE",
+        "L7: duplicate",
+        "unlocated",
+        "unlocated",
+    ];
+    expect(
+        documentIssues(
+            { body, errors },
+            {
+                "figures/a": ["missing"],
+                "figures/a:variant": ["missing"],
+                valid: [],
+            },
+            [
+                { kind: "figure", file: "figures/a:variant", line: 4 },
+                { kind: "figure", file: "figures/a:variant", line: 4 },
+                { kind: "figure", file: "valid", line: 6 },
+            ],
+        ),
+    ).toEqual([
+        { kind: "conflict", line: 5 },
+        { kind: "reference", line: 4 },
+        { kind: "reference", line: 4 },
+        { kind: "reference", line: 1 },
+        { kind: "reference", line: 3 },
+        { kind: "reference", line: 0 },
+        { kind: "reference", line: 7 },
+        { kind: "validation", line: 0 },
+        { kind: "validation", line: 0 },
+    ]);
+});

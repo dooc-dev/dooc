@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseContentSource } from "../compiler/code-blocks.js";
+import { rankProse } from "../compiler/language-ranking.js";
 import {
     type Adapter,
     compute,
@@ -12,6 +13,7 @@ import {
 } from "./compute.js";
 import { parseTable } from "./delimited.js";
 import { inlineSegmenter } from "./inline.js";
+import { aggregateIssues } from "./issues.js";
 import { analyzeMdast, parseMdast } from "./markdown.js";
 import { dependencyUrls } from "./markdown-resources.js";
 import { renderStatic } from "./render-static.js";
@@ -50,6 +52,72 @@ describe("optional engine", () => {
         expect(engineEnabled("language")).toBe(false);
         configureEngine("wasm", load);
         expect(engineEnabled("collection")).toBe(true);
+    });
+
+    it("never treats malformed language scores as an absence of warnings", () => {
+        const samples = [{ text: "日本語", minimum: 1 }];
+        for (const row of [[], [["jpn"]], [["", 0]], [["eng", null]], [["eng", "1"]]]) {
+            const load = () =>
+                adapter({
+                    execute(bytes) {
+                        const { v, id } = decode(bytes);
+                        return encode({ v, id, result: [row] });
+                    },
+                });
+            configureEngine("native", load);
+            expect(() => rankProse(samples)).toThrow(/Invalid ranking batch/);
+            configureEngine("auto", load);
+            expect(rankProse(samples)).toEqual([[["cmn", 1]]]);
+        }
+    });
+
+    it("rejects malformed editor findings and retries only the pure merge in auto", () => {
+        const input = { conflicts: [3], files: [], failed: [], links: [], errors: ["L2: invalid"] };
+        for (const result of [
+            [],
+            [{ kind: "conflict", line: 4 }],
+            [
+                { kind: "conflict", line: 3 },
+                { kind: "validation", line: -1 },
+            ],
+            [
+                { kind: "conflict", line: 3 },
+                { kind: "unknown", line: 2 },
+            ],
+        ]) {
+            const load = () =>
+                adapter({
+                    execute(bytes) {
+                        const { v, id } = decode(bytes);
+                        return encode({ v, id, result });
+                    },
+                });
+            configureEngine("native", load);
+            expect(() => aggregateIssues(input)).toThrow(/Invalid page issues/);
+            configureEngine("auto", load, ["issues"]);
+            expect(aggregateIssues(input)).toEqual([
+                { kind: "conflict", line: 3 },
+                { kind: "validation", line: 2 },
+            ]);
+        }
+    });
+
+    it("keeps incomplete editor text and oversized line numbers in the host", () => {
+        const load = vi.fn(() => adapter());
+        configureEngine("native", load);
+        for (const error of ["L1: \ud800", "L4294967297: invalid"]) {
+            const issues = aggregateIssues({
+                conflicts: [],
+                files: [],
+                failed: [],
+                links: [],
+                errors: [error],
+            });
+            expect(issues).toEqual([
+                { kind: "validation", line: Number(error.slice(1, error.indexOf(":"))) },
+            ]);
+        }
+        expect(load).not.toHaveBeenCalled();
     });
 
     it("distinguishes a failed binding from a table authoring error", () => {

@@ -23,6 +23,7 @@ import {
     routeSchemaEdges,
 } from "../../dist/engine/core/schema-graph.js";
 import { filterSubformatRecords, sortSubformatRecords } from "../../dist/engine/core/subformats.js";
+import { documentIssues } from "../../dist/frontend/page-issues.js";
 import { searchIndex, searchSections } from "../../dist/frontend/search.js";
 
 const range = (n, generate) => Array.from({ length: n }, (_, i) => generate(i));
@@ -70,6 +71,38 @@ export function engineWorkloads(selected) {
             };
         });
     }
+    add("issue-aggregation", () => {
+        const files = range(500, (i) => ({
+            line: i + 1,
+            file: `figures/図-${i}.svg`,
+            kind: "figure",
+        }));
+        const previews = Object.fromEntries(files.map(({ file }) => [file, ["Missing"]]));
+        const entry = {
+            body: "",
+            errors: [
+                ...files.map(({ file }) => `${file}: missing`),
+                ...range(5000, (i) => `L${(i % 2500) + 1}: invalid`),
+                "File preview failed",
+                "Unknown section",
+            ],
+        };
+        return {
+            run: () => documentIssues(entry, previews, files),
+            check(issues) {
+                assert.equal(issues.length, 2502);
+                assert.deepEqual(issues.slice(499, 501), [
+                    { kind: "reference", line: 500 },
+                    { kind: "validation", line: 501 },
+                ]);
+                assert.deepEqual(issues.slice(-3), [
+                    { kind: "validation", line: 2500 },
+                    { kind: "reference", line: 0 },
+                    { kind: "validation", line: 0 },
+                ]);
+            },
+        };
+    });
     add("nested-fences", () => {
         const raw = range(80, (i) =>
             [

@@ -12,6 +12,7 @@ mod geometry;
 mod graph;
 mod index;
 mod inline;
+mod issues;
 mod labels;
 mod language;
 mod markdown;
@@ -64,6 +65,7 @@ enum Operation {
     Inventory(Vec<Vec<u32>>),
     RetainSources(index::Sources),
     Diagnostics(index::Findings),
+    Issues(issues::Page),
     Collection(collection::Query),
     Records(Vec<String>),
     Schema(Vec<String>),
@@ -147,6 +149,7 @@ fn dispatch(input: &[u8]) -> Result<Vec<u8>> {
         Operation::Inventory(paths) => reply(id, index::inventory(&paths)),
         Operation::RetainSources(sources) => reply(id, index::retained(&sources)),
         Operation::Diagnostics(findings) => reply(id, index::diagnostics(&findings)),
+        Operation::Issues(page) => reply(id, issues::aggregate(&page)?),
         Operation::Collection(query) => reply(id, collection::select(query)?),
         Operation::Records(sources) => reply(id, records::batch(&sources)?),
         Operation::Inline(text) => reply(id, inline::parse(text)?),
