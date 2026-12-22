@@ -31,6 +31,7 @@ it("checks the staged browser inputs, blocks failures and skips handbook prose",
             GIT_CONFIG_GLOBAL: devNull,
             GIT_CONFIG_NOSYSTEM: "1",
             DOOC_PRECOMMIT: undefined,
+            VITEST_MAX_WORKERS: undefined,
         };
         const git = (...args: string[]) =>
             execFileSync("git", args, { cwd: repo, env, encoding: "utf8", stdio: "pipe" }).trim();
@@ -42,6 +43,9 @@ set -eu
 test -z "\${DOOC_PRECOMMIT:-}"
 printf '%s\\n' "$*" >> "$HOOK_CALLS"
 test "$*" != "\${FAIL_COMMAND:-}"
+if [ "$1 $2" = 'run check' ]; then
+    printf '%s' "$VITEST_MAX_WORKERS" > "$HOOK_CALLS.workers"
+fi
 if [ "$1 $2" = 'run test:browser' ] || [ "$1 $2" = 'run check' ]; then
     test "$(cat packages/input.txt)" = staged
 fi
@@ -121,10 +125,14 @@ fi
         git("add", "dooc-docs");
         git("commit", "-m", "Run checks without opting out");
         expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual(all);
+        const workers = () => Number(readFileSync(`${calls}.workers`, "utf8"));
+        expect(workers()).toBeGreaterThanOrEqual(1);
+        expect(workers()).toBeLessThanOrEqual(4);
         expect(git("log", "-1", "--format=%B")).not.toContain("Dooc-Local-Checks");
         expect(existsSync(receipt)).toBe(false);
 
         env.DOOC_PRECOMMIT = "skip-actions";
+        env.VITEST_MAX_WORKERS = "6";
         writeFileSync(guide, "# Next\n");
         git("add", "dooc-docs");
         const tree = git("write-tree");
@@ -142,6 +150,7 @@ fi
         writeFileSync(calls, "");
         git("commit", "-m", "Check this tree locally");
         expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual(all);
+        expect(workers()).toBe(6);
         expect(git("log", "-1", "--format=%B")).toBe(
             `Check this tree locally\n\nDooc-Local-Checks: ${tree}`,
         );

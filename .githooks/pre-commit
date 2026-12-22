@@ -44,8 +44,9 @@ printf 'Running %s checks against staged tree %s.\n' "$mode" "$tree"
         pnpm run build
         pnpm run test:browser
     else
-        # The full Chromium suite includes the hosted smoke scenarios.
-        pnpm run check
+        # Leave CPU time for the subprocesses used by the Git integration tests.
+        workers=${VITEST_MAX_WORKERS:-$(node -p 'Math.min(4, Math.max(1, require("node:os").availableParallelism() - 1))')}
+        VITEST_MAX_WORKERS="$workers" pnpm run check
         pnpm run test:engine wasm
         pnpm run test:engine-package
         pnpm run build:binary
