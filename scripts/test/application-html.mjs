@@ -28,6 +28,10 @@ for (const [name, run] of [
         "Standalone editor and reader open from disk with all resources embedded",
         testApplicationHtml,
     ],
+    [
+        "Minimum viewer builds edit and reopen a project offline",
+        (page, directory) => testApplicationHtml(page, directory, true),
+    ],
     ["Split editor and reader work on a nested static host", testSplitApplications],
 ]) {
     test(name, { timeout: 120_000 }, async (t) => {
@@ -44,12 +48,13 @@ for (const [name, run] of [
     });
 }
 
-export async function testApplicationHtml(page, directory) {
+export async function testApplicationHtml(page, directory, minimum = false) {
     mkdirSync(directory, { recursive: true });
     const urls = {};
     for (const product of ["editor", "reader"]) {
         const file = join(directory, `dooc-${product}.html`);
-        execFileSync(process.execPath, [cli, product, "build"], { cwd: directory });
+        const flags = minimum ? ["--viewers", "minimum"] : [];
+        execFileSync(process.execPath, [cli, product, "build", ...flags], { cwd: directory });
         urls[product] = pathToFileURL(file).href;
     }
     assert.deepEqual(readdirSync(directory).sort(), ["dooc-editor.html", "dooc-reader.html"]);
@@ -67,7 +72,7 @@ export async function testApplicationHtml(page, directory) {
         renameSync(fileURLToPath(urls[product]), file);
         urls[product] = pathToFileURL(file).href;
     }
-    await editAndReadWorkspace(page, urls);
+    await editAndReadWorkspace(page, urls, { minimum });
     const hosted = "http://localhost/dooc/apps/reader.html";
     await page.route(hosted, (route) =>
         route.fulfill({ path: fileURLToPath(urls.reader), contentType: "text/html" }),
@@ -76,7 +81,7 @@ export async function testApplicationHtml(page, directory) {
     assert.deepEqual([...requests].sort(), [...Object.values(urls), hosted].sort());
 }
 
-async function verifyViewerModules(page) {
+async function verifyViewerModules(page, minimum) {
     const digests = await page.evaluate(async () => {
         const hashes = {};
         for (const [path, url] of Object.entries(globalThis.__doocClientAssets)) {
@@ -91,7 +96,9 @@ async function verifyViewerModules(page) {
         return hashes;
     });
     const folder = new URL("../../dist/viewers/", import.meta.url);
-    const entries = readdirSync(folder).filter((name) => name.endsWith(".js"));
+    const entries = minimum
+        ? ["markdown.js"]
+        : readdirSync(folder).filter((name) => name.endsWith(".js"));
     assert.ok(entries.length > 0);
     assert.equal(Object.keys(digests).length, entries.length);
     for (const entry of entries) {
@@ -153,7 +160,7 @@ async function verifyFileRendering(page) {
     }
 }
 
-async function editAndReadWorkspace(page, urls, split = false) {
+async function editAndReadWorkspace(page, urls, { split = false, minimum = false } = {}) {
     const open = (action) => observeNextWorkspaceWorker(page, action);
     const verify = async (worker) => {
         const counts = await worker.evaluate(() => self.engineCounts);
@@ -169,8 +176,8 @@ async function editAndReadWorkspace(page, urls, split = false) {
     await page.goto(urls.editor);
     await page.locator("#editor-open-workspace:enabled").click();
     if (!split) {
-        await verifyViewerModules(page);
-        await verifyFileRendering(page);
+        await verifyViewerModules(page, minimum);
+        if (!minimum) await verifyFileRendering(page);
     }
     const chooser = page.locator(".workspace-dialog");
     await chooser.getByRole("tab", { name: "New" }).click();
@@ -229,7 +236,7 @@ async function editAndReadWorkspace(page, urls, split = false) {
 
     await page.goto(urls.reader);
     await chooser.waitFor();
-    if (!split) await verifyViewerModules(page);
+    if (!split) await verifyViewerModules(page, minimum);
     assert.ok(
         await page.evaluate(
             async () => (await document.fonts.load("14px 'UDEV Gothic'")).length > 0,
@@ -238,8 +245,16 @@ async function editAndReadWorkspace(page, urls, split = false) {
     const readerWorker = await open(openSaved);
     await page.locator("body[data-dooc-reader]").waitFor();
     assert.match(await page.locator("main").innerText(), /Saved from the editor/);
-    await page.locator('main [data-mermaid="ready"] svg').first().waitFor();
-    await page.locator("main .doc-sg-flow .react-flow").first().waitFor();
+    if (minimum) {
+        const code = await page.locator("main pre code").allTextContents();
+        assert.deepEqual(
+            code.map((text) => text.trim()),
+            ["flowchart LR\nA --> B", "items:\n  id: pk"],
+        );
+    } else {
+        await page.locator('main [data-mermaid="ready"] svg').first().waitFor();
+        await page.locator("main .doc-sg-flow .react-flow").first().waitFor();
+    }
     await verify(readerWorker);
     assert.equal(await editor.count(), 0);
     assert.equal(new URL(page.url()).pathname, new URL(urls.reader).pathname);
@@ -314,7 +329,7 @@ export async function testSplitApplications(page, temp) {
     try {
         const base = `http://127.0.0.1:${server.address().port}${prefix}`;
         const urls = { editor: `${base}dooc-editor/`, reader: `${base}dooc-reader/index.html` };
-        await editAndReadWorkspace(page, urls, true);
+        await editAndReadWorkspace(page, urls, { split: true });
         await checkReaderNavigation(page, urls.reader);
         assert.deepEqual(missing, []);
         const worker = readFileSync(
