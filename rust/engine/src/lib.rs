@@ -55,7 +55,7 @@ struct Request<T = Operation> {
 #[serde(rename_all = "camelCase")]
 enum Operation {
     Edits(edits::Replacements),
-    Patches(Vec<[String; 2]>),
+    Patches(Vec<[Vec<u32>; 2]>),
     Placement(placement::Diagram),
     GraphRoutes(geometry::Graph),
     SchemaRoutes(geometry::Schema),
@@ -137,7 +137,7 @@ fn dispatch(input: &[u8]) -> Result<Vec<u8>> {
         return Err("version");
     }
     match op {
-        Operation::Edits(edits) => reply(id, edits::apply(edits)?),
+        Operation::Edits(edits) => reply(id, edits::plan(edits)?),
         Operation::Patches(pairs) => reply(id, patches::batch(pairs)?),
         Operation::Placement(diagram) => reply(id, placement::place(diagram)?),
         Operation::GraphRoutes(graph) => reply(id, geometry::graph(graph)?),
