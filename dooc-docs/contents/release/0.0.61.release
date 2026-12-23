@@ -1,8 +1,17 @@
 version: 0.0.61
-status: Unreleased
+status: Publishing
+date: 2026-12-23
+tag: dooc-v0.0.61
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.61
+commit: 432c666ad0e39ac5d0ba3ab89bce43b9f871f14c
 summary: The npm package and tested executables become available as they finish. Standalone updates and Homebrew stay on a complete release.
 changes:
   - A versioned install can use a published platform archive and its own checksum while other platforms are still building.
   - The release command reports each available archive and waits for all four platforms before reporting completion.
   - Developers can run the checks on staged files and explicitly skip duplicate Check and Performance jobs on a push to main.
   - Embedded readers and editors can show account and workspace menus in the sidebar with actions supplied by the host.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.61
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.61
+  integrity: sha512-f8EzYxErF2EUWM7T+HqnJrvYZp5GONPjDgMy1brGrZKmC3F3SSXE6+YOloiYgKJARgQA896oPS+ifF+TkdegSA==
