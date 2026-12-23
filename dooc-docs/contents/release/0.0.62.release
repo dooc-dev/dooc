@@ -1,5 +1,14 @@
 version: 0.0.62
-status: Unreleased
+status: Publishing
+date: 2026-12-23
+tag: dooc-v0.0.62
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.62
+commit: affe10b43e8243d6d031df827260de958aa626d6
 summary: Reader and Editor sidebars can host interactive popovers.
 changes:
   - The dooc-sidebar-popover Web Component supports custom triggers and live controls, including custom elements and iframes.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.62
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.62
+  integrity: sha512-8JV4xdwRdo5sBO4e2jPPIn/yQOr3IQ3YX7feVZmJA2hgl0icyxS6mVtCquuHm1XSiYpYzg5fOiSpZNtuh9F7Dg==
