@@ -1,5 +1,6 @@
 import type { HmrBridge } from "../../server/src/hmr.js";
 import { mountDocumentVersions } from "./document-versions-ui.js";
+import { mountEditorButtons } from "./editor-buttons-element.js";
 import { mountExtensions } from "./extensions-ui.js";
 import { mountFileViewers } from "./file-viewer-host.js";
 import { mountHmr } from "./hmr-client.js";
@@ -16,6 +17,7 @@ bridge.__docsHmr = {
 };
 mountHmr(document.body.classList.contains("edit") ? "edit" : "preview");
 mountUiLanguage();
+mountEditorButtons();
 mountFileViewers();
 mountPlugins();
 mountLiveResourceTabs();

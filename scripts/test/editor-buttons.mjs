@@ -12,7 +12,7 @@ async function serveHost(page, urls) {
         res.writeHead(200, { "Content-Type": "text/html" });
         res.end(`<!doctype html><style>
 body { margin: 0; } iframe { display: block; border: 0; width: 100vw; height: 100vh; }</style>
-<iframe title="Document editor" src="${req.url === "/web" ? urls.web : urls.editor}"></iframe><script type="module">
+<iframe title="Document editor" src="${req.url === "/web" ? urls.web : req.url === "/reader" ? urls.reader : urls.editor}"></iframe><script type="module">
 import { connectEditorButtons } from "./editor-buttons.js";
 window.clicks = [];
 window.button = (tooltip, size) => ({
@@ -175,6 +175,98 @@ export async function testEditorButtons(page, urls) {
 
     await page.goto(urls.reader);
     await page.locator("main article").waitFor();
-    assert.equal(await page.locator("dooc-editor-buttons").count(), 0);
-    assert.equal(await page.evaluate(() => !!customElements.get("dooc-editor-buttons")), false);
+    const readerCard = page.locator("dooc-editor-buttons");
+    await readerCard.waitFor({ state: "attached" });
+    assert.equal(await readerCard.isVisible(), false);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${host}/reader`);
+    await frame.locator("main article").waitFor();
+    await first.click();
+    await page.waitForFunction(() => clicks.join() === "Back to projects");
+    await page.evaluate(() => {
+        const memberships = { Mika: ["Design", "Handbook"], Akira: ["Research"] };
+        let account = "Mika";
+        let workspace = memberships[account][0];
+        const update = () => {
+            const choices = (group, labels, current, select) =>
+                labels.map((label) => ({
+                    ...button(label),
+                    choice: {
+                        group,
+                        label,
+                        selected: label === current,
+                        openLabel: group === "Account" ? `Dashboard ${label}` : undefined,
+                    },
+                    onOpen: () => clicks.push(`Dashboard ${label}`),
+                    action() {
+                        select(label);
+                        update();
+                    },
+                }));
+            connection.setButtons([
+                ...choices("Account", Object.keys(memberships), account, (name) => {
+                    account = name;
+                    workspace = memberships[account][0];
+                }),
+                {
+                    ...button("Add account"),
+                    choice: { group: "Account", label: "Add", selected: false },
+                },
+                ...choices("Workspace", memberships[account], workspace, (name) => {
+                    workspace = name;
+                }),
+                {
+                    ...button("Add workspace"),
+                    choice: { group: "Workspace", label: "Add", selected: false },
+                },
+            ]);
+        };
+        update();
+    });
+    const trigger = row.getByRole("button");
+    await trigger.filter({ hasText: "Design" }).waitFor();
+    assert.equal(await trigger.locator("img").count(), 2);
+    assert.match(await trigger.innerText(), /Mika\s*Design/);
+    for (const label of ["Mika", "Akira"]) {
+        await trigger.click();
+        await card.locator("summary").filter({ hasText: "Account" }).click();
+        await card.getByRole("button", { name: `Dashboard ${label}` }).click();
+        await page.waitForFunction((name) => clicks.at(-1) === name, `Dashboard ${label}`);
+        assert.match(await trigger.innerText(), /Mika\s*Design/);
+    }
+    for (const [group, name] of [
+        ["Workspace", "Handbook"],
+        ["Account", "Akira"],
+    ]) {
+        await trigger.click();
+        assert.deepEqual(await card.locator("details strong").allTextContents(), [
+            "Account",
+            "Workspace",
+        ]);
+        await card.locator("summary").filter({ hasText: group }).click();
+        await card.getByRole("button", { name, exact: true }).click();
+        await trigger.filter({ hasText: name }).waitFor();
+    }
+    assert.match(await trigger.innerText(), /Akira\s*Research/);
+    assert.deepEqual(await card.locator('[aria-label="Workspace"] button').allTextContents(), [
+        "Research",
+        "Add",
+    ]);
+    await trigger.click();
+    for (const group of ["Workspace", "Account"]) {
+        await card.locator("summary").filter({ hasText: group }).click();
+        assert.equal(await card.locator("details[open]").count(), 1);
+        assert.equal(await card.locator("details[open] > :last-child").innerText(), "Add");
+    }
+    await card.getByRole("button", { name: "Add", exact: true }).click();
+    await page.waitForFunction(() => clicks.at(-1) === "Add account");
+    await toggle.click();
+    await settle();
+    await trigger.click();
+    await card.getByRole("group", { name: "Account" }).waitFor();
+    await page.keyboard.press("Escape");
+    await card.locator(".options").waitFor({ state: "hidden" });
+    await page.evaluate(() => window.connection.setButtons([]));
+    await card.waitFor({ state: "hidden" });
 }

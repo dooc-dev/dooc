@@ -4358,7 +4358,7 @@ body.edit .nav-row { cursor: grab; }
             opts.currentRes,
             { editor: mode === "edit", published: !!opts.publish, empty: !!opts.client },
         );
-        const editorButtons = mode === "edit" ? "<dooc-editor-buttons></dooc-editor-buttons>" : "";
+        const editorButtons = "<dooc-editor-buttons></dooc-editor-buttons>";
         const siteTitle = escapeHtml(site.title ?? "dooc");
         const rootEdit =
             mode === "edit" && !historicalReadOnly && !emptyEditor

@@ -7,7 +7,7 @@ import {
 
 export { defineEditorButtons, type EditorButton } from "./editor-buttons-element.js";
 
-/** Connect an iframe's editor card to callbacks in the embedding application. */
+/** Connect an iframe's sidebar to callbacks in the embedding application. */
 export function connectEditorButtons(frame: HTMLIFrameElement, initial: readonly EditorButton[]) {
     const origin = new URL(frame.src, frame.ownerDocument.baseURI).origin;
     if (!frame.getAttribute("src")?.trim() || origin === "null")
@@ -18,8 +18,20 @@ export function connectEditorButtons(frame: HTMLIFrameElement, initial: readonly
     const snapshot = (buttons: readonly EditorButton[]) =>
         buttons.map((button) => {
             assertEditorButton(button);
-            const { icon, tooltip, size, action } = button;
-            return { icon, tooltip, size, action };
+            const { icon, tooltip, size, choice, action, onOpen } = button;
+            return {
+                icon,
+                tooltip,
+                size,
+                choice: choice && {
+                    group: choice.group,
+                    label: choice.label,
+                    selected: choice.selected,
+                    openLabel: choice.openLabel,
+                },
+                action,
+                onOpen,
+            };
         });
     let buttons = snapshot(initial);
     const publish = () => {
@@ -29,12 +41,19 @@ export function connectEditorButtons(frame: HTMLIFrameElement, initial: readonly
         port = port1;
         const current = buttons;
         port1.onmessage = ({ data }) => {
-            if (port === port1 && Number.isSafeInteger(data)) current[data]?.action();
+            if (port !== port1) return;
+            if (Number.isSafeInteger(data)) current[data]?.action();
+            else if (Number.isSafeInteger(data?.open)) current[data.open]?.onOpen?.();
         };
         frame.contentWindow.postMessage(
             {
                 type: EDITOR_BUTTONS,
-                buttons: current.map(({ icon, tooltip, size }) => ({ icon, tooltip, size })),
+                buttons: current.map(({ icon, tooltip, size, choice }) => ({
+                    icon,
+                    tooltip,
+                    size,
+                    choice,
+                })),
             },
             origin,
             [port2],

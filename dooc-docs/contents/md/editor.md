@@ -15,9 +15,9 @@ Select **Open project** (the layers icon at the left of the editor header) to cr
 
 Workspace tools open at the top of the active preview pane. In split view, you can keep a document visible in the other pane.
 
-## Add buttons to an embedded editor
+## Add buttons to an embedded editor or reader
 
-The host application can put its own actions below the editor's workspace tools. Give each button its SVG markup, a tooltip and a callback. For example, embed the editor in an iframe with an explicit `src` and add a button that returns to the host's projects page.
+The host application can add actions at the bottom of either sidebar. The row stays hidden until the host supplies buttons. Give each button its SVG markup, a tooltip and a callback. For example, embed the editor in an iframe with an explicit `src` and add a button that returns to the host's projects page.
 
 ```html
 <iframe id="editor" src="https://docs.example.com/" title="Document editor"></iframe>
@@ -43,6 +43,8 @@ Callbacks run in the host page. The connection also works across origins and res
 | `1:inf` | A share of the remaining width, with a one-cell minimum |
 
 The row stays one cell high. Scroll horizontally, use the mouse wheel, or tab between buttons when they overflow. In the collapsed sidebar, the first button stays visible and works directly. Hover over it or focus it with the keyboard to slide the card open. On a touch screen, opening the sidebar exposes the full row.
+
+To combine choices in one sidebar button, give each item a `choice` object with a `group`, a `label` and a boolean `selected`. For example, use `{ group: "Workspace", label: "Design", selected: true }`. The button shows the first two groups' current icons and names. Selecting a different item calls its host action. Each group has its own dropdown. Provide `choice.openLabel` and an `onOpen` callback on the button to show an independent open action at the end of the row. Supply groups in parent-first order and put any Add action last in its group. When the account changes, call `setButtons` with the new account and only its workspace choices. Keep credentials and permission checks in the host.
 
 The card is also available as a Web Component. Call `defineEditorButtons()` from the same module to register `<dooc-editor-buttons>` in another document. Assign the same array to the element's `buttons` property and toggle its `collapsed` attribute to control the compact view.
 
