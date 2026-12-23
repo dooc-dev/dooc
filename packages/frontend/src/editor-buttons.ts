@@ -5,7 +5,11 @@ import {
     type EditorButton,
 } from "./editor-buttons-element.js";
 
-export { defineEditorButtons, type EditorButton } from "./editor-buttons-element.js";
+export {
+    defineEditorButtons,
+    defineSidebarPopover,
+    type EditorButton,
+} from "./editor-buttons-element.js";
 
 /** Connect an iframe's sidebar to callbacks in the embedding application. */
 export function connectEditorButtons(frame: HTMLIFrameElement, initial: readonly EditorButton[]) {

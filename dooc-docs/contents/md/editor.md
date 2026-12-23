@@ -48,6 +48,18 @@ To combine choices in one sidebar button, give each item a `choice` object with 
 
 The card is also available as a Web Component. Call `defineEditorButtons()` from the same module to register `<dooc-editor-buttons>` in another document. Assign the same array to the element's `buttons` property and toggle its `collapsed` attribute to control the compact view.
 
+For an interactive panel, insert `<dooc-sidebar-popover>` before `#nav-status` in `#sidebar-content`. Both Reader and Editor register it. In another document call `defineSidebarPopover()` from `@dooc-dev/dooc/editor-buttons`.
+
+```html
+<dooc-sidebar-popover>
+  <button slot="trigger" type="button">Project</button>
+  <project-picker></project-picker>
+</dooc-sidebar-popover>
+```
+
+The default slot accepts live DOM, including a custom element or an iframe. Use `show()`, `close()`, the `open` property and the `toggle` event to control it. Set `--dooc-popover-width` or style `::part(panel)`. Only trusted code in the document can mount DOM. The cross-origin button channel accepts no markup.
+
+
 ## Review changes in a hosted workspace
 
 When the host provides a Git origin, dooc manages the working tree and local commits. Push sends the commits to the host, which checks your permissions and the current branch tip. If a push stops partway through, retry it to send the remaining commits.

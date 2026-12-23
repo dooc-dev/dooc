@@ -1,3 +1,5 @@
 version: 0.0.62
 status: Unreleased
-summary: Changes since 0.0.61.
+summary: Reader and Editor sidebars can host interactive popovers.
+changes:
+  - The dooc-sidebar-popover Web Component supports custom triggers and live controls, including custom elements and iframes.

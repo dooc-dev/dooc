@@ -179,6 +179,36 @@ export async function testEditorButtons(page, urls) {
     await readerCard.waitFor({ state: "attached" });
     assert.equal(await readerCard.isVisible(), false);
 
+    await page.evaluate(() => {
+        customElements.define(
+            "test-workspaces",
+            class extends HTMLElement {
+                connectedCallback() {
+                    this.innerHTML =
+                        "<details><summary>Workspace</summary><button>Choose</button></details>";
+                    this.querySelector("button").onclick = () =>
+                        this.closest("dooc-sidebar-popover").close();
+                }
+            },
+        );
+        const picker = document.createElement("dooc-sidebar-popover");
+        picker.innerHTML =
+            '<button slot="trigger" type="button">Project</button><test-workspaces></test-workspaces>';
+        document.querySelector("#nav-status").before(picker);
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const picker = page.locator("dooc-sidebar-popover");
+    const panelTrigger = picker.locator('[slot="trigger"]');
+    await panelTrigger.click();
+    await picker.locator("summary").click();
+    await picker.locator("details button").click();
+    await picker.locator("summary").waitFor({ state: "hidden" });
+    await panelTrigger.click();
+    await picker.locator("details button").waitFor();
+    await page.keyboard.press("Escape");
+    await picker.locator("summary").waitFor({ state: "hidden" });
+    assert.equal(await panelTrigger.getAttribute("aria-expanded"), "false");
+
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${host}/reader`);
     await frame.locator("main article").waitFor();

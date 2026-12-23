@@ -48,6 +48,11 @@ export function assertEditorButton(button: EditorButton): void {
 
 declare global {
     interface HTMLElementTagNameMap {
+        "dooc-sidebar-popover": HTMLElement & {
+            readonly open: boolean;
+            show(): void;
+            close(): void;
+        };
         "dooc-editor-buttons": HTMLElement & {
             readonly supportsChoices: true;
             set buttons(value: readonly EditorButton[]);
@@ -237,7 +242,93 @@ function choiceButton(items: readonly ChoiceButton[], panel: HTMLElement) {
     return trigger;
 }
 
+/** Mount host-owned DOM without extending the cross-origin button protocol. */
+export function defineSidebarPopover(): void {
+    if (customElements.get("dooc-sidebar-popover")) return;
+    customElements.define(
+        "dooc-sidebar-popover",
+        class extends HTMLElement {
+            #panel = document.createElement("div");
+            #trigger = document.createElement("slot");
+            #anchor: HTMLButtonElement | undefined;
+
+            constructor() {
+                super();
+                const styles = document.createElement("style");
+                styles.textContent = `
+:host { display: block; flex: none; min-width: 0; }
+:host([hidden]) { display: none; }
+::slotted(button[slot="trigger"]) { width: 100%; }
+[popover] { position: fixed; inset: auto; margin: 0; box-sizing: border-box;
+  width: min(var(--dooc-popover-width, 264px), 100vw - 16px); overflow: auto;
+  overscroll-behavior: contain; padding: 10px; border: 1px solid var(--c-line, GrayText);
+  border-radius: 6px; color: var(--c-fg, CanvasText); background: var(--c-surface, Canvas);
+  font: 13px/1.4 var(--font-sans, system-ui); box-shadow: 0 8px 24px var(--c-shadow, #0002); }`;
+                this.#trigger.name = "trigger";
+                this.#trigger.onslotchange = () => this.#bind();
+                this.#panel.popover = "auto";
+                this.#panel.part.add("panel");
+                this.#panel.append(document.createElement("slot"));
+                this.#panel.onbeforetoggle = (event) => {
+                    if (event.newState === "open") {
+                        this.#position();
+                        window.addEventListener("resize", this.#position);
+                    } else window.removeEventListener("resize", this.#position);
+                    if (this.#anchor) this.#anchor.ariaExpanded = String(event.newState === "open");
+                };
+                this.#panel.ontoggle = () => this.dispatchEvent(new Event("toggle"));
+                this.attachShadow({ mode: "open" }).append(styles, this.#trigger, this.#panel);
+            }
+
+            #position = () => {
+                const rect = (this.#anchor ?? this).getBoundingClientRect();
+                const above = rect.top >= innerHeight - rect.bottom;
+                const panel = this.#panel;
+                panel.style.maxHeight = `${Math.max(0, (above ? rect.top : innerHeight - rect.bottom) - 14)}px`;
+                panel.style.top = above ? "auto" : `${rect.bottom + 6}px`;
+                panel.style.bottom = above ? `${innerHeight - rect.top + 6}px` : "auto";
+                panel.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - parseFloat(getComputedStyle(panel).width) - 8))}px`;
+            };
+
+            #toggle = () => (this.open ? this.close() : this.show());
+
+            #bind() {
+                this.#anchor?.removeEventListener("click", this.#toggle);
+                this.#anchor?.removeAttribute("aria-expanded");
+                const button = this.#trigger.assignedElements()[0];
+                this.#anchor =
+                    this.isConnected && button instanceof HTMLButtonElement ? button : undefined;
+                if (this.#anchor) {
+                    this.#anchor.ariaExpanded = String(this.open);
+                    this.#anchor.addEventListener("click", this.#toggle);
+                }
+            }
+
+            connectedCallback() {
+                this.#bind();
+            }
+            disconnectedCallback() {
+                window.removeEventListener("resize", this.#position);
+                this.#bind();
+            }
+
+            get open() {
+                return this.#panel.matches(":popover-open");
+            }
+            show() {
+                (this.#panel.showPopover as (options: { source?: HTMLElement }) => void)({
+                    source: this.#anchor,
+                });
+            }
+            close() {
+                if (this.open) this.#panel.hidePopover();
+            }
+        },
+    );
+}
+
 export function defineEditorButtons(): void {
+    defineSidebarPopover();
     if (customElements.get("dooc-editor-buttons")) return;
     customElements.define(
         "dooc-editor-buttons",
