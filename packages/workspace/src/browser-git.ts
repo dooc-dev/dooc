@@ -6,16 +6,8 @@ import { isDependencyDirectory } from "../../engine/src/core/files.js";
 import { browserBranchConflicts } from "./browser-git-conflicts.js";
 import { createHash, fs } from "./browser-host.js";
 import type { WorkspaceDirectory } from "./browser-storage.js";
-import { readGitOrigin, runGitReview } from "./git-review.js";
 import { commitMessage, defaultBranch, savedChange } from "./git-sync.js";
-import {
-    type GitOriginAction,
-    type GitState,
-    gitDiffSide,
-    gitMergeMethod,
-    selectedBranchTip,
-} from "./git-types.js";
-import { createGithubOrigin, githubFetch, githubRepository } from "./github.js";
+import { type GitState, gitDiffSide, selectedBranchTip } from "./git-types.js";
 
 export interface BrowserGitOptions {
     url?: string;
@@ -151,8 +143,7 @@ export const createBrowserGit = (
             behind,
         };
     };
-    // Only reads which no longer touch the filesystem can leave the storage lock.
-    const prepare = async (input: Record<string, unknown>) => {
+    const execute = async (input: Record<string, unknown>) => {
         const current = await state();
         const primary = () => browserDefaultBranch(root, current.branches);
         const url = await remote();
@@ -162,7 +153,6 @@ export const createBrowserGit = (
             throw new Error(
                 "Remove embedded credentials from the Git remote URL. Use the workspace server for authenticated repositories.",
             );
-        const repository = url && githubRepository(url);
         if (
             url &&
             !/^https:\/\//.test(url) &&
@@ -194,14 +184,6 @@ export const createBrowserGit = (
                     force: false,
                 });
         };
-        const origin = repository
-            ? createGithubOrigin(
-                  repository,
-                  githubFetch(() => options.token),
-                  sync,
-                  !!options.token,
-              )
-            : undefined;
         if (
             !["read", "branches"].includes(String(input.action)) &&
             input.version !== current.version
@@ -269,17 +251,6 @@ export const createBrowserGit = (
         if (input.action === "commits") return { commits: [] };
         if (input.action === "read" || input.action === "branches") {
             current.branchSync = { defaultBranch: primary(), pull: !!remoteUrl, push: !!remoteUrl };
-            if (origin && input.action === "read")
-                return async () => {
-                    await readGitOrigin(
-                        current,
-                        origin,
-                        { root, branch: current.branch, head: current.head },
-                        input.includePullRequests !== false,
-                        input.openPullRequestsOnly === true,
-                    );
-                    return current;
-                };
             if (url)
                 current.origin = {
                     url,
@@ -297,11 +268,6 @@ export const createBrowserGit = (
         )
             return browserBranchConflicts(root, current, input);
         if (input.action === "diffReport" && renderDiff) return renderDiff(current.head, input);
-        if (input.action === "prFiles" || input.action === "reviewPr") {
-            const review = () =>
-                runGitReview(origin, { root, branch: current.branch, head: current.head }, input);
-            return input.action === "prFiles" ? review : review();
-        }
         const path = typeof input.path === "string" ? input.path : "";
         if (["diff", "stage", "unstage"].includes(String(input.action))) {
             if (!current.changes.some((c) => c.path === path))
@@ -400,45 +366,7 @@ export const createBrowserGit = (
             return { ok: true, head };
         } else if (["fetch", "pull", "push"].includes(String(input.action)))
             await sync(input.action as "fetch" | "pull" | "push");
-        else if (origin && ["createPr", "updatePr", "mergePr"].includes(String(input.action))) {
-            const snapshot =
-                input.action === "createPr"
-                    ? undefined
-                    : await origin.read({ root, branch: current.branch, head: current.head }, true);
-            const previous = snapshot?.pullRequests.find((pr) => pr.number === input.number);
-            if (
-                input.action !== "createPr" &&
-                (!previous || JSON.stringify(previous) !== input.revision)
-            )
-                throw new Error("Pull request changed. Reload before continuing.");
-            if (input.action === "mergePr") gitMergeMethod(input.method, snapshot?.mergeMethods);
-            if (
-                input.action === "createPr" &&
-                (typeof input.base !== "string" ||
-                    !input.base.trim() ||
-                    input.base.length > 256 ||
-                    typeof input.draft !== "boolean")
-            )
-                throw new Error("Choose a base branch and draft state");
-            if (
-                input.action !== "createPr" &&
-                (!Number.isSafeInteger(input.number) || Number(input.number) < 1)
-            )
-                throw new Error("Invalid pull request number");
-            if (
-                input.action !== "mergePr" &&
-                (typeof input.title !== "string" ||
-                    !input.title.trim() ||
-                    input.title.length > 256 ||
-                    typeof input.body !== "string" ||
-                    input.body.length > 65536)
-            )
-                throw new Error("Enter a title and description");
-            await origin.execute({ root, branch: current.branch, head: current.head }, {
-                ...input,
-                previous,
-            } as unknown as GitOriginAction);
-        } else throw new Error("This Git operation is not available in this workspace");
+        else throw new Error("This Git operation is not available in this workspace");
         return { ok: true };
     };
     const changedTrackedFiles = async (folder: string): Promise<Set<string>> => {
@@ -458,9 +386,5 @@ export const createBrowserGit = (
                 .map(([path]) => path.slice(prefix.length)),
         );
     };
-    const execute = async (input: Record<string, unknown>) => {
-        const result = await prepare(input);
-        return typeof result === "function" ? result() : result;
-    };
-    return { identity, state, base, prepare, execute, changedTrackedFiles };
+    return { identity, state, base, execute, changedTrackedFiles };
 };

@@ -9,6 +9,7 @@ import {
     validateRelayUrl,
 } from "../../workspace/src/mcp-relay.js";
 import { pairRelay, relayCommandText, startRelay } from "../../workspace/src/mcp-relay-client.js";
+import { primaryAction } from "./form-controls.js";
 import { attachWebMcp, detachWebMcp } from "./web-mcp.js";
 
 type Mode = "on" | "off" | "relay";
@@ -24,15 +25,13 @@ const pickerStyle = `
 #mcp-picker { box-sizing: border-box; max-width: calc(100vw - 16px); overflow-y: auto; }
 #mcp-picker [hidden] { display: none !important; }
 #mcp-picker form { display: grid; gap: 10px; padding: 8px; border-top: 1px solid var(--c-line); margin-top: 4px; font-size: 12px; }
-#mcp-picker [data-relay], #mcp-picker label { display: grid; gap: 5px; min-width: 0; }
-#mcp-picker :is(input, select, textarea) { box-sizing: border-box; min-width: 0; width: 100%; padding: 6px 8px;
-  font: inherit; color: inherit; background: var(--c-bg0); border: 1px solid var(--c-line); border-radius: 4px; }
+#mcp-picker [data-relay] { display: grid; gap: 10px; min-width: 0; }
 #mcp-picker textarea { font: 12px/1.5 var(--doc-mono, monospace); min-height: 96px; resize: vertical; }
 #mcp-picker p { color: var(--c-fg-muted); line-height: 1.4; margin: 0; overflow-wrap: anywhere; }
 #mcp-picker [data-relay][hidden] ~ [data-actions] { display: none; }
 #mcp-picker [data-actions] { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
-#mcp-picker [data-actions] button { width: auto; border: 1px solid var(--c-line); }
-#mcp-picker [data-actions] button[type=submit] { background: var(--c-fg); color: var(--c-bg1); }
+#mcp-picker [data-actions] button { width: auto; padding: 6px 12px; border: 1px solid var(--c-line); border-radius: 5px; }
+${primaryAction("#mcp-picker [data-actions] button[type=submit]")}
 #mcp-picker button:disabled { cursor: default; opacity: .5; }
 `;
 
@@ -156,11 +155,11 @@ export const attachMcp = (
             </div>
             <form>
                 <div data-relay hidden>
-                    <label>Relay URL<input type="url" name="endpoint" required autocomplete="off" spellcheck="false" placeholder="https://relay.example.com"></label>
-                    <label>Workspace<select name="workspace"></select></label>
+                    <label class="titled-field"><span class="field-title">Relay URL</span><input type="url" name="endpoint" required autocomplete="off" spellcheck="false" placeholder="https://relay.example.com"></label>
+                    <label class="titled-field"><span class="field-title">Workspace</span><select name="workspace"></select></label>
                 </div>
                 <p role="status" aria-live="polite"></p>
-                <label data-command hidden>Run once in your terminal<textarea readonly aria-label="Claude MCP registration command" spellcheck="false"></textarea></label>
+                <label class="titled-field" data-command hidden><span class="field-title">Run once in your terminal</span><textarea readonly aria-label="Claude MCP registration command" spellcheck="false"></textarea></label>
                 <p data-command hidden>This command grants access to the selected workspace. Keep it private.</p>
                 <div data-actions>
                     <button type="button" name="copy" hidden>Copy command</button>

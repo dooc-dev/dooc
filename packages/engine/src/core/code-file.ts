@@ -3,6 +3,20 @@ import { type PreviewSettings, resolvePreviewer } from "./previewers.js";
 import { CODE_TEMPLATES } from "./taxonomy.js";
 import { termFileUrl } from "./term-reference.js";
 
+/** Name a page for people: file ids encode the whole source path in hexadecimal. */
+const pageStem = (documentId: string): string => {
+    const hex = /^file-((?:[0-9a-f]{2})+)$/.exec(documentId)?.[1];
+    if (!hex) return documentId;
+    const path = new TextDecoder().decode(
+        Uint8Array.from(hex.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16)),
+    );
+    const stem = path
+        .replace(/^.*\//, "")
+        .replace(/\.[^.]*$/, "")
+        .replace(/[\s\\?#%:]+/g, "-");
+    return stem || documentId;
+};
+
 export const codeFileName = (body: string, position: number, documentId: string): string => {
     const block = codeBlockAt(body, position);
     const language = block.language.toLowerCase();
@@ -31,7 +45,7 @@ export const codeFileName = (body: string, position: number, documentId: string)
             : language === "graphth" || language === "schemath"
               ? "figures"
               : "examples";
-    return `${directory}/${documentId}-${body.slice(0, block.start).split("\n").length}.${extension}`;
+    return `${directory}/${pageStem(documentId)}-${body.slice(0, block.start).split("\n").length}.${extension}`;
 };
 
 /** Preserve the body bytes and replace only a standalone, closed fence. */

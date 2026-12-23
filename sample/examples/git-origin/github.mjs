@@ -32,7 +32,7 @@ const pullRequest = (pr) => ({
 
 export const githubOrigin = {
     name: "GitHub · origin",
-    capabilities: ["fetch", "pull", "push", "createPr", "updatePr", "mergePr"],
+    capabilities: ["fetch", "pull", "push", "createPr", "mergePr"],
     async read({ root }) {
         const repo = await repository(root);
         const [info, requests] = await Promise.all([
@@ -68,9 +68,7 @@ export const githubOrigin = {
             const pr = String(request.number);
             const current = pullRequest(JSON.parse(await run(root, "gh", ["pr", "view", pr, "--repo", repo, "--json", fields])));
             if (JSON.stringify(current) !== JSON.stringify(request.previous)) throw new Error("Pull request changed. Reload before continuing.");
-            if (request.action === "updatePr") {
-                await run(root, "gh", ["pr", "edit", pr, "--repo", repo, "--title", request.title, "--body-file", "-"], request.body);
-            } else if (request.action === "mergePr") {
+            if (request.action === "mergePr") {
                 if (current.draft || !["merge", "squash", "rebase"].includes(request.method) || !/^[a-f\d]{40,64}$/.test(current.headCommit)) throw new Error("Pull request cannot be merged.");
                 // Remote protections remain authoritative; never use admin bypass or delete branches.
                 await run(root, "gh", ["pr", "merge", pr, "--repo", repo, `--${request.method}`, "--match-head-commit", current.headCommit]);

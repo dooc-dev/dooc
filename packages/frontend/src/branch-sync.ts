@@ -3,6 +3,7 @@ import { pageWorkspace, type WorkspaceClient } from "../../workspace/src/client.
 import { canAutoCommit, defaultCommitMessage } from "../../workspace/src/git-sync.js";
 import type { GitState } from "../../workspace/src/git-types.js";
 import { showDialog } from "./edit-dialog.js";
+import { titledField } from "./form-controls.js";
 import { groupChanges } from "./git-changes.js";
 import { element, gitIcon, gitLabel } from "./git-controls.js";
 import { t } from "./i18n.js";
@@ -34,7 +35,7 @@ export const branchPreferences = (project: BranchProject): Preferences => {
 };
 
 export type BranchShortcut = "commit" | "push" | "pull";
-export type BranchAction = BranchShortcut | "request";
+export type BranchAction = BranchShortcut | "request" | "merge";
 
 export function mountBranchShortcuts(
     selector: HTMLSelectElement,
@@ -105,14 +106,13 @@ const confirmBranchCommit = async (
     prepare?: () => Promise<boolean>,
 ) => {
     const controller = new AbortController();
-    const body = element("div", "branch-commit");
+    const body = element("div", "dialog-fields branch-commit");
     const summary = element("small", "", `${project.branch} · ${t("Loading…")}`);
     summary.setAttribute("role", "status");
     const message = element("textarea");
     message.rows = 2;
     message.maxLength = 65_536;
-    message.setAttribute("aria-label", t("Commit message"));
-    body.append(summary, message);
+    body.append(summary, titledField(t("Commit message"), message));
     const answer = showDialog(
         t("Commit message"),
         body,

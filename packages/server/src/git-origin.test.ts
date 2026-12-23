@@ -93,7 +93,7 @@ it("uses explicit origin identity, pinned non-force pushes and merge head checks
     expect(mock.calls.flatMap((call) => call.args)).not.toContain("auth");
 });
 
-it("sends PR bodies on stdin, requires a pushed head and refuses stale PR edits", async () => {
+it("sends PR bodies on stdin, requires a pushed head and refuses to merge a stale PR", async () => {
     const origin = await adapter();
     const state = await origin.read(context);
     const body = "Line one\n`$(literal)`\n日本語";
@@ -119,12 +119,11 @@ it("sends PR bodies on stdin, requires a pushed head and refuses stale PR edits"
     mock.changed = true;
     await expect(
         origin.execute(context, {
-            action: "updatePr",
+            action: "mergePr",
             number: 1,
-            title: "New",
-            body,
+            method: "squash",
             previous: state.pullRequests[0],
         }),
     ).rejects.toThrow("Pull request changed");
-    expect(mock.calls.some((call) => call.args[1] === "edit")).toBe(false);
+    expect(mock.calls.some((call) => call.args[1] === "merge")).toBe(false);
 });

@@ -7,6 +7,7 @@ import { afterEach, expect, it } from "vitest";
 import { loadCodeGrammars } from "../../engine/src/compiler/code-languages.js";
 import { compileSite } from "../../engine/src/compiler/compile.js";
 import { codeFileName } from "../../engine/src/core/code-file.js";
+import { fileDocumentId } from "../../engine/src/core/files.js";
 import { codeFileResponse } from "../../workspace/src/code-file.js";
 import { resourceIndex } from "./resource-library.js";
 import { editorBoot, publishHtml, siteFrom } from "./serve.js";
@@ -116,6 +117,10 @@ it("preserves registered languages and derives subformat aliases from the curren
     expect(json?.aliases).not.toContain("python");
     expect(codeFileName("```.python\n{}\n```", 2, "a")).toBe("examples/a-1.python");
     expect(codeFileName("```python\npass\n```", 2, "a")).toBe("examples/a-1.py");
+    expect(codeFileName("```python\npass\n```", 2, fileDocumentId("docs/使い方 1.md"))).toBe(
+        "examples/使い方-1-1.py",
+    );
+    expect(codeFileName("```python\npass\n```", 2, "file-abc")).toBe("examples/file-abc-1.py");
     compiled.subformats = [];
     const updated = siteFrom(compiled, undefined, code);
     expect(updated.codeLanguages).not.toContain(".python");

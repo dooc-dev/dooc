@@ -518,9 +518,7 @@ export const nodeWorkspaceOperations = async (
                     "fetch",
                     "push",
                     "createPr",
-                    "updatePr",
                     "mergePr",
-                    "reviewPr",
                 ].includes(gitAction);
                 const reading =
                     background ||

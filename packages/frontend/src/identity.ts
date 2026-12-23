@@ -3,6 +3,7 @@
 import { pageWorkspace } from "../../workspace/src/client.js";
 import type { WorkspaceHello } from "../../workspace/src/protocol.js";
 import { showDialog } from "./edit-dialog.js";
+import { titledField } from "./form-controls.js";
 import { t } from "./i18n.js";
 
 const KEY = "docs:user";
@@ -19,16 +20,12 @@ const stored = (): { name: string; email?: string } | undefined => {
 
 const ask = async (): Promise<{ name: string; email?: string } | undefined> => {
     const form = document.createElement("div");
-    form.className = "history-dialog";
+    form.className = "dialog-fields";
     const name = document.createElement("input");
     name.type = "text";
-    name.placeholder = t("Your name");
-    name.setAttribute("aria-label", t("Your name"));
     const email = document.createElement("input");
     email.type = "email";
-    email.placeholder = t("Email (optional)");
-    email.setAttribute("aria-label", t("Email (optional)"));
-    form.append(name, email);
+    form.append(titledField(t("Your name"), name), titledField(t("Email (optional)"), email));
     const answer = await showDialog(t("Shared workspace"), form, [
         { value: "", label: t("Cancel") },
         { value: "join", label: t("Join") },

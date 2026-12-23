@@ -29,6 +29,7 @@ export interface WorkspaceConnection {
     pullRequestOverview?: PullRequestOverview;
     /** Legacy host callback. PR reviews stay in the editor while the popup viewer is disabled. */
     openReview?(number: number): void;
+    /** Legacy host option. The editor no longer has a form for drafts. */
     allowDraftPr?: boolean;
     /** Trusted host callbacks are never read from a document. */
     openWorkspace?(): void;

@@ -6,6 +6,7 @@ import { codeBlockAt, readMdast } from "../../engine/src/core/markdown.js";
 import { pageWorkspace } from "../../workspace/src/client.js";
 import { workspaceFetch, workspaceId } from "../../workspace/src/connection.js";
 import { showDialog, showNotice } from "./edit-dialog.js";
+import { titledField } from "./form-controls.js";
 import { t } from "./i18n.js";
 
 export const codeFileButtons = (documentId: () => string, workspace = workspaceId()) => {
@@ -54,12 +55,21 @@ export const codeFileButtons = (documentId: () => string, workspace = workspaceI
                     const directory = snapshot.layout.uploadDirectory;
                     const name = codeFileName(body, this.position, id);
                     field.value = directory && directory !== "." ? `${directory}/${name}` : name;
-                    field.setAttribute("aria-label", t("File path"));
-                    const answer = await showDialog(t("Create file"), field, [
+                    field.autocomplete = "off";
+                    field.spellcheck = false;
+                    const form = document.createElement("div");
+                    form.className = "dialog-fields";
+                    form.append(titledField(t("File path"), field));
+                    const answer = showDialog(t("Create file"), form, [
                         { value: "", label: t("Cancel") },
                         { value: "create", label: t("Create") },
                     ]);
-                    if (answer !== "create") return;
+                    field.focus();
+                    field.setSelectionRange(
+                        field.value.lastIndexOf("/") + 1,
+                        field.value.lastIndexOf("."),
+                    );
+                    if ((await answer) !== "create") return;
                     if (
                         view.state.doc !== doc ||
                         documentId() !== id ||

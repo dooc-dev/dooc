@@ -40,7 +40,6 @@ export interface GitOriginState {
 }
 
 export type GitReviewTarget = Pick<GitPullRequest, "number" | "headCommit" | "base" | "baseCommit">;
-export type GitReviewEvent = "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
 export interface GitReviewFiles {
     files: {
         path: string;
@@ -66,8 +65,6 @@ export type GitOriginAction =
           /** The published commit, when the branch was pushed up to an earlier commit. */
           commit?: string;
       }
-    | { action: "updatePr"; number: number; title: string; body: string; previous: GitPullRequest }
-    | ({ action: "reviewPr"; event: GitReviewEvent; body: string } & GitReviewTarget)
     | {
           action: "mergePr";
           number: number;

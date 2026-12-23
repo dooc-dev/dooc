@@ -109,7 +109,7 @@ const state = (): GitState => ({
         name: "GitHub",
         url: "https://github.com/example/docs",
         defaultBranch: "main",
-        capabilities: ["fetch", "pull", "push", "createPr", "updatePr", "mergePr"],
+        capabilities: ["fetch", "pull", "push", "createPr", "mergePr"],
         pullRequests: [
             {
                 number: 7,
@@ -146,43 +146,15 @@ const button = (label: string): Node => {
 };
 const field = (label: string, index = 0): Node => {
     if (label === "Commit message") return button(label);
-    const wrapper = host.all().filter((node) => node.tag === "label" && node.textContent === label)[
-        index
-    ];
+    const wrapper = host
+        .all()
+        .filter((node) => node.tag === "label" && node.children[0]?.textContent === label)[index];
     expect(wrapper).toBeDefined();
-    return wrapper?.children[0] as Node;
+    return wrapper?.children[1] as Node;
 };
 const type = (node: Node, value: string) => {
     node.value = value;
     node.oninput?.(new Event("input"));
-};
-const openPullRequests = async () => {
-    host.all()
-        .find((node) => node.dataset.gitView === "pull-requests")
-        ?.onclick?.(new Event("click"));
-    await vi.waitFor(() =>
-        expect(host.all().some((node) => node.dataset.gitFocus === "Pull request state")).toBe(
-            true,
-        ),
-    );
-};
-const expand = (key: string) => {
-    const row = host.all().find((node) => node.dataset.gitKey === key);
-    if (!row) throw new Error(`Missing ${key}`);
-    if (row.tag === "details") {
-        row.open = true;
-        row.dispatchEvent(new Event("toggle"));
-    } else {
-        const toggle = row.querySelector(".git-pr-open");
-        if (toggle?.attributes.get("aria-expanded") === "false")
-            toggle.onclick?.(new Event("click"));
-    }
-};
-const editTitle = async () => {
-    await openPullRequests();
-    expand("pr:7");
-    expand("edit-pr:7");
-    return field("Title");
 };
 const mount = async () => {
     host = new Node("div");
@@ -311,52 +283,14 @@ it.each([
     expect(pushed).toHaveLength(matchingHead ? 1 : 0);
     if (matchingHead) {
         expect(pushed[0]?.[1].version).toBe("after-commit");
-        const existing = a.state.origin?.pullRequests[0];
-        if (existing) {
-            existing.head = a.state.branch;
-            existing.headCommit = "d".repeat(40);
-        }
-        button("Pull requests").onclick?.(new Event("click"));
-        await vi.waitFor(() =>
-            expect(host.querySelector(".git-pr-open")?.attributes.get("aria-expanded")).toBe(
-                "true",
-            ),
-        );
-        expect(host.querySelector(".git-pr-open")?.focus).toHaveBeenCalled();
-        expect(host.querySelector(".git-pr-create")).toBeUndefined();
+        // Requests belong to the provider, so a push leads nowhere else.
+        expect(host.querySelector(".git-feedback")?.querySelector("button")).toBeUndefined();
     } else {
         expect(host.querySelector(".git-notice")?.textContent).toBe(
             "Committed locally. Check the current branch before pushing.",
         );
         expect(host.querySelector(".git-feedback")?.querySelector("button")).toBeUndefined();
     }
-    dispose?.();
-});
-
-it("shows the matching open requests when several share the pushed branch", async () => {
-    const value = state();
-    value.branch = "feature";
-    const prs = value.origin?.pullRequests;
-    if (!prs?.[0]) throw new Error("Missing test pull request");
-    prs.push(
-        { ...prs[0], number: 8, base: "stable" },
-        { ...prs[0], number: 9, head: "other" },
-        { ...prs[0], number: 10, state: "merged" },
-        { ...prs[0], number: 11, forkHead: "contributor:feature" },
-    );
-    provider("a", value);
-    const dispose = await mount();
-    button("Push").onclick?.(new Event("click"));
-    await vi.waitFor(() =>
-        expect(host.querySelector(".git-notice")?.textContent).toBe("Push complete"),
-    );
-    button("Pull requests").onclick?.(new Event("click"));
-    const rows = () => host.querySelectorAll(".git-pr-open").map((node) => node.dataset.gitFocus);
-    await vi.waitFor(() => expect(rows()).toEqual(["pr:7", "pr:8"]));
-    expect(host.querySelector(".git-pr-open")?.focus).toHaveBeenCalled();
-    expect(host.querySelector(".git-pr-create")).toBeUndefined();
-    button("Clear filter · feature").onclick?.(new Event("click"));
-    expect(rows()).toEqual(["pr:7", "pr:8", "pr:9", "pr:11"]);
     dispose?.();
 });
 
@@ -378,20 +312,18 @@ it("updates a stale operation without repeating the write or asking for a manual
     dispose?.();
 });
 
-it("keeps commit, branch and PR drafts separate by workspace and branch", async () => {
+it("keeps commit and branch drafts separate by workspace and branch", async () => {
     const a = provider("a");
     provider("b");
     let dispose = await mount();
     type(field("Commit message"), "Commit A");
     type(button("New branch"), "branch-a");
-    type(await editTitle(), "PR draft A");
     dispose?.();
 
     workspaces.active = "b";
     dispose = await mount();
     expect(field("Commit message").value).toBe("");
     expect(button("New branch").value).toBe("");
-    expect((await editTitle()).value).toBe("Existing PR");
     type(field("Commit message"), "Commit B");
     dispose?.();
 
@@ -400,14 +332,12 @@ it("keeps commit, branch and PR drafts separate by workspace and branch", async 
     dispose = await mount();
     expect(field("Commit message").value).toBe("");
     expect(button("New branch").value).toBe("");
-    expect((await editTitle()).value).toBe("Existing PR");
     dispose?.();
 
     a.state.branch = "main";
     dispose = await mount();
     expect(field("Commit message").value).toBe("Commit A");
     expect(button("New branch").value).toBe("branch-a");
-    expect((await editTitle()).value).toBe("PR draft A");
     dispose?.();
 });
 
@@ -513,60 +443,14 @@ it("keeps two mounted pane views bound to separate workspaces", async () => {
     disposeB?.();
 });
 
-it("makes PR creation discoverable and shows PR status without expanding a row", async () => {
-    provider("a");
+it("shows only changes, even when an injected provider reports requests", async () => {
+    const { request } = provider("a");
     const dispose = await mount();
-    const create = button("Create pull request");
-    expect(create.parent?.className).toBe("git-toolbar");
-    create.onclick?.(new Event("click"));
-    await vi.waitFor(() => expect(host.querySelector(".git-pr-create")).toBeDefined());
-    const panels = host.all().filter((node) => node.tag === "section");
-    expect(panels.find((node) => node.attributes.get("aria-label") === "Changes")?.hidden).toBe(
-        true,
-    );
-    expect(
-        panels.find((node) => node.attributes.get("aria-label") === "Pull requests")?.hidden,
-    ).toBe(false);
-    expect(
-        panels.find((node) => node.attributes.get("aria-label") === "Synchronization")?.hidden,
-    ).toBe(false);
-    const status = host.all().find((node) => node.textContent === "Review required");
-    expect(status?.parent?.className).toBe("git-pr-meta");
-    expect(host.querySelector(".git-pr-open")?.attributes.get("aria-expanded")).toBe("false");
-    expect(host.querySelector(".git-pr-state")?.textContent).toBe("Draft");
-    expect(host.querySelector(".git-review-link")?.tag).toBe("a");
-    expect(field("Title").focus).toHaveBeenCalled();
+    const text = host.all().map((node) => node.attributes.get("aria-label") ?? node.textContent);
+    for (const label of ["Create pull request", "Pull requests", "Existing PR"])
+        expect(text).not.toContain(label);
+    expect(request.mock.calls.every(([, input]) => input.includePullRequests === false)).toBe(true);
     dispose?.();
-});
-
-it("keeps provider actions in the console even when the host supplies a popup viewer", async () => {
-    const openReview = vi.fn();
-    workspaces.connection.mockReturnValue({ openReview, allowDraftPr: false });
-    const { state } = provider("a");
-    const origin = state.origin;
-    const first = origin?.pullRequests[0];
-    if (!origin || !first) throw new Error("Missing test pull request");
-    origin.pullRequests.push({ ...first, number: 8, draft: false });
-    origin.capabilities = ["createPr", "reviewPr", "mergePr"];
-    origin.mergeMethods = ["squash"];
-    const dispose = await mount();
-    try {
-        await openPullRequests();
-        expand("pr:8");
-        const selected = host.querySelector('[data-git-focus="pr:8"]');
-        expect(selected?.attributes.get("aria-expanded")).toBe("true");
-        expect(host.querySelector(".git-pr-open")?.attributes.get("aria-expanded")).toBe("false");
-        expect(host.querySelector(".git-pr-review")).toBeDefined();
-        expect(host.querySelector('[data-git-focus="Merge method"]')).toBeUndefined();
-        expect(button("Merge pull request").disabled).toBe(false);
-        expect(host.all().some((node) => node.dataset.gitFocus === "Review changes")).toBe(false);
-        button("Create pull request").onclick?.(new Event("click"));
-        expect(host.querySelector(".git-checkbox")).toBeUndefined();
-        expect(openReview).not.toHaveBeenCalled();
-    } finally {
-        workspaces.connection.mockReset();
-        dispose?.();
-    }
 });
 
 it("opens an isolated branch workspace without switching the mounted repository", async () => {
@@ -583,24 +467,12 @@ it("opens an isolated branch workspace without switching the mounted repository"
     dispose?.();
 });
 
-it("shows merged PRs without merge actions and hides unsupported stash controls", async () => {
+it("hides unsupported stash controls", async () => {
     const value = state();
     value.localCapabilities = ["stage", "unstage", "commit"];
-    const pr = value.origin?.pullRequests[0];
-    if (pr) pr.state = "merged";
     provider("a", value);
     const dispose = await mount();
     expect(host.querySelector(".git-stash")).toBeUndefined();
-    await openPullRequests();
-    const filter = button("Pull request state");
-    filter.value = "merged";
-    filter.onchange?.(new Event("change"));
-    expand("pr:7");
-    expect(host.querySelector(".git-pr-state")?.textContent).toBe("Merged");
-    expect(host.querySelector(".git-pr-edit")).toBeUndefined();
-    expect(
-        host.all().some((node) => node.attributes.get("aria-label") === "Merge pull request"),
-    ).toBe(false);
     dispose?.();
 });
 

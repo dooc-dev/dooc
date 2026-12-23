@@ -350,7 +350,7 @@ it("delegates origin actions without credentials, validates PR revisions and sup
     };
     const origin: GitOrigin = {
         name: "Injected origin",
-        capabilities: ["fetch", "push", "pull", "createPr", "updatePr", "mergePr"],
+        capabilities: ["fetch", "push", "pull", "createPr", "mergePr"],
         read: vi.fn(async () => ({
             url: "https://example.com",
             defaultBranch: "main",
@@ -368,29 +368,19 @@ it("delegates origin actions without credentials, validates PR revisions and sup
     expect((await read()).origin?.name).toBe("Injected origin");
     for (const action of ["fetch", "push", "pull"]) await act(action);
     await act("createPr", { title: "New", body: "Body", base: "main", draft: true });
-    await act("updatePr", {
-        number: 7,
-        title: "Updated",
-        body: "Body",
-        revision: JSON.stringify(pr),
-    });
     await act("mergePr", { number: 7, method: "squash", revision: JSON.stringify(pr) });
     expect(origin.execute).toHaveBeenLastCalledWith(
         expect.objectContaining({ root, branch: "main", head: expect.any(String) }),
         { action: "mergePr", number: 7, method: "squash", previous: pr },
     );
-    expect(origin.execute).toHaveBeenCalledTimes(6);
+    expect(origin.execute).toHaveBeenCalledTimes(5);
     const target = { number: pr.number, headCommit: pr.headCommit, base: pr.base };
     await expect(act("prFiles", { ...target, page: 0 })).rejects.toThrow("file page");
     await expect(act("prFiles", { ...target, headCommit: "" })).rejects.toThrow("revision");
-    await expect(act("reviewPr", { ...target, event: "APPROVE", body: "" })).rejects.toThrow(
-        "unavailable",
-    );
-    connect({ ...origin, capabilities: [...origin.capabilities, "reviewPr"] });
-    await expect(
-        act("reviewPr", { ...target, event: "REQUEST_CHANGES", body: "  " }),
-    ).rejects.toThrow("review comment");
-    expect(origin.execute).toHaveBeenCalledTimes(6);
+    // Reviews and request edits belong to the provider.
+    for (const action of ["reviewPr", "updatePr"])
+        await expect(act(action, target)).rejects.toThrow();
+    expect(origin.execute).toHaveBeenCalledTimes(5);
     for (const input of [
         { number: -1 },
         { number: 7, revision: "old" },

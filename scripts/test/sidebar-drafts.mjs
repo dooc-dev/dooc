@@ -567,7 +567,7 @@ export async function testSubformatDrafts(page, root, start, open) {
         await board(ext).waitFor();
     };
     const form = page.locator("form#file-editor");
-    const file = page.locator('#editor-header-context [name="file"]');
+    const file = page.locator('form#file-editor [name="file"]');
     const data = page.locator('form#file-editor [name="content"]');
     await select("issue", "Issues");
     await board("issue").locator("[data-subformat-create]").click();

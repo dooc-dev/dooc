@@ -32,6 +32,7 @@ import {
     workspaceId,
 } from "../../workspace/src/connection.js";
 import { confirmDialog, showDialog } from "./edit-dialog.js";
+import { titledField } from "./form-controls.js";
 import { t } from "./i18n.js";
 import { bindSubformatDraft, readSubformatDraft, subformatDraftKey } from "./subformat-drafts.js";
 
@@ -154,18 +155,16 @@ export const mountSubformatPageActions = (): void => {
         const id = item.dataset.docId;
         const original = link.textContent?.trim() ?? "";
         const form = document.createElement("div");
+        form.className = "dialog-fields";
         const field = (name: string, value: string) => {
-            const label = document.createElement("label");
-            label.textContent = t(name);
             const input = document.createElement("input");
             input.required = true;
             input.value = value;
-            label.append(input);
-            form.append(label);
+            input.autocomplete = "off";
+            form.append(titledField(t(name), input));
             return input;
         };
         const title = field("title", original);
-        title.className = "subformat-page-name";
         const source = item.dataset.sourceFile;
         const basename = source?.split("/").pop();
         const name = basename ? field("File name", basename) : undefined;
@@ -658,9 +657,6 @@ const bindCreateForm = (
         }
     };
     form.addEventListener("keydown", keydown);
-    form.querySelector(".subformat-register-fields")?.addEventListener("keydown", (event) =>
-        keydown(event as KeyboardEvent),
-    );
     return finish;
 };
 
@@ -675,13 +671,12 @@ const addSubformat = (root: HTMLElement, state: State, select: HTMLSelectElement
     form.dataset.subformatRegister = "";
     form.dataset.i18nAriaLabel = "Add subformat";
     form.setAttribute("aria-label", t("Add subformat"));
-    form.innerHTML = `<fieldset class="subformat-register-fields"><input name="ext" required placeholder="ext." aria-label="${t("Extension")}" data-i18n-aria-label="Extension" autocomplete="off" spellcheck="false"><label class="subformat-control"><span class="subformat-control-label">format</span><select id="subformat-format" name="format" data-placeholder="format" aria-label="${t("Storage format")}" data-i18n-aria-label="Storage format"><option value="json">json</option><option value="yaml">yaml</option><option value="toml">toml</option></select></label><input name="schema" placeholder="path" aria-label="${t("Schema file (optional)")}" data-i18n-aria-label="Schema file (optional)" autocomplete="off" spellcheck="false"></fieldset><fieldset><label class="subformat-register-icon"><span data-i18n="SVG icon path (optional)">${t("SVG icon path (optional)")}</span><input name="icon" placeholder="icons/example.svg" autocomplete="off" spellcheck="false"></label><textarea name="content" hidden></textarea><div data-subformat-schema-editor></div><div class="subformat-create-actions"><button type="button" data-cancel data-i18n="Cancel">${t("Cancel")}</button><button type="submit" data-i18n="Add subformat">${t("Add subformat")}</button></div></fieldset>`;
+    form.innerHTML = `<fieldset class="subformat-register-fields"><label class="titled-field"><span class="field-title" data-i18n="Extension">${t("Extension")}</span><input name="ext" required placeholder="issue" autocomplete="off" spellcheck="false"></label><label class="titled-field"><span class="field-title" data-i18n="Storage format">${t("Storage format")}</span><select id="subformat-format" name="format" data-placeholder="format" aria-label="${t("Storage format")}" data-i18n-aria-label="Storage format"><option value="json">json</option><option value="yaml">yaml</option><option value="toml">toml</option></select></label><label class="titled-field" data-wide><span class="field-title" data-i18n="Schema file (optional)">${t("Schema file (optional)")}</span><input name="schema" placeholder="issue.schema.json" autocomplete="off" spellcheck="false"></label><label class="titled-field" data-wide><span class="field-title" data-i18n="SVG icon path (optional)">${t("SVG icon path (optional)")}</span><input name="icon" placeholder="icons/issue.svg" autocomplete="off" spellcheck="false"></label></fieldset><fieldset><textarea name="content" hidden></textarea><div data-subformat-schema-editor></div><div class="subformat-create-actions"><button type="button" data-cancel data-i18n="Cancel">${t("Cancel")}</button><button type="submit" data-i18n="Add subformat">${t("Add subformat")}</button></div></fieldset>`;
     (form.elements.namedItem("content") as HTMLTextAreaElement).value = SUBFORMAT_SCHEMA_TEMPLATE;
     const extension = form.elements.namedItem("ext") as HTMLInputElement;
     const path = form.elements.namedItem("schema") as HTMLInputElement;
     extension.addEventListener("input", () => {
-        if (extension.value.trim()) path.placeholder = `${extension.value.trim()}.schema.json`;
-        else path.placeholder = "path";
+        path.placeholder = `${extension.value.trim() || "issue"}.schema.json`;
     });
     const finish = bindCreateForm(form, state, "registrationForm", "+", () =>
         (root.querySelector<HTMLElement>("[data-subformat-trigger]") ?? select).focus(),
@@ -1172,9 +1167,6 @@ const render = (
         folderControl.append(folder);
         controls.append(folderControl);
         if (view.view === "expand") {
-            const label = document.createElement("label");
-            label.className = "format-column-count";
-            label.textContent = t("Columns");
             const select = document.createElement("select");
             select.dataset.formatColumns = "";
             for (let count = 1; count <= 12; count++)
@@ -1185,7 +1177,8 @@ const render = (
                 render(root, board, state, collection, words);
                 controls.querySelector<HTMLElement>("[data-format-columns]")?.focus();
             };
-            label.append(select);
+            const label = titledField(t("Columns"), select);
+            label.classList.add("format-column-count");
             controls.append(label);
         }
         if (view.view === "grid") {
@@ -1457,7 +1450,7 @@ const render = (
         const addRow = ([name, value, operator = "eq"]: SubformatFilter): void => {
             const row = document.createElement("div");
             row.className = "subformat-filter-row";
-            row.innerHTML = `<label>${t("Field")}<select data-filter-field></select></label><label>${t("Operator")}<select data-filter-operator></select></label><label>${t("Value")}<input data-filter-value></label><button type="button" data-filter-remove>${t("Remove filter")}</button>`;
+            row.innerHTML = `<label class="titled-field"><span class="field-title">${t("Field")}</span><select data-filter-field></select></label><label class="titled-field"><span class="field-title">${t("Operator")}</span><select data-filter-operator></select></label><label class="titled-field"><span class="field-title">${t("Value")}</span><input data-filter-value></label><button type="button" data-filter-remove>${t("Remove filter")}</button>`;
             const field = row.querySelector("[data-filter-field]") as HTMLSelectElement;
             const operation = row.querySelector("[data-filter-operator]") as HTMLSelectElement;
             const input = row.querySelector("input") as HTMLInputElement;
@@ -1567,7 +1560,7 @@ const render = (
             state.iconForm = form;
             form.className = "subformat-icon-form";
             form.dataset.ext = collection.ext;
-            form.innerHTML = `<fieldset><label><span data-i18n="SVG icon path">${t("SVG icon path")}</span><input name="icon" placeholder="icons/${escapeHtml(collection.ext)}.svg" autocomplete="off" spellcheck="false"></label><p data-i18n="Leave empty to remove. New Pages entries copy this path; existing pages keep their own icon.">${t("Leave empty to remove. New Pages entries copy this path; existing pages keep their own icon.")}</p><div class="subformat-create-actions"><button type="button" data-cancel data-i18n="Cancel">${t("Cancel")}</button><button type="submit" data-i18n="Save">${t("Save")}</button></div></fieldset>`;
+            form.innerHTML = `<fieldset><label class="titled-field"><span class="field-title" data-i18n="SVG icon path">${t("SVG icon path")}</span><input name="icon" placeholder="icons/${escapeHtml(collection.ext)}.svg" autocomplete="off" spellcheck="false"></label><p data-i18n="Leave empty to remove. New Pages entries copy this path; existing pages keep their own icon.">${t("Leave empty to remove. New Pages entries copy this path; existing pages keep their own icon.")}</p><div class="subformat-create-actions"><button type="button" data-cancel data-i18n="Cancel">${t("Cancel")}</button><button type="submit" data-i18n="Save">${t("Save")}</button></div></fieldset>`;
             const input = form.elements.namedItem("icon") as HTMLInputElement;
             input.value = collection.icon ?? "";
             const base = collection.icon ?? null;
@@ -1634,7 +1627,7 @@ const render = (
             form.dataset.recordType = collection.ext;
             form.dataset.i18nAriaLabel = "Create";
             form.setAttribute("aria-label", t("Create"));
-            form.innerHTML = `<fieldset class="subformat-register-fields"><input name="file" required aria-label="${t("File path")}" data-i18n-aria-label="File path" autocomplete="off" spellcheck="false"></fieldset><fieldset><textarea name="content" hidden></textarea><div data-subformat-schema-editor></div><div class="subformat-create-actions"><button type="button" data-cancel data-i18n="Cancel">${t("Cancel")}</button><button type="submit" data-i18n="Create">${t("Create")}</button></div></fieldset>`;
+            form.innerHTML = `<fieldset class="subformat-register-fields"><label class="titled-field" data-wide><span class="field-title" data-i18n="File path">${t("File path")}</span><input name="file" required autocomplete="off" spellcheck="false"></label></fieldset><fieldset><textarea name="content" hidden></textarea><div data-subformat-schema-editor></div><div class="subformat-create-actions"><button type="button" data-cancel data-i18n="Cancel">${t("Cancel")}</button><button type="submit" data-i18n="Create">${t("Create")}</button></div></fieldset>`;
             const file = form.elements.namedItem("file") as HTMLInputElement;
             const content = form.elements.namedItem("content") as HTMLTextAreaElement;
             const folder =
@@ -1713,7 +1706,7 @@ const render = (
             });
             document.dispatchEvent(new CustomEvent("docs:subformat-create", { detail: form }));
             file.focus();
-            file.select();
+            file.setSelectionRange(file.value.lastIndexOf("/") + 1, file.value.lastIndexOf("."));
         });
     }
     if (state.iconForm?.dataset.ext === collection.ext) controls.append(state.iconForm);
@@ -2076,7 +2069,10 @@ const render = (
                     input.readOnly = true;
                     input.value = value;
                     input.setAttribute("aria-label", label);
-                    const dismissed = showDialog(label, input, [{ value: "", label: t("Close") }]);
+                    const body = document.createElement("div");
+                    body.className = "dialog-fields";
+                    body.append(titledField(label, input));
+                    const dismissed = showDialog(label, body, [{ value: "", label: t("Close") }]);
                     input.focus();
                     input.select();
                     await dismissed;
@@ -2239,8 +2235,6 @@ const render = (
                 frame = requestAnimationFrame(paint);
             });
             if (grouping && writable) {
-                const label = document.createElement("label");
-                label.textContent = grouping.title;
                 const select = document.createElement("select");
                 select.disabled = !writable || state.busy;
                 if (!Object.hasOwn(record.data, grouping.name))
@@ -2259,16 +2253,13 @@ const render = (
                     if (select.value !== "")
                         void move(record, grouping.enum?.[Number(select.value)]);
                 });
-                label.append(select);
-                details.append(label);
+                details.append(titledField(grouping.title, select));
             }
             for (const field of pulldowns) {
                 const current = record.data[field.name];
                 const values: unknown[] = [...(field.enum ?? field.options ?? [])];
                 // Keep a value the schema no longer offers visible instead of silently replacing it.
                 if (current !== undefined && !values.includes(current)) values.unshift(current);
-                const label = document.createElement("label");
-                label.textContent = field.title;
                 const select = document.createElement("select");
                 select.disabled = state.busy;
                 if (current === undefined) select.add(new Option(t("Unassigned"), "", true, true));
@@ -2280,8 +2271,7 @@ const render = (
                     if (select.value !== "")
                         void setField(record, field.name, values[Number(select.value)]);
                 });
-                label.append(select);
-                details.append(label);
+                details.append(titledField(field.title, select));
             }
             cards.append(card);
         }

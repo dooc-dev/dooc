@@ -38,8 +38,9 @@ const chooserStyles = `
 #workspace-chooser .workspace-tabs [aria-selected=true] { color: var(--c-accent, #265997); border-bottom-color: currentColor; }
 #workspace-chooser .workspace-tabs button:disabled { opacity: .55; }
 #workspace-chooser p { margin: 0; }
-#workspace-chooser .project-destination { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border: 1px solid var(--c-line, #bcbcb6); border-radius: 6px; }
-#workspace-chooser .project-save-in legend { margin-bottom: 5px; padding: 0; }
+#workspace-chooser .project-destination { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+#workspace-chooser .project-save-in { padding: 0 3px 3px; border: 1px solid var(--c-line, #bcbcb6); border-radius: 4px; }
+#workspace-chooser .project-save-in legend { margin-left: 4px; padding: 0 4px; color: var(--c-fg-muted, #5d6065); font-size: 11px; line-height: 14px; }
 #workspace-chooser .project-destination label { position: relative; display: grid; place-items: center; border-radius: 4px; min-height: 32px; text-align: center; color: var(--c-fg-muted, #5d6065); }
 #workspace-chooser .project-destination input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 #workspace-chooser .project-destination label:has(:checked) { background: var(--c-raised, #e6e7ea); color: var(--c-fg, #222); font-weight: 600; }
@@ -86,7 +87,7 @@ export function showWorkspaceChooser(options: ChooserOptions, dialogStyle: strin
               ${methods.map(([id, label]) => `<button type="button" role="tab" data-method="${id}" id="workspace-tab-${id}" aria-controls="workspace-method-panel">${label}</button>`).join("")}
             </div>
             <section role="tabpanel" id="workspace-method-panel">
-              <label data-methods="clone">Repository URL<input name="url" type="url" required placeholder="https://github.com/owner/repository.git"></label>
+              <label class="titled-field" data-methods="clone"><span class="field-title">Repository URL</span><input name="url" type="url" required placeholder="https://github.com/owner/repository.git"></label>
               <fieldset class="project-save-in" data-methods="new clone">
                 <legend>Save in</legend>
                 <div class="project-destination">
@@ -94,10 +95,10 @@ export function showWorkspaceChooser(options: ChooserOptions, dialogStyle: strin
                   <label><input type="radio" name="destination" value="browser" ${picker ? "" : "checked"}>Browser storage</label>
                 </div>
               </fieldset>
-              <label data-methods="${saved.length ? "folder" : ""}"><span id="workspace-saved-label">Open from</span><select name="saved" aria-labelledby="workspace-saved-label"></select></label>
+              <label class="titled-field" data-methods="${saved.length ? "folder" : ""}"><span class="field-title" id="workspace-saved-label">Open from</span><select name="saved" aria-labelledby="workspace-saved-label"></select></label>
             </section>
           </fieldset>
-          <label class="workspace-documents" hidden><span id="workspace-document-label">Choose a document</span><select name="document" aria-labelledby="workspace-document-label"></select></label>
+          <label class="workspace-documents titled-field" hidden><span class="field-title" id="workspace-document-label">Choose a document</span><select name="document" aria-labelledby="workspace-document-label"></select></label>
           <p role="status" aria-live="polite"></p>
           <div class="workspace-actions">
             <button type="button" name="cancel">Cancel</button>

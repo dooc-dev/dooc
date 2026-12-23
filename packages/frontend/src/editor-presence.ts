@@ -11,6 +11,7 @@ import {
     validPresenceToken,
 } from "../../workspace/src/editor-presence.js";
 import { showDialog } from "./edit-dialog.js";
+import { titledField } from "./form-controls.js";
 import { t } from "./i18n.js";
 
 declare global {
@@ -245,16 +246,14 @@ export const mountEditorPresence = (documentKey: () => string): (() => void) => 
         dialog = new AbortController();
         const workspace = workspaceId();
         const body = document.createElement("div");
-        body.className = "history-dialog presence-fields";
+        body.className = "dialog-fields";
         const field = (label: string, value: string, type: string) => {
-            const wrapper = document.createElement("label");
             const input = document.createElement("input");
             input.type = type;
             input.value = value;
             input.required = true;
             input.oninput = () => input.setCustomValidity("");
-            wrapper.append(t(label), input);
-            body.append(wrapper);
+            body.append(titledField(t(label), input));
             return input;
         };
         const address = field(

@@ -1,4 +1,5 @@
 import { MERGE_ARROW_PATH, SEARCH_ICON_PATH } from "../../engine/src/core/icons.js";
+import { titledField } from "./form-controls.js";
 import { t } from "./i18n.js";
 
 export const element = <K extends keyof HTMLElementTagNameMap>(
@@ -93,7 +94,6 @@ export const input = (
     change: (value: string) => void,
     multiline = false,
 ) => {
-    const wrapper = element("label", "git-field", t(label));
     const field = multiline ? element("textarea") : element("input");
     field.dataset.gitFocus = label;
     field.value = value;
@@ -101,8 +101,7 @@ export const input = (
     field.maxLength = multiline ? 65_536 : 256;
     if (field instanceof HTMLTextAreaElement) field.rows = 4;
     field.oninput = () => change(field.value);
-    wrapper.append(field);
-    return wrapper;
+    return titledField(t(label), field);
 };
 
 export const disclosure = (key: string, opened: Set<string>) => {

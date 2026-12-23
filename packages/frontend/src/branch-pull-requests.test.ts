@@ -126,6 +126,10 @@ it("counts open requests by base and shares one provider read per repository", a
     forgetPullRequests("repo");
     connect([], { originError: "offline" });
     expect(await readPullRequests("id", "repo")).toBeUndefined();
+    // Without a provider the answer is known, so a direct merge can be offered.
+    forgetPullRequests("repo");
+    connect([], { origin: undefined });
+    expect(await readPullRequests("id", "repo")).toMatchObject({ canCreate: false, requests: [] });
 });
 
 it("tracks the requested head only at the requested commit", async () => {

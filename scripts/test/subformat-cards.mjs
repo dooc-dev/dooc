@@ -945,11 +945,13 @@ window.testSubformatCards = async () => {
             "Registration has no validation button",
         );
         assert(
-            registration.elements.ext.placeholder === "ext." &&
-                registration.elements.schema.placeholder === "path" &&
+            [...registration.querySelectorAll(".subformat-register-fields label > span")].every(
+                (caption) => caption.textContent,
+            ) &&
+                registration.elements.schema.placeholder === "issue.schema.json" &&
                 !registration.elements.ext.value &&
                 !registration.elements.schema.value,
-            "Subformat settings use placeholder labels without preset values",
+            "Subformat settings have captions without preset values",
         );
         assert(
             registration && !root.contains(registration),

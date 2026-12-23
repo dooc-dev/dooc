@@ -1,22 +1,20 @@
 import { pageWorkspace, type WorkspaceClient } from "../../workspace/src/client.js";
 import { workspaceConnection, workspaceId } from "../../workspace/src/connection.js";
 import { defaultCommitMessage } from "../../workspace/src/git-sync.js";
-import type { GitReviewFiles, GitState } from "../../workspace/src/git-types.js";
-import { mergeProvider } from "./branch-pull-requests.js";
+import type { GitState } from "../../workspace/src/git-types.js";
 import { branchPreferences, branchControls as createBranchControls } from "./branch-sync.js";
 import { showDialog } from "./edit-dialog.js";
+import { titledField } from "./form-controls.js";
 import { openWorkspaceBranch, updateWorkspaceLocation } from "./git-branches.js";
 import { createPatchPreview, type GitFileView, gitFiles, groupChanges } from "./git-changes.js";
 import { actionButton, button, disclosure, element, gitIcon } from "./git-controls.js";
-import { fromBranch, type PullRequestView, showPullRequests } from "./git-pull-requests.js";
 import { t } from "./i18n.js";
 
-interface GitDrafts extends PullRequestView {
+interface GitDrafts {
     message: string;
     branchName: string;
     files: GitFileView;
-    view: "changes" | "pull-requests";
-    focusPr?: number;
+    opened: Set<string>;
 }
 
 // Keep drafts across navigation without sharing them between repositories or branches.
@@ -28,14 +26,9 @@ const draftsFor = (workspace: string, branch: string): GitDrafts => {
     let drafts = savedDrafts.get(key);
     if (!drafts) {
         drafts = {
-            pullRequests: new Map(),
             message: "",
             branchName: "",
             files: { filter: "", limits: {} },
-            prFilter: "open",
-            reviews: new Map(),
-            reviewPages: new Map(),
-            view: "changes",
             opened: new Set(),
         };
         savedDrafts.set(key, drafts);
@@ -43,22 +36,13 @@ const draftsFor = (workspace: string, branch: string): GitDrafts => {
     return drafts;
 };
 
-export const reviewDraftsFor = (workspace: string, branch: string) =>
-    draftsFor(workspace, branch).reviews;
-
 window.addEventListener("beforeunload", (event) => {
-    if (
-        [...savedDrafts.values()].some(
-            (drafts) => drafts.pullRequests.size || drafts.reviews.size || drafts.message,
-        )
-    )
-        event.preventDefault();
+    if ([...savedDrafts.values()].some((drafts) => drafts.message)) event.preventDefault();
 });
 
 export const mountGit = (
     host = document.getElementById("git-manager"),
     workspace = workspaceId(),
-    onMerged?: (workspace: string, base: string) => Promise<string | undefined>,
 ): (() => void) | undefined => {
     if (!host || host.dataset.mounted) return;
     const client = pageWorkspace(workspace);
@@ -71,15 +55,12 @@ export const mountGit = (
     let refreshing = false;
     let refreshPending = false;
     let returnFocus: HTMLElement | null = null;
-    let focusNewPr = false;
-    let pushedBranch: string | undefined;
     let composing = false;
     let postponedRender = false;
     let snapshot = "";
     let readRevision = 0;
     let showPreview = createPatchPreview();
     let messageOwner: GitDrafts | undefined;
-    let reviewPage: { key: string; data: Promise<GitReviewFiles> } | undefined;
     let readFailed = false;
     let fetchError = "";
     let fetchRequested = false;
@@ -117,23 +98,17 @@ export const mountGit = (
                 }
                 throw error;
             });
-        // Provider replies can take seconds. Local actions still check the displayed
-        // version on the server and do not need to wait for remote review data.
-        if (input.action === "read" || input.action === "prFiles") return run();
+        // Actions check the displayed version on the server and do not wait for a read.
+        if (input.action === "read") return run();
         const result = tail.then(run, run);
         tail = result;
         return result;
     };
     const load = async () => {
         const revision = ++readRevision;
-        const view = state && draftsFor(workspace, state.branch || state.head);
-        const includePullRequests = view?.view === "pull-requests";
         const next = await request<GitState>({
             action: "read",
-            includePullRequests,
-            ...(includePullRequests && view.prFilter === "open"
-                ? { openPullRequestsOnly: true }
-                : {}),
+            includePullRequests: false,
         }).catch((error) => {
             if (!disposed && revision === readRevision) throw error;
         });
@@ -145,36 +120,8 @@ export const mountGit = (
         if (state && (state.head !== next.head || state.branch !== next.branch))
             following.replaceChildren();
         state = next;
-        const currentView = draftsFor(workspace, next.branch || next.head);
-        if (pushedBranch !== next.branch) pushedBranch = undefined;
-        const opening =
-            pushedBranch &&
-            currentView.view === "pull-requests" &&
-            next.pullRequestsLoaded !== false &&
-            !next.originError;
-        if (opening) {
-            pushedBranch = undefined;
-            const matches =
-                next.origin?.pullRequests.filter(
-                    (pr) => (pr.state ?? "open") === "open" && fromBranch(pr, next.branch),
-                ) ?? [];
-            currentView.focusPr = matches[0]?.number;
-            if (matches.length > 1) currentView.prBranch = next.branch;
-            else if (currentView.focusPr !== undefined)
-                currentView.opened.add(`pr:${currentView.focusPr}`);
-            else {
-                currentView.opened.add("new-pr");
-                focusNewPr = true;
-            }
-        }
-        if (
-            currentView.view === "pull-requests" &&
-            (next.pullRequestsLoaded === false ||
-                (next.openPullRequestsOnly && currentView.prFilter !== "open"))
-        )
-            refreshPending = true;
         if (changed && workspaceId() === workspace) updateWorkspaceLocation(next);
-        if (!busy && (changed || opening)) render();
+        if (!busy && changed) render();
     };
     const refresh = async () => {
         if (disposed || document.hidden) return;
@@ -321,22 +268,6 @@ export const mountGit = (
             returnFocus = null;
         }
     };
-    const startPullRequest = (forPush = false) => {
-        if (busy || disposed || !state) return;
-        following.replaceChildren();
-        const drafts = draftsFor(workspace, state.branch || state.head);
-        drafts.view = "pull-requests";
-        drafts.prBranch = undefined;
-        pushedBranch = forPush ? state.branch : undefined;
-        drafts.focusPr = undefined;
-        if (forPush) {
-            drafts.prFilter = "open";
-            drafts.opened.delete("new-pr");
-        } else drafts.opened.add("new-pr");
-        focusNewPr = !forPush;
-        render();
-        if (forPush || state.pullRequestsLoaded === false) void refresh();
-    };
     const offerPush = (commit: GitState) =>
         following.append(
             button("Push", () => {
@@ -349,11 +280,9 @@ export const mountGit = (
         {
             saved,
             pushAfterCommit,
-            merge,
         }: {
             saved?: () => void;
             pushAfterCommit?: boolean;
-            merge?: () => Promise<void>;
         } = {},
     ) => {
         if (busy || disposed) return;
@@ -371,13 +300,9 @@ export const mountGit = (
             return load();
         };
         try {
-            const result = merge ? await merge() : await request<{ head?: string }>(input);
+            const result = await request<{ head?: string }>(input);
             completed = true;
             saved?.();
-            const notice =
-                merge && typeof input.base === "string"
-                    ? await onMerged?.(workspace, input.base)
-                    : undefined;
             await refreshAfterWrite();
             if (
                 pushAfterCommit &&
@@ -406,15 +331,8 @@ export const mountGit = (
                 restoreStash: "Stash restored",
                 pull: "Pull complete",
                 push: "Push complete",
-                createPr: "Pull request created",
-                updatePr: "Pull request updated",
-                mergePr: "Pull request merged",
-                reviewPr: "Review submitted",
             };
-            report(
-                notice ? "error" : "success",
-                notice ?? t(messages[action] ?? "Done", { path: String(input.path ?? "") }),
-            );
+            report("success", t(messages[action] ?? "Done", { path: String(input.path ?? "") }));
             const next = state;
             if (!next || disposed || next.branch !== before?.branch) return;
             if (
@@ -424,25 +342,6 @@ export const mountGit = (
                 next.origin?.capabilities.includes("push")
             )
                 offerPush(next);
-            if (
-                action === "push" &&
-                next.branch !== next.branchSync?.defaultBranch &&
-                next.origin?.capabilities.includes("createPr")
-            )
-                following.append(button("Pull requests", () => startPullRequest(true)));
-            if (action === "createPr") {
-                const created = next.origin?.pullRequests.find(
-                    (pr) =>
-                        fromBranch(pr, next.branch) &&
-                        pr.base === input.base &&
-                        !before?.origin?.pullRequests.some((old) => old.number === pr.number),
-                );
-                if (created) {
-                    const drafts = draftsFor(workspace, next.branch);
-                    drafts.opened.add(`pr:${created.number}`);
-                    drafts.focusPr = created.number;
-                }
-            }
         } catch (error) {
             const detail = error instanceof Error ? error.message : String(error);
             if (!completed && !disposed) await load().catch(() => {});
@@ -517,12 +416,6 @@ export const mountGit = (
             const changesPanel = element("section");
             changesPanel.id = `${viewId}-changes`;
             changesPanel.setAttribute("aria-label", t("Changes"));
-            const pullRequestsPanel = element("section", "git-prs");
-            pullRequestsPanel.id = `${viewId}-pull-requests`;
-            pullRequestsPanel.setAttribute("aria-label", t("Pull requests"));
-            const reviewing = drafts.view === "changes";
-            changesPanel.hidden = !reviewing;
-            pullRequestsPanel.hidden = reviewing;
             controls.replaceChildren();
             const header = element("header", "git-header");
             const identity = element("div", "git-identity");
@@ -552,10 +445,8 @@ export const mountGit = (
                 mode.onchange = () => {
                     reportView = mode.value;
                 };
-                toolbar.append(mode, generate);
+                toolbar.append(titledField(t("Diff viewer layout"), mode), generate);
             }
-            if (origin?.capabilities.includes("createPr") && !current.originError)
-                toolbar.append(button("Create pull request", () => startPullRequest()));
             header.append(identity);
             controls.append(header);
             const branches = element("label", "git-branch-select");
@@ -593,7 +484,6 @@ export const mountGit = (
             const createBranch = element("form", "git-actions");
             const name = element("input");
             name.dataset.gitFocus = "New branch";
-            name.placeholder = t("Branch name");
             name.setAttribute("aria-label", t("New branch"));
             name.required = true;
             name.maxLength = 256;
@@ -605,7 +495,7 @@ export const mountGit = (
                 drafts.branchName = name.value;
                 create.disabled = !current.head || !name.value.trim();
             };
-            createBranch.append(name, create);
+            createBranch.append(titledField(t("Branch name"), name), create);
             createBranch.onsubmit = (event) => {
                 event.preventDefault();
                 if (!create.disabled)
@@ -632,70 +522,33 @@ export const mountGit = (
             branchControls.append(revision, newBranch);
             header.append(branchControls);
             if (toolbar.childElementCount) header.append(toolbar);
-            const tabs = element("nav", "git-tabs");
-            tabs.setAttribute("aria-label", t("Git views"));
-            const prActions = origin?.capabilities.some((action) => action.endsWith("Pr"));
-            for (const [view, label, count] of [
-                ["changes", "Changes", current.changes.length],
-                [
-                    "pull-requests",
-                    "Pull requests",
-                    current.pullRequestsLoaded !== false &&
-                    !current.originError &&
-                    (prActions || origin?.pullRequests.length)
-                        ? origin?.pullRequests.length
-                        : undefined,
-                ],
-            ] as const) {
-                const tab = element("a", "", t(label));
-                if (count && drafts.view !== view)
-                    tab.append(element("span", "git-count", String(count)));
-                tab.href = `#${viewId}-${view}`;
-                tab.dataset.gitView = view;
-                tab.dataset.gitFocus = `tab:${view}`;
-                tab.setAttribute("aria-controls", `${viewId}-${view}`);
-                if (drafts.view === view) tab.setAttribute("aria-current", "page");
-                tab.onclick = (event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    if (drafts.view !== view) {
-                        drafts.view = view;
-                        if (view === "changes") {
-                            pushedBranch = undefined;
-                            focusNewPr = false;
-                            drafts.focusPr = undefined;
-                        }
-                        render();
-                        if (view === "pull-requests" && current.pullRequestsLoaded === false)
-                            void refresh();
-                    }
-                };
-                tabs.append(tab);
-            }
+            const heading = element("div", "git-tabs");
+            const title = element("h2", "", t("Changes"));
+            if (current.changes.length)
+                title.append(element("span", "git-count", String(current.changes.length)));
+            heading.append(title);
             const layout = element("div", "git-workspace");
             const content = element("div", "git-content");
             const rail = element("div", "git-side");
-            content.append(changesPanel, pullRequestsPanel);
+            content.append(changesPanel);
             layout.append(content, rail);
-            controls.append(tabs, layout);
+            controls.append(heading, layout);
 
-            if (reviewing)
-                changesPanel.append(
-                    gitFiles(
-                        groups,
-                        drafts.files,
-                        viewId,
-                        (path, side) =>
-                            request({ action: "diff", version: current.version, path, side }),
-                        (action, path) => void act({ action, path }),
-                        showPreview,
-                        current.version,
-                        !!current.scopedDiff,
-                        tabs,
-                    ),
-                );
+            changesPanel.append(
+                gitFiles(
+                    groups,
+                    drafts.files,
+                    viewId,
+                    (path, side) =>
+                        request({ action: "diff", version: current.version, path, side }),
+                    (action, path) => void act({ action, path }),
+                    showPreview,
+                    current.version,
+                    !!current.scopedDiff,
+                    heading,
+                ),
+            );
             const commit = element("form", "git-form git-commit");
-            commit.hidden = !reviewing;
             commit.setAttribute("aria-label", t("Commit"));
             const canPush = !!current.branch && !!origin?.capabilities.includes("push");
             const pushByDefault = canPush && (!project || branchPreferences(project).push);
@@ -766,17 +619,13 @@ export const mountGit = (
                         t("Pending merge · {commit}", { commit: current.mergeHead.slice(0, 7) }),
                     ),
                 );
-            if (
-                reviewing &&
-                (groups.staged.length || current.mergeHead) &&
-                !groups.conflicts.length
-            ) {
+            if ((groups.staged.length || current.mergeHead) && !groups.conflicts.length) {
                 const jump = button("Commit", () => message.focus());
                 jump.className += " git-commit-jump";
-                tabs.append(jump);
+                heading.append(jump);
             }
             validate();
-            commit.append(message, commitActions);
+            commit.append(titledField(t("Commit message"), message), commitActions);
             if (groups.conflicts.length)
                 commit.append(
                     element(
@@ -843,7 +692,7 @@ export const mountGit = (
                 synchronization.append(
                     element("p", "git-error", t("Fetch failed: {error}", { error: fetchError })),
                 );
-            if (current.originError && reviewing)
+            if (current.originError)
                 synchronization.append(element("p", "git-error", current.originError));
             if (origin || current.upstream || current.originError) rail.append(synchronization);
 
@@ -852,7 +701,6 @@ export const mountGit = (
                 current.localCapabilities.includes(current.stash ? "restoreStash" : "stash")
             ) {
                 const stash = element("section", "git-stash");
-                stash.hidden = !reviewing;
                 if (current.stash) stash.append(element("p", "git-hint", current.stash.label));
                 const stashAction = current.stash ? "Restore stash" : "Stash changes";
                 const stashButton = button(
@@ -874,45 +722,6 @@ export const mountGit = (
                         ),
                     );
                 if (current.stash || hasChanges) rail.append(stash);
-            }
-            if (!reviewing) {
-                const provider = mergeProvider(workspace, current);
-                showPullRequests(
-                    pullRequestsPanel,
-                    tabs,
-                    current,
-                    drafts,
-                    act,
-                    render,
-                    () => void refresh(),
-                    (target, page) => {
-                        // Local edits do not change a review between two pinned commits.
-                        const key = JSON.stringify([origin?.name, origin?.url, target, page]);
-                        if (target.baseCommit && reviewPage?.key === key) return reviewPage.data;
-                        const data = request<GitReviewFiles>({
-                            action: "prFiles",
-                            version: current.version,
-                            ...target,
-                            page,
-                        });
-                        if (target.baseCommit) {
-                            reviewPage = { key, data };
-                            void data.catch(() => {
-                                if (reviewPage?.data === data) reviewPage = undefined;
-                            });
-                        }
-                        return data;
-                    },
-                    workspaceConnection(workspace)?.allowDraftPr,
-                    provider && {
-                        ...provider,
-                        merge: (input) =>
-                            perform(
-                                { action: "mergePr", base: input.pullRequest.base },
-                                { merge: () => provider.merge(input) },
-                            ),
-                    },
-                );
             }
         } finally {
             showRunning();
@@ -955,18 +764,6 @@ export const mountGit = (
                     controls.focus({ preventScroll: true });
                 }
                 if (scrollTop !== undefined && scroller) scroller.scrollTop = scrollTop;
-            }
-        }
-        if (drafts.focusPr !== undefined && current.pullRequestsLoaded !== false) {
-            controls.querySelector<HTMLElement>(`[data-git-focus="pr:${drafts.focusPr}"]`)?.focus();
-            drafts.focusPr = undefined;
-        } else if (focusNewPr && current.pullRequestsLoaded !== false) {
-            const title = controls.querySelector<HTMLInputElement>(
-                `#${viewId}-pull-requests input`,
-            );
-            if (title) {
-                title.focus();
-                focusNewPr = false;
             }
         }
     };

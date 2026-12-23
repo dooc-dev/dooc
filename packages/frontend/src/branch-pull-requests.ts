@@ -21,8 +21,10 @@ export interface OpenRequests {
     requests: GitPullRequest[];
 }
 
+/** Undefined while a provider cannot answer, so the caller never mistakes it for no provider. */
 export const openRequests = (state: GitState): OpenRequests | undefined => {
     const origin = state.origin;
+    if (!origin && !state.originError) return { provider: "", canCreate: false, requests: [] };
     if (!origin || state.originError) return undefined;
     return {
         provider: origin.name,
@@ -68,6 +70,24 @@ const current = async (workspace: string, project: BranchProject) => {
     )
         throw new Error("Repository changed. Reload before continuing.");
     return state;
+};
+
+/** Commit everything pending on the open branch, as a request or a direct merge carries it. */
+export const commitPending = async (
+    workspace: string,
+    project: BranchProject,
+    committed?: (workspace: string) => void,
+) => {
+    const state = await current(workspace, project);
+    if (!state.head) throw new Error("Create a commit on a branch before merging.");
+    if (state.mergeHead) throw new Error("Finish the pending merge before continuing.");
+    if (!state.changes.length) return;
+    await pageWorkspace(workspace).request("git", {
+        action: "commit",
+        version: state.version,
+        all: true,
+    });
+    committed?.(workspace);
 };
 
 /** Commit pending work, push the open branch and make sure a request into `base` exists. */
@@ -315,11 +335,18 @@ export const openTargetMenu = (
     targets: string[],
     outgoing: GitPullRequest[],
     choose: (base: string) => void,
+    direct = false,
 ) =>
     openMenu(
         anchor,
-        t("Pull request from {branch}", { branch }),
+        t(direct ? "Merge {branch} into" : "Pull request from {branch}", { branch }),
         targets.map((base) => {
+            if (direct)
+                return {
+                    title: t("Merge into {branch}", { branch: base }),
+                    parts: [element("span", "branch-request-target", `→ ${base}`)],
+                    run: () => choose(base),
+                };
             const pr = outgoing.find((item) => item.base === base);
             const title = pr
                 ? t("Update pull request #{number} into {branch}", {
@@ -382,7 +409,7 @@ export const openCommitMenu = (
     );
 
 /**
- * Beside the open branch: a button that lists where the branch can be requested into, and the
+ * Beside the open branch: a button that lists where the branch can go, and the
  * `+N` control for requests waiting to be merged into the open branch.
  */
 export const mountRequestChip = (
@@ -391,22 +418,34 @@ export const mountRequestChip = (
     create: (base: string, commit?: string) => void,
     /** The commits that a request into `base` can end at; fewer than two leave no choice. */
     commits: (base: string) => Promise<GitBranchCommit[]>,
+    /** Without an injected provider the same button merges the branch directly. */
+    merge: (base: string) => void,
 ) => {
     const request = element("button", "pbtn workspace-open-request");
     request.type = "button";
     request.hidden = true;
     request.setAttribute("aria-haspopup", "menu");
-    request.append(gitIcon("Pull request"), gitLabel("PR"));
+    const icons = { true: gitIcon("Merge"), false: gitIcon("Pull request") };
+    const label = gitLabel("PR");
     let head = "";
     let targets: string[] = [];
     let outgoing: GitPullRequest[] = [];
+    let direct = false;
     request.onclick = () =>
         targets.length &&
-        openTargetMenu(request, head, targets, outgoing, async (base) => {
-            const found = await commits(base);
-            if (found.length < 2) return create(base);
-            openCommitMenu(request, base, found, (commit) => create(base, commit));
-        });
+        openTargetMenu(
+            request,
+            head,
+            targets,
+            outgoing,
+            async (base) => {
+                if (direct) return merge(base);
+                const found = await commits(base);
+                if (found.length < 2) return create(base);
+                openCommitMenu(request, base, found, (commit) => create(base, commit));
+            },
+            direct,
+        );
     selector.parentElement?.append(request);
     const chip = element("button", "pbtn workspace-requests");
     chip.type = "button";
@@ -419,16 +458,22 @@ export const mountRequestChip = (
     return (
         branch?: string,
         found?: GitPullRequest[],
-        into?: { head: string; targets: string[]; outgoing: GitPullRequest[] },
+        into?: { head: string; targets: string[]; outgoing: GitPullRequest[]; direct?: boolean },
         running?: BranchAction,
     ) => {
         head = into?.head ?? "";
         targets = into?.targets ?? [];
         outgoing = into?.outgoing ?? [];
+        direct = !!into?.direct;
+        label.textContent = t(direct ? "Merge" : "PR");
+        const icon = icons[`${direct}`];
+        if (icon.parentElement !== request) request.replaceChildren(icon, label);
         request.hidden = !targets.length;
         request.disabled = selector.disabled || !!running;
-        request.setAttribute("aria-busy", String(running === "request"));
-        request.title = t("Pull request from {branch}", { branch: head });
+        request.setAttribute("aria-busy", String(running === "request" || running === "merge"));
+        request.title = t(direct ? "Merge {branch} into" : "Pull request from {branch}", {
+            branch: head,
+        });
         request.setAttribute("aria-label", request.title);
         base = branch ?? "";
         requests = found ?? [];

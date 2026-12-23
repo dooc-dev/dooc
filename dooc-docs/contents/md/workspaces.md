@@ -53,7 +53,7 @@ Choose **Delete** to select and confirm an unused local branch. Checked-out work
 3. Use the arrows around `1/103` to move through changes. Click the number to enter a position and press **Enter**, or choose a location from the list. The list shows up to ten rows at a time.
 4. Select the position number to list every location. Below the list, choose whether to include **New**, **Conflict**, **Updated** or **Deleted**. Each conflict block counts as one location. Other changed files and fully resolved drafts each count as one. Filtering changes the total in the navigator. The line counts and the files included in the merge stay the same.
 5. For a conflict, choose a branch in the bar at the top left of the review, select **Keep both** there, or edit the result by hand. The bar acts on the conflict at the cursor. Choosing a side moves on to the next conflict, or to the next file once the current one is resolved. Hover a branch button to see the time of its latest commit in the recorded time zone. The arrow beside the choices takes the decision of the change on display back: a file becomes undecided, and a resolved file gets its conflict markers again. In the conflict editor, **Ctrl+Z** or **⌘Z** undoes edits in that file.
-6. Resolve all conflicts, including any hidden by the filter. When the merge is ready, the header shows two crossed green lines ending in a right-pointing arrow above a hollow circle. Select this icon to open **Merge and stage**, or press **Ctrl+S** or **⌘S** in the conflict editor. A green **✓** indicates there are no unresolved conflicts and no merge action available, for example when the receiving branch already contains the incoming commits. Check both branch names before confirming. The editor stages all changes across the repository, including automatically merged files. Open **Git** to review and commit the merge.
+6. Resolve all conflicts, including any hidden by the filter. When the merge is ready, the header shows two crossed green lines ending in a right-pointing arrow above a hollow circle. Select this icon to open the **Merge** confirmation, or press **Ctrl+S** or **⌘S** in the conflict editor. A green **✓** indicates there are no unresolved conflicts and no merge action available, for example when the receiving branch already contains the incoming commits. Check both branch names and edit the commit message if needed. Left empty, it is `Merge branch '<incoming>' into <target>`. Confirming merges all changes across the repository, including automatically merged files, and commits them to the receiving branch. Nothing is pushed. Choose **Push** when you want to publish the result.
 
 Open **Overview** or select the green and red line counts to see **Incoming commits**. This list shows commits the receiving branch does not yet contain, newest first. Expand a commit to see its changed files and open a file to read the patch. Each patch compares the commit with its first parent. **Show more commits** loads another 30 entries. Reading a patch leaves your merge decisions unchanged.
 
@@ -63,7 +63,17 @@ An ellipsis beside the line counts indicates a limited preview. The preview shar
 
 The editor supports UTF-8 text conflicts up to 1 MiB per file and 4 MiB per review. Use Git for binary, modify/delete and other conflicts that have no editable text blocks.
 
+## Merge the open branch directly
+
+Without a pull-request provider, the button beside the open branch name merges that branch yourself. It shows the merge icon and lists the branches to merge into, the default branch first. The default branch has no such button.
+
+1. Open the branch you worked on and choose the merge button, then the receiving branch. The editor saves the page and commits pending changes on the open branch.
+2. The receiving branch opens with your branch on the incoming side. Step through the changes and resolve any conflicts as in [Resolve branch conflicts](dooc-docs/contents/md/workspaces.md#resolve-branch-conflicts).
+3. Choose **Merge** and confirm. The merge commit stays local until you push. Cancelling keeps the receiving branch as it was.
+
 ## Pull requests in the header
+
+dooc has no pull requests of its own, and a GitHub remote alone does not add them. They appear only when the host injects a provider, either through a [hosted workspace](dooc-docs/contents/md/editor.md#supply-a-pull-request-merge-operation) or as `gitOrigin` in a trusted `--reader-plugins` module. The example in `sample/examples/git-origin/github.mjs` uses the GitHub CLI session on your machine. Comments, reviews and request edits stay with the provider.
 
 Use the single-pane editor to review incoming pull requests. Choosing a request opens the comparison in the source pane. The document preview stays visible. Use the arrows to step through files and **Overview** to select a file or see the full list.
 
@@ -76,8 +86,8 @@ Use the single-pane editor to review incoming pull requests. Choosing a request 
    To show these header buttons as words instead of icons, open the editor settings and select **Git buttons as text**.
 2. A branch with open requests targeting it shows `+N` in the **PR** column, the last one of the selector. Select the count to list those requests, then choose one; the editor opens the target branch first when another branch is open. The `+N` beside the open branch name lists the same requests.
 3. Step through the changes. **Take** accepts a file and advances to the next undecided change. **Skip** keeps the target version when the merge service supports file selection. For a conflict, choose the target version, the incoming version or **Keep both**, or edit the resolution. **Undo** clears a decision. The preview follows changes to pages when the current page has no unsaved edits.
-4. **Overview** lists the decisions and opens automatically after the last choice. Select a row to revisit it. Use **Show more files** to load another page when available. **Write a review** appears when the workspace supports reviews.
-5. Choose **Merge pull request** on the overview once you have decided every change. The header merge arrow also lets you accept all remaining changes at once, including files on later pages. Resolve conflicts first. Both controls open the same confirmation as the [Git console](dooc-docs/contents/md/workspaces.md#git-console). Check the source commit, target and skipped file count, choose a method and confirm. Cancelling leaves the comparison open.
+4. **Overview** lists the decisions and opens automatically after the last choice. Select a row to revisit it. Use **Show more files** to load another page when available.
+5. Choose **Merge pull request** on the overview once you have decided every change. The header merge arrow also lets you accept all remaining changes at once, including files on later pages. Resolve conflicts first. Both controls open the same confirmation. Check the source commit, target and skipped file count, choose a method and confirm. Cancelling leaves the comparison open.
 
 An [injected merge provider](dooc-docs/contents/md/editor.md#supply-a-pull-request-merge-operation) handles the request when present. Otherwise dooc uses the origin's PR merge operation when available, even in a local clone. The origin applies its permissions and review rules. A rejection keeps the review open and never triggers a direct push.
 
@@ -87,7 +97,7 @@ For origins that support pushing but have no PR merge operation, dooc can merge 
 
 ## Git console
 
-Open **Git** in the workspace sidebar. The header identifies the repository, branch and current commit. For a document that will go through review, open or create its source branch before editing. Use the sidebar to return to the document.
+Open **Git** in the workspace sidebar. The header identifies the repository, branch and current commit. To keep unfinished work apart, open or create its source branch before editing. Use the sidebar to return to the document.
 
 Choose **Diff only** to compare changed passages and their parent headings side by side, or **Diff in all** to browse changes in the complete document. **Generate diff viewer** compares the current commit with saved files. Both layouts let you switch between the preview and source. The download icon beside the branch name saves the offline review as `diff.html`. Save pending edits before generating a review. [Document comparison](dooc-docs/contents/md/diff.md)
 
@@ -95,11 +105,7 @@ Choose **Diff only** to compare changed passages and their parent headings side 
 2. Under **Staged**, inspect the exact changes going into the commit. A partially staged file appears in both lists. Choose **−** to unstage it and keep the working copy. The count beside the commit button includes staged files outside the path filter.
 3. Enter a commit message, or leave it blank to use the suggested `Update <path>`. Choose **Commit and push** to publish to the current branch, or open its options and choose **Commit only**. In a local repository the button reads **Commit**. If the push fails, the local commit is kept and **Push** retries just the upload. For a conflict, resolve the file and choose **Mark resolved** before committing.
 
-After a push, choose **Pull requests** to open the branch's existing PR. If several are open, choose the target branch from the matching requests. If none are open, enter a title and base branch for a new PR. **Create pull request** is also available in the header. A new PR starts ready for review. Select **Draft** to keep it in progress. The list can also show closed or merged requests and displays the review decision reported by a signed-in GitHub account.
-
 While the console is visible, saved changes and Git operations update the display automatically. Returning to the tab or reconnecting checks the current state. The console also checks periodically for outside changes and fetches configured remotes in the background. Choose **Pull** to apply incoming commits to the working tree. A downward arrow beside the active branch also offers **Pull** when the remote branch has new changes. Pull requires a clean working tree and a fast-forward update.
-
-Each PR shows its source and target branches. Select **PR head** to see its full commit ID. Expand a GitHub PR and open **Files changed** to review its patches. A refresh keeps your place in the same revision. In **Write a review**, choose **Comment**, **Approve**, or **Request changes** and submit the review for the displayed commit. **Merge pull request** asks you to confirm the commit, target branch and merge method. GitHub applies its permissions and branch protections. Use **Open in GitHub** for inline discussions, files without a patch, and provider-specific actions.
 
 ## Editing in the browser
 
@@ -109,11 +115,11 @@ Choose **Clone** to bring an HTTPS Git repository into an empty working folder, 
 
 Choose **Browser storage** to keep the working folder in this browser and reopen it from **Folder → Open from**. This option also works in browsers without a device folder picker. Clearing site data deletes these files. Device folders require browser permission each time they are opened. Browser workspaces have a 128 MiB working limit including Git objects. The editor checks for external file changes before writing. For linked Git worktrees or symbolic links, open the folder through the workspace server with `dooc editor run ./handbook`.
 
-Browser Git supports stage, unstage, diff, commit, fetch, fast-forward pull, push and GitHub pull requests. The browser uses a previously saved author or the repository's Git identity for commits. If neither is available, it uses `dooc <dooc@localhost>`. **Clone** accepts HTTPS repository URLs without embedded credentials. For remotes that require credentials or block browser requests, open the repository through the workspace server.
+Browser Git supports stage, unstage, diff, commit, fetch, fast-forward pull and push. The browser uses a previously saved author or the repository's Git identity for commits. If neither is available, it uses `dooc <dooc@localhost>`. **Clone** accepts HTTPS repository URLs without embedded credentials. For remotes that require credentials or block browser requests, open the repository through the workspace server.
 
 SSH remotes, stashes, and external formatting or lint commands require the workspace server. Plugins whose server capabilities are unavailable keep their source links in the browser editor.
 
-On the workspace server, Git uses the system credential helper. GitHub pull-request operations use GitHub CLI (`gh auth login`), unless an origin plugin supplies another provider. Creating a PR requires a pushed commit. Pushes and merges run when you choose them in the console.
+On the workspace server, Git uses the system credential helper. Pushes run when you choose them in the console.
 
 **Pull** requires a clean working tree in every workspace. Commit or stash pending changes first. Pull uses fast-forward and stops if the histories have diverged. Only the workspace server supports stashing.
 

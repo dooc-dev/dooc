@@ -66,7 +66,7 @@ When the host provides a Git origin, dooc manages the working tree and local com
 
 In the single-pane editor, open the branch list and choose the count next to the target branch, such as **+1** next to **main**. Select a pull request. The editor switches to its target branch if needed.
 
-The [comparison](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header) opens in the source pane beside your document. Use the arrows to move between files or choose **Overview** to see the file list and available review actions. Choose **Merge pull request** from the overview or the header. Select the method in the confirmation dialog and check the commit and target branch. Close the comparison to return to your draft.
+The [comparison](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header) opens in the source pane beside your document. Use the arrows to move between files or choose **Overview** to see the file list and any component the host adds. Choose **Merge pull request** from the overview or the header. Select the method in the confirmation dialog and check the commit and target branch. Close the comparison to return to your draft.
 
 ### Open a specific pull request from the host
 
@@ -74,7 +74,7 @@ Open the target branch in a single editor pane. The editor passed to the workspa
 
 ## Add a Web Component to Overview
 
-A trusted workspace can set `pullRequestOverview` before opening a PR. The editor calls it once per comparison. Return a new Web Component for the area between the request details and the changed files. Without this callback the editor shows its standard review form.
+A trusted workspace can set `pullRequestOverview` before opening a PR. The editor calls it once per comparison. Return a new Web Component for the area between the request details and the changed files. Without this callback the editor shows only the request details.
 
 ```ts
 import type { PullRequestOverview } from "@dooc-dev/dooc/pull-request-merge";
@@ -109,7 +109,7 @@ For paged patches the element can implement `gutter({ path, page, line, side })`
 
 ## Supply a pull request merge operation
 
-A trusted host can set `pullRequestMerge` on each workspace connection before handing the connection to the editor. The workspace still supplies the PR list through its Git client. The editor owns the review controls and confirmation. The host chooses the available methods, checks permissions and performs the write. The same provider handles the editor and the Git console.
+A trusted host can set `pullRequestMerge` on each workspace connection before handing the connection to the editor. The workspace still supplies the PR list through its Git client. The editor owns the review controls and confirmation. The host chooses the available methods, checks permissions and performs the write. Without a provider the editor offers a [direct merge](dooc-docs/contents/md/workspaces.md#merge-the-open-branch-directly) instead.
 
 For example, the following host delegates a whole-request merge to an existing authenticated service. Supply the connection and the service function for the same repository.
 

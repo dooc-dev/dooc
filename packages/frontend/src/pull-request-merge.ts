@@ -5,6 +5,7 @@ import {
     type PullRequestMergeProvider,
 } from "../../workspace/src/pull-request-merge.js";
 import { showDialog } from "./edit-dialog.js";
+import { titledField } from "./form-controls.js";
 import { element } from "./git-controls.js";
 import { t } from "./i18n.js";
 
@@ -78,7 +79,7 @@ export function definePullRequestMerge() {
                     `${pr.forkHead ?? pr.head} → ${pr.base}`,
                 );
                 route.title = pr.headCommit;
-                this.className = "merge-request-confirm";
+                this.className = "dialog-fields";
                 this.replaceChildren(route, question);
                 if (skip.length)
                     this.append(
@@ -94,17 +95,14 @@ export function definePullRequestMerge() {
                             ),
                         ),
                     );
-                const field = element("label", "git-field", t("Merge method"));
-                field.append(method);
-                this.append(field);
+                this.append(titledField(t("Merge method"), method));
                 const message = element("input");
                 if (provider.commitMessage) {
                     message.type = "text";
                     message.placeholder = `Merge pull request #${pr.number} from ${pr.head}`;
                     message.maxLength = 256;
                     message.autocomplete = "off";
-                    message.setAttribute("aria-label", t("Commit message"));
-                    this.append(message);
+                    this.append(titledField(t("Commit message"), message));
                 }
                 this.#busy = true;
                 try {

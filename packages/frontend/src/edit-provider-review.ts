@@ -1,19 +1,12 @@
 import type { readProviderReview } from "./branch-pull-requests.js";
 import type { ReviewLocation } from "./edit-branch-pager.js";
 import { button, element, gitIcon } from "./git-controls.js";
-import { reviewForm } from "./git-pr-review.js";
-import { reviewDraftsFor } from "./git-ui.js";
 import { t } from "./i18n.js";
 
 type Review = Awaited<ReturnType<typeof readProviderReview>>;
 
-/** Metadata and review drafts belong to the request, independent of the merge implementation. */
-export const requestDetails = (
-    workspace: string,
-    { pr, origin, version, target }: Review,
-    act: (input: Record<string, unknown>, saved: () => void) => Promise<void>,
-    customReview = false,
-) => {
+/** What the provider says about the request. Anything richer belongs to the host's overview. */
+export const requestDetails = ({ pr }: Review) => {
     const title = element("h3", "merge-pr-title", pr.title);
     title.title = pr.title;
     const head = element("button", "merge-pr-head");
@@ -37,8 +30,6 @@ export const requestDetails = (
         timer = setTimeout(reset, 1500);
     };
     const details = element("div", "git-pr-body");
-    const review = element("details", "git-pr-review");
-    let submitted = false;
     const render = () => {
         reset();
         details.replaceChildren();
@@ -47,23 +38,6 @@ export const requestDetails = (
             details.append(
                 element("p", "git-hint", t("Mark this draft ready in the review before merging.")),
             );
-        if (customReview || !origin.capabilities.includes("reviewPr")) return;
-        const drafts = reviewDraftsFor(workspace, pr.base);
-        const form = reviewForm(pr, target, drafts, (input, saved) =>
-            act({ ...input, version }, () => {
-                saved?.();
-                submitted = true;
-                render();
-            }),
-        );
-        review.replaceChildren(element("summary", "", t("Write a review")));
-        if (submitted) {
-            const notice = element("p", "git-hint", t("Review submitted"));
-            notice.setAttribute("role", "status");
-            review.append(notice);
-        }
-        review.append(form);
-        details.append(review);
     };
     render();
     return { details, render, title, head };

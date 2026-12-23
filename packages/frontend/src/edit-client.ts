@@ -60,6 +60,7 @@ import {
 } from "../../workspace/src/connection.js";
 import type { GitPullRequest, GitState } from "../../workspace/src/git-types.js";
 import {
+    commitPending,
     forgetPullRequests,
     mountRequestChip,
     type OpenRequests,
@@ -134,6 +135,7 @@ import { type FilePreview, type FilePreviewResults, fileReferences } from "./fil
 import { mountFileUpload } from "./file-upload.js";
 import { mountFileViewers } from "./file-viewer-host.js";
 import { mountFiles } from "./files-ui.js";
+import { titledField } from "./form-controls.js";
 import { manageBranches, openWorkspaceBranch, resolveWorkspaceBranch } from "./git-branches.js";
 import { mountGit } from "./git-ui.js";
 import { mountHmr } from "./hmr-client.js";
@@ -2508,6 +2510,12 @@ const requestTargets = (
     ].filter((branch) => branch !== head);
     return { head, targets, outgoing };
 };
+const mergeTargets = (workspace: string, head: string) => {
+    const targets = (workspaceOptions.get(workspace) ?? []).flatMap((option) =>
+        option.mergeTarget && option.mergeTarget !== head ? [option.mergeTarget] : [],
+    );
+    return { head, targets: [...new Set(targets)], outgoing: [], direct: true };
+};
 const syncBranchShortcuts = () => {
     syncGitDiff();
     const canCompare = panes.length === 1 && !resourceView && !fileEditor;
@@ -2536,7 +2544,9 @@ const syncBranchShortcuts = () => {
                 project.branch &&
                 project.branch !== project.defaultBranch
                 ? requestTargets(picker?.selector, project.branch, project.defaultBranch, found)
-                : undefined,
+                : canCompare && project?.branch && project.branch !== project.defaultBranch && found // Unknown until a provider answers, or none was injected.
+                  ? mergeTargets(pane.workspace, project.branch)
+                  : undefined,
             running,
         );
     }
@@ -2646,6 +2656,7 @@ const syncWorkspaceSelectors = (): void => {
                             commit,
                         ),
                     (base) => readRequestCommits(pane.workspace, base),
+                    (base) => void mergeOpenBranch(pane, selector, base),
                 ),
             };
             workspacePickers.set(pane.id, picker);
@@ -3156,11 +3167,11 @@ const openSubformatEditor = async (form: HTMLFormElement): Promise<void> => {
     form.id = "file-editor";
     const heading = document.createElement("div");
     heading.className = "file-editor-heading";
-    const settings = form.querySelector(".subformat-register-fields") as HTMLFieldSetElement;
-    for (const control of [settings, ...settings.querySelectorAll("input, select")])
-        control.setAttribute("form", form.id);
-    heading.append(settings);
-    settings.oninput = () => form.dispatchEvent(new Event("input"));
+    const title = document.createElement("span");
+    title.className = "file-editor-title";
+    title.dataset.i18n = form.dataset.i18nAriaLabel;
+    title.textContent = t(form.dataset.i18nAriaLabel ?? "");
+    heading.append(title);
     $("editor-header-context").append(heading);
     $("panel").append(form);
     const storageFormat = form.elements.namedItem("format") as HTMLSelectElement;
@@ -3316,7 +3327,6 @@ const openSubformatEditor = async (form: HTMLFormElement): Promise<void> => {
             form.removeEventListener("submit", prepare, true);
             editor.destroy();
             disposeFormatPicker?.();
-            form.prepend(settings);
             heading.remove();
         },
     };
@@ -3436,7 +3446,6 @@ const showResource = (resource: ResourcePage, scrolling = false): ResourceView |
                   ? mountGit(
                         element.querySelector<HTMLElement>("#git-manager"),
                         activePane.workspace,
-                        refreshMergedBranch,
                     )
                   : mountFiles(
                         (file) => void openLibraryFile(file),
@@ -3722,7 +3731,7 @@ const runBranchAction = async (
     action: BranchAction,
     base?: string,
     requestCommit?: string,
-) => {
+): Promise<boolean | undefined> => {
     const from = pane.workspace;
     const project = projectFor(from);
     if (!project || branchActions.has(from)) return;
@@ -3734,7 +3743,7 @@ const runBranchAction = async (
         if (!current() || boot.readOnly) return;
         const page = boot;
         const prepare = async () => {
-            if (action === "commit" || action === "request") {
+            if (action === "commit" || action === "request" || action === "merge") {
                 if (dirty || saveTask || fileEditor) await save();
                 if (!current() || dirty || boot !== page) return false;
                 if (!fileEditor && textfiles.hasUnsavedChanges()) await textfiles.flush(true);
@@ -3756,6 +3765,11 @@ const runBranchAction = async (
             return;
         }
         if (!(await prepare())) return;
+        if (action === "merge") {
+            if (!ready()) return;
+            await commitPending(from, project, committed);
+            return current();
+        }
         if (action === "push") {
             if (!project.push) return;
             const pushed = await pushBranch(from, project);
@@ -3801,10 +3815,21 @@ const runBranchAction = async (
         invalidateWorkspaceOptions();
     }
 };
+/** Commit the open branch, then open the target branch with this one as the incoming side. */
+const mergeOpenBranch = async (pane: PreviewPane, selector: HTMLSelectElement, base: string) => {
+    const from = pane.workspace;
+    if (!(await runBranchAction(pane, "merge"))) return;
+    await refreshWorkspaceOptions(pane);
+    if (pane !== activePane || pane.workspace !== from || paneBusy) return;
+    const target = workspaceOptions.get(from)?.find((item) => item.mergeTarget === base);
+    if (!target || ![...selector.options].some((option) => option.value === target.id)) return;
+    selector.value = target.id;
+    await selectPaneWorkspace(pane, selector, "merge");
+};
 const selectPaneWorkspace = async (
     pane: PreviewPane,
     selector: HTMLSelectElement,
-    action?: "merge" | "review" | "settings" | BranchAction,
+    action?: "review" | "settings" | BranchAction,
     pullRequest?: GitPullRequest,
     requestBase?: string,
     requestCommit?: string,
@@ -3818,7 +3843,8 @@ const selectPaneWorkspace = async (
         // The picker temporarily selects the target when requesting a different base.
         const base = requestBase ?? item?.syncBranch ?? option.dataset.branch;
         if (action === "request") syncWorkspaceSelectors();
-        return runBranchAction(pane, action, base, requestCommit);
+        await runBranchAction(pane, action, base, requestCommit);
+        return;
     }
     let branch = option.dataset.branch;
     const create = option.dataset.create === "true";
@@ -3852,22 +3878,19 @@ const selectPaneWorkspace = async (
     try {
         if (create) {
             const body = document.createElement("div");
-            const label = document.createElement("label");
-            label.textContent = t("New branch");
+            body.className = "dialog-fields";
             const name = document.createElement("input");
             name.type = "text";
             name.maxLength = 256;
             name.autocomplete = "off";
             name.required = true;
-            name.placeholder = t("Branch name");
-            label.append(name);
             const hint = document.createElement("p");
             hint.id = "branch-creation-hint";
             name.setAttribute("aria-describedby", hint.id);
             hint.textContent = t(
                 "New branches start from the latest commit. Unsaved changes stay in the current workspace.",
             );
-            body.append(label, hint);
+            body.append(titledField(t("Branch name"), name), hint);
             if (previous) {
                 controls = branchControls(previous, "create");
                 body.append(controls.body);
@@ -3878,7 +3901,6 @@ const selectPaneWorkspace = async (
             ]);
             const dialog = body.closest("dialog");
             if (dialog) {
-                dialog.classList.add("branch-creation");
                 dialog.dataset.theme =
                     pane.element.dataset.theme ?? document.documentElement.dataset.theme ?? "auto";
             }
@@ -4013,11 +4035,13 @@ const selectPaneWorkspace = async (
                             if (activePane.workspace === workspace)
                                 setStatus(notice ?? "Pull request merged", !!notice);
                         },
-                        onApplied: (files, mergedRequest) => {
+                        onApplied: (files, finished) => {
                             forgetPullRequests();
                             invalidateWorkspaceOptions();
-                            if (mergedRequest && activePane.workspace === workspace)
-                                setStatus("Pull request merged");
+                            if (finished && activePane.workspace === workspace)
+                                setStatus(
+                                    finished === "request" ? "Pull request merged" : "Merged",
+                                );
                             // Only what the merge changed is shown again; a merge that does not
                             // touch this document leaves the page, its navigation and editor alone.
                             if (activePane.workspace === workspace && files.length)

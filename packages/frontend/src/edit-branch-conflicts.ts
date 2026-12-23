@@ -20,7 +20,7 @@ import { confirmDialog, showDialog, showNotice } from "./edit-dialog.js";
 import { issueLines } from "./edit-issue-lines.js";
 import { requestDetails, reviewPatches } from "./edit-provider-review.js";
 import { editorSetup } from "./edit-setup.js";
-import { OVERVIEW_CONTROL_CSS } from "./form-controls.js";
+import { OVERVIEW_CONTROL_CSS, titledField } from "./form-controls.js";
 import { element, gitIcon, gitLabel } from "./git-controls.js";
 import { showBranchChange, showPatch } from "./git-patch.js";
 import { t } from "./i18n.js";
@@ -195,7 +195,8 @@ interface ConflictEditor {
     onDirty: () => void;
     onIssues: () => void;
     /** Called with the files that the merge changed in the target branch. */
-    onApplied: (files: string[], mergedRequest?: boolean) => void;
+    /** `finished` is absent when the merge is kept but could not be committed or published. */
+    onApplied: (files: string[], finished?: "request" | "branch") => void;
     /** The remote write has completed and the review no longer owns any drafts. */
     onRemoteMerge: (base: string) => Promise<void>;
     /** Called with the workspace file of the change that the review now shows. */
@@ -301,7 +302,7 @@ export const openBranchConflicts = (
     const showRequest = () => {
         const pr = requested();
         requestLink.hidden = !pr;
-        submit.title = t(pr ? "Merge pull request" : "Merge and stage");
+        submit.title = t(pr ? "Merge pull request" : "Merge");
         submit.setAttribute("aria-label", submit.title);
         if (!pr) return;
         requestLink.textContent = `#${pr.number}`;
@@ -542,7 +543,7 @@ export const openBranchConflicts = (
         // there: while a change is still open it cannot be pressed and says what is missing.
         if (!overview.hidden) {
             const pr = requested();
-            const name = t(pr ? "Merge pull request" : "Merge and stage");
+            const name = t(pr ? "Merge pull request" : "Merge");
             const merge = control(name, () => apply(true), name);
             merge.className = "merge-finish";
             if (done) {
@@ -810,7 +811,7 @@ export const openBranchConflicts = (
             .querySelector<HTMLInputElement>('.workspace-select[data-active="true"] input')
             ?.focus();
     };
-    const submit = control(t("Merge and stage"), () => apply(), "");
+    const submit = control(t("Merge"), () => apply(), "");
     submit.className = "pbtn";
     submit.append(gitIcon("Merge"), gitLabel("Merge"));
     const syncPosition = () => pager.sync(selected, states.get(selected)?.selection.main.head ?? 0);
@@ -934,19 +935,9 @@ export const openBranchConflicts = (
         decision.hidden = false;
         header.dataset.applying = "true";
     };
-    const submitReview = (input: Record<string, unknown>, saved: () => void) =>
-        run(async () => {
-            if (panel.hidden || input.number !== requested()?.number) return;
-            await client.request("git", input);
-            saved();
-            document.dispatchEvent(
-                new CustomEvent("dooc:branch-status", {
-                    detail: { workspace, action: input.action },
-                }),
-            );
-        });
     const resolutions = () =>
         [...states].map(([path, state]) => ({ path, text: state.sliceDoc() }));
+    const directMessage = () => `Merge branch '${branch}' into ${target}`;
     const applyLocal = async (message?: string) => {
         if (!preview || !canApply()) throw new Error("Save your edits before merging.");
         const pr = requested();
@@ -983,28 +974,26 @@ export const openBranchConflicts = (
             skip: [...skipped],
         });
         let failure: unknown;
-        if (pr) {
-            // A push-only origin publishes the completed local merge.
-            try {
-                const read = () => client.request<GitState>("git", { action: "branches" });
-                progress("Committing…");
-                await client.request("git", {
-                    action: "commit",
-                    version: (await read()).version,
-                    message,
-                });
-                const committed = await read();
-                if (committed.branchSync?.push) {
-                    progress("Pushing…");
-                    await client.request("git", { action: "push", version: committed.version });
-                }
-            } catch (error) {
-                failure = error;
+        try {
+            const read = () => client.request<GitState>("git", { action: "branches" });
+            progress("Committing…");
+            await client.request("git", {
+                action: "commit",
+                version: (await read()).version,
+                message: message || directMessage(),
+            });
+            // Only a reviewed request is published here. A direct merge waits for Push.
+            const committed = pr && (await read());
+            if (committed?.branchSync?.push) {
+                progress("Pushing…");
+                await client.request("git", { action: "push", version: committed.version });
             }
+        } catch (error) {
+            failure = error;
         }
         reset();
         close();
-        onApplied(merged, !!pr && !failure);
+        onApplied(merged, failure ? undefined : pr ? "request" : "branch");
         if (failure)
             throw new Error(
                 t("The merge is kept locally but is not finished. Check Git. {error}", {
@@ -1042,17 +1031,11 @@ export const openBranchConflicts = (
                 });
                 return;
             }
+            let message: string | undefined;
             if (!direct) {
-                const body = element("div", "merge-request-confirm");
+                const body = element("div", "dialog-fields");
                 body.append(
-                    element(
-                        "p",
-                        "",
-                        t(
-                            "Merge {branch} into {target} and stage all changes, including automatically merged files? You can review them before committing.",
-                            { branch, target },
-                        ),
-                    ),
+                    element("p", "", t("Merge {branch} into {target}?", { branch, target })),
                 );
                 if (skipped.size)
                     body.append(
@@ -1065,13 +1048,20 @@ export const openBranchConflicts = (
                             ),
                         ),
                     );
-                const answer = await showDialog(t("Merge and stage"), body, [
+                const input = element("input");
+                input.type = "text";
+                input.placeholder = directMessage();
+                input.maxLength = 256;
+                input.autocomplete = "off";
+                body.append(titledField(t("Commit message"), input));
+                const answer = await showDialog(t("Merge"), body, [
                     { value: "", label: t("Cancel") },
-                    { value: "merge", label: t("Merge and stage") },
+                    { value: "merge", label: t("Merge") },
                 ]);
                 if (answer !== "merge") return;
+                message = input.value.trim();
             }
-            await applyLocal();
+            await applyLocal(message);
         });
     const check = () =>
         void run(async () => {
@@ -1196,7 +1186,7 @@ export const openBranchConflicts = (
                     throw new Error("Invalid pull request overview");
                 overview.prepend(extension);
             }
-            details = requestDetails(workspace, review, submitReview, !!extension);
+            details = requestDetails(review);
             overview.prepend(details.details);
             if (provider?.compare) {
                 preview = await provider.compare(review.pr);
@@ -1315,7 +1305,7 @@ export const openBranchConflicts = (
     const localize = () => {
         direction.title = `${t("Target branch")} · ${target}`;
         incoming.dataset.placeholder = t("Incoming branch");
-        submit.title = submit.ariaLabel = t(requested() ? "Merge pull request" : "Merge and stage");
+        submit.title = submit.ariaLabel = t(requested() ? "Merge pull request" : "Merge");
         closeButton.title = closeButton.ariaLabel = t("Remove comparison");
         history = undefined;
         details?.render();

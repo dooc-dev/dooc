@@ -16,6 +16,7 @@ import {
     schemaTypes,
     setSchemaType,
 } from "../../engine/src/core/schema-fields.js";
+import { titledField } from "./form-controls.js";
 import { t } from "./i18n.js";
 import { mountSelectPickers } from "./language-picker.js";
 import { showSubformatError } from "./subformats-ui.js";
@@ -59,13 +60,11 @@ const button = (label: string, action: () => void): HTMLButtonElement => {
     return element;
 };
 const label = (name: string, input: HTMLElement): HTMLLabelElement => {
+    if (!(input instanceof HTMLInputElement && input.type === "checkbox"))
+        return titledField(t(name), input);
     const element = document.createElement("label");
     const caption = document.createElement("span");
     caption.textContent = t(name);
-    if (input instanceof HTMLSelectElement) {
-        element.className = "subformat-control schema-type-control";
-        caption.className = "subformat-control-label";
-    }
     element.append(caption, input);
     return element;
 };
@@ -525,7 +524,6 @@ class SchemaBuilder {
         const name = document.createElement("input");
         name.value = draft.name;
         name.setAttribute("aria-label", t("New field name"));
-        name.placeholder = t("Field name");
         name.dataset.schemaFocus = `${JSON.stringify(path)}:add`;
         name.setAttribute("aria-required", String(this.drafts.has(key)));
         const type = document.createElement("select");

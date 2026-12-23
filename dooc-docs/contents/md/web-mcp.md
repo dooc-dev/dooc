@@ -117,7 +117,7 @@ The [dooc handbook](README.md#run-skills) publishes `sync`, `d2c`, and `c2d` at 
 | `d2c` | **Docs to code.** Change the implementation and tests to match the documented behavior. |
 | `c2d` | **Code to docs.** Update the docs and `dooc.yaml` to explain the verified behavior to readers. |
 
-Slash commands vary by client. With [MCP skills enabled in Claude Code](https://code.claude.com/docs/en/mcp#find-and-call-mcp-skills-by-name), the [Add MCP command](README.md#add-mcp) registers the server as `dooc`, so you can run `/dooc:sync`. Type `/` to see the available commands.
+Slash commands vary by client. With [MCP skills enabled in Claude Code](https://code.claude.com/docs/en/mcp#find-and-call-mcp-skills-by-name), run `claude mcp add --transport http dooc-skills https://mcp.dooc.dev` to register the server as `dooc-skills`, then run `/dooc-skills:sync`. Type `/` to see the available commands.
 
 If the agent cannot find the skill, give it this prompt.
 

@@ -27,12 +27,16 @@ export const showDialog = (
         if (typeof content === "string") body.textContent = content;
         const footer = document.createElement("div");
         footer.className = "dialog-actions";
-        for (const action of actions) {
+        for (const [index, action] of actions.entries()) {
             const button = document.createElement("button");
             button.type = "button";
             button.textContent = action.label;
             button.autofocus = action.value === "";
             button.classList.toggle("danger", !!action.danger);
+            button.classList.toggle(
+                "primary",
+                index === actions.length - 1 && !!action.value && !action.danger,
+            );
             button.addEventListener("click", () => {
                 if (action.valid && !action.valid()) return;
                 dialog.close(action.value);

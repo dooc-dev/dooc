@@ -7,6 +7,7 @@ import {
     workspaceId,
 } from "../../workspace/src/connection.js";
 import { showDialog, showNotice } from "./edit-dialog.js";
+import { titledField } from "./form-controls.js";
 import { t } from "./i18n.js";
 import { sidebarWindow } from "./sidebar-removal.js";
 
@@ -42,9 +43,7 @@ export const mountRootPageEditor = (): void => {
             const source = await request({ action: "read" });
             if (workspace !== workspaceId()) return;
             const form = document.createElement("div");
-            form.className = "root-source-fields";
-            const kindLabel = document.createElement("label");
-            kindLabel.textContent = t("Root page content");
+            form.className = "dialog-fields";
             const kind = document.createElement("select");
             for (const [value, label] of [
                 ["contents", "Table of contents"],
@@ -55,22 +54,19 @@ export const mountRootPageEditor = (): void => {
             if (source.kind === "collection")
                 kind.add(new Option(t("Current collection"), "collection"));
             kind.value = source.kind;
-            kindLabel.append(kind);
-            const field = document.createElement("label");
-            const label = document.createElement("span");
             const input = document.createElement("input");
             input.type = "text";
             input.spellcheck = false;
             input.required = true;
-            field.append(label, input);
+            const field = titledField("", input);
+            const label = field.firstElementChild as HTMLElement;
             const contents = tocReference(source.url);
             const depth = document.createElement("label");
-            depth.className = "root-source-depth";
             const recursive = document.createElement("input");
             recursive.type = "checkbox";
             recursive.checked = contents?.recursive ?? true;
             depth.append(recursive, t("Include all descendants"));
-            form.append(kindLabel, field, depth);
+            form.append(titledField(t("Root page content"), kind), field, depth);
             const values: Record<string, string> = {
                 markdown: "home.md",
                 url: "",

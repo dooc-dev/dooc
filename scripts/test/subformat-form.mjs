@@ -103,7 +103,7 @@ window.testSubformatForm = async () => {
                 const input = field("title").getBoundingClientRect();
                 assert(input.top >= legend.bottom, "Field names stay above the value");
                 assert(
-                    getComputedStyle(titleGroup).borderTopWidth === "0px" &&
+                    getComputedStyle(titleGroup).borderTopWidth === "1px" &&
                         ["title", "status", "count", "locked"].every((name) => {
                             const style = getComputedStyle(field(name));
                             return (
@@ -111,7 +111,7 @@ window.testSubformatForm = async () => {
                                 style.backgroundColor === "rgba(0, 0, 0, 0)"
                             );
                         }),
-                    "Record fields have no enclosing borders or backgrounds",
+                    "One border around each record field carries its name",
                 );
                 titleLabel.click();
                 assert(

@@ -114,7 +114,7 @@ const prepareHandbookDrafts = (root: string) => {
                 main,
                 test: test + rest,
                 review: review + rest,
-                "no-pr": notes + rest,
+                notes: notes + rest,
                 example: example + rest,
                 rest,
             },
@@ -136,7 +136,7 @@ const handbookTasks = {
     main: ["Publish the handbook", "Read the published pages and verify their links."],
     test: ["Try the exercises", "Complete each exercise in a fresh workspace."],
     review: ["Review the instructions", "Check the steps against the editor controls."],
-    "no-pr": ["Collect reader notes", "Suggest a clearer next step for each page."],
+    notes: ["Collect reader notes", "Suggest a clearer next step for each page."],
     example: ["Record a walkthrough", "Repeat the demonstration with a new reader."],
 };
 
@@ -197,7 +197,7 @@ export const copyDocsWorkspace = (source: string, root: string): string[] => {
     const origin = join(root, ".git", "demo-origin.git");
     git("init", "--bare", "--initial-branch=main", origin);
     git("remote", "add", "origin", origin);
-    const syncedBranches = ["review", "no-pr"] as const;
+    const syncedBranches = ["review", "notes"] as const;
     for (const branch of ["test", ...syncedBranches, "example", "main"] as const) {
         if (branch === "main") git("switch", "main");
         else if (branch === "example") git("switch", "--detach", "main");

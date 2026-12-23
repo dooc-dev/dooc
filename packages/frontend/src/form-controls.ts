@@ -20,6 +20,39 @@ export const composeFrame = (
 ) => `${selector} { position: relative; min-width: 0; border: 1px solid var(--c-line); border-radius: 4px; }
 ${selector}:focus-within { border-color: var(--c-fg-muted); }`;
 
+/** Shared look of text fields, selects and textareas. Keep the selector to one compound list. */
+export const textField = (
+    selector: string,
+) => `${selector} { box-sizing: border-box; width: 100%; min-width: 0; min-height: 34px; padding: 5px 8px; border: 1px solid var(--c-line); border-radius: 4px; background: var(--field-surface, var(--c-bg1)); color: var(--c-fg); font: inherit; font-weight: var(--fw-body); }
+${selector}::placeholder { color: var(--c-fg-faint); opacity: 1; }
+${selector}:focus { border-color: var(--c-fg-muted); outline: 2px solid transparent; }`;
+
+/** Build a field whose title sits in its top border line. */
+export const titledField = (title: string, control: HTMLElement): HTMLLabelElement => {
+    const label = document.createElement("label");
+    label.className = "titled-field";
+    const caption = document.createElement("span");
+    caption.className = "field-title";
+    caption.textContent = title;
+    label.append(caption, control);
+    return label;
+};
+
+// The repeated class outranks the element rules of the toolbars and forms that hold fields.
+const TITLED_CONTROL =
+    ":is(.titled-field.titled-field, .titled-field > .language-select) > :is(input, select, textarea)";
+export const TITLED_FIELD_CSS = `
+.titled-field.titled-field { position: relative; display: block; min-width: 0; margin: 7px 0 0; font-weight: var(--fw-body); }
+.titled-field.titled-field[hidden] { display: none; }
+.titled-field > .field-title { position: absolute; z-index: 1; top: -7px; left: 7px; box-sizing: border-box; max-width: calc(100% - 14px); overflow: hidden; padding: 0 4px; background: var(--field-surface, var(--c-bg1)); color: var(--c-fg-muted); font: 11px/14px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+${textField(TITLED_CONTROL)}
+${TITLED_CONTROL} { min-height: 36px; padding-top: 8px; }
+${TITLED_CONTROL}:is(:hover, :focus-visible) { background: var(--field-surface, var(--c-bg1)); }
+.titled-field.titled-field > .language-select > .language-select-input { padding-right: 26px; }
+.titled-field > .language-select::after { top: 13px; }
+.titled-field.titled-field > textarea { display: block; min-height: 60px; }
+`;
+
 export const primaryAction = (
     selector: string,
 ) => `${selector} { border-color: transparent; color: var(--c-bg0); background: var(--c-fg); font-weight: 600; }

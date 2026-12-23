@@ -7,6 +7,7 @@ import {
     testBranchConflicts,
     testBranchMenu,
     testConflictPager,
+    testDirectMerge,
     testGitConsole,
     testHeaderCommit,
     testHeaderPullRequests,
@@ -67,13 +68,19 @@ browserTest("Origin PR merges stay inline across local and snapshot workspaces",
     testOriginPullRequests(page, root, start),
 );
 
+for (const origin of [true, false]) {
+    browserTest(`The open branch merges directly and stays local (origin: ${origin})`, (page) =>
+        testDirectMerge(page, root, start, origin),
+    );
+}
+
 browserTest("Injected PR merge applies reviewed decisions only through the host", (page) =>
     testInjectedMerge(page, root, start),
 );
 
 browserTest("Standalone PR merge confirms only the displayed revision once", testMergeElement);
 
-for (const mode of ["hosted", "console", "offline"]) {
+for (const mode of ["hosted", "origin", "offline"]) {
     browserTest(`Refresh the merged target without reloading (${mode})`, (page) =>
         testMergeRefresh(page, root, start, mode),
     );

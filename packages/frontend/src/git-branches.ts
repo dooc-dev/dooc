@@ -3,6 +3,7 @@ import { workspaceConnection, workspaceId } from "../../workspace/src/connection
 import type { GitState } from "../../workspace/src/git-types.js";
 import { connectServer } from "../../workspace/src/socket-connection.js";
 import { showDialog, showNotice } from "./edit-dialog.js";
+import { titledField } from "./form-controls.js";
 import { t } from "./i18n.js";
 import { unusedBranches } from "./workspace-options.js";
 
@@ -52,19 +53,17 @@ export const manageBranches = async (workspace: string, action: "fetch" | "delet
         return;
     }
     const body = document.createElement("div");
-    const label = document.createElement("label");
-    label.textContent = t("Branch name");
+    body.className = "dialog-fields";
     const select = document.createElement("select");
     for (const { branch } of tips)
         select.add(new Option(fetch ? `origin/${branch}` : branch, branch));
-    label.append(select);
     const hint = document.createElement("p");
     hint.textContent = t(
         fetch
             ? "Create a local tracking branch without switching workspaces."
             : "Only the local branch will be deleted. The branch on origin will be kept.",
     );
-    body.append(label, hint);
+    body.append(titledField(t("Branch name"), select), hint);
     const answer = showDialog(t(fetch ? "Fetch from origin" : "Delete local branch"), body, [
         { value: "", label: t("Cancel") },
         {
@@ -73,7 +72,6 @@ export const manageBranches = async (workspace: string, action: "fetch" | "delet
             danger: !fetch,
         },
     ]);
-    body.closest("dialog")?.classList.add("branch-creation");
     if ((await answer) !== "confirm" || workspaceId() !== workspace) return;
     const tip = unusedBranches(workspace, tips).find(({ branch }) => branch === select.value);
     if (!tip) throw new Error(t("Repository changed. Reload before continuing."));

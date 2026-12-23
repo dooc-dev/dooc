@@ -373,7 +373,7 @@ const operations = {
     files: (input: Record<string, unknown>) => fileOperation(root, input),
     git: async (input: Record<string, unknown>) => {
         if (!driver) throw new Error("This directory is not a Git repository");
-        const result = await driver.prepare(input);
+        const result = await driver.execute(input);
         // The next draft preview can run without another storage read.
         if (["commit", "autoCommit", "pull"].includes(String(input.action))) await configure();
         if (input.action === "branches") {

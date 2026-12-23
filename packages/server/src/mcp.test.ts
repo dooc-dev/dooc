@@ -407,7 +407,7 @@ describe("mcp", () => {
         };
         const origin: GitOrigin = {
             name: "Injected",
-            capabilities: ["fetch", "pull", "push", "createPr", "updatePr", "mergePr"],
+            capabilities: ["fetch", "pull", "push", "createPr", "mergePr"],
             read: vi.fn().mockResolvedValue({
                 url: "https://example.com/repo",
                 defaultBranch: "main",
@@ -445,7 +445,7 @@ describe("mcp", () => {
         expect(
             (await act("mergePr", { number: 1, method: "squash", revision: "stale" })).isError,
         ).toBe(true);
-        for (const action of ["updatePr", "mergePr"])
+        for (const action of ["mergePr"])
             expect(
                 await act(action, {
                     number: 1,
@@ -455,7 +455,7 @@ describe("mcp", () => {
                     revision: JSON.stringify(pr),
                 }),
             ).toMatchObject({ ok: true });
-        expect(origin.execute).toHaveBeenCalledTimes(6);
+        expect(origin.execute).toHaveBeenCalledTimes(5);
         expect(origin.execute).toHaveBeenLastCalledWith(
             expect.objectContaining({ root, branch: "main" }),
             expect.objectContaining({ action: "mergePr", previous: pr, method: "squash" }),

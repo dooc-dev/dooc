@@ -2,6 +2,7 @@ import { squareSvg } from "../../engine/src/core/icons.js";
 import { pageWorkspace } from "../../workspace/src/client.js";
 import { showDialog } from "./edit-dialog.js";
 import { type FileItem, type FileSnapshot, itemName, placeFiles } from "./file-placement.js";
+import { titledField } from "./form-controls.js";
 import { t } from "./i18n.js";
 
 export const resolveProjectIcon = async (
@@ -24,8 +25,6 @@ export const chooseProjectIcon = async (id: string, within = ""): Promise<FileIt
     body.className = "icon-picker";
     const search = document.createElement("input");
     search.type = "search";
-    search.placeholder = t("Search SVG files");
-    search.setAttribute("aria-label", search.placeholder);
     const grid = document.createElement("div");
     grid.className = "icon-picker-grid";
     const empty = document.createElement("p");
@@ -94,7 +93,7 @@ export const chooseProjectIcon = async (id: string, within = ""): Promise<FileIt
     };
     search.oninput = filter;
     filter();
-    body.append(search, grid, empty, input, browse);
+    body.append(titledField(t("Search SVG files"), search), grid, empty, input, browse);
     try {
         const answer = await showDialog(t("Choose an icon"), body, [
             { value: "", label: t("Cancel") },

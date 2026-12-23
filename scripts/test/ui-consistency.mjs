@@ -1,4 +1,5 @@
 import { showDialog } from "../../packages/frontend/src/edit-dialog.ts";
+import { titledField } from "../../packages/frontend/src/form-controls.ts";
 import { focusNavTree } from "../../packages/frontend/src/nav-focus.ts";
 
 // Bundle and run testUiConsistency() on an edit page at desktop and mobile widths.
@@ -143,6 +144,49 @@ window.testUiConsistency = async () => {
         assert(palette(dialog) === palette(panel), "Dialogs follow the editor theme");
         dialog.close();
         await dismissed;
+
+        // Every dialog field shares one look, and only a constructive last action is filled.
+        const fields = document.createElement("div");
+        fields.className = "dialog-fields";
+        const controls = ["input", "select", "textarea"].map((name) =>
+            document.createElement(name),
+        );
+        fields.append(...controls.map((control) => titledField("Caption", control)));
+        const form = showDialog("Field check", fields, [
+            { value: "", label: "Cancel" },
+            { value: "save", label: "Save" },
+        ]);
+        const width = fields.getBoundingClientRect().width;
+        for (const control of controls) {
+            const style = getComputedStyle(control);
+            const rect = control.getBoundingClientRect();
+            assert(
+                Math.abs(rect.width - width) < 1 &&
+                    rect.height >= 34 &&
+                    style.borderTopWidth === "1px" &&
+                    style.borderTopLeftRadius === "4px" &&
+                    style.fontFamily === getComputedStyle(fields).fontFamily,
+                `Dialog ${control.localName} uses the shared field style`,
+            );
+            const title = control.previousElementSibling;
+            const caption = title.getBoundingClientRect();
+            assert(
+                caption.top < rect.top &&
+                    caption.bottom > rect.top &&
+                    caption.left > rect.left &&
+                    caption.right < rect.right &&
+                    getComputedStyle(title).backgroundColor ===
+                        getComputedStyle(fields.closest("dialog")).backgroundColor,
+                `Dialog ${control.localName} sets its title into the top border`,
+            );
+        }
+        const [cancel, save] = fields.closest("dialog").querySelectorAll(".dialog-actions button");
+        assert(
+            getComputedStyle(save).backgroundColor !== getComputedStyle(cancel).backgroundColor,
+            "The primary dialog action stands out",
+        );
+        fields.closest("dialog").close();
+        await form;
 
         document.dispatchEvent(
             new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }),

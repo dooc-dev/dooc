@@ -10,6 +10,7 @@ import {
     viewerList,
     viewerPreferences,
 } from "./file-viewer-registry.js";
+import { titledField } from "./form-controls.js";
 import { t } from "./i18n.js";
 
 const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "") => {
@@ -44,11 +45,9 @@ export const fileViewerPanel = (scope: string) => {
     };
     const ext = node("input");
     ext.placeholder = ".png";
-    ext.setAttribute("aria-label", t("File extension"));
     const options = node("select");
-    options.setAttribute("aria-label", t("File viewer"));
     const mapping = node("div");
-    mapping.className = "extension-actions";
+    mapping.className = "extension-fields";
     const prefs = () => viewerPreferences(scope);
     const setMap = () => {
         const key = ext.value.trim().replace(/^\./, "").toLowerCase();
@@ -62,33 +61,41 @@ export const fileViewerPanel = (scope: string) => {
         });
         saveViewerPreferences(scope, p);
     };
-    mapping.append(ext, options, act("Apply", setMap));
+    mapping.append(
+        titledField(t("File extension"), ext),
+        titledField(t("File viewer"), options),
+        act("Apply", setMap),
+    );
     const catalogUrl = node("input");
     catalogUrl.type = "url";
-    catalogUrl.setAttribute("aria-label", t("Marketplace catalog URL"));
     catalogUrl.value = bundledCatalogUrl();
     const releases = node("div");
     const marketplace = node("details");
-    marketplace.append(
-        node("summary", t("Marketplace")),
-        catalogUrl,
+    const catalog = node("div");
+    catalog.className = "extension-fields";
+    catalog.append(
+        titledField(t("Marketplace catalog URL"), catalogUrl),
         act("Load catalog", async () => {
             const rows = await viewerCatalog(catalogUrl.value);
             releases.replaceChildren();
             for (const release of rows) {
-                const line = node("div", `${release.name} ${release.version} `);
+                const line = node("div");
+                line.className = "extension-row";
+                const name = node("div", `${release.name} ${release.version}`);
+                name.className = "extension-info";
                 const archive = node("a", t("Download ZIP"));
                 archive.href = release.url;
                 archive.download = `${release.name.split("/").pop()}.zip`;
                 line.append(
+                    name,
                     archive,
                     act("Install", () => trustRelease(release)),
                 );
                 releases.append(line);
             }
         }),
-        releases,
     );
+    marketplace.append(node("summary", t("Marketplace")), catalog, releases);
     const trustRelease = async (release: FileViewerRelease) => {
         if (
             !(await confirmDialog(
@@ -129,13 +136,14 @@ export const fileViewerPanel = (scope: string) => {
             row.className = "extension-row";
             row.dataset.viewerName = name;
             const info = node("div");
+            info.className = "extension-info";
             const extensions = [...assignments]
                 .filter(([, viewer]) => viewer === name)
                 .map(([key]) => `.${key}`);
             info.append(
                 node("strong", name),
                 node(
-                    "div",
+                    "small",
                     [version ?? t("Bundled"), extensions.join(", ")].filter(Boolean).join(" · "),
                 ),
             );

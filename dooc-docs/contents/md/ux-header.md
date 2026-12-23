@@ -13,6 +13,7 @@ The upper-right **View settings** menu includes **space+arrow page jump**, enabl
 | Open a conversation or ask about a source section | [LLM chat](dooc-docs/contents/md/llm.md) |
 | Edit, format and save a page | [Using the editor](dooc-docs/contents/md/editor.md#edit-and-save-a-page) |
 | Resolve conflicts in a single editor pane | [Resolve branch conflicts](dooc-docs/contents/md/workspaces.md#resolve-branch-conflicts) |
+| Merge the open branch without a provider | [Merge the open branch directly](dooc-docs/contents/md/workspaces.md#merge-the-open-branch-directly) |
 | Open or merge a pull request from the branch selector | [Pull requests in the header](dooc-docs/contents/md/workspaces.md#pull-requests-in-the-header) |
 | Compare workspaces or branches in split view | [Workspaces and branches](dooc-docs/contents/md/workspaces.md#workspaces-and-branches) |
 | Change the page language or add a translation | [Sidebar](dooc-docs/contents/md/ux-sidebar.md) |

@@ -5,6 +5,7 @@ import { pageWorkspace } from "../../workspace/src/client.js";
 import { workspaceConnection, workspaceId } from "../../workspace/src/connection.js";
 import { showDialog, showNotice } from "./edit-dialog.js";
 import { fileIcon } from "./file-icons.js";
+import { titledField } from "./form-controls.js";
 import { t } from "./i18n.js";
 
 export type FileItem = File | string;
@@ -62,9 +63,7 @@ const readSnapshot = (id: string) =>
 let directorySequence = 0;
 const directoryForm = (snapshot: FileSnapshot, initial: string, workspace: string) => {
     const form = document.createElement("form");
-    form.className = "file-placement";
-    const label = document.createElement("label");
-    label.textContent = t("Destination folder");
+    form.className = "dialog-fields";
     const input = document.createElement("input");
     input.value = initial;
     input.placeholder = t("Project root");
@@ -100,8 +99,7 @@ const directoryForm = (snapshot: FileSnapshot, initial: string, workspace: strin
         input.setCustomValidity("");
         void complete();
     };
-    label.append(input);
-    form.append(label, list);
+    form.append(titledField(t("Destination folder"), input), list);
     form.onsubmit = (event) => {
         event.preventDefault();
         form.closest("dialog")
@@ -277,7 +275,7 @@ async function reviewFilePlacement(
             select.onchange = () => {
                 entry.path = select.value;
             };
-            row.append(select);
+            row.append(titledField(t("File path"), select));
         } else if (entry.path) {
             const path = document.createElement("small");
             path.textContent = t("Use existing · {path}", { path: entry.path });
@@ -289,7 +287,7 @@ async function reviewFilePlacement(
             override.setAttribute("aria-label", t("Folder for {name}", { name: name.textContent }));
             override.oninput = () => override.setCustomValidity("");
             entry.directory = override;
-            row.append(override);
+            row.append(titledField(t("Destination folder"), override));
         }
         list.append(row);
     }

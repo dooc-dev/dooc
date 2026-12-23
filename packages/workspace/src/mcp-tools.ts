@@ -135,7 +135,7 @@ const definitions: Record<string, Omit<Tool, "run">> = {
     },
     git: {
         description:
-            "Git workflow in the repository containing this bundle. Read first; every other action except branches requires that state's version. diff/stage/unstage use path; commit uses message; branch creates and switches to branch; switch accepts stash=true to save dirty work in the single stash slot. Use the origin capabilities returned by read. createPr needs title/body/base/draft; updatePr needs number/title/body/revision; mergePr needs number/method/revision. For updatePr and mergePr, revision must be JSON.stringify of the PR returned by read. prFiles and reviewPr take number, headCommit, base and baseCommit from that PR. prFiles accepts page, and reviewPr takes event and body. Read again after each action.",
+            "Git workflow in the repository containing this bundle. Read first; every other action except branches requires that state's version. diff/stage/unstage use path; commit uses message; branch creates and switches to branch; switch accepts stash=true to save dirty work in the single stash slot. Use the origin capabilities returned by read. Pull request actions work only with a provider supplied by the host. createPr needs title/body/base/draft; mergePr needs number/method/revision, where revision is JSON.stringify of the PR returned by read. prFiles takes number, headCommit, base and baseCommit from that PR, and accepts page. Read again after each action.",
         props: {
             action: {
                 ...str,
@@ -154,9 +154,7 @@ const definitions: Record<string, Omit<Tool, "run">> = {
                     "pull",
                     "push",
                     "createPr",
-                    "updatePr",
                     "prFiles",
-                    "reviewPr",
                     "mergePr",
                 ],
             },
@@ -165,7 +163,6 @@ const definitions: Record<string, Omit<Tool, "run">> = {
             headCommit: str,
             baseCommit: str,
             page: { ...num, minimum: 1 },
-            event: { ...str, enum: ["COMMENT", "APPROVE", "REQUEST_CHANGES"] },
             side: {
                 ...str,
                 enum: ["staged", "unstaged"],

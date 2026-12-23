@@ -915,14 +915,14 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
         const commands = blocks[0]?.[1]?.replace(/<[^>]+>/g, "").split("\n");
         expect(commands).toEqual(
             expect.arrayContaining([
-                "claude mcp add --transport http dooc https://mcp.dooc.dev",
-                "codex mcp add dooc --url https://mcp.dooc.dev",
-                "opencode mcp add dooc --url https://mcp.dooc.dev",
+                "claude mcp add dooc -- dooc editor run --mcp-transport stdio",
+                "codex mcp add dooc -- dooc editor run --mcp-transport stdio",
+                "opencode mcp add dooc -- dooc editor run --mcp-transport stdio",
             ]),
         );
         expect(home).toContain('id="run-skills"');
         expect(home.match(/<blockquote>/g)).toHaveLength(2);
-        expect(home).toContain('src="data:image/png;base64,');
+        expect(home).toContain('src="data:image/gif;base64,');
     });
 
     it("lists terms under Files, with sorting only on the list page", () => {

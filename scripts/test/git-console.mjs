@@ -51,36 +51,15 @@ export async function testGitConsole(page, root, start) {
     writeFileSync(guide, "# Guide\n\nUnfinished text.\n");
     writeFileSync(join(repo, "notes.md"), "Personal notes\n");
 
-    const prs = [];
-    let offline = true,
-        rejectPush = true,
+    let rejectPush = true,
         fetches = 0,
-        fileReads = 0,
-        reads = 0,
-        review;
+        reads = 0;
     globalThis.__doocConsoleOrigin = {
         name: "Test origin",
-        capabilities: ["fetch", "push", "createPr", "updatePr", "mergePr", "reviewPr"],
+        capabilities: ["fetch", "push", "createPr", "mergePr"],
         async read() {
             reads++;
-            if (offline) throw new Error("Review service offline");
-            return { url: "", defaultBranch: "main", pullRequests: prs };
-        },
-        async readFiles(_context, target, page) {
-            fileReads++;
-            assert.equal(target.headCommit, prs[0].headCommit);
-            const path = page === 1 ? "checklist.md" : "guide.md";
-            return {
-                ...(page === 1 ? { nextPage: 2 } : {}),
-                files: [
-                    {
-                        path,
-                        additions: 1,
-                        deletions: page === 1 ? 0 : 1,
-                        patch: git("diff", `main...${target.headCommit}`, "--", path),
-                    },
-                ],
-            };
+            throw new Error("Review service offline");
         },
         async execute(context, input) {
             if (input.action === "fetch") {
@@ -89,34 +68,6 @@ export async function testGitConsole(page, root, start) {
             } else if (input.action === "push") {
                 if (rejectPush) throw new Error("Remote is offline");
                 git("push", "-u", "origin", context.branch);
-            } else if (input.action === "createPr") {
-                assert.equal(git("rev-parse", "origin/docs/release").trim(), context.head);
-                prs.unshift({
-                    number: 7,
-                    title: input.title,
-                    body: input.body,
-                    base: input.base,
-                    baseCommit: git("rev-parse", "main").trim(),
-                    head: context.branch,
-                    headCommit: context.head,
-                    draft: input.draft,
-                    state: "open",
-                    status: "REVIEW_REQUIRED",
-                    url: "https://example.invalid/pull/7",
-                });
-            } else if (input.action === "reviewPr") {
-                assert.equal(input.headCommit, prs[0].headCommit);
-                review = input;
-                prs[0].status = "APPROVED";
-            } else if (input.action === "mergePr") {
-                assert.equal(input.previous.headCommit, review.headCommit);
-                assert.equal(input.method, "squash");
-                const checkout = join(root, "reviewer");
-                git("worktree", "add", "--detach", checkout, input.previous.baseCommit);
-                git("-C", checkout, "merge", "--squash", input.previous.headCommit);
-                git("-C", checkout, "commit", "-m", input.previous.title);
-                git("-C", checkout, "push", "origin", "HEAD:refs/heads/main");
-                prs[0].state = "merged";
             } else throw new Error("Unexpected provider operation");
         },
     };
@@ -294,109 +245,28 @@ export async function testGitConsole(page, root, start) {
         await host.getByText("Push complete", { exact: true }).waitFor();
         assert.equal(git("rev-parse", "HEAD").trim(), committed);
         assert.equal(git("--git-dir", remote, "rev-parse", "docs/release").trim(), committed);
-        await host.locator(".git-feedback").getByRole("button", { name: "Pull requests" }).click();
-        await host.getByText("Review service offline", { exact: true }).waitFor();
-        offline = false;
-        await page.evaluate(() => window.dispatchEvent(new Event("online")));
-        const form = host.locator(".git-pr-create");
-        await form.getByLabel("Title").fill("Update the release guide");
-        await form.getByLabel("Description").fill("Clarifies the reviewed release steps.");
-        assert.equal(await form.getByLabel("Base branch").inputValue(), "main");
-        assert.equal(await form.getByLabel("Draft", { exact: true }).isChecked(), false);
-        await form.getByRole("button", { name: "Create pull request" }).click();
-        await host.getByText("Pull request created", { exact: true }).waitFor();
-        const row = host.locator(".git-pr-row");
-        await row.locator(".git-pr-open").click();
-        await host.locator('[data-git-view="changes"]').click();
-        prs[0].headCommit = prs[0].baseCommit;
-        await host.locator(".git-sync").getByRole("button", { name: "Push" }).click();
-        await host.locator(".git-feedback").getByRole("button", { name: "Pull requests" }).click();
-        await row.locator('.git-pr-open[aria-expanded="true"]:focus').waitFor();
-        const revision = row.locator(".git-pr-head > summary");
-        const guideDiff = row
-            .locator(".git-review-file summary")
-            .getByText("guide.md", { exact: true });
-        await revision.filter({ hasText: prs[0].headCommit.slice(0, 7) }).waitFor();
-        assert.equal(await form.count(), 0);
-        assert.equal(await host.getByRole("heading", { name: "Pull requests" }).count(), 0);
-        await host.locator(".git-tabs").getByLabel("Pull request state").waitFor();
-        prs[0].headCommit = committed;
-        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-        await revision.filter({ hasText: committed.slice(0, 7) }).waitFor();
-        await row.getByText("Files changed", { exact: true }).click();
-        await row.getByRole("button", { name: "Next" }).click();
-        await guideDiff.click();
-        await row.getByText("+Reviewed text.", { exact: true }).waitFor();
-        const previousPatch = await row.locator(".git-diff").elementHandle();
-        const beforeEdit = fileReads;
-        writeFileSync(join(repo, "notes.md"), "Updated notes outside the editor\n");
-        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-        await previousPatch.waitForElementState("hidden");
-        await row.getByText("Page 2", { exact: true }).waitFor();
-        await row.getByText("+Reviewed text.", { exact: true }).waitFor();
-        assert.equal(fileReads, beforeEdit);
-
-        const original = prs[0].headCommit;
+        // Requests belong to the provider, even when one is injected.
+        assert.equal(await host.getByText(/pull request/i).count(), 0);
+        assert.equal(await host.getByRole("button", { name: /pull request/i }).count(), 0);
+        await host
+            .locator(".git-tabs")
+            .getByRole("heading", { name: /^Changes/ })
+            .waitFor();
         const updated = git(
             "commit-tree",
-            `${original}^{tree}`,
+            `${committed}^{tree}`,
             "-p",
-            original,
+            committed,
             "-m",
             "Confirm release notes",
         ).trim();
         const previousFetches = fetches;
         git("push", remote, `${updated}:refs/heads/docs/release`);
-        prs[0].headCommit = updated;
         await page.clock.setFixedTime(new Date(startedAt + 125_000));
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-        await row.getByText("Page 1", { exact: true }).waitFor();
         await host.locator(".git-tracking").getByText("1 behind", { exact: true }).waitFor();
         assert.ok(fetches > previousFetches);
         assert.equal(git("rev-parse", "origin/docs/release").trim(), updated);
-        assert.equal(await row.locator(".git-review-file[open]").count(), 0);
-        assert.equal(await revision.innerText(), `PR head ${updated.slice(0, 7)}`);
-        await revision.focus();
-        await revision.press("Enter");
-        await row.getByText(updated, { exact: true }).waitFor();
-        assert.notEqual(updated, git("rev-parse", "HEAD").trim());
-        await row.getByRole("button", { name: "Next" }).click();
-        await guideDiff.click();
-        await row.getByText("+Reviewed text.", { exact: true }).waitFor();
-        assert.equal(
-            await host.locator(".git-review-link").getAttribute("href"),
-            "https://example.invalid/pull/7",
-        );
-        await row.getByText("Write a review", { exact: true }).click();
-        await row.getByLabel("Review decision").selectOption("APPROVE");
-        await row.getByLabel("Review comment").fill("The release steps are clear.");
-        await row.getByRole("button", { name: "Submit review" }).click();
-        await host.getByText("Review submitted", { exact: true }).waitFor();
-        assert.equal(review.event, "APPROVE");
-        await row.getByRole("button", { name: "Merge pull request" }).click();
-        const dialog = page.getByRole("dialog", { name: "Merge pull request" });
-        await dialog
-            .locator("dooc-pull-request-merge")
-            .getByLabel("Merge method")
-            .selectOption("squash");
-        assert.match(
-            await dialog.innerText(),
-            new RegExp(`${review.headCommit.slice(0, 7)}.*main.*squash`),
-        );
-        await dialog.getByRole("button", { name: "Cancel" }).click();
-        assert.equal(prs[0].state, "open");
-        assert.equal(git("--git-dir", remote, "rev-parse", "main").trim(), prs[0].baseCommit);
-        await row.getByRole("button", { name: "Merge pull request" }).click();
-        await dialog.getByLabel("Merge method").selectOption("squash");
-        await dialog.getByRole("button", { name: "Merge pull request" }).click();
-        await host.getByText("Pull request merged", { exact: true }).waitFor();
-        await host.getByLabel("Pull request state").selectOption("merged");
-        await row.locator(".git-pr-state").getByText("Merged", { exact: true }).waitFor();
-        assert.equal(await row.getByRole("button", { name: "Merge pull request" }).count(), 0);
-        assert.equal(
-            git("--git-dir", remote, "show", "main:guide.md"),
-            "# Guide\n\nReviewed text.\n",
-        );
         assert.match(readFileSync(guide, "utf8"), /Unfinished text/);
     } finally {
         delete globalThis.__doocConsoleOrigin;
@@ -488,7 +358,7 @@ export async function testConflictPager(page, root, start) {
     assert.equal(await heading.innerText(), "No results");
     assert((await next.isDisabled()) && (await previous.isDisabled()));
     assert.equal(await summary.innerText(), totals);
-    assert.equal(await page.getByRole("button", { name: "Merge and stage" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Merge", exact: true }).count(), 0);
     await checkbox("Conflict").check();
     await page.keyboard.press("Escape");
     await list.waitFor({ state: "hidden" });
@@ -937,7 +807,7 @@ export async function testBranchConflicts(page, root, start) {
     await page.keyboard.press("Escape");
     await action("Next change").click();
     assert.equal(await body.innerText(), "A custom resolution");
-    const merge = tools.getByRole("button", { name: "Merge and stage" });
+    const merge = tools.getByRole("button", { name: "Merge", exact: true });
     assert.equal(await merge.locator("svg path").getAttribute("d"), conflictArrow);
     assert.equal(await tools.getAttribute("aria-label"), "Resolved");
     assert.equal(await position.inputValue(), "2");
@@ -951,10 +821,14 @@ export async function testBranchConflicts(page, root, start) {
     assert.equal(await body.innerText(), "A custom resolution");
     assert.equal(git("status", "--porcelain"), "");
     await body.press("ControlOrMeta+s");
-    await page.locator(".app-dialog").getByRole("button", { name: "Merge and stage" }).click();
+    const message = page.locator(".app-dialog").getByLabel("Commit message");
+    assert.match(await message.getAttribute("placeholder"), /^Merge branch 'feature' into /);
+    await message.fill("Review release plan");
+    await page.locator(".app-dialog").getByRole("button", { name: "Merge", exact: true }).click();
     await comparison.waitFor({ state: "detached" });
-    assert.equal(git("rev-parse", "HEAD"), head);
-    assert.equal(git("rev-parse", "MERGE_HEAD"), git("rev-parse", "feature"));
+    assert.equal(git("log", "-1", "--format=%P"), `${head} ${git("rev-parse", "feature")}`);
+    assert.equal(git("log", "-1", "--format=%s"), "Review release plan");
+    assert.equal(git("status", "--porcelain"), "");
     assert.equal(git("ls-files", "-u"), "");
     assert.equal(git("show", ":dates.txt"), "A custom resolution");
     assert.equal(
@@ -962,13 +836,6 @@ export async function testBranchConflicts(page, root, start) {
         "# Launch guide\n\nPlan a Monday release.\nPlan a Friday release.\n\n## Review\n\nConfirm the release date with the team.\nUse the checklist below.\n\nReview the references.\n",
     );
     await page.locator("#cm .cm-content").getByText("Plan a Friday release.").waitFor();
-    await page.locator("#nav-git a").click();
-    const host = page.locator("#git-manager");
-    await host.getByText(/Pending merge/).waitFor();
-    await host.getByLabel("Commit message").fill("Review release plan");
-    await host.locator(".git-primary").click();
-    await host.getByText("Commit created").waitFor();
-    assert.equal(git("log", "-1", "--format=%P"), `${head} ${git("rev-parse", "feature")}`);
     await child.locator("a").click();
     const lines = page.locator("#cm .cm-lineNumbers .cm-issue");
     await lines.nth(1).waitFor();
@@ -1180,7 +1047,7 @@ export async function testBranchMenu(page, root, start) {
     await comparison.locator(".merge-diff").waitFor();
     assert.equal(await trigger.getAttribute("title"), "review");
     assert.equal(await gitDiff.isChecked(), true);
-    const stage = comparison.getByRole("button", { name: "Merge and stage" });
+    const stage = comparison.getByRole("button", { name: "Merge", exact: true });
     await stage.waitFor();
     assert(await stage.locator('.git-icon[aria-hidden="true"] svg').isVisible());
     const branchInput = comparison.getByRole("combobox", { name: "Incoming branch" });
@@ -1203,11 +1070,11 @@ export async function testBranchMenu(page, root, start) {
         .slice("worktree ".length);
     assert.equal(git("-C", checkout, "status", "--porcelain"), "");
     await stage.click();
-    await dialog.getByRole("button", { name: "Merge and stage" }).click();
+    await dialog.getByRole("button", { name: "Merge", exact: true }).click();
     await comparison.waitFor({ state: "detached" });
-    assert.equal(git("-C", checkout, "rev-parse", "HEAD"), base);
-    assert.equal(git("-C", checkout, "rev-parse", "MERGE_HEAD"), incoming);
-    assert.match(git("-C", checkout, "show", ":guide.md"), /New text/);
+    assert.equal(git("log", "-1", "--format=%P", "review"), `${base} ${incoming}`);
+    assert.equal(git("log", "-1", "--format=%s", "review"), "Merge branch 'main' into review");
+    assert.match(git("show", "review:guide.md"), /New text/);
     assert.equal(git("branch", "--show-current"), "main");
     assert.equal(git("status", "--porcelain"), "");
 
@@ -1990,17 +1857,9 @@ export async function testMergeRefresh(page, root, start, mode) {
             };
         }, mode === "hosted");
         const button = { name: "Merge pull request", exact: true };
-        if (mode === "console") {
-            await page.locator("#nav-git a").click();
-            const host = page.locator("#git-manager");
-            await host.locator('[data-git-view="pull-requests"]').click();
-            await host.locator(".git-pr-open").click();
-            await host.getByRole("button", button).click();
-        } else {
-            await chip.click();
-            await page.getByRole("menuitem", { name: /#19/ }).click();
-            await page.locator(".merge-comparison").getByRole("button", button).click();
-        }
+        await chip.click();
+        await page.getByRole("menuitem", { name: /#19/ }).click();
+        await page.locator(".merge-comparison").getByRole("button", button).click();
         const confirmMerge = async () => {
             await page.getByRole("dialog").getByRole("button", button).click();
             await chip.waitFor({ state: "hidden" });
@@ -2021,7 +1880,6 @@ export async function testMergeRefresh(page, root, start, mode) {
                 .getByText("New chapter", { exact: true })
                 .first()
                 .waitFor();
-            if (mode === "console") await page.locator("#site-title").click();
             await page.locator("#cm .cm-content").getByText("Merged text.").first().waitFor();
             await page.locator("main article").getByText("Merged text.").first().waitFor();
             assert.equal(git("rev-parse", "HEAD"), pr.headCommit);
@@ -2054,7 +1912,7 @@ export async function testOriginPullRequests(page, root, start) {
     let merged = false;
     globalThis.__doocReviewOrigin = {
         name: "Test origin",
-        capabilities: ["pull", "push", "reviewPr", "mergePr"],
+        capabilities: ["pull", "push", "mergePr"],
         read: async () => ({
             url: "",
             defaultBranch: "main",
@@ -2185,12 +2043,7 @@ export async function testOriginPullRequests(page, root, start) {
         await comparison.getByRole("button", { name: "Previous change" }).click();
         await patch.getByText("Proposed text", { exact: true }).waitFor();
         await openOverview.click();
-        await overview.getByText("Write a review").click();
-        await overview.getByLabel("Review comment").fill("Reviewed in the editor");
-        await overview.getByRole("button", { name: "Submit review" }).click();
-        await overview.getByText("Review submitted").waitFor();
-        assert.equal(providerActions[0].body, "Reviewed in the editor");
-        assert.equal(providerActions[0].headCommit, pr.headCommit);
+        assert.equal(await overview.getByText(/review/i).count(), 0);
         await headerMerge.click();
         assert.deepEqual(
             await confirmation.getByLabel("Merge method").locator("option").allTextContents(),
@@ -2198,7 +2051,7 @@ export async function testOriginPullRequests(page, root, start) {
         );
         assert.match(await dialog.innerText(), /Merge #19 .* into main using squash/);
         await dialog.getByRole("button", { name: "Cancel" }).click();
-        assert.equal(providerActions.length, 1);
+        assert.equal(providerActions.length, 0);
 
         // A concurrent push must invalidate the confirmation without replacing the editor.
         await headerMerge.click();
@@ -2210,7 +2063,7 @@ export async function testOriginPullRequests(page, root, start) {
             assert.match(await notice.innerText(), /Pull request changed/);
         });
         await notice.getByRole("button", { name: "OK" }).click();
-        assert.equal(providerActions.length, 1);
+        assert.equal(providerActions.length, 0);
         await comparison.getByRole("button", { name: "Remove comparison" }).click();
         await chip.click();
         await menu.getByRole("menuitem", { name: /#19/ }).click();
@@ -2232,10 +2085,10 @@ export async function testOriginPullRequests(page, root, start) {
         assert.equal(page.url(), url);
         assert.deepEqual(
             providerActions.map(({ action }) => action),
-            ["reviewPr", "mergePr"],
+            ["mergePr"],
         );
-        assert.equal(providerActions[1].method, "squash");
-        assert.equal(providerActions[1].previous.headCommit, "a".repeat(40));
+        assert.equal(providerActions[0].method, "squash");
+        assert.equal(providerActions[0].previous.headCommit, "a".repeat(40));
         assert.equal(await page.locator("dialog[open]").count(), 0);
         assert.equal(git("rev-parse", "HEAD"), base);
     } finally {
@@ -2436,4 +2289,83 @@ export async function testInjectedMerge(page, root, start) {
     } finally {
         delete globalThis.__doocInjectedOrigin;
     }
+}
+
+/** Without an injected provider the open branch is merged directly, and nothing is pushed. */
+export async function testDirectMerge(page, root, start, origin) {
+    const repo = join(root, `direct-merge-${origin}`);
+    const remote = join(root, `direct-merge-${origin}.git`);
+    mkdirSync(repo);
+    const git = (...args) =>
+        execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: "pipe" }).trim();
+    git("init", "-b", "main");
+    git("config", "user.name", "Editor");
+    git("config", "user.email", "editor@example.invalid");
+    git("config", "commit.gpgSign", "false");
+    git("config", "core.hooksPath", "/dev/null");
+    writeFileSync(join(repo, "dooc.yaml"), "document: {title: Guide, url: guide.md}\n");
+    writeFileSync(join(repo, "guide.md"), "# Guide\n");
+    git("add", ".");
+    git("commit", "-m", "base");
+    const base = git("rev-parse", "HEAD");
+    git("branch", "topic");
+    if (origin) {
+        git("init", "--bare", "--initial-branch=main", remote);
+        git("remote", "add", "origin", remote);
+        git("push", "-u", "origin", "main");
+    }
+
+    await page.goto(await start("editor", "node", repo));
+    const trigger = page.locator(".workspace-picker-input");
+    const popup = page.locator(".workspace-picker:popover-open");
+    const opened = (branch) =>
+        page.locator(`.workspace-picker-input[title="${branch}"][aria-disabled="false"]`).waitFor();
+    const direct = page.locator("#editor-header-workspace .workspace-open-request");
+    await opened("main");
+    assert.equal(await direct.isVisible(), false, "The default branch has nothing to merge into");
+    await trigger.click();
+    await popup.getByRole("option", { name: "topic", exact: true }).click();
+    await opened("topic");
+    await trigger.press("Escape");
+    await direct.waitFor();
+    assert.equal(await direct.getAttribute("title"), "Merge topic into");
+    assert.equal(await direct.textContent(), "Merge");
+    const checkout = git("worktree", "list", "--porcelain")
+        .split("\n\n")
+        .find((block) => block.includes("branch refs/heads/topic"))
+        .split("\n")[0]
+        .slice("worktree ".length);
+    writeFileSync(join(checkout, "guide.md"), "# Guide\n\nDirect text.\n");
+
+    await direct.click();
+    const menu = page.getByRole("menu", { name: "Merge topic into" });
+    assert.deepEqual(await menu.getByRole("menuitem").allInnerTexts(), ["→ main"]);
+    await menu.getByRole("menuitem").click();
+    const comparison = page.locator(".merge-comparison");
+    await comparison.locator(".merge-diff").waitFor();
+    await opened("main");
+    assert.equal(
+        await comparison.getByRole("combobox", { name: "Incoming branch" }).inputValue(),
+        "topic",
+    );
+    const topic = git("rev-parse", "topic");
+    assert.notEqual(topic, base, "Pending work is committed before the merge");
+    assert.equal(git("rev-parse", "main"), base);
+    const merge = comparison.getByRole("button", { name: "Merge", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Merge", exact: true });
+    await merge.click();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    assert.equal(git("rev-parse", "main"), base);
+    assert.equal(git("status", "--porcelain"), "");
+    await merge.click();
+    await dialog.getByRole("button", { name: "Merge", exact: true }).click();
+    await comparison.waitFor({ state: "detached" });
+    await page.locator("#status").getByText("Merged", { exact: true }).waitFor();
+    assert.equal(git("log", "-1", "--format=%P", "main"), `${base} ${topic}`);
+    assert.equal(git("log", "-1", "--format=%s", "main"), "Merge branch 'topic' into main");
+    assert.equal(readFileSync(join(repo, "guide.md"), "utf8"), "# Guide\n\nDirect text.\n");
+    assert.equal(git("status", "--porcelain"), "");
+    if (!origin) return;
+    assert.equal(git("--git-dir", remote, "rev-parse", "main"), base);
+    assert.equal(git("--git-dir", remote, "branch", "--list", "topic"), "");
 }

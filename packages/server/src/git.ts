@@ -4,7 +4,7 @@ import { lstat, readFile, readlink, stat } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 import { manifestFile } from "../../engine/src/compiler/manifest.js";
 import { gitDiffHtml } from "../../frontend/src/document-diff-report.js";
-import { readGitOrigin, runGitReview } from "../../workspace/src/git-review.js";
+import { readGitOrigin, readReviewFiles } from "../../workspace/src/git-review.js";
 import { commitMessage, defaultBranch, savedChange } from "../../workspace/src/git-sync.js";
 import type {
     GitBranchActions,
@@ -163,6 +163,7 @@ export const validateGitOrigin = (value: unknown): GitOrigin => {
         !Array.isArray(origin.capabilities) ||
         origin.capabilities.some(
             (action) =>
+                // reviewPr and updatePr are no longer used. Plugins that list them keep loading.
                 !["fetch", "pull", "push", "createPr", "updatePr", "reviewPr", "mergePr"].includes(
                     action,
                 ),
@@ -471,14 +472,12 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                     createDocumentVersions(documentRoot, manifestFile(documentRoot), null),
                     input,
                 );
-            if (input.action === "prFiles" || input.action === "reviewPr") {
+            if (input.action === "prFiles") {
                 if (getOrigin() !== configuredOrigin)
                     throw new Error("Origin changed. Reload before continuing.");
-                if (input.action === "prFiles") {
-                    release();
-                    snapshotReady?.();
-                }
-                return await runGitReview(origin, context, input);
+                release();
+                snapshotReady?.();
+                return await readReviewFiles(origin, context, input);
             }
             const stashChanges = async () => {
                 if (state.stash)
@@ -655,32 +654,22 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                         draft: input.draft,
                         ...(commit ? { commit } : {}),
                     };
-                } else if (input.action === "updatePr" || input.action === "mergePr") {
+                } else if (input.action === "mergePr") {
                     if (!Number.isSafeInteger(input.number) || Number(input.number) < 1)
                         throw new Error("Invalid pull request number");
                     const { pullRequests, mergeMethods } = await origin.read(context, true);
                     const previous = pullRequests.find((pr) => pr.number === input.number);
                     if (!previous || JSON.stringify(previous) !== input.revision)
                         throw new Error("Pull request changed. Reload before continuing.");
-                    if (input.action === "updatePr") {
-                        request = {
-                            action: "updatePr",
-                            number: previous.number,
-                            previous,
-                            title: text(input.title, 256),
-                            body: text(input.body, 65_536, true),
-                        };
-                    } else {
-                        if (previous.draft) throw new Error("Draft pull requests cannot be merged");
-                        if (previous.state && previous.state !== "open")
-                            throw new Error("This pull request is closed");
-                        request = {
-                            action: "mergePr",
-                            number: previous.number,
-                            previous,
-                            method: gitMergeMethod(input.method, mergeMethods),
-                        };
-                    }
+                    if (previous.draft) throw new Error("Draft pull requests cannot be merged");
+                    if (previous.state && previous.state !== "open")
+                        throw new Error("This pull request is closed");
+                    request = {
+                        action: "mergePr",
+                        number: previous.number,
+                        previous,
+                        method: gitMergeMethod(input.method, mergeMethods),
+                    };
                 } else throw new Error("Invalid Git action");
                 if (getOrigin() !== configuredOrigin)
                     throw new Error("Origin changed. Reload before continuing.");

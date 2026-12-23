@@ -309,7 +309,7 @@ export function createRemoteGit<Checkout extends RemoteCheckout, Delta>(
         }
         if (action === "commit" || action === "autoCommit") return (await commit(input)) as T;
         if (action === "commits") return { commits: [] } as T;
-        if (["prFiles", "createPr", "reviewPr", "mergePr"].includes(action)) {
+        if (["prFiles", "createPr", "mergePr"].includes(action)) {
             if (action === "createPr") {
                 const state = await status(input.version);
                 if (session.outgoing) throw new Error("Push your commits first.");

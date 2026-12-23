@@ -24,7 +24,8 @@ export const readGitOrigin = async (
     };
 };
 
-export const runGitReview = async (
+/** Files of a request, read from the provider for exactly the displayed commits. */
+export const readReviewFiles = async (
     origin: GitOrigin | undefined,
     context: GitContext,
     input: Record<string, unknown>,
@@ -45,25 +46,9 @@ export const runGitReview = async (
     )
         throw new Error("Invalid pull request revision");
     const target = { number, headCommit, base, ...(baseCommit ? { baseCommit } : {}) };
-    if (input.action === "prFiles") {
-        const page = input.page ?? 1;
-        if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 1)
-            throw new Error("Invalid pull request file page");
-        if (!origin?.readFiles) throw new Error("Pull request files are unavailable");
-        return origin.readFiles(context, target, page);
-    }
-    const { event, body } = input;
-    if (!origin?.capabilities.includes("reviewPr"))
-        throw new Error("Pull request reviews are unavailable");
-    if (event !== "APPROVE" && event !== "REQUEST_CHANGES" && event !== "COMMENT")
-        throw new Error("Invalid review decision");
-    if (
-        typeof body !== "string" ||
-        body.length > 65_536 ||
-        body.includes("\0") ||
-        (event !== "APPROVE" && !body.trim())
-    )
-        throw new Error("Enter a review comment");
-    await origin.execute(context, { action: "reviewPr", ...target, event, body });
-    return { ok: true };
+    const page = input.page ?? 1;
+    if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 1)
+        throw new Error("Invalid pull request file page");
+    if (!origin?.readFiles) throw new Error("Pull request files are unavailable");
+    return origin.readFiles(context, target, page);
 };

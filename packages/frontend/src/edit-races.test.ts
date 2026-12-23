@@ -609,6 +609,7 @@ it.each([
             activePane: other,
             paneBusy: false,
             document: { createElement: (tag: string) => (tag === "input" ? name : new Field()) },
+            titledField: () => new Field(),
             showDialog: vi.fn(async () => {
                 name.value = "topic/new";
                 return answer;

@@ -434,7 +434,7 @@ export async function testWorkspaceChooserTheme(page) {
                             value.backgroundColor ===
                                 (element.matches("select:focus-visible")
                                     ? token("--c-raised")
-                                    : background) &&
+                                    : token("--c-bg0")) &&
                             value.color === foreground &&
                             value.borderTopColor === line &&
                             value.colorScheme === scheme
@@ -442,7 +442,7 @@ export async function testWorkspaceChooserTheme(page) {
                     }),
                     submitMatches:
                         submit.backgroundColor === foreground &&
-                        submit.color === background &&
+                        submit.color === token("--c-bg0") &&
                         submit.colorScheme === scheme,
                 };
                 probe.remove();
@@ -600,7 +600,7 @@ export async function testBrowserWorkspace(page, url) {
     await selectWorkspace(page, createBranch, secondPane);
     const branchDialog = page.locator(".app-dialog[open]");
     const createButton = branchDialog.getByRole("button", { name: "Create branch", exact: true });
-    const branchName = branchDialog.getByRole("textbox", { name: "New branch", exact: true });
+    const branchName = branchDialog.getByRole("textbox", { name: "Branch name", exact: true });
     const field = await branchName.evaluate((input) => {
         const label = input.closest("label");
         const hint = document.getElementById(input.getAttribute("aria-describedby"));
@@ -610,7 +610,8 @@ export async function testBrowserWorkspace(page, url) {
             focused: input === document.activeElement,
             fullWidth: input.offsetWidth === label.offsetWidth && input.offsetHeight >= 34,
             stacked:
-                input.getBoundingClientRect().top > label.getBoundingClientRect().top &&
+                label.querySelector(".field-title").getBoundingClientRect().top <
+                    input.getBoundingClientRect().top &&
                 hint.getBoundingClientRect().top > input.getBoundingClientRect().bottom,
             background: style.backgroundColor,
         };
@@ -620,7 +621,7 @@ export async function testBrowserWorkspace(page, url) {
         focused: true,
         fullWidth: true,
         stacked: true,
-        background: await second.evaluate((pane) => getComputedStyle(pane).backgroundColor),
+        background: await branchDialog.evaluate((node) => getComputedStyle(node).backgroundColor),
     });
     assert.equal(await createButton.isDisabled(), true);
     await branchName.fill("   ");
@@ -1086,9 +1087,8 @@ export async function testSocketWorkspace(page, url) {
         document.querySelector(".workspace-location")?.textContent.includes("feature"),
     );
     await page.getByRole("link", { name: "Git", exact: true }).click();
-    await page.waitForSelector('.preview-pane.active [aria-label="Git views"]');
-    assert.equal(
-        await page.locator('.preview-pane.active a[data-git-view="pull-requests"]').count(),
-        1,
-    );
+    await page
+        .locator(".preview-pane.active .git-tabs")
+        .getByRole("heading", { name: /^Changes/ })
+        .waitFor();
 }
