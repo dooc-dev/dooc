@@ -1,4 +1,13 @@
-# Orchestrate any file for any intelligence
+# Orchestrate any file as a lemma of software for any intelligence
+
+Intelligence has become cheap, and so has producing solutions. Understanding and verifying them has not. Understanding takes the right abstraction for each problem, and correctness has to be something you can check. If we break software down into lemmas, each one needs a representation that works for intelligence and behavior that works for the system.
+
+That is why we built dooc. dooc orchestrates files, the lemmas of software, and gives each format its own way of being displayed and processed. A single document carries a schema that sets verifiable boundaries on behavior, while also presenting itself in a form that any intelligence can understand. dooc is software for working with abstractions, not data.
+
+## What is this?
+In practice, dooc turns the Markdown, diagrams, tables, 3D models and typed records in your repository into one workspace that people and AI agents can read and edit.
+
+![Adding a diagram, a CSV table and a typed policy record to one page in the dooc editor, then entering a limit that the schema rejects and correcting it](dooc-docs/contents/gif/editor.gif)
 
 ## Install
 
@@ -18,8 +27,6 @@ dooc editor run .
 
 ## Add MCP
 
-Run in a project folder that has `dooc.yaml`. Your agent starts the server when it needs it.
-
 ```sh
 # Claude Code
 claude mcp add dooc -- dooc editor run --mcp-transport stdio
@@ -33,10 +40,4 @@ opencode mcp add dooc -- dooc editor run --mcp-transport stdio
 
 ## Run Skills:
 
-> /sync 
-
-## Editor
-
-> Start dooc
-
-![Moving a callout into a shared file, adding it and an image to another page, then dragging a record card to a new status in the dooc editor](dooc-docs/contents/gif/editor.gif)
+> /sync
