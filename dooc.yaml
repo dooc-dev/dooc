@@ -11,6 +11,7 @@ system:
     performance: { folders: [dooc-docs/contents/performance] }
     speed: { folders: [dooc-docs/contents/speed] }
     migration: { folders: [dooc-docs/contents/migration] }
+    limit: { folders: [dooc-docs/contents/limit] }
 document:
   url: README.md
   title: dooc
@@ -156,6 +157,10 @@ document:
                           subformat: migration
                           title: Migration tasks
                           icon: dooc-docs/contents/svg/icons/performance.svg
+                      - document:
+                          url: dooc-docs/contents/md/rust-engine.md
+                          title: Rust engine results
+                          icon: dooc-docs/contents/svg/icons/performance.svg
                 - document:
                     url: dooc-docs/contents/md/release.md
                     title: Release
@@ -277,4 +282,11 @@ json_subformats:
       group_by: status
       sort_by: id
       sort_order: asc
+  - ext: limit
+    format: yaml
+    schema: dooc-docs/contents/json/limit.schema.json
+    icon: dooc-docs/contents/svg/icons/web-mcp.svg
+    layouts:
+      view: list
+      card_title: name
 default_subformat_folder: dooc-docs/contents/feature

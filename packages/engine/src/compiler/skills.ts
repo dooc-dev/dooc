@@ -1,6 +1,6 @@
 import { parse } from "yaml";
 import { isDependencyDirectory, localFile } from "../core/files.js";
-import { join, lstatSync, posix, readdirSync, readFileSync, statSync } from "./host.js";
+import { existsSync, join, lstatSync, posix, readdirSync, readFileSync, statSync } from "./host.js";
 import { assertNotIgnored, ignoredFiles, withIgnoredFilesCache } from "./ignored-files.js";
 import { manifestFile, parseManifestText } from "./manifest.js";
 import { readTextfile, textfilePath } from "./textfile.js";
@@ -17,6 +17,8 @@ export const readProjectSkills = (
     manifestPath = manifestFile(root),
 ): ProjectSkill[] =>
     withIgnoredFilesCache(() => {
+        // MCP discovery can run in a folder before its first document creates the manifest.
+        if (manifestPath === manifestFile(root) && !existsSync(join(root, manifestPath))) return [];
         const manifest = parseManifestText(readTextfile(root, manifestPath), manifestPath);
         if (manifest.errors.length) throw new Error(manifest.errors.join("\n"));
         const names = new Set<string>();

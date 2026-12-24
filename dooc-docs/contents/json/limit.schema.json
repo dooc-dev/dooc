@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Limit",
+  "type": "object",
+  "required": [
+    "name",
+    "area",
+    "value",
+    "unit",
+    "when_reached",
+    "constant"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Limit"
+    },
+    "area": {
+      "type": "string",
+      "enum": ["Web MCP relay"],
+      "title": "Area"
+    },
+    "value": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "title": "Value"
+    },
+    "unit": {
+      "type": "string",
+      "enum": ["seconds", "MiB"],
+      "title": "Unit"
+    },
+    "when_reached": {
+      "type": "string",
+      "minLength": 1,
+      "title": "When reached"
+    },
+    "constant": {
+      "type": "string",
+      "pattern": "^packages/[a-z0-9/-]+\\.ts#[A-Z][A-Z0-9_]*$",
+      "title": "Enforced by",
+      "description": "Source file and exported constant. A test compares it with the value."
+    }
+  },
+  "additionalProperties": false,
+  "examples": [
+    {
+      "name": "New limit",
+      "area": "Web MCP relay",
+      "value": 1,
+      "unit": "seconds",
+      "when_reached": "Describe what the reader sees.",
+      "constant": "packages/workspace/src/mcp-relay.ts#RELAY_NEW_MS"
+    }
+  ]
+}

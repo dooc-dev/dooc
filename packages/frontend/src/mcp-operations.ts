@@ -1,5 +1,5 @@
 import { checkSite } from "../../engine/src/compiler/check.js";
-import type { CheckKind } from "../../engine/src/compiler/check-types.js";
+import type { CheckKind, ErrorKind } from "../../engine/src/compiler/check-types.js";
 import { type CompileOptions, createCompiler } from "../../engine/src/compiler/compile.js";
 import { exportBundle } from "../../engine/src/compiler/export.js";
 import { filesSnapshot, updateFiles, uploadFile } from "../../engine/src/compiler/files.js";
@@ -215,6 +215,9 @@ export const createMcpOperations = (
         check: (a) => {
             const report = checkSite(root, {
                 only: a.only as CheckKind[] | undefined,
+                error: a.error as ErrorKind[] | undefined,
+                warn: a.warn as ErrorKind[] | undefined,
+                ignore: a.ignore as ErrorKind[] | undefined,
                 allowSharedSvg: a.allow_shared_svg === true,
                 warningsAsErrors: a.warnings_as_errors === true,
             });

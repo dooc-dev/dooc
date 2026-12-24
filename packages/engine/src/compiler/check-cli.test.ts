@@ -84,3 +84,13 @@ it("keeps warnings machine readable when CI promotes them to failures", () => {
     });
     expect(run(root, "--help").stdout).toContain("schemaVersion=1");
 });
+
+it("chooses how each error kind counts", () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-check-cli-"));
+    roots.push(root);
+    writeFileSync(join(root, "dooc.yaml"), "document: {title: Home, url: a.md}\n");
+    writeFileSync(join(root, "a.md"), "[Next](next.md)\n");
+    expect(run(root, "--only", "render").status).toBe(1);
+    expect(run(root, "--only", "render", "--warn", "reference,theme").status).toBe(0);
+    expect(run(root, "--warn", "reference", "--ignore", "reference").status).toBe(2);
+}, 30_000);

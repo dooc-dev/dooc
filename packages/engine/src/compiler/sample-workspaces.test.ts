@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 it.each([
-    [".", ["feature", "release", "performance", "speed", "migration"]],
+    [".", ["feature", "release", "performance", "speed", "migration", "limit"]],
     ["sample/dooc-sample-saas", ["container", "slo", "incident"]],
     ["sample/dooc-sample-project", ["project", "milestone", "issue", "note"]],
 ] as const)("keeps %s usable as an independent source export", checkSourceExport, 20_000);

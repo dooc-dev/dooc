@@ -53,7 +53,7 @@ An issue schema uses that definition:
 
 A schema may contain only `$defs` and need no subformat registration. In the SaaS sample, `runtime.schema.json` defines environments, ports, resources and dependencies for several record types. Fields that resolve to an enum remain available for board grouping.
 
-Schema validation checks a value's shape. A path-shaped string alone does not prove that a target exists, that a team member belongs to the selected team, or that a subnet belongs to a network. Keep actual references inside the workspace, use the editor's reference choices, and check these business relationships when consuming records in another tool.
+`dooc check` also reports a reference whose target record is missing, as a [`reference` error](dooc-docs/contents/md/cli.md#check-report). A field counts as a reference when its `pattern` ends with a registered extension, such as `\.project$`. The check does not know that a team member belongs to the selected team, or that a subnet belongs to a network. Use the editor's reference choices, and check these business relationships when consuming records in another tool.
 
 ## Explore a complete model
 

@@ -4,7 +4,12 @@ import { createServer as createSecureServer } from "node:https";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { manifestFile, manifestSettings, projectRoot } from "../../engine/src/compiler/manifest.js";
+import {
+    manifestFile,
+    manifestSettings,
+    projectRoot,
+    unconfiguredRoot,
+} from "../../engine/src/compiler/manifest.js";
 import { MANIFEST_FILE } from "../../engine/src/core/content-metadata.js";
 import { parseVersionSelection, selectVersions } from "../../engine/src/core/document-version.js";
 import { presenceServerUrl } from "../../workspace/src/editor-presence.js";
@@ -362,7 +367,12 @@ export const runApplication = async (options: ApplicationOptions, development = 
             const input = existsSync(join(project, MANIFEST_FILE))
                 ? join(project, MANIFEST_FILE)
                 : project;
-            const root = projectRoot(input);
+            // Editor MCP can start first and let the agent add the first document.
+            const unconfigured =
+                options.product === "editor" && !options.server && options.repo === undefined
+                    ? unconfiguredRoot(input)
+                    : undefined;
+            const root = unconfigured ?? projectRoot(input);
             if (options.server) {
                 clientRoot = root;
                 const workspaceServer = await attachWorkspaceServer(

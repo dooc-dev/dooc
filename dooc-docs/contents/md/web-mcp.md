@@ -101,7 +101,11 @@ A pairing stays attached to one workspace. Changing the active editor pane does 
 
 MCP initialization and tool discovery work without an online tab. Tool calls fail clearly while the workspace is offline. Each call has a deadline. Delivered calls are not replayed after a lost response, reconnect, or relay restart; a failed write may already have completed, so read the current content before retrying it. Pending requests and results are transient and are not stored as document copies. The relay can see the requests and results it forwards.
 
-The browser uses a 25-second long poll. Idle ownership expires after 35 seconds without contact; an executing request has a 60-second deadline. Messages are limited to 8 MiB, including JSON/base64 overhead. One relay process holds the active connections; multiple replicas require routing a pairing to the same process and are not supported by this initial deployment. Keep the signing secret stable across restarts to preserve registration; in-flight requests are still lost.
+The relay enforces these limits. Each row is a record that a test compares with the constant in the code.
+
+![Relay limits](dooc-docs/contents/json/limit.schema.json?view=table&fields=name,value,unit,when_reached&sort_by=value&filter.area=Web%20MCP%20relay)
+
+One relay process holds the active connections; multiple replicas require routing a pairing to the same process and are not supported by this initial deployment. Keep the signing secret stable across restarts to preserve registration; in-flight requests are still lost.
 
 WebMCP and the native MCP service share tools for documents, figures, files, font listing and removal, validation, and source export. Building, Git and history operations, external font imports, and importing figures from a filesystem path require the native MCP service. Figure text and file uploads remain available. Reader MCP rejects mutations in the Worker as well as at the relay.
 

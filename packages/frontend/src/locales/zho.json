@@ -393,8 +393,6 @@
     "Skip": "跳过",
     "Undo": "撤销",
     "Skipped files ({count}) keep the {target} version and will not merge later.": "跳过的 {count} 个文件保留 {target} 的版本，之后再次合并也不会带入。",
-    "Merge #{number} from {branch} into {target}, commit and push {target}?": "将 #{number}（{branch}）合并到 {target}，提交并推送 {target}？",
-    "Merge and push": "合并并推送",
     "The merge is kept locally but is not finished. Check Git. {error}": "合并结果已保留在本地，但尚未完成。请在 Git 中检查。{error}",
     "{count} pull requests into {branch}": "{count} 个指向 {branch} 的拉取请求",
     "Pull requests into {branch}": "指向 {branch} 的拉取请求",

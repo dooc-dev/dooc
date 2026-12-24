@@ -50,7 +50,7 @@ Set [`system.gitignore`](dooc-docs/contents/md/manifest.md#ignore-file) to choos
 | [Previews](dooc-docs/contents/md/media.md) | Images reserve space using their dimensions. Loading content above the visible paragraph keeps that paragraph in place. Visible pages, collections and figures retry failed reads automatically. |
 | [Appearance](dooc-docs/contents/md/variants.md) | In split view, set one preview to light and the other to dark. The sidebar follows the selected pane. Each diagram and the **Create branch** dialog use the theme of their pane. The source editor keeps its own theme. |
 
-The standalone `dooc-loading.svg` in the repository root includes a static reduced-motion state. The applications keep their own loading cards.
+The standalone `dooc-docs/contents/svg/dooc-loading.svg` includes a static reduced-motion state. The applications keep their own loading cards.
 
 ## Feature board on 2026-12-21
 

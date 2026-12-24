@@ -1,10 +1,11 @@
-import { CHECK_KINDS } from "../../engine/src/compiler/check-types.js";
+import { CHECK_KINDS, ERROR_KINDS } from "../../engine/src/compiler/check-types.js";
 import { type Args, callMcpTool, type Tool } from "./mcp.js";
 
 const str = { type: "string" } as const;
 const num = { type: "integer", minimum: 0 } as const;
 const bool = { type: "boolean" } as const;
 const strings = { type: "array", items: str } as const;
+const kinds = { type: "array", items: { ...str, enum: ERROR_KINDS } } as const;
 
 const definitions: Record<string, Omit<Tool, "run">> = {
     skills: {
@@ -228,6 +229,9 @@ const definitions: Record<string, Omit<Tool, "run">> = {
             "Check rendering, translations and theme variants. Returns the CLI CheckReport plus the legacy errors list.",
         props: {
             only: { type: "array", items: { ...str, enum: CHECK_KINDS } },
+            error: { ...kinds, description: "Kinds counted as errors." },
+            warn: { ...kinds, description: "Kinds reported without failing, such as reference." },
+            ignore: { ...kinds, description: "Kinds left out of the report." },
             allow_shared_svg: bool,
             warnings_as_errors: bool,
         },

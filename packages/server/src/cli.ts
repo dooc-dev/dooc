@@ -255,6 +255,13 @@ switch (command) {
                           ) as import("../../engine/src/compiler/check.js").CheckKind[],
                       }
                     : {}),
+                ...Object.fromEntries(
+                    (["error", "warn", "ignore"] as const).flatMap((level) =>
+                        values[level]
+                            ? [[level, values[level].flatMap((value) => value.split(","))]]
+                            : [],
+                    ),
+                ),
                 allowSharedSvg: values["allow-shared-svg"],
                 warningsAsErrors: values["warnings-as-errors"],
             });

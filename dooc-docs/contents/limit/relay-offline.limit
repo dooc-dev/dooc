@@ -1,0 +1,6 @@
+name: Idle ownership
+area: Web MCP relay
+value: 35
+unit: seconds
+when_reached: The tab loses the pairing without contact, and another tab can take it.
+constant: packages/workspace/src/mcp-relay.ts#RELAY_OFFLINE_MS

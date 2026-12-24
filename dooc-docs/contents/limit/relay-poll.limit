@@ -1,0 +1,6 @@
+name: Long poll
+area: Web MCP relay
+value: 25
+unit: seconds
+when_reached: The relay answers with no work and the browser polls again.
+constant: packages/workspace/src/mcp-relay.ts#RELAY_POLL_MS

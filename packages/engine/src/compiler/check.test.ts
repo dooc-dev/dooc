@@ -568,3 +568,129 @@ describe("consistency report", () => {
         });
     });
 });
+
+describe("error kinds", () => {
+    const records = (page: string, record = "n: 1\n") => {
+        const root = mkdtempSync(join(tmpdir(), "dooc-check-"));
+        roots.push(root);
+        put(
+            root,
+            "dooc.yaml",
+            "document: {title: Home, url: a.md, children: [{document: {subformat: task, title: Tasks}}]}\njson_subformats: [{ext: task, format: yaml, schema: task.schema.json}]\n",
+        );
+        put(
+            root,
+            "task.schema.json",
+            JSON.stringify({
+                $schema: "https://json-schema.org/draft/2020-12/schema",
+                type: "object",
+                required: ["n"],
+                properties: { n: { type: "number" } },
+            }),
+        );
+        put(root, "records/one.task", record);
+        put(root, "a.md", document(page));
+        return root;
+    };
+    const kinds = (root: string) => [
+        ...new Set(checkSite(root, { only: ["render"] }).diagnostics.map(({ kind }) => kind)),
+    ];
+
+    it.each([
+        ["schema", "Text", "n: text\n"],
+        ["schema", "![x](records/one.task)", "n: text\n"],
+        ["schema", "![x](task.schema.json?view=table&filter.other=1)", undefined],
+        ["syntax", "```graphth\n(((\n```", undefined],
+        ["reference", "[x](none.md)", undefined],
+        ["reference", "[x](a.md#none)", undefined],
+        ["reference", "![x](none.png)", undefined],
+        ["reference", "![x](none.csv)", undefined],
+        ["reference", "![x](records/none.task)", undefined],
+    ])("reports %s for %s", (kind, page, record) => {
+        expect(kinds(records(page, record))).toEqual([kind]);
+    });
+
+    it("checks records that no page shows and the records they point to", () => {
+        const root = records("Text", "n: 1\nnext: records/two.task\nall: [records/one.task]\n");
+        put(
+            root,
+            "dooc.yaml",
+            "document: {title: Home, url: a.md}\njson_subformats: [{ext: task, format: yaml, schema: task.schema.json}]\n",
+        );
+        put(
+            root,
+            "task.schema.json",
+            JSON.stringify({
+                $schema: "https://json-schema.org/draft/2020-12/schema",
+                type: "object",
+                properties: {
+                    n: { type: "number" },
+                    site: { type: "string", pattern: "^[a-z]+\\.com$" },
+                    next: { anyOf: [{ $ref: "#/$defs/ref" }, { type: "null" }] },
+                    all: { type: "array", items: { $ref: "#/$defs/ref" } },
+                },
+                $defs: { ref: { type: "string", pattern: "^records/[a-z]+\\.task$" } },
+            }),
+        );
+        const errors = () =>
+            checkSite(root, { only: ["render"] }).diagnostics.map(({ kind, file, message }) => ({
+                kind,
+                file,
+                message,
+            }));
+        expect(errors()).toEqual([
+            {
+                kind: "reference",
+                file: "records/one.task",
+                message: "records/one.task: /next points to a missing record: records/two.task",
+            },
+        ]);
+        // A pattern that names no registered type is an ordinary value.
+        put(root, "records/two.task", "n: 2\nsite: example.com\nnext: null\n");
+        expect(errors()).toEqual([]);
+        put(root, "records/two.task", "n: text\n");
+        expect(errors()).toMatchObject([{ kind: "schema", file: "records/two.task" }]);
+    });
+
+    it("lets a draft keep missing targets without accepting a broken record", () => {
+        const draft = records("[x](none.md)");
+        expect(checkSite(draft, { only: ["render"] }).exitCode).toBe(1);
+        const report = checkSite(draft, { only: ["render"], warn: ["reference"] });
+        expect(report).toMatchObject({ exitCode: 0, summary: { errors: 0 } });
+        expect(report.summary.warnings).toBeGreaterThan(0);
+        expect(
+            checkSite(draft, { only: ["render"], warn: ["reference"], warningsAsErrors: true })
+                .exitCode,
+        ).toBe(1);
+        expect(checkSite(draft, { only: ["render"], ignore: ["reference"] }).diagnostics).toEqual(
+            [],
+        );
+        const broken = records("[x](none.md)", "n: text\n");
+        expect(checkSite(broken, { only: ["render"], warn: ["reference"] }).exitCode).toBe(1);
+    });
+
+    it("raises warnings but never informational notes", () => {
+        const root = fixture("languages: [eng, jpn]");
+        put(root, "locales/jpn/content/guide.md", document(french));
+        const plain = checkSite(root, { only: ["languages"] });
+        const raised = checkSite(root, { only: ["languages"], error: ["language"] });
+        expect(plain.exitCode).toBe(0);
+        expect(raised.exitCode).toBe(1);
+        expect(raised.summary.info).toBe(plain.summary.info);
+        const remote = records("![x](https://example.invalid/a.png)");
+        expect(checkSite(remote, { only: ["render"], error: ["reference"] }).exitCode).toBe(0);
+    });
+
+    it.each([
+        { warn: ["manifest"] },
+        { ignore: ["manifest"] },
+        { warn: ["other"] },
+        { warn: [] },
+        { error: ["schema"], warn: ["schema"] },
+    ])("rejects %j", (options) => {
+        expect(checkSite(fixture(), options as never)).toMatchObject({
+            exitCode: 2,
+            diagnostics: [{ code: "INVOCATION_INVALID" }],
+        });
+    });
+});

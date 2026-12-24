@@ -11,7 +11,7 @@ import { fileExtension } from "../core/files.js";
 import { formatTraits, inFormatFolder } from "../core/format-collections.js";
 import { type SchemaObject, schemaObject } from "../core/schema-fields.js";
 import type { SchemaModel, SchemaTable } from "../core/schema-graph.js";
-import { schemaResolver } from "../core/schema-refs.js";
+import { type SchemaContext, schemaResolver } from "../core/schema-refs.js";
 import { parseSubformatRecord, setSubformatValue } from "../core/subformat-record.js";
 import {
     parseSubformats,
@@ -42,6 +42,8 @@ export interface LoadedSubformat extends Subformat {
     fields: SubformatField[];
     template: string;
     validate: ValidateFunction;
+    /** The parsed schema and the documents its references resolve in. */
+    source: { schema: SchemaObject; context: SchemaContext };
 }
 
 /** Markup of a subformat's configured icon; throws when the file is not a usable SVG. */
@@ -94,6 +96,10 @@ export const subformatDirectory = (manifest: ParsedManifest, ext: string) =>
     manifest.includedRecordSources?.[ext]?.directory ??
     manifest.defaultSubformatFolder ??
     manifest.files?.uploadDirectory;
+/** The record type a path field points to: its pattern ends with `\.<ext>$`. */
+export const referencedExtension = (pattern: unknown): string | undefined =>
+    typeof pattern === "string" ? /\\\.([\w-]+)\$$/.exec(pattern)?.[1] : undefined;
+
 export const recordSubformat = (
     root: string,
     manifest: ParsedManifest,
@@ -165,10 +171,7 @@ export const loadSubformat = (
             if (!definition || typeof definition !== "object") return [];
             const property = resolve(definition);
             const values = property.enum;
-            const reference =
-                typeof property.pattern === "string"
-                    ? /\\\.([\w-]+)\$$/.exec(property.pattern)?.[1]
-                    : undefined;
+            const reference = referencedExtension(property.pattern);
             return [
                 {
                     name,
@@ -236,7 +239,7 @@ export const loadSubformat = (
     } catch {
         // A schema example may contain values the configured format cannot represent.
     }
-    return { ...config, fields, template, validate };
+    return { ...config, fields, template, validate, source: { schema, context } };
 };
 
 export const validateSubformatRecord = (

@@ -57,7 +57,7 @@ node --import tsx scripts/performance/run.mjs \
 
 ## Rust migration tasks
 
-Open **Performance → Migration tasks** for the numbered backlog. Each row lists the source files, work, prerequisites, acceptance criteria, build checks and benchmark classes. **MIG-001** tracks the overall decision.
+Open **Performance → Migration tasks** for the numbered backlog. Each row lists the source files, work, prerequisites, acceptance criteria, build checks and benchmark classes. **MIG-001** tracks the overall decision. [Rust engine results](dooc-docs/contents/md/rust-engine.md) records the speed, size and memory measured when Rust became the standard.
 
 ### Build and select an engine
 

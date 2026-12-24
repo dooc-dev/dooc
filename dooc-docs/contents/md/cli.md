@@ -140,7 +140,30 @@ See [Install](dooc-docs/contents/md/install.md#open-the-documentation) for openi
 | `1`       | Errors, or warnings with `--warnings-as-errors` |
 | `2`       | The command could not run                       |
 
-Each diagnostic has a `code`, a `severity`, a `message`, and a `file`. `line` and `column` are optional and one-based when present. The report includes `schemaVersion`, `checks`, `diagnostics`, `summary`, and `exitCode`.
+Each diagnostic also names what is wrong in `kind`.
+
+| Kind | Meaning | Default |
+| --- | --- | --- |
+| `manifest` | `dooc.yaml` or the document layout is invalid | Error |
+| `schema` | A record breaks its schema, or the schema or an embed's fields are invalid | Error |
+| `syntax` | A file or block cannot be read or parsed | Error |
+| `reference` | A page, heading, file or record that the content points to is missing | Error |
+| `language` | Translation and language findings | Error or warning |
+| `theme` | Theme variant findings | Error or warning |
+
+Choose how each kind counts with `--error`, `--warn` and `--ignore`. Each option takes comma-separated kinds and can be repeated.
+
+```sh
+# Accept links to pages you have not written yet, but no broken records.
+dooc check --warn reference
+
+# Leave out language detection and fail on anything else.
+dooc check --ignore language --warnings-as-errors
+```
+
+`--warn` reports a kind without failing, unless you also pass `--warnings-as-errors`. Informational notes never fail the check. `manifest` cannot be lowered, because an invalid manifest stops the check. Every registered record is checked, including records that no page shows. A field whose schema `pattern` ends with a registered extension, such as `\.task$`, must point to an existing record. HTML and ZIP builds always refuse `manifest`, `schema`, `syntax` and `reference` errors, whatever level you choose for the check.
+
+Each diagnostic has a `code`, a `kind`, a `severity`, a `message`, and a `file`. `line` and `column` are optional and one-based when present. The report includes `schemaVersion`, `checks`, `diagnostics`, `summary`, and `exitCode`.
 
 The CLI first resolves Git-hosted child manifests, which can require Git and network access. The checks then inspect the resolved local sources; embedded remote content is not fetched or verified and is reported as `REMOTE_UNCHECKED`. Language detection is a heuristic; detected mismatches produce warnings. Short text and unsupported formats can produce informational unchecked or inconclusive diagnostics. A passing report does not prove that remote resources are available or that every translation was recognized.
 
@@ -190,6 +213,8 @@ claude mcp add docs -- dooc editor run --mcp-transport stdio /path/to/dooc.yaml
 ```
 
 Start native MCP with `editor run` or `reader run` and pass a workspace folder or manifest. The reader provides read-only access to the publication selected by `--versions` (default `latest`). The editor reads and edits the working files. Use `--reader-plugins` to supply a custom Git origin.
+
+The editor MCP server also starts in a folder without `dooc.yaml`. File tools work immediately, and the first document added with `add_doc` creates the manifest. If the folder contains only `<name>.dooc.yaml` files, pass the one to open. The reader needs a manifest because it serves published documents.
 
 For HTTP, `dooc editor run . --mcp-port 4100` serves the app at `http://localhost:3000/` and MCP at `http://localhost:4100/mcp`. A stdio-only run uses stdin/stdout for protocol messages and stderr for logs. Closing stdin stops the process. The application build commands produce browser HTML. To connect an MCP client to an open browser workspace, see [Web MCP connections](dooc-docs/contents/md/web-mcp.md).
 

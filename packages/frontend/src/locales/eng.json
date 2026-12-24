@@ -393,8 +393,6 @@
     "Skip": "Skip",
     "Undo": "Undo",
     "Skipped files ({count}) keep the {target} version and will not merge later.": "Skipped files ({count}) keep the {target} version and will not merge later.",
-    "Merge #{number} from {branch} into {target}, commit and push {target}?": "Merge #{number} from {branch} into {target}, commit and push {target}?",
-    "Merge and push": "Merge and push",
     "The merge is kept locally but is not finished. Check Git. {error}": "The merge is kept locally but is not finished. Check Git. {error}",
     "{count} pull requests into {branch}": "{count} pull requests into {branch}",
     "Pull requests into {branch}": "Pull requests into {branch}",

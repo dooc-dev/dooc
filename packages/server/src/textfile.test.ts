@@ -217,3 +217,29 @@ it("allows symlinks within the root while preserving the link itself", async () 
         "new",
     );
 });
+
+it("separates rejected content from file system errors when a save fails", async () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-textfile-status-"));
+    try {
+        writeFileSync(join(root, "blocked"), "a file, not a folder");
+        expect(
+            await textfileResponse(root, {
+                action: "save",
+                file: "blocked/note.txt",
+                content: "text",
+                base: null,
+            }),
+        ).toMatchObject({ status: 500 });
+        writeFileSync(join(root, "dooc.yaml"), "document: []\n");
+        expect(
+            await textfileResponse(root, {
+                action: "save",
+                file: "dooc.yaml",
+                content: "document: [",
+                base: "document: []\n",
+            }),
+        ).toMatchObject({ status: 400 });
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});

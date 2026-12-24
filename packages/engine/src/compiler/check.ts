@@ -13,6 +13,8 @@ import {
     type CheckDiagnostic,
     type CheckOptions,
     type CheckReport,
+    ERROR_KINDS,
+    type ErrorKind,
 } from "./check-types.js";
 import { parseContentSource } from "./code-blocks.js";
 import { compileSite, linkedMarkdownFile } from "./compile.js";
@@ -24,6 +26,7 @@ import { withIgnoredFilesCache } from "./ignored-files.js";
 import { contentLanguageCode, isContentLanguage } from "./language-codes.js";
 import { siteContentLanguages, translationFile } from "./locales.js";
 import { manifestFile, readManifest } from "./manifest.js";
+import { recordErrors } from "./record-audit.js";
 import { readProjectSkills } from "./skills.js";
 import { textfilePath } from "./textfile.js";
 import { siteThemes, themeVariants } from "./theme-variants.js";
@@ -34,8 +37,9 @@ export type {
     CheckKind,
     CheckOptions,
     CheckReport,
+    ErrorKind,
 } from "./check-types.js";
-export { CHECK_KINDS } from "./check-types.js";
+export { CHECK_KINDS, ERROR_KINDS } from "./check-types.js";
 
 const messageOf = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
@@ -50,8 +54,30 @@ const orderedFindings = (findings: CheckDiagnostic[]): CheckDiagnostic[] => {
     });
 };
 
+const LEVELS = { error: "error", warn: "warning", ignore: undefined } as const;
+const levelNames = Object.keys(LEVELS) as (keyof typeof LEVELS)[];
+
+const kindOf = ({ code, check }: CheckDiagnostic): ErrorKind | undefined => {
+    if (code === "INVOCATION_INVALID" || code === "CHECK_FAILED") return undefined;
+    if (code === "FILE_MISSING" || code === "REMOTE_UNCHECKED") return "reference";
+    if (code === "MANIFEST_INVALID" || code === "RENDER_INVALID") return "manifest";
+    if (/^(LANGUAGE_|TRANSLATION_)/.test(code)) return check === "config" ? "manifest" : "language";
+    return code.startsWith("THEME_") ? "theme" : "syntax";
+};
+
+/** Apply the selected level of each kind. Informational notes are never raised. */
+const leveled = (findings: CheckDiagnostic[], options: CheckOptions): CheckDiagnostic[] =>
+    findings.flatMap((finding) => {
+        const kind = finding.kind ?? kindOf(finding);
+        if (!kind) return [finding];
+        const level = levelNames.find((name) => options[name]?.includes(kind));
+        if (level === "ignore") return [];
+        const severity = level && finding.severity !== "info" ? LEVELS[level] : finding.severity;
+        return [{ ...finding, kind, severity }];
+    });
+
 const finish = (report: CheckReport, options: CheckOptions): CheckReport => {
-    report.diagnostics = orderedFindings(report.diagnostics);
+    report.diagnostics = orderedFindings(leveled(report.diagnostics, options));
     for (const diagnostic of report.diagnostics) {
         if (diagnostic.severity === "error") report.summary.errors++;
         else if (diagnostic.severity === "warning") report.summary.warnings++;
@@ -101,7 +127,7 @@ const checkSources = (root: string, options: CheckOptions): CheckReport => {
     };
     try {
         for (const key of Object.keys(options))
-            if (!["only", "allowSharedSvg", "warningsAsErrors"].includes(key))
+            if (!["only", "allowSharedSvg", "warningsAsErrors", ...levelNames].includes(key))
                 throw new Error(`Unknown check option: ${key}`);
         if (
             options.only !== undefined &&
@@ -116,10 +142,27 @@ const checkSources = (root: string, options: CheckOptions): CheckReport => {
         for (const key of ["allowSharedSvg", "warningsAsErrors"] as const)
             if (options[key] !== undefined && typeof options[key] !== "boolean")
                 throw new Error(`${key} must be a boolean`);
+        const named = new Set<ErrorKind>();
+        for (const level of levelNames) {
+            const kinds = options[level];
+            if (kinds === undefined) continue;
+            if (
+                !Array.isArray(kinds) ||
+                !kinds.length ||
+                kinds.some((kind) => !ERROR_KINDS.includes(kind))
+            )
+                throw new Error(`${level} must be a non-empty list of: ${ERROR_KINDS.join(", ")}`);
+            for (const kind of new Set(kinds)) {
+                if (named.has(kind)) throw new Error(`${kind} has more than one level`);
+                named.add(kind);
+            }
+            if (level !== "error" && kinds.includes("manifest"))
+                throw new Error("manifest errors stop the check and cannot be lowered");
+        }
     } catch (error) {
         add("INVOCATION_INVALID", "error", manifestFile(root), messageOf(error));
         report.exitCode = 2;
-        return finish(report, options);
+        return finish(report, {});
     }
     const cache = new Map<string, Buffer | null>();
     const read = (
@@ -425,7 +468,11 @@ const checkSources = (root: string, options: CheckOptions): CheckReport => {
                             owner,
                             `Linked document file is unavailable: ${target.file}`,
                             context,
-                            { line: link.position?.start.line, relatedFile: target.file },
+                            {
+                                kind: "reference",
+                                line: link.position?.start.line,
+                                relatedFile: target.file,
+                            },
                         );
                 } catch (error) {
                     add("DOCUMENT_INVALID", "error", owner, messageOf(error), context, {
@@ -574,6 +621,7 @@ const checkSources = (root: string, options: CheckOptions): CheckReport => {
                             localFile(prefix) ? prefix : manifestFile(root),
                             message,
                             { language },
+                            { kind: compiled.errorKinds.get(message) },
                         );
                     }
                     for (const [sourceFile, source] of compiled.sources) {
@@ -589,7 +637,10 @@ const checkSources = (root: string, options: CheckOptions): CheckReport => {
                                 file,
                                 message,
                                 { sourceFile, language, documentId: docs.get(sourceFile) },
-                                { line: Number(/^L(\d+):/.exec(message)?.[1]) || undefined },
+                                {
+                                    kind: compiled.errorKinds.get(message),
+                                    line: Number(/^L(\d+):/.exec(message)?.[1]) || undefined,
+                                },
                             );
                     }
                 } catch (error) {
@@ -598,6 +649,18 @@ const checkSources = (root: string, options: CheckOptions): CheckReport => {
                     });
                 }
             }
+            // Pages already report the records they show.
+            const reported = new Set(report.diagnostics.map(({ message }) => message));
+            for (const { file, message, kind } of recordErrors(report.root, manifest))
+                if (!reported.has(message))
+                    add(
+                        kind === "reference" ? "FILE_MISSING" : "DOCUMENT_INVALID",
+                        "error",
+                        file,
+                        message,
+                        {},
+                        { check: "render", kind },
+                    );
         }
     } catch (error) {
         add("CHECK_FAILED", "error", ".", messageOf(error));

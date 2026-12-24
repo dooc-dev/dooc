@@ -1,8 +1,11 @@
 // Node adapters for the shared MCP tool catalog and JSON-RPC dispatcher.
-import { relative } from "node:path";
+import { existsSync, rmSync } from "node:fs";
+import { join, relative } from "node:path";
 import { createInterface } from "node:readline";
 import type { CompileOptions } from "../../engine/src/compiler/compile.js";
 import { addProjectFont } from "../../engine/src/compiler/fonts.js";
+import { manifestFile, writeManifest } from "../../engine/src/compiler/manifest.js";
+import { isOpError } from "../../engine/src/compiler/ops.js";
 import { textfilePath } from "../../engine/src/compiler/textfile.js";
 import { createMcpOperations } from "../../frontend/src/mcp-operations.js";
 import type { GitOrigin } from "../../workspace/src/git-types.js";
@@ -107,7 +110,18 @@ export const createTools = (root: string, options: McpOptions = {}) => {
     };
     return createMcpTools(async (name, args) => {
         await prepareDocumentSources(root);
-        return operations[name]?.(args);
+        // Start a new project in the format dooc init writes, which keeps document titles.
+        const manifest = join(root, manifestFile(root));
+        const created = name === "add_doc" && !existsSync(manifest);
+        if (created) writeManifest(root, [], { format: "document" });
+        let added = false;
+        try {
+            const result = await operations[name]?.(args);
+            added = !isOpError(result);
+            return result;
+        } finally {
+            if (created && !added) rmSync(manifest, { force: true });
+        }
     }, options.readOnly);
 };
 

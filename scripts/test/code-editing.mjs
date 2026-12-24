@@ -21,10 +21,12 @@ window.testCodeEditing = async () => {
     let validations = 0;
     let mounts = 0;
     let failSave = false;
+    let rejectSave = false;
     window.fetch = async (_url, options) => {
         const input = JSON.parse(options.body);
         if (input.action === "validate") validations++;
         if (input.action === "save") {
+            if (rejectSave) return Response.json({ error: "Invalid value" }, { status: 400 });
             if (failSave) return Response.json({ error: "Disk full" }, { status: 503 });
             assert(input.base === content, "Saving must compare against the loaded file");
             content = input.content;
@@ -90,18 +92,33 @@ window.testCodeEditing = async () => {
         inner.dispatch({ changes: { from: inner.state.doc.length, insert: "// Retry\n" } });
         await editors.flush();
         assert(
-            !status.hidden && status.title.includes("Disk full"),
+            !status.hidden &&
+                status.title.includes("Disk full") &&
+                status.querySelector("[role=img]").ariaLabel === "Auto-save paused" &&
+                !status.textContent,
             "Failed saves must show the error",
         );
-        const retry = [...parent.querySelectorAll("button")].find(
-            (button) => button.textContent === "Retry",
+        const retry = parent.querySelector(".cm-textfile-retry");
+        assert(
+            !retry.hidden && retry.ariaLabel === "Retry" && !retry.textContent,
+            "Failed saves must offer a labeled retry icon",
         );
-        assert(retry && !retry.hidden, "Failed saves must offer a retry");
         failSave = false;
         retry.click();
         await editors.flush();
         assert(status.hidden && retry.hidden, "A successful retry must clear the save error");
         assert(content.endsWith("// Retry\n"), "A retry must preserve the unsaved content");
+        rejectSave = true;
+        inner.dispatch({ changes: { from: inner.state.doc.length, insert: "// Rejected\n" } });
+        await editors.flush();
+        assert(
+            !status.hidden && status.title.includes("Invalid value") && retry.hidden,
+            "Rejected content must show the error without offering a retry",
+        );
+        rejectSave = false;
+        inner.dispatch({ changes: { from: inner.state.doc.length, insert: "// Accepted\n" } });
+        await editors.flush();
+        assert(status.hidden && content.endsWith("// Accepted\n"), "A corrected edit must save");
         return {
             assertions:
                 "quiet saves, failure and retry, unchanged reload, plugin and DOM preservation, Git base, external edits",

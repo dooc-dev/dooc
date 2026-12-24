@@ -1960,7 +1960,6 @@ body[data-empty-editor] main[aria-busy="true"] .preview-content::after {
 @media (forced-colors: active) { .reading-placeholder { border-color: GrayText; } .reading-divider { color: CanvasText; border-color: CanvasText; } }
 main[data-continuous], .preview-pane[data-continuous] { padding-bottom: 24px; overflow-anchor: none; }
 #sidebar-head:has(#site-title.cur) #site-icon-slot { color: var(--c-accent); }
-body.sidebar-closed #sidebar-head:has(#site-title.cur) #site-icon-slot { box-shadow: -3px 0 var(--c-accent); }
 body[data-client-loading] .pbtn { visibility: hidden; }
 body[data-client-loading].edit #sidebar-display .pbtn { visibility: visible; }
 body[data-empty-editor] .pbtn:disabled { opacity: .45; cursor: default; }
@@ -2966,7 +2965,6 @@ body.textfile-open${stateOn("textfile-locked", 1, 2)} #phead #save { display: no
 .file-editor-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--doc-mono); }
 .file-editor-title[data-i18n] { font-family: var(--font-sans); }
 .file-editor-heading .cm-textfile-controls { display: inline-flex; align-items: center; flex: none; gap: 2px; }
-.file-editor-heading .cm-textfile-save-status { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-editor-heading .cm-inline-fold { display: none; }
 .file-editor-heading [hidden] { display: none; }
 #file-editor > .cm-textfile { display: flex; flex-direction: column; flex: 1; min-height: 0; }
@@ -3337,12 +3335,12 @@ body[data-editor-page="read"] .preview-pane:not([data-continuous]) .document-web
 #language-setting { padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--c-line); }
 #language-setting .language-select { width: 100%; }
 .cm-code-diagnostic { text-decoration:underline wavy var(--c-warn); text-underline-offset:3px; }
-#save[data-state="error"], .cm-textfile-save-status[data-state="error"] { color:var(--c-danger); }
+#save[data-state="error"], .cm-textfile-save-status { color:var(--c-danger); }
 #save[data-state="saved"] { color:var(--c-ok); }
 #save[data-state="pending"] { color:var(--c-accent); }
-.cm-textfile-save-status { font-size: 10px; color: var(--c-fg-faint); margin-left: 4px; }
+.cm-textfile-save-status { display: inline-flex; align-items: center; margin-left: 4px; }
+.cm-textfile-save-status svg { display: block; width: 14px; height: 14px; }
 .cm-textfile-save-status[hidden], .cm-textfile-retry[hidden] { display: none; }
-.cm-textfile-retry { width: auto; padding: 0 5px; font-size: 11px; }
 #cm { flex: 1; min-height: 200px; overflow: hidden; }
 #cm .cm-inline-fold { display:inline-flex; align-items:center; justify-content:center; vertical-align:middle; width:16px; height:16px; margin-left:2px; padding:0; border:0; border-radius:3px; background:transparent; color:var(--c-fg-faint); cursor:pointer; }
 #cm .cm-inline-fold:hover, #cm .cm-inline-fold:focus-visible { color:var(--c-fg); background:var(--c-raised); }

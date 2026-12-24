@@ -25,6 +25,7 @@ import {
     existsSync,
     join,
     posix,
+    readdirSync,
     realpathSync,
     resolve,
     statSync,
@@ -120,6 +121,17 @@ export const parseManifestText = (
         );
     manifest.errors = manifest.errors.map((error) => error.replace(/^dooc\.yaml(?=:)/, () => file));
     return manifest;
+};
+
+/** Select a folder that has no manifest yet. The first added document creates dooc.yaml there. */
+export const unconfiguredRoot = (input: string): string | undefined => {
+    // Only the default name falls back to its folder. Any other missing file is likely a typo.
+    const root = resolve(input === MANIFEST_FILE && !existsSync(input) ? "." : input);
+    if (!existsSync(root) || !statSync(root).isDirectory()) return;
+    // Named manifests hold existing documents, so the caller must choose one.
+    if (readdirSync(root).some(isManifestFile)) return;
+    manifests.delete(root);
+    return root;
 };
 
 /** Read root settings for startup and ignore checks without resolving the document tree. */

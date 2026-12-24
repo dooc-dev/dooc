@@ -393,8 +393,6 @@
     "Skip": "スキップ",
     "Undo": "元に戻す",
     "Skipped files ({count}) keep the {target} version and will not merge later.": "取り込まない {count} 件のファイルは {target} の内容のまま残り、後からマージしても反映されません。",
-    "Merge #{number} from {branch} into {target}, commit and push {target}?": "#{number}（{branch}）を {target} にマージし、コミットして {target} をプッシュしますか？",
-    "Merge and push": "マージしてプッシュ",
     "The merge is kept locally but is not finished. Check Git. {error}": "マージ結果はローカルに残っていますが、完了していません。Git で確認してください。{error}",
     "{count} pull requests into {branch}": "{branch} 宛てのプルリクエスト {count} 件",
     "Pull requests into {branch}": "{branch} 宛てのプルリクエスト",

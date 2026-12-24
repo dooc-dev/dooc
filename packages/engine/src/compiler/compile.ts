@@ -27,6 +27,7 @@ import type { Frontmatter } from "../core/taxonomy.js";
 import { isTermFile } from "../core/term-reference.js";
 import { isRemoteTextfile } from "../core/textfile.js";
 import { readCallout } from "./callouts.js";
+import type { ErrorKind } from "./check-types.js";
 import { parseContentSource } from "./code-blocks.js";
 import { collectRefs, markdownTree, type ParsedDoc, parsePage } from "./dialect.js";
 import { figureName, isProjectFigure, loadFigures } from "./figures.js";
@@ -116,6 +117,8 @@ export interface Compiled {
     siteErrors: string[];
     /** All errors (siteErrors + each doc's errors with a file prefix). */
     errors: string[];
+    /** What is wrong for messages above. A message without an entry is a syntax or layout error. */
+    errorKinds: Map<string, ErrorKind>;
     /** Site default language. */
     defaultLang: string;
     contentLanguages?: string[];
@@ -164,6 +167,8 @@ export interface DraftContext {
 }
 
 interface ParsedFile {
+    /** Kinds of the messages added while resolving files. */
+    errorKinds?: Map<string, ErrorKind>;
     origin?: string;
     raw: string;
     referencedFiles: string[];
@@ -242,6 +247,7 @@ const resolveFiles = (
     )
         return f;
     const errors = [...f.parsed.errors];
+    const errorKinds = new Map(f.errorKinds);
     const terms = [...f.parsed.terms];
     const termFiles = new Set(f.refs.terms);
     const figureFiles = new Set(f.figureFiles);
@@ -257,10 +263,14 @@ const resolveFiles = (
               : { ...item, children: item.children.map(resolveItem) };
     const resolveBlock = (b: Block): Block => {
         if (b.type === "pageContents" || b.type === "linkGraph") {
-            if (root && manifest && !hasContentsSource(manifest, manifestFile(root), b.file))
-                errors.push(
-                    missingLibrarySource(b.type === "linkGraph" ? "link-graph" : "toc", b.file),
+            if (root && manifest && !hasContentsSource(manifest, manifestFile(root), b.file)) {
+                const message = missingLibrarySource(
+                    b.type === "linkGraph" ? "link-graph" : "toc",
+                    b.file,
                 );
+                errors.push(message);
+                errorKinds.set(message, "reference");
+            }
             return b;
         }
         const file =
@@ -296,6 +306,7 @@ const resolveFiles = (
         if (b.type === "list") return { ...b, items: b.items.map(resolveItem) };
         if (b.type !== "code" || !b.filename) return b;
         let source: string | undefined;
+        let structured = false;
         try {
             if (!root) throw new Error("docs root is required to read text files");
             const selector = formatReference(b.filename);
@@ -315,6 +326,7 @@ const resolveFiles = (
                     ? (schema ??
                       (manifest && recordSubformat(root, manifest, file, previews?.domains)))
                     : undefined;
+            structured = !!config;
             // Hand whole models to the browser as files. Ranges and records still require text.
             if (!config && !b.range && !b.embed && resolvePreviewer(file) === "dooc-model-viewer") {
                 if (!textfiles?.has(file)) {
@@ -340,6 +352,7 @@ const resolveFiles = (
                         ? recordFiles(root, manifest, config.ext, previews?.domains)
                         : [file];
                 const recordSource = source;
+                const reported = errors.length;
                 const records = readRecords(
                     files,
                     config.format,
@@ -352,6 +365,7 @@ const resolveFiles = (
                     (data) => validateSubformatRecord(loaded, data),
                     schema ? errors : undefined,
                 );
+                for (const message of errors.slice(reported)) errorKinds.set(message, "schema");
                 return {
                     ...b,
                     lines: source.split("\n"),
@@ -435,9 +449,9 @@ const resolveFiles = (
                     (error as NodeJS.ErrnoException).code === "ERR_ENCODING_INVALID_ENCODED_DATA")
             )
                 return b;
-            errors.push(
-                `${b.filename}${b.range ?? ""}: ${error instanceof Error ? error.message : error}`,
-            );
+            const message = `${b.filename}${b.range ?? ""}: ${error instanceof Error ? error.message : error}`;
+            errors.push(message);
+            if (structured) errorKinds.set(message, "schema");
             return { ...b, lines: source?.split("\n") ?? b.lines };
         }
     };
@@ -476,6 +490,7 @@ const resolveFiles = (
             ],
         },
         parsed: { ...f.parsed, errors, terms },
+        errorKinds,
     };
 };
 
@@ -549,24 +564,30 @@ const docErrors = (
     f: ParsedFile,
     figures: DraftContext["figures"],
     lookup: ReturnType<typeof documentLookup>,
+    kinds?: Map<string, ErrorKind>,
 ): string[] => {
     const errors = [...f.parsed.errors];
+    for (const [message, kind] of f.errorKinds ?? []) kinds?.set(message, kind);
+    const unresolved = (message: string) => {
+        errors.push(message);
+        kinds?.set(message, "reference");
+    };
     for (const file of f.figureFiles) {
         if (figures.get(figureName(file))?.file !== file) {
-            errors.push(`"${file.replace(/^figures\//, "")}" is not in figures/`);
+            unresolved(`"${file.replace(/^figures\//, "")}" is not in figures/`);
         }
     }
     for (const url of f.docLinks) {
         const ref = parseDocLink(url);
         const target = ref && lookup(ref.file, ref.fragment);
         if (ref && !target)
-            errors.push(`Document link "${url}" is unresolved (check the file path)`);
+            unresolved(`Document link "${url}" is unresolved (check the file path)`);
         else if (
             ref?.fragment &&
             target?.toc &&
             !target.toc.some((heading) => heading.slug === ref.fragment)
         )
-            errors.push(`Document link "${url}" refers to a missing heading`);
+            unresolved(`Document link "${url}" refers to a missing heading`);
     }
     return errors;
 };
@@ -599,6 +620,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
         const paths = projectFiles(root);
         const visualFiles = paths.map(({ path }) => path).filter(isProjectFigure);
         const siteErrors: string[] = [];
+        const errorKinds = new Map<string, ErrorKind>();
         if (manifest.licence) {
             try {
                 assertNotIgnored(root, manifest.licence);
@@ -737,9 +759,9 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                     continue;
                 }
                 if (!existsSync(path)) {
-                    siteErrors.push(
-                        `${rel}: listed in ${manifestFile(root)} but the file is missing`,
-                    );
+                    const message = `${rel}: listed in ${manifestFile(root)} but the file is missing`;
+                    siteErrors.push(message);
+                    errorKinds.set(message, "reference");
                     continue;
                 }
                 if (documentIds && !documentIds.has(id)) {
@@ -788,6 +810,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                 ),
         );
         siteErrors.unshift(...figErrors.filter((error) => error.startsWith("figures/")));
+        for (const message of figErrors) errorKinds.set(message, "syntax");
         for (const file of referencedFigures)
             if (!file.startsWith("figures/"))
                 siteErrors.push(...figErrors.filter((error) => error.startsWith(`${file}:`)));
@@ -845,6 +868,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
                 draft?.id === doc.id && draft.textfiles?.size
                     ? documentLookup({ ...ctx, textfiles: draft.textfiles }, doc)
                     : lookup,
+                errorKinds,
             );
             errors.push(...errs.map((e) => `${doc.file}: ${e}`));
             sources.set(doc.file, {
@@ -928,6 +952,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
             });
             sources.set(file, { ...emptySource(title), errors: pageErrors });
             errors.push(...pageErrors);
+            for (const message of pageErrors) errorKinds.set(message, "schema");
         }
         // Library pages are rendered from the workspace index when shown, not compiled here.
         for (const node of pages) {
@@ -1013,6 +1038,7 @@ export const createCompiler = (root: string, options: CompileOptions = {}): Comp
             figures,
             sources,
             siteErrors,
+            errorKinds,
             errors,
             defaultLang,
         };

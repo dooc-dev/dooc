@@ -120,8 +120,10 @@ export const textfileResponse = async (
                 (error instanceof TextfileUnavailable && error.reason === "missing"))
         )
             return { status: 200, body: { content: null } };
+        // A full disk or missing permission is not the content's fault, so a retry can succeed.
+        const system = input.action === "save" && !!(error as NodeJS.ErrnoException).syscall;
         return {
-            status: 400,
+            status: system ? 500 : 400,
             body: { error: error instanceof Error ? error.message : String(error) },
         };
     }

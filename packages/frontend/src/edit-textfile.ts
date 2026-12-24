@@ -25,6 +25,7 @@ import { hasSchemaBuilderDraft, prepareSchemaBuilder } from "./edit-schema-build
 import { editorSetup } from "./edit-setup.js";
 import { hasSubformatFormDraft, recordInputDrafts, subformatForm } from "./edit-subformat-form.js";
 import { type FilePreview, fileReferences } from "./file-references.js";
+import { gitIcon } from "./git-controls.js";
 import { t } from "./i18n.js";
 import { manifestAccentPicker, manifestPathCompletion } from "./manifest-editor.js";
 import { readSubformatDraft, subformatDraftKey, writeSubformatDraft } from "./subformat-drafts.js";
@@ -37,6 +38,9 @@ export const textfileLines = (
     fileReferences(body, settings, origin)
         .filter((ref) => ref.kind === "textfile" || ref.kind === "term")
         .map(({ line, file }) => ({ line, file }));
+
+const reloadIcon =
+    '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 8a6 6 0 1 0 0 4M16 3v5h-5"/></svg>';
 
 interface FileDraft {
     base?: string | null;
@@ -484,9 +488,14 @@ export const createTextfileEditors = (
                 const saveStatus = document.createElement("span");
                 saveStatus.className = "cm-textfile-save-status";
                 saveStatus.setAttribute("role", "status");
+                const errorIcon = gitIcon("Validation errors");
+                errorIcon.removeAttribute("aria-hidden");
+                errorIcon.setAttribute("role", "img");
+                saveStatus.append(errorIcon);
                 const retry = document.createElement("button");
                 retry.type = "button";
                 retry.className = "pbtn cm-textfile-retry";
+                retry.innerHTML = reloadIcon;
                 box.append(expand, saveStatus, retry);
                 if (remote) {
                     const reload = document.createElement("button");
@@ -494,8 +503,7 @@ export const createTextfileEditors = (
                     reload.className = "pbtn";
                     reload.title = reload.ariaLabel = t("Reload file");
                     reload.dataset.i18nTitle = reload.dataset.i18nAriaLabel = "Reload file";
-                    reload.innerHTML =
-                        '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 8a6 6 0 1 0 0 4M16 3v5h-5"/></svg>';
+                    reload.innerHTML = reloadIcon;
                     reload.onclick = () => void load(this.file, current);
                     box.append(reload);
                 }
@@ -520,14 +528,18 @@ export const createTextfileEditors = (
                     expand.dataset.i18nTitle = expand.dataset.i18nAriaLabel = foldLabel;
                     expand.title = t(foldLabel);
                     expand.setAttribute("aria-label", expand.title);
-                    saveStatus.dataset.state = current.error ? "error" : "pending";
-                    saveStatus.textContent = current.error
-                        ? t(current.errorAction === "save" ? "Auto-save paused" : "Reload failed")
-                        : "";
-                    saveStatus.hidden = !saveStatus.textContent;
-                    saveStatus.title = current.error || saveStatus.textContent;
-                    retry.textContent = t("Retry");
-                    retry.hidden = !current.error;
+                    const errorLabel = t(
+                        current.errorAction === "save" ? "Auto-save paused" : "Reload failed",
+                    );
+                    saveStatus.hidden = !current.error;
+                    saveStatus.title = current.error ? `${errorLabel}\n${current.error}` : "";
+                    errorIcon.setAttribute("aria-label", errorLabel);
+                    retry.title = retry.ariaLabel = t("Retry");
+                    // Rejected content would fail again until edited; remote files have Reload.
+                    retry.hidden =
+                        !current.error ||
+                        remote ||
+                        (!!current.invalid && current.errorAction === "save");
                     retry.disabled = !!current.operation;
                 });
             }

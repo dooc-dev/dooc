@@ -1,0 +1,6 @@
+name: Message size
+area: Web MCP relay
+value: 8
+unit: MiB
+when_reached: The message is refused. JSON and base64 overhead count toward the size.
+constant: packages/workspace/src/mcp-relay.ts#RELAY_MESSAGE_BYTES

@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 const args = (product: string, root: string) => [
     "--import",
-    "tsx",
+    import.meta.resolve("tsx"),
     cli,
     product,
     "--mcp-transport",
@@ -32,8 +32,15 @@ const request = (id: number, method: string, params?: unknown) =>
     JSON.stringify({ jsonrpc: "2.0", id, method, params });
 const call = (id: number, name: string, args: unknown) =>
     request(id, "tools/call", { name, arguments: args });
-const run = (product: string, root: string, input: string[], extra: string[] = []) =>
-    execFileSync(process.execPath, [...args(product, root), ...extra], {
+const run = (
+    product: string,
+    root: string,
+    input: string[],
+    extra: string[] = [],
+    command = args(product, root),
+) =>
+    execFileSync(process.execPath, [...command, ...extra], {
+        cwd: root,
         input: `${input.join("\n")}\n`,
         encoding: "utf8",
         timeout: 15000,
@@ -123,4 +130,57 @@ it("stops on SIGTERM while the stdio input remains open", async () => {
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
         await closed;
     }
+}, 20000);
+
+it.each([
+    "the current folder",
+    "a folder path",
+])("starts the editor without dooc.yaml in %s and creates it with the first document", (source) => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-stdio-"));
+    roots.push(root);
+    writeFileSync(join(root, "note.md"), "Existing note\n");
+    const command = args("editor", root);
+    if (source === "the current folder") command.pop();
+    const discovery = [
+        request(1, "initialize", { protocolVersion: "2024-11-05" }),
+        request(2, "resources/list"),
+        request(3, "skills/list"),
+        call(4, "list_docs", {}),
+        call(5, "read_file", { file: "note.md" }),
+    ];
+    const before = run("editor", root, discovery, [], command);
+    expect(before).toHaveLength(5);
+    for (const response of before) expect(response).not.toHaveProperty("error");
+    expect(JSON.parse(before[3].result.content[0].text)).toMatchObject({ docs: [] });
+    expect(JSON.parse(before[4].result.content[0].text)).toMatchObject({
+        content: "Existing note\n",
+    });
+    expect(readdirSync(root)).toEqual(["note.md"]);
+
+    const rejected = [call(1, "add_doc", { id: "Not valid", title: "Rejected" })];
+    expect(run("editor", root, rejected, [], command)[0]).toMatchObject({
+        result: { isError: true },
+    });
+    expect(readdirSync(root)).toEqual(["note.md"]);
+
+    const added = [
+        call(1, "add_doc", { id: "guide", title: "User guide" }),
+        call(2, "list_docs", {}),
+    ];
+    const after = run("editor", root, added, [], command);
+    expect(JSON.parse(after[1].result.content[0].text).docs).toContainEqual(
+        expect.objectContaining({ file: "files/md/guide.md", title: "User guide" }),
+    );
+    expect(readFileSync(join(root, "dooc.yaml"), "utf8")).toContain("title: User guide");
+}, 20000);
+
+it("still requires a manifest for typos, named manifests and the reader", () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-stdio-"));
+    roots.push(root);
+    const start = (product: string, path: string) => () => run(product, path, [request(1, "ping")]);
+    expect(start("reader", root)).toThrow("Specify an existing dooc.yaml");
+    const missing = args("editor", join(root, "missing.dooc.yaml"));
+    expect(() => run("editor", root, [], [], missing)).toThrow("Specify an existing dooc.yaml");
+    writeFileSync(join(root, "team.dooc.yaml"), "docs: []\n");
+    expect(start("editor", root)).toThrow("Specify an existing dooc.yaml");
 }, 20000);

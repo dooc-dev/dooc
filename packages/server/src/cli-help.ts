@@ -103,6 +103,12 @@ export const checkOptions = {
         ...value("<checks>", "Select render, languages or themes (comma-separated or repeatable)"),
         multiple: true as const,
     },
+    error: { ...value("<kinds>", "Count these kinds as errors"), multiple: true as const },
+    warn: {
+        ...value("<kinds>", "Report these kinds without failing"),
+        multiple: true as const,
+    },
+    ignore: { ...value("<kinds>", "Leave these kinds out"), multiple: true as const },
     "allow-shared-svg": flag("Allow identical SVGs across themes"),
     "warnings-as-errors": flag("Fail on warnings as well as errors"),
     ...helpOptions,
@@ -223,6 +229,16 @@ for a local HTML file. HTTPS editors connect through a secure WebSocket proxy.`,
 Checks:
   The manifest is always checked. The default also checks render, languages and themes.
   The manifest supplies the expected languages and themes.
+
+Kinds:
+  manifest   dooc.yaml or the document layout is invalid; always an error
+  schema     a record breaks its schema, or the schema or an embed's fields are invalid
+  syntax     a file or block cannot be read or parsed
+  reference  a page, heading, file or record that the content points to is missing
+  language   translation and language findings
+  theme      theme variant findings
+  --error, --warn and --ignore take comma-separated kinds and can be repeated.
+  For unfinished drafts, use --warn reference.
 
 Report:
   stdout contains one JSON report with schemaVersion=1, checks, diagnostics, summary and exitCode.

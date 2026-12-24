@@ -680,3 +680,14 @@ document:
     expect(bundleClient).toHaveBeenCalledWith("code-highlight.ts");
     if (!split) expect(bundleClient).toHaveBeenCalledWith("schema-graph-global.tsx");
 });
+
+it("refuses missing embeds and broken records that no page shows", async () => {
+    write("content/guide.md", "![Data](data.csv)\n");
+    await expect(buildBundle(root, { format: "html" })).rejects.toThrow("data.csv");
+    write("content/guide.md", "Guide.\n");
+    write("dooc.yaml", "docs: [guide]\nsubformats: [{ext: task, format: yaml, schema: t.json}]\n");
+    write("t.json", '{"type":"object","properties":{"n":{"type":"number"}}}');
+    write("one.task", "n: text\n");
+    for (const format of ["html", "zip"] as const)
+        await expect(buildBundle(root, { format })).rejects.toThrow("one.task: /n must be number");
+});

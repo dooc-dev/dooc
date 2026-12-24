@@ -10,6 +10,7 @@ import { filesSnapshot } from "../../engine/src/compiler/files.js";
 import { loadProjectFonts } from "../../engine/src/compiler/fonts.js";
 import { readFormatCollection } from "../../engine/src/compiler/format-collections.js";
 import { manifestFile, projectRoot, readManifest } from "../../engine/src/compiler/manifest.js";
+import { recordErrors } from "../../engine/src/compiler/record-audit.js";
 import { prepareStoredVersion } from "../../engine/src/compiler/stored-versions.js";
 import { textfilePath } from "../../engine/src/compiler/textfile.js";
 import { versionInput } from "../../engine/src/compiler/version-input.js";
@@ -150,6 +151,12 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
             ? new Map(entries.map(({ name, data }) => [name, data]))
             : undefined;
     const saved = validate(root);
+    // Records that no page shows do not reach the compiled pages.
+    const problems = recordErrors(root, readManifest(root), previews.domains);
+    if (problems.length)
+        throw new Error(
+            `Content validation failed:\n${problems.map(({ message }) => message).join("\n")}`,
+        );
     let compiled = saved;
     if (urlPreview === "embed") {
         const plugins =

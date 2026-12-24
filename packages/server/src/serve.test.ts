@@ -921,7 +921,7 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
             ]),
         );
         expect(home).toContain('id="run-skills"');
-        expect(home.match(/<blockquote>/g)).toHaveLength(2);
+        expect(home.match(/<blockquote>/g)).toHaveLength(1);
         expect(home).toContain('src="data:image/gif;base64,');
     });
 

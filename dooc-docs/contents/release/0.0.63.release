@@ -1,3 +1,11 @@
 version: 0.0.63
 status: Unreleased
-summary: Changes since 0.0.62.
+summary: Branches merge directly from the editor, dooc check lets you choose how each kind of problem counts, and save errors show as icons.
+changes:
+  - The button beside the open branch commits pending work, opens the merge comparison and creates a local merge commit. Pull requests appear only when a host injects a provider.
+  - dooc check and the MCP check tool accept error, warn and ignore settings for each kind of diagnostic. Every diagnostic names its kind.
+  - dooc check and builds validate every registered record, including records that no page shows. Missing record references are reported.
+  - The editor MCP server starts in a folder without dooc.yaml. The first added document creates it.
+  - Save and reload failures beside a file reference show an error icon. Retry is an icon that appears only when trying again can help, not for rejected values.
+  - After a file system error, embedded file edits are kept and auto-save waits for Retry.
+  - Form field titles sit in the top border of each field.
