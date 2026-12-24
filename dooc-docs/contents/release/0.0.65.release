@@ -1,7 +1,16 @@
 version: 0.0.65
-status: Unreleased
+status: Publishing
+date: 2026-12-24
+tag: dooc-v0.0.65
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.65
+commit: 22b2fe59d090c3fe93ab94a20f89ae4f00a86bc0
 summary: Markdown pages accept a small set of HTML tags for layout, so a README with a logo and badges renders in dooc as it does on GitHub.
 changes:
   - Markdown accepts HTML for aligned content, folded sections, linked and sized images, light and dark images, line breaks and basic text formatting. Other tags and attributes remain errors.
   - Links and images written in HTML are checked for missing files and updated when files move.
   - The README has a logo, badges, links to the online editor, reader and documentation, and a recording that starts from the sidebar.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.65
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.65
+  integrity: sha512-iEXClJeD2AT+TiDLKuyB202m/v4OP2igacWksag6xNh4PI32bMbFPJiuAr/aOoXighdJ6Uv0FGEsl7E0VDiWGA==
