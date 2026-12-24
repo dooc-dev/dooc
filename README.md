@@ -15,7 +15,7 @@ In practice, dooc turns the Markdown, diagrams, tables, 3D models and typed reco
 | -------- | ------------------------------------------------------------------------------------------------- |
 | curl     | `curl -fsSL https://github.com/dooc-dev/dooc/releases/latest/download/install.sh \| sh`           |
 | mise     | `mise use -g github:dooc-dev/dooc@latest`                                                         |
-| Homebrew | `brew tap dooc-dev/dooc https://github.com/dooc-dev/dooc`, then `brew install dooc-dev/dooc/dooc` |
+| Homebrew | `brew install dooc-dev/tap/dooc`                                                                  |
 | npm      | `npm install -g @dooc-dev/dooc` (Node.js 22 or later)                                             |
 
 ## Initialize and run
