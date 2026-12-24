@@ -1,5 +1,9 @@
 version: 0.0.63
-status: Unreleased
+status: Publishing
+date: 2026-12-24
+tag: dooc-v0.0.63
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.63
+commit: 441e2d01f7b45e7adeb9d0464b6d5678b12ac054
 summary: Branches merge directly from the editor, dooc check lets you choose how each kind of problem counts, and save errors show as icons.
 changes:
   - The button beside the open branch commits pending work, opens the merge comparison and creates a local merge commit. Pull requests appear only when a host injects a provider.
@@ -9,3 +13,8 @@ changes:
   - Save and reload failures beside a file reference show an error icon. Retry is an icon that appears only when trying again can help, not for rejected values.
   - After a file system error, embedded file edits are kept and auto-save waits for Retry.
   - Form field titles sit in the top border of each field.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.63
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.63
+  integrity: sha512-k8ShzPTcK7Zjbvqc/mzn5hbcCUAVmERVAMSEXW+3xlmBkn16hnZmW0FnqgINVBBkKEzhOiE5GAVDstIsNokg4A==
