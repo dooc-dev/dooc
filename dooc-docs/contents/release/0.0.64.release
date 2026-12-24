@@ -1,5 +1,9 @@
 version: 0.0.64
-status: Unreleased
+status: Publishing
+date: 2026-12-24
+tag: dooc-v0.0.64
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.64
+commit: b487e6dd6c6783defef779eba80eae2610c8ae57
 summary: Security fixes for projects you do not fully trust, and viewer plugins that add inline views and handle web domains.
 changes:
   - A crafted file name can no longer run a script in the editor or in HTML exported with easy downloads.
@@ -10,3 +14,8 @@ changes:
   - Viewer plugins can add an alternate view to a file format, opened from an icon beside the source.
   - Viewer plugins can display links from the domains they declare, and Plugins lets you choose the viewer for a domain.
   - Homebrew installs dooc with one command, brew install dooc-dev/tap/dooc.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.64
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.64
+  integrity: sha512-dZ43K3EzRdrroRNaJ0YZvT6X2nu71CJ8wYbWW2zLp0C0vY1/AtP0aFU86JlMnFEDvtVVOtpB15U6rPF2rqrIvg==
