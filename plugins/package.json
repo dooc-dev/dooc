@@ -1,6 +1,6 @@
 {
     "name": "@dooc-dev/dooc-plugin",
-    "version": "0.0.5",
+    "version": "0.0.6",
     "description": "Plugin authoring types and OAuth helpers for dooc.",
     "license": "MIT",
     "type": "module",
