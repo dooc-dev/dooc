@@ -191,6 +191,7 @@ export const pageContent = (
                 return altered && content ? markBlock(content) : content;
             };
             let at = 0;
+            let covered = 0;
             const deletions = [...marks.removed];
             let nextDeletion = 0;
             const deletionsThrough = (end: number) => {
@@ -211,6 +212,10 @@ export const pageContent = (
                         const end = node.position?.end.line ?? start;
                         const from = at;
                         while (at < blocks.length && (lines[at] ?? Infinity) <= end) at++;
+                        // An HTML block already renders the Markdown between its tags.
+                        if (from === at && start <= covered) return deletionsThrough(end);
+                        if (blocks[at - 1]?.type === "container")
+                            covered = (lines[at] ?? Infinity) - 1;
                         const slice = blocks
                             .slice(from, at)
                             .map((block) =>

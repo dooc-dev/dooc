@@ -1,3 +1,7 @@
 version: 0.0.65
 status: Unreleased
-summary: Changes since 0.0.64.
+summary: Markdown pages accept a small set of HTML tags for layout, so a README with a logo and badges renders in dooc as it does on GitHub.
+changes:
+  - Markdown accepts HTML for aligned content, folded sections, linked and sized images, light and dark images, line breaks and basic text formatting. Other tags and attributes remain errors.
+  - Links and images written in HTML are checked for missing files and updated when files move.
+  - The README has a logo, badges, links to the online editor, reader and documentation, and a recording that starts from the sidebar.

@@ -3,6 +3,7 @@ import { flattenTree, isContentPage } from "../core/content-metadata.js";
 import { docFile, localFile } from "../core/files.js";
 import { DEFAULT_LANG } from "../core/language.js";
 import { contentLinks, embeddedImages } from "../core/markdown.js";
+import { markupImages } from "../core/markdown-html.js";
 import { parseDocLink } from "../core/routing.js";
 import { themeVariantFile } from "../core/theme-variants.js";
 import { readCallout } from "./callouts.js";
@@ -444,7 +445,10 @@ const checkSources = (root: string, options: CheckOptions): CheckReport => {
             const refs = collectRefs(tree);
             for (const file of [...refs.figures, ...refs.textfiles]) checkAsset(file, context);
             for (const file of refs.terms) checkAsset(file, context, false);
-            for (const image of embeddedImages(tree))
+            for (const image of [
+                ...embeddedImages(tree),
+                ...(tree.type === "root" ? markupImages(tree) : []),
+            ])
                 if (/^https?:\/\//i.test(image.url))
                     add(
                         "REMOTE_UNCHECKED",

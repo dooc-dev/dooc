@@ -302,7 +302,8 @@ const resolveFiles = (
         };
     };
     const resolveContent = (b: Block): Block => {
-        if (b.type === "quote") return { ...b, blocks: b.blocks.map(resolveBlock) };
+        if (b.type === "quote" || b.type === "container")
+            return { ...b, blocks: b.blocks.map(resolveBlock) };
         if (b.type === "list") return { ...b, items: b.items.map(resolveItem) };
         if (b.type !== "code" || !b.filename) return b;
         let source: string | undefined;

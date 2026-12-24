@@ -48,6 +48,8 @@ export const searchIndex = (site: Site, files: readonly string[] = []): SearchSe
                 return [plain(block.text)];
             case "quote":
                 return block.blocks.flatMap(text);
+            case "container":
+                return [plain(block.summary ?? ""), ...block.blocks.flatMap(text)];
             case "list":
                 return list(block.items);
             case "code":

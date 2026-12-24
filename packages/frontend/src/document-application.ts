@@ -2146,6 +2146,13 @@ ${LINK_GRAPH_CSS}
 .video-player [hidden] { display: none; }
 @container (max-width: 420px) { .video-controls .video-volume { display: none; } }
 .fig-frame { display: block; max-width: 100%; border: 0; background: transparent; }
+.md-block[data-align="center"] { text-align: center; }
+.md-block[data-align="right"] { text-align: right; }
+.md-block[data-align="center"] .fig :is(img, video, iframe) { margin-inline: auto; }
+.md-details { margin: 14px 0; }
+.md-details > summary { opacity: 1; }
+.inline-image { max-width: 100%; vertical-align: middle; }
+.inline-image:not([height]) { height: auto; }
 .figure-placeholder { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 120px; padding: 20px; border: 1px solid var(--doc-border); background: var(--doc-bg-2); color: var(--doc-fg-2); overflow-wrap: anywhere; }
 .figure-placeholder[data-figure-size] { max-width: 100%; min-height: 0; overflow: hidden; padding: 0; border: 0; box-shadow: inset 0 0 0 1px var(--doc-border); flex-wrap: nowrap; justify-content: center; }
 .figure-placeholder[data-figure-size] > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

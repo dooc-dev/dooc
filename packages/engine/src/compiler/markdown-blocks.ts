@@ -8,6 +8,7 @@ import { compute, EngineError } from "../core/compute.js";
 import { parseFileEmbed } from "../core/file-embed.js";
 import { visibleText } from "../core/inline.js";
 import { inlineToText, listItems, type MarkdownPage, standaloneImages } from "../core/markdown.js";
+import { type MarkupElement, markupRuns, markupTree, phrasing } from "../core/markdown-html.js";
 import type { PreviewSettings } from "../core/previewers.js";
 import { textfileName } from "../core/textfile.js";
 import { parseContentCode } from "./code-blocks.js";
@@ -45,7 +46,65 @@ export const markdownBlocks = (
         headings.push(block);
         return block;
     };
+    // Pair the tags of a sibling list first, then lower each element with its Markdown content.
+    const convertMarkup = (nodes: RootContent[], topLevel: boolean): Block[] | undefined => {
+        let tree: ReturnType<typeof markupTree>;
+        try {
+            tree = markupTree(nodes);
+        } catch {
+            // parseDoc reports the error; the Markdown around it still renders.
+            return undefined;
+        }
+        const element = (node: MarkupElement): Block[] => {
+            const align = node.attributes.align as "left" | "center" | "right" | undefined;
+            const level = /^h([1-6])$/.exec(node.tag)?.[1];
+            const summary = node.children.find(
+                (child): child is MarkupElement =>
+                    child.type === "element" && child.tag === "summary",
+            );
+            const content = level
+                ? [
+                      heading(
+                          Number(level) as Heading["depth"],
+                          inlineToText(phrasing(node.children)),
+                      ),
+                  ]
+                : lower(node.children.filter((child) => child !== summary));
+            if (!align && !summary) return content;
+            return [
+                {
+                    type: "container",
+                    ...(align ? { align } : {}),
+                    ...(summary
+                        ? { summary: inlineToText(phrasing(summary.children)).trim() }
+                        : {}),
+                    ...("open" in node.attributes ? { open: true } : {}),
+                    blocks: content,
+                },
+            ];
+        };
+        const lower = (children: typeof tree, top = false): Block[] =>
+            markupRuns(children).flatMap((part) => {
+                if (!Array.isArray(part) && part.type !== "element") return convert([part], top);
+                const blocks: Block[] = Array.isArray(part)
+                    ? [{ type: "p", text: inlineToText(phrasing(part)) }]
+                    : element(part);
+                if (top) {
+                    const first = Array.isArray(part)
+                        ? part.find((node) => node.type === "element")
+                        : part;
+                    const line = first?.type === "element" ? first.line : 1;
+                    lines.push(...blocks.map(() => line));
+                }
+                return blocks;
+            });
+        return lower(tree, topLevel);
+    };
     const convert = (nodes: RootContent[], topLevel = false): Block[] => {
+        if (nodes.some((node) => node.type === "html")) {
+            const converted = convertMarkup(nodes, topLevel);
+            if (converted) return converted;
+        }
         const blocks: Block[] = [];
         for (const n of nodes) {
             // Every push to blocks also pushes the source line in lockstep (defined in one place).

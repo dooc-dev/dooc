@@ -8,6 +8,7 @@ import {
     rustMarkdownSupported,
 } from "./markdown.js";
 
+import { markupImages, markupReferences } from "./markdown-html.js";
 import { type ResourceEvent, type ResourceScan, validateScan } from "./resource-scan.js";
 
 export type { ResourceEvent, ResourceScan } from "./resource-scan.js";
@@ -59,9 +60,11 @@ export function dependencyUrls(source: Input): Sources {
     visit(tree, "image", (image) => {
         images.push(image.url);
     });
+    const markup = tree.type === "root" ? markupImages(tree).map((image) => image.url) : [];
+    images.push(...markup);
     return {
         images,
-        embeds: embeddedImages(tree).map((image) => image.url),
+        embeds: [...embeddedImages(tree).map((image) => image.url), ...markup],
         links: contentLinks(tree).map((link) => link.url),
     };
 }
@@ -84,6 +87,13 @@ export function resourceEvents(source: Input): ResourceEvent[] {
                 meta: node.meta,
                 value: node.value,
             });
+            return;
+        }
+        if (node.type === "html") {
+            for (const { kind, url, alt } of markupReferences(node)) {
+                const preview = kind === "image";
+                events.push({ type: "reference", line, url, preview, alt: preview ? alt : null });
+            }
             return;
         }
         const url =

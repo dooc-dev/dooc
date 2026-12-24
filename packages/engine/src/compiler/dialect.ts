@@ -11,6 +11,7 @@ import {
     type MarkdownPage,
     parseMdast,
 } from "../core/markdown.js";
+import { isMarkupImage, markupErrors, markupImages, markupLinks } from "../core/markdown-html.js";
 import { type ResourceScan, scanResources } from "../core/markdown-resources.js";
 import type { PreviewSettings } from "../core/previewers.js";
 import { isReferenceUrl, parseDocLink } from "../core/routing.js";
@@ -51,6 +52,23 @@ const ALLOWED_TYPES = new Set([
     "emphasis",
     "blockquote",
 ]);
+
+// Checked as a group because tags pair up across siblings.
+const checkMarkup = (root: Root, errors: string[]): void => {
+    for (const error of markupErrors(root)) errors.push(`L${error.line}: ${error.message}`);
+    for (const { url, position } of markupImages(root)) {
+        const at = `L${position?.start.line ?? "?"}`;
+        try {
+            const { file, kind } = parseFileEmbed(url);
+            const remote = kind === "external";
+            if (remote && !/^https:/i.test(url)) throw new Error("remote images require HTTPS");
+            if (!remote && (kind !== "figure" || !isMarkupImage(file)))
+                throw new Error(`expected an image file: ${url}`);
+        } catch (error) {
+            errors.push(`${at}: ${error instanceof Error ? error.message : error}`);
+        }
+    }
+};
 
 const line = (n: Node): string => (n.position ? `L${n.position.start.line}` : "L?");
 
@@ -191,14 +209,17 @@ function validateDoc(root: MarkdownPage, raw: string, settings?: PreviewSettings
                 errors.push(
                     `${line(node)}: removed directive; use Markdown file links or callouth / schemath / graphth / termth code fences`,
                 );
+            if (node.type === "html") {
+                for (const link of markupLinks(node)) checkLink(link, errors);
+                return;
+            }
             if (!ALLOWED_TYPES.has(node.type)) {
-                const hint =
-                    node.type === "html" ? ' (put "<" inside backticks or escape it as "\\<")' : "";
-                errors.push(`${line(node)}: ${node.type} is outside the dialect${hint}`);
+                errors.push(`${line(node)}: ${node.type} is outside the dialect`);
                 return;
             }
             checkNode(node, parent?.type === "root");
         });
+        checkMarkup(root, errors);
     }
 
     return { errors, terms };
@@ -210,7 +231,10 @@ function validateDoc(root: MarkdownPage, raw: string, settings?: PreviewSettings
 export const collectRefs = (root: MarkdownPage, settings?: PreviewSettings) =>
     collectUrlRefs(
         {
-            embeds: embeddedImages(root).map((image) => image.url),
+            embeds: [
+                ...embeddedImages(root),
+                ...(root.type === "root" ? markupImages(root) : []),
+            ].map((image) => image.url),
             links: contentLinks(root, readCallout).map((link) => link.url),
         },
         settings,

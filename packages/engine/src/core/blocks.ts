@@ -27,6 +27,14 @@ export type Block = {
     | { type: "external"; url: string; alt?: string }
     | { type: "p"; text: string }
     | { type: "quote"; blocks: Block[] }
+    // HTML blocks accepted in Markdown. A summary makes the content foldable.
+    | {
+          type: "container";
+          align?: "left" | "center" | "right";
+          summary?: string;
+          open?: boolean;
+          blocks: Block[];
+      }
     // slug is derived from the heading text and filled in by the build (shared with the TOC, no
     // duplicate declaration). Level 1 (`#` in body text) is a separate heading independent of the
     // manifest title's h1 (multiple h1s are allowed in body text).
@@ -89,7 +97,7 @@ export const walkBlocks = (blocks: readonly Block[]): Block[] => {
         block,
         ...(block.type === "themeVariants"
             ? walkBlocks([block.default, ...Object.values(block.variants)])
-            : block.type === "quote"
+            : block.type === "quote" || block.type === "container"
               ? walkBlocks(block.blocks)
               : block.type === "list"
                 ? listBlocks(block.items)

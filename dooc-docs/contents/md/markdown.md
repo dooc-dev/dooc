@@ -64,11 +64,28 @@ const formats = ["Markdown", "HTML", "SVG"];
 
 The labels `callouth`, `graphth`, `schemath`, `termth`, `mermaid`, `csv`, and `tsv` render as [blocks](dooc-docs/contents/md/blocks.md) and must sit at the top level of the page.
 
+## HTML
+
+A small set of HTML tags covers layout that Markdown cannot express, such as a centered logo or a row of badges in a README. The same source renders on GitHub.
+
+| Tag                                         | Attributes                         | Use                                      |
+| ------------------------------------------- | ---------------------------------- | ---------------------------------------- |
+| `div`, `p`, `h1` to `h6`                    | `align`: `left`, `center`, `right` | Align the content                        |
+| `details` with `summary`                    | `open`                             | Fold the content                         |
+| `a`                                         | `href`                             | Link an image or text                    |
+| `img`                                       | `src`, `alt`, `width`, `height`    | Place an image inside text               |
+| `picture` with `source`                     | `media`, `srcset`                  | Choose an image for light or dark themes |
+| `br`, `sub`, `sup`, `kbd`, `b`, `strong`, `i`, `em` | None                       | Format text                              |
+
+Leave a blank line after an opening tag to use Markdown inside it. Quote attribute values and close every tag. Comments do not appear on the page.
+
+Local image paths are relative to `dooc.yaml`. Remote images require HTTPS. An HTML export built with `--url-preview embed` does not load remote images and shows their `alt` text instead.
+
 ## Not accepted
 
 | Input                             | Use instead                                  |
 | --------------------------------- | -------------------------------------------- |
-| Raw HTML                          | Embed an `.html` file, or escape `<` as `\<` |
+| Other HTML tags and attributes    | Embed an `.html` file, or escape `<` as `\<` |
 | An image inside a sentence        | Put `![](file)` in its own paragraph         |
 | Code or tables inside a list item | Move them out of the list                    |
 | `::directive` lines               | A file link or a block code fence            |

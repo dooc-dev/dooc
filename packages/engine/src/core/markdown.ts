@@ -8,6 +8,7 @@ import { visit } from "unist-util-visit";
 import type { Block, ListItem } from "./blocks.js";
 import { compute, EngineError, hasCompiler } from "./compute.js";
 import { parseFigureLink } from "./file-embed.js";
+import { markupLinks } from "./markdown-html.js";
 import { type MarkdownPlan, restoreFields, restorePlan, type WirePlan } from "./markdown-plan.js";
 import { rustMarkdownSupported } from "./markdown-support.js";
 import { parseDocLink } from "./routing.js";
@@ -238,6 +239,7 @@ export const contentLinks = (
     const links: Link[] = [];
     const collect = (node: MarkdownNode) => {
         if (node.type === "link") links.push(node);
+        if (node.type === "html") links.push(...markupLinks(node));
         if (node.type === "code" && node.lang === "callouth") {
             const offset = node.position?.start.line ?? 0;
             for (const link of contentLinks(readCallout(node.value), readCallout)) {

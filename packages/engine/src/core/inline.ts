@@ -3,12 +3,25 @@ import type { RootContent } from "mdast";
 import { compute, EngineError, hasCompiler } from "./compute.js";
 import type { TermEntry } from "./content-types.js";
 import { parseMdast, rustMarkdownSupported } from "./markdown.js";
+import { type MarkupNode, markupTree } from "./markdown-html.js";
 import { parseTermReference } from "./term-reference.js";
 
 export type InlineSegment =
     | { kind: "text"; text: string }
     | { kind: "code"; text: string }
     | { kind: "strong" | "emphasis"; text: string; children: InlineSegment[] }
+    | { kind: "markup"; tag: "sub" | "sup" | "kbd"; text: string; children: InlineSegment[] }
+    | { kind: "break"; text: string }
+    | {
+          kind: "image";
+          text: string;
+          url: string;
+          alt: string;
+          width?: number;
+          height?: number;
+          /** Alternatives by color scheme, from the sources of a picture element. */
+          themes?: Partial<Record<"light" | "dark", string>>;
+      }
     | { kind: "link"; text: string; url: string; children?: InlineSegment[] }
     | { kind: "term"; id: string; text: string; children?: InlineSegment[] };
 
@@ -58,8 +71,54 @@ export const inlineParser = (ctx: InlineContext = {}) => {
             ? { kind: "term", id, text: text || terms.get(id)?.name || url, ...formatted }
             : { kind: "link", text, url, ...formatted };
     };
-    const segments = (nodes: readonly RootContent[]): InlineSegment[] =>
-        nodes.flatMap((node): InlineSegment[] => {
+    const element = (node: Extract<MarkupNode, { type: "element" }>): InlineSegment[] => {
+        const { tag, attributes } = node;
+        if (tag === "br") return [{ kind: "break", text: " " }];
+        if (tag === "img" || tag === "picture") {
+            const children = node.children.filter((child) => child.type === "element");
+            const image = tag === "img" ? node : children.find((child) => child.tag === "img");
+            if (!image) return [];
+            const { src = "", alt = "", width, height } = image.attributes;
+            const themes = Object.fromEntries(
+                children
+                    .filter((child) => child.tag === "source")
+                    .map(({ attributes: { media = "", srcset } }) => [
+                        media.includes("dark") ? "dark" : "light",
+                        srcset,
+                    ]),
+            );
+            return [
+                {
+                    kind: "image",
+                    text: "",
+                    url: src,
+                    alt,
+                    ...(width ? { width: Number(width) } : {}),
+                    ...(height ? { height: Number(height) } : {}),
+                    ...(Object.keys(themes).length ? { themes } : {}),
+                },
+            ];
+        }
+        const children = markup(node.children);
+        const text = children.map((child) => child.text).join("");
+        if (tag === "a") return [resolveLink(attributes.href ?? "", text, children)];
+        if (tag === "b" || tag === "strong") return [{ kind: "strong", text, children }];
+        if (tag === "i" || tag === "em") return [{ kind: "emphasis", text, children }];
+        if (tag === "sub" || tag === "sup" || tag === "kbd")
+            return [{ kind: "markup", tag, text, children }];
+        return children;
+    };
+    const markup = (nodes: readonly MarkupNode[]): InlineSegment[] =>
+        nodes.flatMap((node) => (node.type === "element" ? element(node) : segments([node])));
+    const segments = (nodes: readonly RootContent[]): InlineSegment[] => {
+        if (nodes.some((node) => node.type === "html")) {
+            try {
+                return markup(markupTree(nodes));
+            } catch {
+                /* Invalid drafts show their source; validation reports the error. */
+            }
+        }
+        return nodes.flatMap((node): InlineSegment[] => {
             if (node.type === "inlineCode") return [{ kind: "code", text: node.value }];
             if ("value" in node) return [{ kind: "text", text: node.value }];
             if (!("children" in node)) return [];
@@ -72,6 +131,7 @@ export const inlineParser = (ctx: InlineContext = {}) => {
             }
             return children;
         });
+    };
     const resolve = (part: InlineSegment): InlineSegment => {
         if (part.kind === "link") return resolveLink(part.url, part.text, part.children);
         if (part.kind === "strong" || part.kind === "emphasis") {

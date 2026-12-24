@@ -87,7 +87,7 @@ describe("consistency report", () => {
     it("runs all checks by default and limits diagnostics to requested checks", () => {
         const root = fixture(
             "languages: [eng], themes: [dark]",
-            `<div>raw</div>\n\n${japanese}\n\n![Diagram](files/a.svg)`,
+            `<section>raw</section>\n\n${japanese}\n\n![Diagram](files/a.svg)`,
         );
         put(
             root,

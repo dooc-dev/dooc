@@ -29,6 +29,7 @@ import { formatReference } from "../core/format-collections.js";
 import { fileFormat } from "../core/formats.js";
 import { libraryReference, libraryUrl } from "../core/library-reference.js";
 import { codeBlockAt, parseMdast } from "../core/markdown.js";
+import { markupReferences } from "../core/markdown-html.js";
 import { dependencyUrls } from "../core/markdown-resources.js";
 import { documentRoutes } from "../core/routing.js";
 import { termFileUrl } from "../core/term-reference.js";
@@ -299,7 +300,8 @@ const imageDestination = (source: string): number => {
 export const rewriteFileLinks = (raw: string, moves: ReadonlyMap<string, string>): string => {
     if (!moves.size) return raw;
     const changes: SourceEdit[] = [];
-    visit(parseMdast(raw), (node) => {
+    const tree = parseMdast(raw);
+    visit(tree, (node) => {
         if (node.type === "code" && node.lang === "callouth" && node.position) {
             const block = codeBlockAt(raw, node.position.start.offset ?? 0);
             const before = block.code.split("\n");
@@ -367,6 +369,27 @@ export const rewriteFileLinks = (raw: string, moves: ReadonlyMap<string, string>
         const suffix = node.url.search(/[?#]/);
         const fragment = suffix < 0 ? "" : node.url.slice(suffix);
         changes.push({ from: from + start, to: from + end, text: termFileUrl(next) + fragment });
+    });
+    visit(tree, "html", (node) => {
+        for (const { url, from, to } of markupReferences(node)) {
+            if (/^(?:[a-z][\w+.-]*:|[/#])/i.test(url)) continue;
+            const file = parseFileReference(url, true).file.replace(/^(\.\/)+/, "");
+            const next = moves.get(file);
+            const start = node.position?.start.offset;
+            if (!next || start === undefined) continue;
+            // Quote markers are absent from the node's value, so its offsets no longer match.
+            if (raw.slice(start + from, start + to) !== node.value.slice(from, to))
+                throw new Error(`Cannot update reference: ${url}`);
+            const suffix = url.search(/[?#]/);
+            changes.push({
+                from: start + from,
+                to: start + to,
+                text: (termFileUrl(next) + (suffix < 0 ? "" : url.slice(suffix))).replace(
+                    /&/g,
+                    "&amp;",
+                ),
+            });
+        }
     });
     return applySourceEdits(raw, changes);
 };

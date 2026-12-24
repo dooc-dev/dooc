@@ -83,6 +83,38 @@ const sectionButtons = (slug: string, ctx: RenderCtx): string =>
 const segmentsHtml = (text: string, ctx: RenderCtx, seg: Segmenter): string =>
     inlineHtml(seg(text), ctx);
 
+/** Unlike inline SVG, an image document is XML, where every attribute needs a value. */
+const svgDocument = (markup: string): string =>
+    markup.replace("<style data-doc-figure-theme>", '<style data-doc-figure-theme="">');
+
+/** An image inside text. Local files come from the figure catalog; as <img> their scripts never run. */
+const inlineImageHtml = (
+    { url, alt, width, height, themes }: Extract<InlineSegment, { kind: "image" }>,
+    ctx: RenderCtx,
+): string => {
+    const source = (url: string): string | undefined => {
+        if (/^https:\/\//i.test(url)) return url;
+        const file = url.split(/[?#]/)[0]?.replace(/^(\.\/)+/, "");
+        const figure = [...ctx.figures.values()].find((figure) => figure.file === file);
+        if (figure?.kind === "svg")
+            return `data:image/svg+xml,${encodeURIComponent(svgDocument(figure.markup))}`;
+        return figure?.kind === "image" ? /\ssrc="([^"]+)"/.exec(figure.markup)?.[1] : undefined;
+    };
+    const size = `${width ? ` width="${width}"` : ""}${height ? ` height="${height}"` : ""}`;
+    const image = (url: string, attributes = ""): string => {
+        const src = source(url);
+        if (!src) return `<span${attributes}>${escapeHtml(alt || url)}</span>`;
+        const remote = src === url ? ' loading="lazy" referrerpolicy="no-referrer"' : "";
+        return `<img class="inline-image"${attributes} src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"${size}${remote}>`;
+    };
+    if (!themes) return image(url);
+    return `<span data-theme-variants>${image(url, ' data-theme-variant=""')}${Object.entries(
+        themes,
+    )
+        .map(([theme, url]) => image(url, ` data-theme-variant="${theme}" hidden`))
+        .join("")}</span>`;
+};
+
 const inlineHtml = (segments: InlineSegment[], ctx: RenderCtx): string =>
     segments
         .map((s) => {
@@ -95,6 +127,12 @@ const inlineHtml = (segments: InlineSegment[], ctx: RenderCtx): string =>
                     return `<strong>${inlineHtml(s.children, ctx)}</strong>`;
                 case "emphasis":
                     return `<em>${inlineHtml(s.children, ctx)}</em>`;
+                case "markup":
+                    return `<${s.tag}>${inlineHtml(s.children, ctx)}</${s.tag}>`;
+                case "break":
+                    return "<br>";
+                case "image":
+                    return inlineImageHtml(s, ctx);
                 case "link": {
                     const label = s.children
                         ? inlineHtml(s.children, ctx)
@@ -665,6 +703,13 @@ const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
             return `<p>${segmentsHtml(b.text, ctx, seg)}</p>`;
         case "quote":
             return `<blockquote>${b.blocks.map((block) => blockHtml(block, ctx, seg)).join("\n")}</blockquote>`;
+        case "container": {
+            const body = b.blocks.map((block) => blockHtml(block, ctx, seg)).join("\n");
+            const align = b.align ? ` data-align="${b.align}"` : "";
+            return b.summary === undefined
+                ? `<div class="md-block"${align}>${body}</div>`
+                : `<details class="md-details"${align}${b.open ? " open" : ""}><summary>${segmentsHtml(b.summary, ctx, seg)}</summary>${body}</details>`;
+        }
         case "list":
             return listHtml(b.items, ctx, seg, b.ordered === true);
         case "code": {

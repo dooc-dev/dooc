@@ -1,3 +1,5 @@
+import { hasMarkup } from "./markdown-html.js";
+
 // Some GFM literals are introduced by a later host transform without
 // source spans. Check each token once, even in a long chain of URLs.
 function ambiguousLiteral(text: string) {
@@ -110,6 +112,7 @@ export function rustMarkdownSupported(text: string): boolean {
     )
         return false;
     if (/[\uD800-\uDFFF]/u.test(text)) return false;
+    if (hasMarkup(text)) return false;
     if (ambiguousDelimiter(text) || ambiguousContainer(text) || ambiguousTable(text)) return false;
     if (text.includes("[")) {
         if (/\[[ xX\t]\][ \t]*[\r\n]/.test(text)) return false;
