@@ -243,13 +243,13 @@ jobs:
         run: node scripts/release/assets.ts SHA256SUMS
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Complete the release record and update Homebrew
+      - name: Complete the release record
         run: |
           node --import tsx scripts/release/record.ts finish
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add Formula/dooc.rb dooc-docs/contents/release
-          git commit -m "Complete $TAG and update Homebrew"
+          git add dooc-docs/contents/release
+          git commit -m "Complete $TAG"
           git fetch origin "refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
           tip="refs/remotes/origin/$DEFAULT_BRANCH"
           git merge-base --is-ancestor "$RELEASE_COMMIT" "$tip"

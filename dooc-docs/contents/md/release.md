@@ -2,7 +2,7 @@ Releases are published only by GitHub Actions, dispatched from a source checkout
 
 | Package       | Command                         | Tag                        | Publishes                                                                                     |
 | ------------- | ------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------- |
-| `dooc`        | `mise run release dooc <bump>`        | `dooc-v<version>`          | `@dooc-dev/dooc` on npm, a GitHub release with four executables, and the Homebrew formula     |
+| `dooc`        | `mise run release dooc <bump>`        | `dooc-v<version>`          | `@dooc-dev/dooc` on npm and a GitHub release with four executables, which Homebrew picks up   |
 | `dooc-plugin` | `mise run release dooc-plugin <bump>` | `dooc-plugin-v<version>`   | `@dooc-dev/dooc-plugin` on npm                                                                |
 
 `<bump>` is `patch`, `minor`, or `major`. The workflow computes the next version itself; never edit `version` in a `package.json` by hand.
@@ -50,7 +50,7 @@ gh auth status
 mise run release dooc patch
 ```
 
-The command dispatches the workflow on `main` and prints the run URL. For dooc, `status: publishing` means the tag and public release page exist and npm has accepted the package. Registry visibility can take a few minutes. Each `available` line names a tested download. `status: success` means all four platforms are available, the formula is updated and GitHub marks this release latest. The plugin command reports success after npm accepts its package.
+The command dispatches the workflow on `main` and prints the run URL. For dooc, `status: publishing` means the tag and public release page exist and npm has accepted the package. Registry visibility can take a few minutes. Each `available` line names a tested download. `status: success` means all four platforms are available and GitHub marks this release latest. The plugin command reports success after npm accepts its package.
 
 The command waits up to 30 minutes per attempt. If it times out or is interrupted, check the run URL before dispatching again. A second dispatch can publish a second version. The **Run workflow** button starts the same workflow.
 
@@ -76,7 +76,7 @@ Release jobs build the portable Wasm profile. The npm package includes the compi
 2. Once the unit and package checks pass, restore the tested npm tarball and its versioned manifest. Write the `Publishing` record with its source commit, npm integrity and merged pull requests, and start the next `Unreleased` record. Push the release commit and tag atomically.
 3. Publish that exact tarball to npm. Open a public GitHub release with generated notes and the installer. Keep the previous release marked latest.
 4. As soon as a platform's native test and the common publication job both succeed, upload its checksum and archive. Each platform has its own upload job. A delayed or failed build leaves the other downloads available.
-5. After all four uploads, check the published files and sidecars against the tested archives. Upload `SHA256SUMS`, finish the `Released` record and update `Formula/dooc.rb` in a second commit. Mark the GitHub release latest. The [Homebrew tap](https://github.com/dooc-dev/homebrew-tap) copies the formula from `main` every hour. To publish it there sooner, run `gh workflow run update.yml -R dooc-dev/homebrew-tap`.
+5. After all four uploads, check the published files and sidecars against the tested archives. Upload `SHA256SUMS` and finish the `Released` record in a second commit. Mark the GitHub release latest. The [Homebrew tap](https://github.com/dooc-dev/homebrew-tap) checks for a new latest release every hour and updates its own formula from `SHA256SUMS`. To update it sooner, run `gh workflow run update.yml -R dooc-dev/homebrew-tap`.
 
 The plugin workflow tests the runtime, verifies the packed SDK in a separate consumer, commits and tags the bumped `plugins/package.json`, and publishes to npm.
 
@@ -94,7 +94,7 @@ npm view @dooc-dev/dooc version
 gh release view --repo dooc-dev/dooc
 ```
 
-The pull brings in the release and completion commits, the formula and the next unreleased record. To check an installation, run `dooc self update` or `brew update && brew upgrade dooc`.
+The pull brings in the release and completion commits and the next unreleased record. To check an installation, run `dooc self update` or `brew update && brew upgrade dooc`.
 
 ## When a release fails
 
@@ -107,7 +107,7 @@ Check the workflow logs, Git tag, npm registry and GitHub downloads before retry
 | A native builder never started | The CLI retries one unassigned hosted Mac once in the same run if GitHub confirms the allocation failure and the other jobs succeeded. For a run started in the UI, retry that builder and its dependent jobs. |
 | A native test failed | Inspect the failure. Retry a transient issue on that job only. A source fix requires a new version. Published files for the other platforms remain available. |
 | A platform upload failed | Retry its upload job using the original artifact. An identical upload is reused. A conflicting digest stops publication. |
-| Finalization failed | Check the four uploads, the version on `main` and the formula. Retry only `finalize` while this is still the current version. A superseded version cannot become latest. |
+| Finalization failed | Check the four uploads and the version on `main`. Retry only `finalize` while this is still the current version. A superseded version cannot become latest. |
 
 Use the job's `databaseId` to retry just that job and its dependents while the original artifacts are retained. The build artifacts expire after seven days.
 

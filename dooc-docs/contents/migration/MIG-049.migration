@@ -16,9 +16,7 @@ checks:
 sources:
   - .github/workflows/release.yml
   - scripts/release/record.ts
-  - scripts/release/formula.ts
   - scripts/release/install.sh
-  - Formula/dooc.rb
   - scripts/build/profile.mjs
   - scripts/build/rust.mjs
   - scripts/test/engine-build.mjs

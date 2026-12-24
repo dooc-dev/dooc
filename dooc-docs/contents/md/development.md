@@ -149,7 +149,7 @@ mise run binary
 ./build/bin/dooc --help
 ```
 
-`pnpm run hooks:install` enables the tracked `pre-commit` and `commit-msg` hooks. Run it again if you installed only the earlier browser hook. A normal commit runs the full Chromium suite for changes to application code, build inputs, tests, samples, themes or handbook assets. Commits limited to handbook prose or the Homebrew formula skip that run. The hook installs the locked dependencies in a temporary checkout of the staged files, keeping unrelated working tree edits out of the tests.
+`pnpm run hooks:install` enables the tracked `pre-commit` and `commit-msg` hooks. Run it again if you installed only the earlier browser hook. A normal commit runs the full Chromium suite for changes to application code, build inputs, tests, samples, themes or handbook assets. Commits limited to handbook prose skip that run. The hook installs the locked dependencies in a temporary checkout of the staged files, keeping unrelated working tree edits out of the tests.
 
 To verify a commit locally, choose one of these commands after staging your changes.
 

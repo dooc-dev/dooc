@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse, stringify } from "yaml";
 import { archiveChecksums } from "./assets.js";
-import { updateFormula } from "./formula.js";
 
 const folder = "dooc-docs/contents/release";
 
@@ -88,11 +87,7 @@ function recordRelease(phase: string | undefined) {
         const record = parse(readFileSync(join(folder, `${version}.release`), "utf8"));
         const source = process.env.GITHUB_SHA ?? run("git", ["rev-parse", `dooc-v${version}^`]);
         const sums = readFileSync("build/releases/SHA256SUMS", "utf8");
-        const complete = completeRelease(record, version, source, sums);
-        const file = "Formula/dooc.rb";
-        const formula = updateFormula(readFileSync(file, "utf8"), version, sums);
-        write(complete);
-        writeFileSync(file, formula);
+        write(completeRelease(record, version, source, sums));
         console.log(`Completed the release record for dooc ${version}`);
         return;
     }
