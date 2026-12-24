@@ -159,7 +159,8 @@ export async function release(
                                 : ""),
                     );
                 // Reuse the tag and package. Only the native job and its dependents need to run.
-                command(["run", "rerun", String(run.databaseId), "--job", String(retry)]);
+                // gh accepts either a run ID or --job, not both.
+                command(["run", "rerun", "--job", String(retry)]);
                 retriedJob = retry;
                 deadline = now() + timeout;
                 console.error(`No hosted macOS runner was assigned. Retrying once in ${run.url}`);

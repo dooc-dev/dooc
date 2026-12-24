@@ -113,5 +113,5 @@ Use the job's `databaseId` to retry just that job and its dependents while the o
 
 ```sh
 gh run view "$run_id" --repo dooc-dev/dooc --json jobs --jq '.jobs[] | [.databaseId, .name, .conclusion]'
-gh run rerun "$run_id" --repo dooc-dev/dooc --job "$job_id"
+gh run rerun --repo dooc-dev/dooc --job "$job_id"
 ```

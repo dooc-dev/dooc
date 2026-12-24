@@ -249,7 +249,7 @@ describe("macOS runner capacity", () => {
             expect.any(String),
         ]);
         expect(command.mock.calls.filter(([args]) => args[1] === "rerun")).toEqual([
-            [["run", "rerun", "42", "--job", "123"]],
+            [["run", "rerun", "--job", "123"]],
         ]);
     });
 
