@@ -606,7 +606,7 @@ const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
     // Code blocks carry the download beside their copy button; other blocks get a corner overlay.
     const copy = '<button class="codecopy"';
     if (b.type === "code" && html.includes(copy)) {
-        const code = html.replace(copy, link + copy);
+        const code = html.replace(copy, () => link + copy);
         return viewerFile ? filePreviewHtml(code, viewerFile) : code;
     }
     return resourcePreviewHtml(html, {
@@ -635,7 +635,7 @@ export const codeHtml = (b: Extract<Block, { type: "code" }>): string => {
     }
     const source = b.lines.join("\n");
     const viewer = isOpenApiSource(source, b.lang)
-        ? `<button class="code-openapi" type="button" aria-pressed="false" aria-label="OpenAPI viewer" title="OpenAPI viewer" data-i18n-title="OpenAPI viewer" data-i18n-aria-label="OpenAPI viewer">${OPENAPI_ICON}</button>`
+        ? `<button class="inline-rule" data-inline-rule="openapi" type="button" aria-pressed="false" aria-label="OpenAPI viewer" title="OpenAPI viewer" data-i18n-title="OpenAPI viewer" data-i18n-aria-label="OpenAPI viewer">${OPENAPI_ICON}</button>`
         : "";
     // Copy/fold behavior and border-label styling are shared by the page shell.
     return `<div class="codeblk${b.filename ? " textfile" : ""}" data-lang="${escapeHtml(b.lang ?? "text")}"${title}><span class="codeblk-head">${langLabel}${filenameLabel}${viewer}${resourceExpand("Expand code block")}<button class="codecopy" type="button" title="copy" aria-label="copy code"><svg class="ic-copy" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>${CHECK_ICON}</button><button class="codefold" type="button" aria-expanded="true" aria-label="Collapse code" title="Collapse code" data-i18n-aria-label="Collapse code" data-i18n-title="Collapse code"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7.5 5 5 5-5"/></svg></button></span><pre><code>${escapeHtml(source)}</code></pre></div>`;

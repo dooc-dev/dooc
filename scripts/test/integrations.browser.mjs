@@ -16,10 +16,15 @@ import {
     testMergeRefresh,
     testOriginPullRequests,
 } from "./git-console.mjs";
+import { testInlineRules } from "./inline-rules.mjs";
 import { testInteractivePreview, testLiveImageTabs } from "./interactive-preview.mjs";
 
 browserTest("File viewers preserve layout, install, update, hot swap and publish offline", (page) =>
     testFileViewers(page, root, start, open, buildBundle),
+);
+
+browserTest("Inline rules and URL domains switch views only where they match", (page) =>
+    testInlineRules(page, root, start, open),
 );
 
 browserTest("Viewer tabs reload every bundled file viewer after a save", (page) =>

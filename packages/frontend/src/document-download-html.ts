@@ -313,7 +313,7 @@ export async function selectedDocumentHtml(
     const scripts = reader ? [] : [`(${mountDownloadedPages.toString()})();`];
     if (
         content.openApi &&
-        included.some((page) => content.parts[page.id]?.html.includes("code-openapi"))
+        included.some((page) => content.parts[page.id]?.html.includes('data-inline-rule="openapi"'))
     )
         scripts.push(content.openApi);
     if (scripts.length) {

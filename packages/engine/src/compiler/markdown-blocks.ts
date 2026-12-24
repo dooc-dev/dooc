@@ -113,7 +113,7 @@ export const markdownBlocks = (
                                 ...(embed ? { embed } : {}),
                                 ...(image.alt ? { alt: image.alt } : {}),
                                 lang: (
-                                    textfileName(file).match(/.+\.([^.]+)$/)?.[1] ??
+                                    textfileName(file).match(/^.+\.([^.]+)$/)?.[1] ??
                                     textfileName(file)
                                 ).toLowerCase(),
                                 lines: [],

@@ -3,7 +3,11 @@ import type {
     FileViewerModule,
     FileViewerRelease,
 } from "../../../plugins/src/index.js";
-import { extensionManifest, MAX_EXTENSION_BYTES } from "../../engine/src/core/extension-package.js";
+import {
+    extensionManifest,
+    type InlineView,
+    MAX_EXTENSION_BYTES,
+} from "../../engine/src/core/extension-package.js";
 import { defaultViewerMap, PREVIEWERS } from "../../engine/src/core/previewers.js";
 import { clientPath } from "../../workspace/src/client-path.js";
 import {
@@ -17,10 +21,14 @@ interface InstalledViewer {
     version: string;
     hash: string;
     main: Uint8Array;
+    inline?: InlineView;
+    domains: string[];
     matchesBundle?: Promise<boolean>;
 }
 interface Preferences {
     map: Record<string, string | null>;
+    /** Exact domain to viewer; null leaves the URL to service plugins. */
+    domains?: Record<string, string | null>;
     disabled: string[];
 }
 const scope = "browser-file-viewers";
@@ -61,6 +69,8 @@ const asInstalled = (stored: StoredExtension): InstalledViewer => {
         version: pkg.version,
         hash: stored.hash,
         main: main.data,
+        inline: pkg.inline,
+        domains: pkg.domains ?? [],
     };
 };
 export const loadFileViewers = () =>
@@ -79,7 +89,33 @@ export const viewerList = (minimum = false) =>
         bundled: shipped.has(name) && (!minimum || name === "markdown"),
         version: installed.get(name)?.version,
         hash: installed.get(name)?.hash,
+        inline: installed.get(name)?.inline,
+        domains: installed.get(name)?.domains ?? [],
     }));
+export const inlineViews = (workspace: string, format: string) => {
+    if (!installed.size) return [];
+    const { disabled } = preferences(workspace);
+    return [...installed].flatMap(([name, { inline, hash }]) =>
+        inline?.formats.includes(format) && !disabled.includes(name)
+            ? [{ ...inline, name, hash }]
+            : [],
+    );
+};
+/** An assignment wins; otherwise a domain needs exactly one enabled viewer declaring it. */
+export const domainViewer = (workspace: string, domain: string) => {
+    if (!installed.size) return;
+    const { domains = {}, disabled } = preferences(workspace);
+    const claims = [...installed].filter(
+        ([name, viewer]) => !disabled.includes(name) && viewer.domains.includes(domain),
+    );
+    const name = Object.hasOwn(domains, domain)
+        ? domains[domain]
+        : claims.length === 1
+          ? claims[0]?.[0]
+          : undefined;
+    const release = name && !disabled.includes(name) ? installed.get(name) : undefined;
+    return name && release ? { name, hash: release.hash } : undefined;
+};
 export const mappedViewer = (workspace: string, ext: string, record: boolean, minimum: boolean) => {
     const prefs = preferences(workspace);
     const name = Object.hasOwn(prefs.map, ext)

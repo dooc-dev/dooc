@@ -10,8 +10,8 @@ export const renderDxf = (
     source = source.replace(/\r\n?/g, "\n").trim();
     if (
         source.includes("\0") ||
-        !/^\s*0\s*\nSECTION\s*$/m.test(source) ||
-        !/\n\s*0\s*\nEOF$/.test(source)
+        !/^[^\S\n]*0[^\S\n]*\nSECTION[^\S\n]*$/m.test(source) ||
+        !/\n[^\S\n]*0[^\S\n]*\nEOF$/.test(source)
     )
         throw new Error("Expected an ASCII DXF file");
     const output = convert(() => {

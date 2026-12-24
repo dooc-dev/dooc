@@ -205,7 +205,7 @@ import { mountLinkPreviews } from "./link-preview.js";
 import { focusNavTree } from "./nav-focus.js";
 import { readNavigationText, startNavLoading } from "./nav-loading.js";
 import { updateNav } from "./nav-update.js";
-import { OPENAPI_BUTTON, OPENAPI_CSS, openApiScript } from "./openapi-viewer.js";
+import { INLINE_RULE_CSS, OPENAPI_BUTTON, openApiScript } from "./openapi-viewer.js";
 import { documentIssues, type PageIssue } from "./page-issues.js";
 import { mountPageJump } from "./page-jump.js";
 import { PLUGIN_BLOCK_CSS } from "./plugin-style.js";
@@ -473,6 +473,8 @@ export interface ApplicationHost {
     gitBaseText(root: string, file: string): string | null | Promise<string | null>;
     changedTrackedFiles: typeof GitDiff.changedTrackedFiles;
     readSubformatChanges?: typeof GitDiff.readSubformatChanges;
+    /** The folder whose tool commands may run; defaults to the document root. */
+    codeRoot?: string;
     runCodeTool: typeof Tools.runCodeTool;
     validateCodeTools: typeof Tools.validateCodeTools;
     validateTextfileCode: typeof Tools.validateTextfileCode;
@@ -486,6 +488,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
         sourceFileBase,
         gitBaseText,
         readSubformatChanges,
+        codeRoot = root,
         runCodeTool,
         validateCodeTools,
         validateTextfileCode,
@@ -2009,7 +2012,8 @@ body[data-download="normal"] a[download], body[data-download="block"] a[download
 .resource-preview-resize:focus-visible { outline: 2px solid var(--doc-accent); outline-offset: -2px; }
 .codeblk:popover-open > pre { box-sizing: border-box; height: 100%; max-height: none; overflow: auto; }
 .codeblk:popover-open > .openapi-frame { height: 100%; max-height: none; padding: 0; }
-.codeblk:popover-open > :is(pre, .openapi-frame) { zoom: var(--code-zoom, 1); width: 100%; height: 100%; }
+.codeblk:popover-open > .inline-view:not(iframe) { box-sizing: border-box; max-height: none; }
+.codeblk:popover-open > :is(pre, .inline-view) { zoom: var(--code-zoom, 1); width: 100%; height: 100%; }
 .codeblk:popover-open .codefold { display: none; }
 .code-zoom, .resource-zoom-controls { position: absolute; z-index: 2; bottom: 8px; left: 8px; display: inline-flex; align-items: center; overflow: hidden; border: 1px solid var(--doc-border); border-radius: 6px; background: var(--doc-panel); box-shadow: 0 1px 4px var(--c-shadow); }
 .codeblk:popover-open .resource-expand svg path:first-child { display: none; }
@@ -2147,7 +2151,7 @@ ${LINK_GRAPH_CSS}
 .figure-placeholder[data-figure-size] > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .figure-placeholder > [role="status"]:empty { display: none; }
 /* Code and file blocks share a border label; clicking it collapses the content. */
-${OPENAPI_CSS}
+${INLINE_RULE_CSS}
 ${READER_CODE_FRAME_CSS}
 .codefold svg { transition: transform 150ms ease; }
 .codeblk.collapsed .codefold svg { transform: rotate(-90deg); }
@@ -6360,7 +6364,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                                 entry.name === extension || entry.aliases?.includes(extension),
                         );
                         const language = existsSync(
-                            join(root, ".dooc/editor-tools", `${extension}.json`),
+                            join(codeRoot, ".dooc/editor-tools", `${extension}.json`),
                         )
                             ? extension
                             : (recordSubformat(
@@ -6371,7 +6375,11 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                               )?.format ??
                               grammar?.name ??
                               extension);
-                        const result = await validateTextfileCode(root, language, input.content);
+                        const result = await validateTextfileCode(
+                            codeRoot,
+                            language,
+                            input.content,
+                        );
                         const file = input.file;
                         const errors = withIgnoredFilesCache(() =>
                             textfilePreviewErrors(previewSite(file, true), file, result.content),
@@ -6457,9 +6465,9 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                         res,
                         200,
                         input.action === "validate"
-                            ? await validateCodeTools(root, input.body)
+                            ? await validateCodeTools(codeRoot, input.body)
                             : await runCodeTool(
-                                  root,
+                                  codeRoot,
                                   input.body,
                                   Number(input.position),
                                   input.action,

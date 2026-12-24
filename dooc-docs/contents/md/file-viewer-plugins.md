@@ -62,7 +62,7 @@ Keep the original dooc tab and workspace open for live updates. When the file ch
 
 - A line range such as `#L1-L3` requests a literal source excerpt. dooc selects the requested lines and retains the link to the original file. Whole-file components receive the complete file bytes.
 - For CSV and TSV mapped to the standard table viewer, `#H` selects its header-row component. That component receives the original file. For a custom mapping, the selected viewer receives the same whole file as it would without the fragment. An absent mapping leaves the source link.
-- An ordinary fence displays literal code. For rich fences such as `mermaid`, `graphth`, `csv` or a dotted Subformat label, dooc wraps the fence body in an in-memory `File`, such as `inline.mermaid`, and uses the same map as a file embed. The enclosing page owns the caption and source location. An unmapped rich fence shows its literal source. Inline input creates no workspace file or board record.
+- An ordinary fence displays literal code and can offer [inline views](#inline-views). For rich fences such as `mermaid`, `graphth`, `csv` or a dotted Subformat label, dooc wraps the fence body in an in-memory `File`, such as `inline.mermaid`, and uses the same map as a file embed. The enclosing page owns the caption and source location. An unmapped rich fence shows its literal source. Inline input creates no workspace file or board record.
 - A schema embed selects a collection. The host implements filtering and sorting and routes each record card body as a file. Schema checks, references and saves operate on the source even when a component is missing or replaced. Service URLs that resolve to live cards continue to use the service-plugin contract.
 
 ## Package and component contract
@@ -79,7 +79,7 @@ The distribution can register a shipped viewer directly from its browser module.
 }
 ```
 
-The entry module exports an unregistered `HTMLElement` subclass as its default export. Before connecting the element to the page, dooc assigns its sole input, a standard browser `File`. Its name is the basename and its contents are a snapshot of the file bytes. A text viewer can call `file.text()` and a binary viewer can call `file.arrayBuffer()`. The editor supplies the current draft when one exists.
+The entry module exports an unregistered `HTMLElement` subclass as its default export. Before connecting the element to the page, dooc assigns its input, a standard browser `File`, or a `URL` for a [claimed domain](#url-domains). Its name is the basename and its contents are a snapshot of the file bytes. A text viewer can call `file.text()` and a binary viewer can call `file.arrayBuffer()`. The editor supplies the current draft when one exists.
 
 ```javascript
 export default class TextQuote extends HTMLElement {
@@ -92,6 +92,42 @@ export default class TextQuote extends HTMLElement {
 ```
 
 dooc owns custom element registration. It gives each package revision a distinct internal tag and reuses that definition for all files displayed with the revision. The bundle must leave registration of the exported class to dooc and avoid fixed global names for elements it needs to replace. A fresh element receives the current `File` when either the selected viewer or the file contents change. Components release their listeners, observers and timers in `disconnectedCallback`. The old tag definition lasts for the lifetime of the page.
+
+### Inline views
+
+A viewer can offer an alternate view inside a format while the usual viewer stays the default. Declare its label, formats and a monochrome SVG icon:
+
+```json
+{
+  "dooc": {
+    "fileViewer": true,
+    "inline": {
+      "label": "Compose services",
+      "formats": ["yaml", "yml"],
+      "icon": "compose.svg"
+    }
+  }
+}
+```
+
+dooc looks only at the format. The viewer validates the content in an optional `static matches(file)` and bundles any parser it needs. The icon appears when `matches` returns `true`, beside the copy button of a code block or in the corner tools of another file preview. Select it to switch views and select it again to return. Without `matches`, the icon appears for every file of those formats. Ordinary fences are included, using their language as the format.
+
+```javascript
+export default class ComposeView extends HTMLElement {
+  static async matches(file) {
+    return /^services:/m.test(await file.text());
+  }
+  async connectedCallback() {
+    this.textContent = await this.file.text();
+  }
+}
+```
+
+Copy and download keep using the source. When the source changes, the block returns to its usual view and dooc asks the viewer again. Installed inline views are not added to publications.
+
+### URL domains
+
+List exact domains in `dooc.domains`, such as `["github.com"]`, to display their URL embeds. The element receives a `URL` in `element.url` instead of a file, and dooc does not fetch it. Each domain has one handler. If two viewers declare the same domain, neither is used until you choose one under **Plugins → File viewers**. A claimed domain is not passed to service plugins; choose **Service plugin or link** to give it back.
 
 ## Marketplace installation
 

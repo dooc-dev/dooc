@@ -47,7 +47,9 @@ const object = (value: unknown, name: string): Record<string, unknown> => {
 const paths = (value: unknown, name: string, folders = false): string[] => {
     if (!Array.isArray(value) || value.some((path) => typeof path !== "string"))
         throw new Error(`${name} must be a list of unique local paths`);
-    const result = (value as string[]).map((path) => (folders ? path.replace(/\/+$/, "") : path));
+    const result = (value as string[]).map((path) =>
+        folders ? path.replace(/(?<!\/)\/+$/, "") : path,
+    );
     if (
         result.some(
             (path) =>

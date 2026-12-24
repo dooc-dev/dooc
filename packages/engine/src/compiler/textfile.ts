@@ -1,3 +1,4 @@
+import { isExecutableConfig } from "../core/files.js";
 import { isRemoteTextfile, parseTextfileRange } from "../core/textfile.js";
 import {
     dirname,
@@ -41,7 +42,20 @@ export const selectTextfileRange = (text: string, range?: string): string => {
     return text.slice(from, starts[end] ?? text.length).replace(/(?:\r\n|\n|\r)$/, "");
 };
 
-/** Embedded files must stay inside the docs root, including symlink targets. */
+/** Names that file systems resolve to `.git`, including Windows aliases and ignored characters. */
+const isGitMetadata = (path: string): boolean =>
+    path
+        .split(/[\\/]/)
+        .some((name) =>
+            /^(?:\.git|git~\d+)[ .]*(?::.*)?$/i.test(
+                name.replace(/[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g, ""),
+            ),
+        );
+
+/**
+ * Embedded files must stay inside the docs root, including symlink targets. Git metadata can hold
+ * credentials and commands that Git runs, so it is never workspace content.
+ */
 export const textfilePath = (root: string, file: string): string =>
     withinRead(`path\0${root}\0${file}`, () => resolveTextfilePath(root, file));
 
@@ -55,6 +69,7 @@ const resolveTextfilePath = (root: string, file: string): string => {
         file.split("/").includes("..")
     )
         throw new Error("expected a relative file path inside the docs root");
+    if (isGitMetadata(file)) throw new Error("Git metadata is not available as a file");
     const path = resolve(root, file);
     let ancestor = path;
     while (!lstatSync(ancestor, { throwIfNoEntry: false })) ancestor = dirname(ancestor);
@@ -68,6 +83,7 @@ const resolveTextfilePath = (root: string, file: string): string => {
     const rel = relative(realpathSync(root), resolved);
     if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
         throw new Error("file is outside the docs root");
+    if (isGitMetadata(rel)) throw new Error("Git metadata is not available as a file");
     return resolved;
 };
 
@@ -116,6 +132,11 @@ export const readTextfileAsync = async (
     }
 };
 
+export const assertNotExecutable = (...paths: string[]): void => {
+    if (paths.some(isExecutableConfig))
+        throw new Error("This file can run code. Edit it outside dooc.");
+};
+
 /** Compare before writing; null means create only, never overwrite an existing file. */
 export const writeTextfile = (
     root: string,
@@ -126,6 +147,7 @@ export const writeTextfile = (
     if (isRemoteSourceFile(file)) throw new Error("Remote document sources are read-only");
     if (/[\0\uD800-\uDFFF]/u.test(content)) throw new Error("expected UTF-8 text");
     const path = textfilePath(root, file);
+    assertNotExecutable(file, relative(realpathSync(root), path));
     const exists = lstatSync(path, { throwIfNoEntry: false });
     const current = exists ? readTextfile(root, file) : null;
     if (current !== base) return false;

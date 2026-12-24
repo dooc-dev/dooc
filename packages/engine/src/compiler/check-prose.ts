@@ -73,9 +73,9 @@ export const assetProse = (file: string, raw: string): ProseSegment[] | undefine
         const text = file.endsWith(".txt")
             ? raw
             : raw
-                  .replace(/<!--[\s\S]*?-->/g, " ")
-                  .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
-                  .replace(/<[^>]*>/g, " ")
+                  .replace(/<!--(?:[\s\S]*?-->|[\s\S]*$)/g, " ")
+                  .replace(/<(script|style)\b[^>]*(?:>(?:[\s\S]*?<\/\1\s*>|[\s\S]*$)|$)/gi, " ")
+                  .replace(/<(?=[a-z/!?])[^>]*(?:>|$)/gi, " ")
                   .replace(/&(?:#\d+|#x[\da-f]+|[a-z]+);/gi, " ");
         return [{ text, line: 1, column: 1 }];
     }

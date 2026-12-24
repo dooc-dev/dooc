@@ -59,7 +59,7 @@ import { translationFile, translationFiles, translationLanguages } from "./local
 import { manifestFile, parseManifestText, readManifest, sourceOrigin } from "./manifest.js";
 import { isRemoteSourceFile } from "./remote-manifests.js";
 import { rewriteSchemaFiles } from "./schema-file-references.js";
-import { readTextfile, textfilePath, writeTextfile } from "./textfile.js";
+import { assertNotExecutable, readTextfile, textfilePath, writeTextfile } from "./textfile.js";
 import { themeNames, themeVariants } from "./theme-variants.js";
 
 // Project settings and translations have their own layout, outside file restructuring.
@@ -242,6 +242,7 @@ export const uploadFile = (root: string, input: Record<string, unknown>): { file
         input.directory ?? manifest.files?.uploadDirectory ?? "",
     );
     const initial = posix.join(directory, input.name);
+    assertNotExecutable(initial);
     const extension = posix.extname(initial);
     const stem = initial.slice(0, initial.length - extension.length);
     let temp: string | undefined;
@@ -611,6 +612,7 @@ export const updateFiles = (root: string, input: Record<string, unknown>) => {
             if (translated.includes(file)) origins.set(file, origin);
         }
     }
+    assertNotExecutable(...moves.values());
     if (new Set(moves.values()).size !== moves.size) throw new Error("Duplicate destination");
     for (const target of moves.values()) {
         const path = textfilePath(root, target);

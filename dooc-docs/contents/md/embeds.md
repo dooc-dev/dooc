@@ -79,6 +79,7 @@ Use the corner arrows on any code block to expand the source or its open API ref
 
 | Source                             | Result                                     |
 | ---------------------------------- | ------------------------------------------ |
+| `https://` URL on a viewer's domain | [File viewer](dooc-docs/contents/md/file-viewer-plugins.md#url-domains) |
 | `https://` URL matched by a plugin | [Plugin card](dooc-docs/contents/md/plugins.md)      |
 | `https://` URL of a text file      | Remote source embed, fetched by the reader |
 | Any other URL                      | Stays a link                               |

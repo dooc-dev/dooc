@@ -365,7 +365,7 @@ export const createGitHandler = (documentRoot: string, getOrigin: () => GitOrigi
                 if (!context.head) return { commits: [] };
                 // The commits that a request into `base` would carry, newest first.
                 const base = typeof input.base === "string" ? input.base : "";
-                const range = state.branches.includes(base) ? `${base}..HEAD` : "HEAD";
+                const range = state.branches.includes(base) ? `refs/heads/${base}..HEAD` : "HEAD";
                 const log = await git(context.root, [
                     "log",
                     "--max-count=30",

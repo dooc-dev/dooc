@@ -23,9 +23,12 @@ export const DEFAULT_SITE_LANGUAGES: SiteLanguages = {
     languages: BUILTIN_LANGUAGES,
 };
 
-/** docs.config.mjs + built-ins (configured adapters first, so they override a built-in code). */
-export const loadSiteLanguages = async (root: string): Promise<SiteLanguages> => {
-    const config = allowsWorkspaceCode() ? await loadDocsConfig(root) : { languages: [] };
+/**
+ * docs.config.mjs + built-ins (configured adapters first, so they override a built-in code).
+ * `codeRoot` is the folder whose code the user chose to run; a branch worktree is not.
+ */
+export const loadSiteLanguages = async (root: string, codeRoot = root): Promise<SiteLanguages> => {
+    const config = allowsWorkspaceCode() ? await loadDocsConfig(codeRoot) : { languages: [] };
     return {
         ...(await loadCodeLanguages(root)),
         languages: [...config.languages, ...BUILTIN_LANGUAGES],

@@ -1,7 +1,13 @@
 import { inflateRawSync } from "node:zlib";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { zip } from "../compiler/zip.js";
-import { MAX_EXTENSION_BYTES, MAX_EXTENSION_FILES, readExtensionZip } from "./extension-package.js";
+import {
+    type ExtensionFile,
+    extensionManifest,
+    MAX_EXTENSION_BYTES,
+    MAX_EXTENSION_FILES,
+    readExtensionZip,
+} from "./extension-package.js";
 
 const manifest = {
     name: "@dooc/example",
@@ -122,4 +128,36 @@ it("requires a root manifest, bundled dependencies and an existing JavaScript en
         ).rejects.toThrow();
     }
     await expect(unpack(zip(entries.slice(1)))).rejects.toThrow("package.json");
+});
+
+describe("viewer package declarations", () => {
+    const data = (value: string) => new TextEncoder().encode(value);
+    const read = (dooc: unknown) => {
+        const manifest = { name: "v", version: "1.0.0", type: "module", main: "v.js", dooc };
+        const files: ExtensionFile[] = [
+            { name: "package.json", data: data(JSON.stringify(manifest)) },
+            { name: "v.js", data: data("export default 1") },
+            { name: "v.svg", data: data("<svg/>") },
+        ];
+        return extensionManifest(files);
+    };
+    const inline = { label: "Compose", formats: ["yaml"], icon: "v.svg" };
+    it("reads the inline view, its icon and domains, and keeps older packages valid", () => {
+        const pkg = read({ fileViewer: true, inline, domains: ["GitHub.com"] });
+        expect(pkg.inline).toMatchObject({ label: "Compose", formats: ["yaml"] });
+        expect(pkg.inline?.icon).toMatch(/^data:image\/svg\+xml;base64,/);
+        expect(pkg.domains).toEqual(["github.com"]);
+        expect(read({ fileViewer: true })).toMatchObject({ inline: undefined, domains: [] });
+    });
+    it("rejects incomplete or invalid declarations", () => {
+        for (const change of [
+            { label: "" },
+            { formats: [] },
+            { formats: [".yaml"] },
+            { icon: "missing.svg" },
+        ])
+            expect(() => read({ fileViewer: true, inline: { ...inline, ...change } })).toThrow();
+        expect(() => read({ fileViewer: true, domains: ["https://github.com"] })).toThrow();
+        expect(() => read({ inline })).toThrow();
+    });
 });

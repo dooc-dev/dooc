@@ -248,6 +248,12 @@ Older `center_contents` lists and `file` entries remain readable. To migrate, mo
 
 When `dooc editor run` or `dooc reader run` opens a repository with `--repo`, these files are retained, but `docs.config.mjs` is not loaded, external editor-tool commands do not run, and workspace plugin ZIPs cannot be activated. Built-in JSON tools and syntax highlighting remain available. Open a trusted local checkout without `--repo` to use its executable configuration; an explicitly selected local `--reader-plugins` module also works in a remote session. See [Git repositories](dooc-docs/contents/md/cli.md#git-repositories) and [Code tools](dooc-docs/contents/md/code-tools.md).
 
+Opening a local folder runs its `docs.config.mjs`. Before you trust a project you downloaded, open it with `--repo`.
+
+dooc never writes `docs.config.mjs`, `.dooc/editor-tools/` or `.dooc/plugins/` from a document tool, the text file editor or MCP. Edit them outside dooc. Install plugins from the Plugins tool. Files under `.git` cannot be read, embedded or saved.
+
+A branch opened from the branch selector uses the language adapters and editor tools of the folder you started with. To use the branch's own code, open that branch in a separate dooc process.
+
 Folder names such as `contents/md/` are a convention. Only the paths written in `dooc.yaml`, links, and embeds matter.
 
 An editor tool configuration, for example `.dooc/editor-tools/typescript.json`:

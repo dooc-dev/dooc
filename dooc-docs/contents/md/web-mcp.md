@@ -105,6 +105,8 @@ The relay enforces these limits. Each row is a record that a test compares with 
 
 ![Relay limits](dooc-docs/contents/json/limit.schema.json?view=table&fields=name,value,unit,when_reached&sort_by=value&filter.area=Web%20MCP%20relay)
 
+Pairing needs no account, so anonymous clients can use up the relay's connections. Limit requests per client address at the reverse proxy.
+
 One relay process holds the active connections; multiple replicas require routing a pairing to the same process and are not supported by this initial deployment. Keep the signing secret stable across restarts to preserve registration; in-flight requests are still lost.
 
 WebMCP and the native MCP service share tools for documents, figures, files, font listing and removal, validation, and source export. Building, Git and history operations, external font imports, and importing figures from a filesystem path require the native MCP service. Figure text and file uploads remain available. Reader MCP rejects mutations in the Worker as well as at the relay.

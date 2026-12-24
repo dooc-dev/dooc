@@ -25,9 +25,7 @@ export const selfUpdate = (): void => {
     }
     const executable = realpathSync(process.execPath);
     if (executable.includes("/Cellar/"))
-        throw new Error(
-            "This installation is managed by Homebrew. Run: brew upgrade dooc-dev/dooc/dooc",
-        );
+        throw new Error("This installation is managed by Homebrew. Run: brew upgrade dooc");
     if (executable.includes("/mise/installs/"))
         throw new Error(
             "This installation is managed by mise. Run: mise upgrade github:dooc-dev/dooc",

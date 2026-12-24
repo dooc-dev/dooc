@@ -56,6 +56,15 @@ describe("blocksHtml", () => {
         expect(html(source)).toContain('<a href="#section">Heading</a>');
     });
 
+    it("does not expand replacement patterns in download file names", () => {
+        const file = "$& onmouseover=alert(1) $' x.ts";
+        const rendered = blocksHtml([{ type: "code", filename: file, lines: ["Source"] }], {
+            ...CTX,
+            downloads: new Map([[file, "/download"]]),
+        });
+        expect(rendered).toContain('download="$&amp; onmouseover=alert(1) $');
+        expect(rendered.match(/class="codecopy"/g)).toHaveLength(1);
+    });
     it("escapes download filenames and omits missing resource downloads", () => {
         const file = 'files/quote"&name.txt';
         const blocks: Block[] = [

@@ -1,8 +1,9 @@
 import type { FileViewerRelease } from "../../../plugins/src/index.js";
-import { defaultViewerMap } from "../../engine/src/core/previewers.js";
+import { defaultViewerMap, normalizePreviewDomain } from "../../engine/src/core/previewers.js";
 import { confirmDialog } from "./edit-dialog.js";
 import {
     bundledCatalogUrl,
+    domainViewer,
     installCatalogViewer,
     removeFileViewer,
     saveViewerPreferences,
@@ -66,6 +67,23 @@ export const fileViewerPanel = (scope: string) => {
         titledField(t("File viewer"), options),
         act("Apply", setMap),
     );
+    const domain = node("input");
+    domain.placeholder = "example.com";
+    const domainOptions = node("select");
+    const domainMapping = node("div");
+    domainMapping.className = "extension-fields";
+    domainMapping.append(
+        titledField(t("Domain"), domain),
+        titledField(t("URL viewer"), domainOptions),
+        act("Apply domain", () => {
+            const p = prefs();
+            p.domains = {
+                ...p.domains,
+                [normalizePreviewDomain(domain.value)]: domainOptions.value || null,
+            };
+            saveViewerPreferences(scope, p);
+        }),
+    );
     const catalogUrl = node("input");
     catalogUrl.type = "url";
     catalogUrl.value = bundledCatalogUrl();
@@ -126,12 +144,20 @@ export const fileViewerPanel = (scope: string) => {
         const empty = node("option", t("Source link"));
         empty.value = "";
         options.replaceChildren(empty);
+        const selectedDomain = domainOptions.value;
+        const service = node("option", t("Service plugin or link"));
+        service.value = "";
+        domainOptions.replaceChildren(service);
         list.replaceChildren();
-        for (const { name, bundled, hash, version } of viewerList(
+        for (const { name, bundled, hash, version, inline, domains } of viewerList(
             document.body.hasAttribute("data-minimum"),
         )) {
             const option = node("option", name);
             options.append(option);
+            if (domains.length) domainOptions.append(node("option", name));
+            const claimed = [...new Set([...domains, ...Object.keys(p.domains ?? {})])].filter(
+                (host) => domainViewer(scope, host)?.name === name,
+            );
             const row = node("div");
             row.className = "extension-row";
             row.dataset.viewerName = name;
@@ -144,7 +170,15 @@ export const fileViewerPanel = (scope: string) => {
                 node("strong", name),
                 node(
                     "small",
-                    [version ?? t("Bundled"), extensions.join(", ")].filter(Boolean).join(" · "),
+                    [
+                        version ?? t("Bundled"),
+                        extensions.join(", "),
+                        inline &&
+                            `${inline.formats.map((key) => `.${key}`).join(", ")} › ${inline.label}`,
+                        claimed.join(", "),
+                    ]
+                        .filter(Boolean)
+                        .join(" · "),
                 ),
             );
             const disabled = p.disabled.includes(name);
@@ -176,7 +210,16 @@ export const fileViewerPanel = (scope: string) => {
             list.append(row);
         }
         options.value = selected;
+        domainOptions.value = selectedDomain;
+        domainMapping.hidden = domainOptions.options.length === 1;
     }
-    section.append(node("h2", t("File viewers")), list, mapping, marketplace, message);
+    section.append(
+        node("h2", t("File viewers")),
+        list,
+        mapping,
+        domainMapping,
+        marketplace,
+        message,
+    );
     return { section, render };
 };

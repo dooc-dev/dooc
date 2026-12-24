@@ -80,7 +80,7 @@ export const assetReferences = (source: string, extension: string, replace: Repl
                         rest = rest.slice(space.length);
                         const token = /^\S+/.exec(rest)?.[0];
                         if (!token) break;
-                        const url = token.replace(/,+$/, "");
+                        const url = token.replace(/(?<!,),+$/, "");
                         next += replace(url, true) + token.slice(url.length);
                         rest = rest.slice(token.length);
                         if (!token.endsWith(",")) {
@@ -95,7 +95,7 @@ export const assetReferences = (source: string, extension: string, replace: Repl
                 const location = node.sourceCodeLocation?.attrs?.[name];
                 if (!location) throw new Error(`Cannot update attribute: ${name}`);
                 const raw = source.slice(location.startOffset, location.endOffset);
-                const head = /^[^=]+\s*=\s*/.exec(raw)?.[0];
+                const head = /^[^=]+=\s*/.exec(raw)?.[0];
                 if (!head) throw new Error(`Cannot update attribute: ${name}`);
                 const quote = raw[head.length] === "'" ? "'" : '"';
                 const escaped = next

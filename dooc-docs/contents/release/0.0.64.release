@@ -1,3 +1,12 @@
 version: 0.0.64
 status: Unreleased
-summary: Changes since 0.0.63.
+summary: Security fixes for projects you do not fully trust, and viewer plugins that add inline views and handle web domains.
+changes:
+  - A crafted file name can no longer run a script in the editor or in HTML exported with easy downloads.
+  - Files under .git can no longer be read, embedded or changed through the editor.
+  - Document tools, uploads, moves and MCP can no longer write files that dooc runs, such as docs.config.mjs and .dooc/editor-tools.
+  - Opening a branch from the branch selector no longer runs code from that branch.
+  - Long repeated text no longer stalls checks, saving or DXF previews.
+  - Viewer plugins can add an alternate view to a file format, opened from an icon beside the source.
+  - Viewer plugins can display links from the domains they declare, and Plugins lets you choose the viewer for a domain.
+  - Homebrew installs dooc with one command, brew install dooc-dev/tap/dooc.

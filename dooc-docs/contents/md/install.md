@@ -6,7 +6,7 @@ The standalone executable runs on Linux (glibc) and macOS, on x64 and arm64. It 
 | -------- | ------------------------------------------------------------------------------------------------- |
 | curl     | `curl -fsSL https://github.com/dooc-dev/dooc/releases/latest/download/install.sh \| sh`           |
 | mise     | `mise use -g github:dooc-dev/dooc@latest`                                                         |
-| Homebrew | `brew tap dooc-dev/dooc https://github.com/dooc-dev/dooc`, then `brew install dooc-dev/dooc/dooc` |
+| Homebrew | `brew install dooc-dev/tap/dooc`                                                                  |
 | npm      | `npm install -g @dooc-dev/dooc` (Node.js 22 or later)                                             |
 
 The curl installer downloads the latest release, verifies its SHA-256 checksum and installs it at `~/.local/bin/dooc` without sudo. A failed download or checksum leaves the current executable untouched. Add `~/.local/bin` to your shell's `PATH` if needed. To install in another directory, set `DOOC_INSTALL_DIR`.
@@ -16,7 +16,7 @@ curl -fsSL https://github.com/dooc-dev/dooc/releases/latest/download/install.sh 
   DOOC_INSTALL_DIR="$HOME/bin" sh
 ```
 
-The source repository also serves as the Homebrew tap. Opening a Git repository URL requires system Git, including when using the standalone executable. Configured external formatters and linters require their own tools.
+The Homebrew formula is served from [dooc-dev/homebrew-tap](https://github.com/dooc-dev/homebrew-tap). Opening a Git repository URL requires system Git, including when using the standalone executable. Configured external formatters and linters require their own tools.
 
 ## Start a project
 
@@ -37,7 +37,7 @@ Open the URL printed in the terminal and [create your first page](dooc-docs/cont
 | -------------- | ------------------------------------------------ |
 | curl, npm `-g` | `dooc self update`                               |
 | mise           | `mise upgrade github:dooc-dev/dooc`              |
-| Homebrew       | `brew update && brew upgrade dooc-dev/dooc/dooc` |
+| Homebrew       | `brew update && brew upgrade dooc`               |
 
 For standalone installations, `dooc self update` verifies SHA-256 before replacing the executable, including custom paths and symlink targets. A failed download or checksum leaves the current installation untouched. Updating requires `sh`, `curl`, `tar`, and either `sha256sum` or `shasum`.
 

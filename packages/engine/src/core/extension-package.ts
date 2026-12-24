@@ -1,4 +1,5 @@
 import { extensionCrc, extensionDirectory, invalid } from "./extension-directory.js";
+import { normalizePreviewDomain } from "./previewers.js";
 
 export { extensionCrc, MAX_EXTENSION_BYTES, MAX_EXTENSION_FILES } from "./extension-directory.js";
 
@@ -6,11 +7,20 @@ export interface ExtensionFile {
     name: string;
     data: Uint8Array;
 }
+/** An alternate view of some formats. The viewer itself decides which contents it accepts. */
+export interface InlineView {
+    label: string;
+    formats: string[];
+    /** SVG data URL, painted in the surrounding text color. */
+    icon: string;
+}
 export interface ExtensionPackage {
     name: string;
     version: string;
     main: string;
     fileViewer?: true;
+    inline?: InlineView;
+    domains?: string[];
     icon?: { light: string; dark?: string };
     files: ExtensionFile[];
 }
@@ -46,6 +56,35 @@ export const extensionPath = (value: string): boolean =>
                 !part.endsWith(".") &&
                 !part.endsWith(" "),
         );
+const svgAsset = (files: ExtensionFile[], name: unknown, field: string): string => {
+    const asset = files.find((file) => file.name === name);
+    if (
+        typeof name !== "string" ||
+        !extensionPath(name) ||
+        !name.endsWith(".svg") ||
+        !asset?.data.length ||
+        asset.data.length > 65536
+    )
+        throw new Error(`${field} must reference an SVG asset up to 64 KiB`);
+    return `data:image/svg+xml;base64,${btoa(Array.from(asset.data, (byte) => String.fromCharCode(byte)).join(""))}`;
+};
+const inlineView = (value: unknown, files: ExtensionFile[]): InlineView => {
+    const { label, formats, icon } = (value ?? {}) as Record<string, unknown>;
+    if (typeof label !== "string" || !label.trim() || label.length > 80)
+        throw new Error("dooc.inline needs a label");
+    if (
+        !Array.isArray(formats) ||
+        !formats.length ||
+        formats.some((name) => typeof name !== "string" || !/^[a-z0-9][a-z0-9_+#-]*$/.test(name))
+    )
+        throw new Error("dooc.inline needs lowercase formats without a dot");
+    return { label, formats, icon: svgAsset(files, icon, "dooc.inline icon") };
+};
+const viewerDomains = (value: unknown): string[] => {
+    if (!Array.isArray(value) || value.some((domain) => typeof domain !== "string"))
+        throw new Error("dooc.domains must be a list of domains");
+    return [...new Set(value.map(normalizePreviewDomain))];
+};
 export const extensionManifest = (files: ExtensionFile[]): ExtensionPackage => {
     const entry = files.find((file) => file.name === "package.json");
     if (!entry || entry.data.length > 65536)
@@ -70,29 +109,27 @@ export const extensionManifest = (files: ExtensionFile[]): ExtensionPackage => {
         throw new Error("Bundle dependencies into the JavaScript entry before packaging");
     if (manifest.dooc?.fileViewer !== undefined && manifest.dooc.fileViewer !== true)
         throw new Error("dooc.fileViewer must be true for browser viewer packages");
+    if (!manifest.dooc?.fileViewer && (manifest.dooc?.inline || manifest.dooc?.domains))
+        throw new Error("dooc.inline and dooc.domains require dooc.fileViewer");
     let icon: ExtensionPackage["icon"];
-    if (manifest.icon !== undefined) {
-        const asset = files.find((file) => file.name === manifest.icon);
-        if (
-            typeof manifest.icon !== "string" ||
-            !extensionPath(manifest.icon) ||
-            !manifest.icon.endsWith(".svg") ||
-            !asset ||
-            !asset.data.length ||
-            asset.data.length > 65536
-        )
-            throw new Error("package.json icon must reference an SVG asset up to 64 KiB");
-        icon = {
-            light: `data:image/svg+xml;base64,${btoa(Array.from(asset.data, (byte) => String.fromCharCode(byte)).join(""))}`,
-        };
-    }
+    if (manifest.icon !== undefined)
+        icon = { light: svgAsset(files, manifest.icon, "package.json icon") };
     return {
         name: manifest.name,
         version: manifest.version,
         main: manifest.main,
         files,
         icon,
-        ...(manifest.dooc?.fileViewer ? { fileViewer: true as const } : {}),
+        ...(manifest.dooc?.fileViewer
+            ? {
+                  fileViewer: true as const,
+                  inline:
+                      manifest.dooc.inline === undefined
+                          ? undefined
+                          : inlineView(manifest.dooc.inline, files),
+                  domains: viewerDomains(manifest.dooc.domains ?? []),
+              }
+            : {}),
     };
 };
 

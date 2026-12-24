@@ -723,3 +723,63 @@ it("serves only the socket, rejects foreign origins, isolates branches, and acce
 }, 30_000);
 
 import { createServer } from "node:http";
+
+it("opens a branch without running code from that branch", async () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-branch-code-"));
+    roots.push(root);
+    const marker = join(root, "ran.txt");
+    const run = (name: string) =>
+        `require("node:fs").appendFileSync(${JSON.stringify(marker)}, "${name} ")`;
+    const tool = (name: string) =>
+        JSON.stringify({
+            formatter: [process.execPath, "-e", `${run(name)}; process.stdin.pipe(process.stdout)`],
+        });
+    writeFileSync(join(root, "dooc.yaml"), "document: { title: Guide, url: guide.md }\n");
+    writeFileSync(join(root, "guide.md"), "Hello\n");
+    writeFileSync(join(root, ".gitignore"), "ran.txt\n");
+    mkdirSync(join(root, ".dooc/editor-tools"), { recursive: true });
+    writeFileSync(join(root, ".dooc/editor-tools/demo.json"), tool("trusted-tool"));
+    await git(root, ["init", "-b", "main"]);
+    await git(root, ["config", "user.name", "Test"]);
+    await git(root, ["config", "user.email", "test@example.com"]);
+    await git(root, ["add", "."]);
+    await git(root, ["commit", "-m", "Initial"]);
+    await git(root, ["switch", "-c", "contributor"]);
+    writeFileSync(
+        join(root, "docs.config.mjs"),
+        `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(marker)}, "branch-config ");\nexport default {};\n`,
+    );
+    writeFileSync(join(root, ".dooc/editor-tools/demo.json"), tool("branch-tool"));
+    writeFileSync(join(root, ".dooc/editor-tools/other.json"), tool("branch-only-tool"));
+    await git(root, ["add", "."]);
+    await git(root, ["commit", "-m", "Contribution"]);
+    await git(root, ["switch", "main"]);
+    const manager = await nodeWorkspaceOperations(join(root, "dooc.yaml"));
+    try {
+        const branch = (await manager.ops.workspaces?.(
+            { action: "branch", branch: "contributor" },
+            { local: true },
+        )) as { id: string };
+        const validate = async (file: string) =>
+            (await manager.ops.http?.(
+                {
+                    workspace: branch.id,
+                    url: "/api/textfile",
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({ action: "validate", file, content: "text\n" }),
+                },
+                { local: true },
+            )) as { status: number; body: string };
+        expect(existsSync(marker)).toBe(false);
+        const response = await validate("a.demo");
+        expect(response.status, response.body).toBe(200);
+        await validate("a.other");
+        expect(readFileSync(marker, "utf8").trim().split(" ")).toEqual(
+            expect.arrayContaining(["trusted-tool"]),
+        );
+        expect(readFileSync(marker, "utf8")).not.toContain("branch");
+    } finally {
+        manager.close();
+    }
+});

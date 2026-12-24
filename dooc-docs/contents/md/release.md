@@ -76,7 +76,7 @@ Release jobs build the portable Wasm profile. The npm package includes the compi
 2. Once the unit and package checks pass, restore the tested npm tarball and its versioned manifest. Write the `Publishing` record with its source commit, npm integrity and merged pull requests, and start the next `Unreleased` record. Push the release commit and tag atomically.
 3. Publish that exact tarball to npm. Open a public GitHub release with generated notes and the installer. Keep the previous release marked latest.
 4. As soon as a platform's native test and the common publication job both succeed, upload its checksum and archive. Each platform has its own upload job. A delayed or failed build leaves the other downloads available.
-5. After all four uploads, check the published files and sidecars against the tested archives. Upload `SHA256SUMS`, finish the `Released` record and update `Formula/dooc.rb` in a second commit. Mark the GitHub release latest. The repository is also the Homebrew tap.
+5. After all four uploads, check the published files and sidecars against the tested archives. Upload `SHA256SUMS`, finish the `Released` record and update `Formula/dooc.rb` in a second commit. Mark the GitHub release latest. The [Homebrew tap](https://github.com/dooc-dev/homebrew-tap) copies the formula from `main` every hour. To publish it there sooner, run `gh workflow run update.yml -R dooc-dev/homebrew-tap`.
 
 The plugin workflow tests the runtime, verifies the packed SDK in a separate consumer, commits and tags the bumped `plugins/package.json`, and publishes to npm.
 

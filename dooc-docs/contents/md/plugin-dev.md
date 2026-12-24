@@ -97,7 +97,7 @@ A reader module skips packaging: it default-exports `{ plugins: [...] }` and is 
 
 Use the same `dooc plugin pack ./built my-viewer.zip` command. Set `"dooc": { "fileViewer": true }` in the package manifest and bundle a browser ES module whose default export is an unregistered `HTMLElement` subclass. dooc registers the element and assigns its `file` property before connecting it. Open **Plugins → Add plugins** to install the ZIP, then assign its extensions under **File viewers**. [File viewers](dooc-docs/contents/md/file-viewer-plugins.md#package-and-component-contract)
 
-Both `@dooc-dev/dooc/plugins` and `@dooc-dev/dooc-plugin` export the viewer contract. Use `FileViewerElement` for the instance, `FileViewerConstructor` for its class, `FileViewerModule` for the module's default export, `FileViewerManifest` for the ZIP manifest and `FileViewerRelease` for one catalog entry.
+Both `@dooc-dev/dooc/plugins` and `@dooc-dev/dooc-plugin` export the viewer contract. Use `FileViewerElement` for the instance, `FileViewerConstructor` for its class, `FileViewerModule` for the module's default export, `FileViewerManifest` for the ZIP manifest, `FileViewerInline` for an [inline view](dooc-docs/contents/md/file-viewer-plugins.md#inline-views) and `FileViewerRelease` for one catalog entry.
 
 ```typescript
 import type { FileViewerElement } from "@dooc-dev/dooc-plugin";

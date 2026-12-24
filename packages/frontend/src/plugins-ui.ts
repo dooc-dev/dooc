@@ -11,6 +11,7 @@ import {
     workspaceId,
 } from "../../workspace/src/connection.js";
 import type { WorkspaceHello } from "../../workspace/src/protocol.js";
+import { loadFileViewers } from "./file-viewer-registry.js";
 import { t } from "./i18n.js";
 import { mountPluginActions } from "./plugin-actions.js";
 import { createPluginResize } from "./plugin-resize.js";
@@ -235,6 +236,11 @@ const mountWorkspacePlugins = (
         for (const host of [
             ...document.querySelectorAll<HTMLElement>("main [data-embed-url]"),
         ].filter(owns)) {
+            if (host.dataset.urlViewer !== undefined) {
+                seen.delete(host);
+                originals.delete(host);
+                continue;
+            }
             host.dataset.pluginWorkspace = workspace;
             if (!available) {
                 if (!host.querySelector("[data-plugin-unavailable]")) {
@@ -269,8 +275,11 @@ const mountWorkspacePlugins = (
             const mountHost = async () => {
                 try {
                     const { plugin, autoConnect, connected } = await match;
+                    // An installed viewer claims its domain once the browser store is ready.
+                    if (!external) await loadFileViewers();
                     if (
                         !plugin ||
+                        host.dataset.urlViewer !== undefined ||
                         !host.isConnected ||
                         registration !== version ||
                         host.dataset.embedUrl !== url
@@ -393,7 +402,9 @@ const mountWorkspacePlugins = (
             return;
         }
         for (const section of sections()) clear(section.dataset.plugin ?? "");
-        for (const [host, nodes] of originals) if (host.isConnected) host.replaceChildren(...nodes);
+        for (const [host, nodes] of originals)
+            if (host.isConnected && host.dataset.urlViewer === undefined)
+                host.replaceChildren(...nodes);
         originals.clear();
         resolved.clear();
         connections.clear();

@@ -7,6 +7,12 @@ export interface FileLayout {
 
 export const MAX_FILE_UPLOAD_BYTES = 64 * 1024 * 1024;
 
+/** Files that dooc runs or takes commands from. Editing documents must never change them. */
+export const isExecutableConfig = (path: string): boolean =>
+    /(?:^|\/)(?:docs\.config\.mjs|\.dooc\/(?:editor-tools|plugins)(?:\/.*)?)$/i.test(
+        path.replaceAll("\\", "/").replace(/\/(?:\.?\/)+/g, "/"),
+    );
+
 /** Installed packages and interpreter caches are outside automatic project discovery. */
 export const isDependencyDirectory = (name: string): boolean =>
     name === "node_modules" || name === "__pycache__";

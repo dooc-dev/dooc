@@ -28,20 +28,39 @@ export type {
     PluginView,
 } from "./types.js";
 
-/** A trusted browser viewer receives its File before connecting to the reader. */
+/** A trusted browser viewer receives its File, or the URL of a claimed domain, before connecting. */
 export interface FileViewerElement extends HTMLElement {
     file: File;
+    /** Set instead of `file` when the viewer displays a URL on one of its domains. */
+    url?: URL;
 }
-export type FileViewerConstructor = new () => FileViewerElement;
+export interface FileViewerConstructor {
+    new (): FileViewerElement;
+    /** Decide whether an inline view accepts this content; without it, every file is accepted. */
+    matches?: (file: File) => boolean | Promise<boolean>;
+}
 export interface FileViewerModule {
     default: FileViewerConstructor;
+}
+/** Offers the viewer as an alternate view inside a format, when its `matches` accepts the file. */
+export interface FileViewerInline {
+    label: string;
+    /** Lowercase extensions or fence languages, without a dot. */
+    formats: string[];
+    /** Path of a monochrome SVG in the package. */
+    icon: string;
 }
 export interface FileViewerManifest {
     name: string;
     version: string;
     type: "module";
     main: string;
-    dooc: { fileViewer: true };
+    dooc: {
+        fileViewer: true;
+        inline?: FileViewerInline;
+        /** Exact domains whose URLs this viewer displays. */
+        domains?: string[];
+    };
 }
 export interface FileViewerRelease {
     name: string;

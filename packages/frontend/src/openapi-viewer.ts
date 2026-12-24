@@ -2,14 +2,19 @@ import type { createApiReference } from "@scalar/api-reference";
 import { SCROLLBAR_CSS } from "./scrollbars.js";
 import { DARK_C, LIGHT_C } from "./theme-picker.js";
 
-export const OPENAPI_BUTTON = 'class="code-openapi"';
-export const OPENAPI_CSS = `
-.codeblk .code-openapi { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 2px; border: 0; border-radius: 4px; background: var(--doc-bg); color: var(--doc-fg-2); cursor: pointer; }
-.codeblk .code-openapi:is(:hover, :focus-visible, [aria-pressed="true"]) { color: var(--doc-accent); background: var(--doc-panel); }
-.codeblk .code-openapi:focus-visible { outline: 1px solid currentColor; }
+export const OPENAPI_BUTTON = 'data-inline-rule="openapi"';
+export const INLINE_RULE_CSS = `
+.inline-rule { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 2px; border: 0; border-radius: 4px; background: var(--doc-bg); color: var(--doc-fg-2); cursor: pointer; }
+.inline-rule:is(:hover, :focus-visible, [aria-pressed="true"]) { color: var(--doc-accent); background: var(--doc-panel); }
+.inline-rule:focus-visible { outline: 1px solid currentColor; }
+.inline-rule-icon { width: 15px; height: 15px; background: currentColor; -webkit-mask: var(--inline-rule-icon) center / contain no-repeat; mask: var(--inline-rule-icon) center / contain no-repeat; }
+@media (forced-colors: active) { .inline-rule-icon { forced-color-adjust: none; background: ButtonText; } }
+.resource-download-tools .inline-rule { width: 24px; height: 24px; background: none; }
+.inline-view { min-width: 0; }
+.codeblk > .inline-view:not(iframe) { max-height: min(70vh, 720px); padding: 12px; overflow: auto; }
 .codeblk > .openapi-frame { display: block; width: 100%; height: min(70vh, 720px); margin: 0; padding-top: 12px; box-sizing: border-box; border: 0; }
-.codeblk > .openapi-frame[hidden], .codeblk.collapsed > .openapi-frame, .codeblk:has(> .openapi-frame:not([hidden])) > pre { display: none; }
-.openapi-error { margin: 0; padding: 4px 12px; color: var(--doc-danger); }
+.inline-view[hidden], .codeblk.collapsed > .inline-view, .codeblk:has(> .inline-view:not([hidden])) > pre, .downloadable-resource:has(> .inline-view:not([hidden])) > dooc-file-view { display: none; }
+.inline-view-error { margin: 0; padding: 4px 12px; color: var(--doc-danger); }
 `;
 
 type ViewerAsset = { js: string } | { url: string };
@@ -20,23 +25,25 @@ export function mountOpenApiViewer(asset: ViewerAsset, scrollbars: string): void
     document.addEventListener("click", async (event) => {
         const button =
             event.target instanceof Element
-                ? event.target.closest<HTMLButtonElement>("button.code-openapi")
+                ? event.target.closest<HTMLButtonElement>("button[data-inline-rule='openapi']")
                 : null;
         const block = button?.closest(".codeblk");
         const code = block?.querySelector(":scope > pre > code");
         if (!button || !block || !code) return;
-        block.querySelector(".openapi-error")?.remove();
+        block.querySelector(":scope > .inline-view-error")?.remove();
         if (block.classList.contains("collapsed"))
             block.querySelector<HTMLButtonElement>(".codefold")?.click();
-        const previous = block.querySelector(":scope > .openapi-frame");
-        button.setAttribute("aria-pressed", String(!previous));
-        if (previous) {
-            previous.remove();
-            button.removeAttribute("aria-busy");
-            return;
+        // Installed rules share the block, so opening one view closes any other.
+        const previous = block.querySelector(":scope > .inline-view");
+        const active = previous?.classList.contains("openapi-frame");
+        previous?.remove();
+        for (const other of block.querySelectorAll(".inline-rule")) {
+            other.setAttribute("aria-pressed", String(other === button && !active));
+            other.removeAttribute("aria-busy");
         }
+        if (active) return;
         const frame = document.createElement("iframe");
-        frame.className = "openapi-frame";
+        frame.className = "inline-view openapi-frame";
         frame.title = "Scalar API Reference";
         frame.setAttribute("sandbox", "allow-scripts");
         frame.referrerPolicy = "no-referrer";
@@ -120,7 +127,7 @@ export function mountOpenApiViewer(asset: ViewerAsset, scrollbars: string): void
             frame.remove();
             button.setAttribute("aria-pressed", "false");
             const status = document.createElement("p");
-            status.className = "openapi-error";
+            status.className = "inline-view-error";
             status.setAttribute("role", "status");
             const key = "Could not load the OpenAPI viewer. Try again.";
             status.dataset.i18n = key;

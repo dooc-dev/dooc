@@ -12,6 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { filesSnapshot, updateFiles, uploadFile } from "../../engine/src/compiler/files.js";
+import { createMcpOperations } from "../../frontend/src/mcp-operations.js";
 import { previewTextfiles, textfileResponse } from "../../workspace/src/textfile.js";
 
 const roots: string[] = [];
@@ -239,6 +241,109 @@ it("separates rejected content from file system errors when a save fails", async
                 base: "document: []\n",
             }),
         ).toMatchObject({ status: 400 });
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+it("keeps Git metadata out of file reads and writes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-textfile-git-"));
+    try {
+        mkdirSync(join(root, ".git"));
+        writeFileSync(join(root, ".git/config"), "secret");
+        symlinkSync(".git/config", join(root, "link.txt"));
+        symlinkSync(".git", join(root, "folder"));
+        for (const file of [
+            ".git/config",
+            "./.git/config",
+            ".GIT/config",
+            ".git./config",
+            "git~1/config",
+            ".g\u200cit/config",
+            "sub/.git/config",
+            "link.txt",
+            "folder/config",
+        ]) {
+            for (const input of [
+                { action: "read", file },
+                { action: "save", file, content: "changed", base: "secret" },
+                { action: "save", file, content: "new", base: null },
+            ])
+                expect(await textfileResponse(root, input), file).toEqual({
+                    status: 400,
+                    body: { error: "Git metadata is not available as a file" },
+                });
+        }
+        expect(readFileSync(join(root, ".git/config"), "utf8")).toBe("secret");
+
+        // Linked worktrees keep their files below the main repository's .git folder.
+        const worktree = join(root, ".git/dooc-worktrees/one");
+        mkdirSync(worktree, { recursive: true });
+        writeFileSync(join(worktree, ".gitignore"), "build\n");
+        expect(await textfileResponse(worktree, { action: "read", file: ".gitignore" })).toEqual({
+            status: 200,
+            body: { content: "build\n" },
+        });
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+it("does not write files that dooc runs, through any document tool", async () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-textfile-code-"));
+    try {
+        writeFileSync(join(root, "dooc.yaml"), "document: { title: Guide, url: guide.md }\n");
+        writeFileSync(join(root, "guide.md"), "Hello\n");
+        writeFileSync(join(root, "tool.mjs"), "export default {};\n");
+        mkdirSync(join(root, ".dooc/editor-tools"), { recursive: true });
+        writeFileSync(join(root, ".dooc/editor-tools/js.json"), "{}");
+        symlinkSync(".dooc/editor-tools", join(root, "tools"));
+        const refused = "This file can run code. Edit it outside dooc.";
+        for (const file of [
+            "docs.config.mjs",
+            "Docs.Config.MJS",
+            "./docs.config.mjs",
+            "nested/docs.config.mjs",
+            ".dooc/editor-tools/ts.json",
+            ".dooc//editor-tools/ts.json",
+            ".dooc/./editor-tools/ts.json",
+            ".dooc/plugins/x.zip",
+            "tools/ts.json",
+        ])
+            expect(
+                await textfileResponse(root, { action: "save", file, content: "{}", base: null }),
+                file,
+            ).toEqual({ status: 400, body: { error: refused } });
+        expect(
+            await textfileResponse(root, {
+                action: "save",
+                file: ".dooc/editor-tools/js.json",
+                content: "changed",
+                base: "{}",
+            }),
+        ).toMatchObject({ status: 400 });
+        expect(
+            await textfileResponse(root, { action: "read", file: ".dooc/editor-tools/js.json" }),
+        ).toMatchObject({ status: 200, body: { content: "{}" } });
+
+        const operations = createMcpOperations(root, {});
+        expect(() =>
+            operations.write_file?.({ file: "docs.config.mjs", content: "x", base: null }),
+        ).toThrow(refused);
+        const upload = (name: string, directory: string) =>
+            uploadFile(root, { name, directory, data: Buffer.from("x").toString("base64") });
+        expect(() => upload("docs.config.mjs", "nested")).toThrow("Invalid file name");
+        expect(() => upload("DOCS.config.mjs", "")).toThrow(refused);
+        const { revision } = filesSnapshot(root);
+        expect(() =>
+            updateFiles(root, {
+                action: "rename",
+                file: "tool.mjs",
+                name: "Docs.config.mjs",
+                revision,
+            }),
+        ).toThrow(refused);
+        expect(existsSync(join(root, "docs.config.mjs"))).toBe(false);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

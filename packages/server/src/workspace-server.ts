@@ -61,7 +61,8 @@ import { scalarJs } from "./scalar.js";
 import { terminal } from "./terminal.js";
 import { readWorkspaceSource, sourceFileBase } from "./workspace.js";
 
-export const createNodeDocumentApplication = (root: string) =>
+/** External tools always come from `codeRoot`, never from another branch or version. */
+export const createNodeDocumentApplication = (root: string, codeRoot = root) =>
     createDocumentApplication(root, {
         scalarJs,
         prepareSources: prepareDocumentSources,
@@ -72,6 +73,7 @@ export const createNodeDocumentApplication = (root: string) =>
         gitBaseText,
         changedTrackedFiles,
         readSubformatChanges,
+        codeRoot,
         runCodeTool,
         validateCodeTools,
         validateTextfileCode,
@@ -179,7 +181,7 @@ export const nodeWorkspaceOperations = async (
         const existing = entries.get(id);
         if (existing) return existing;
         const source = workspace ?? readWorkspaceSource(root);
-        const app = createNodeDocumentApplication(root);
+        const app = createNodeDocumentApplication(root, primary);
         const description: WorkspaceDescription = {
             id,
             ...(section ? { manifest: section } : {}),
@@ -208,7 +210,7 @@ export const nodeWorkspaceOperations = async (
         );
         closes.push(watcher.close);
         app.configure({
-            languages: revision ? DEFAULT_SITE_LANGUAGES : await loadSiteLanguages(root),
+            languages: revision ? DEFAULT_SITE_LANGUAGES : await loadSiteLanguages(root, primary),
             workspace: source,
             previews,
             downloads: !readOnly,
