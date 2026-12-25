@@ -1,5 +1,14 @@
 version: 0.0.66
-status: Unreleased
+status: Publishing
+date: 2026-12-25
+tag: dooc-v0.0.66
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.66
+commit: 75c6f74768e44f68ab5ec1338aa91c9b689ce187
 summary: Changes since 0.0.65.
 changes:
   - The display controls in the collapsed sidebar close when the pointer leaves them, including after a menu is dismissed with Escape.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.66
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.66
+  integrity: sha512-tlNkjbR7MRirzMuHDo5iF0WKd0sJd3K6uW2ubbl2lkuqi9eQ5HhKxJs9P6MkdmSc+BQCK1XK2IRvojO/RAdKHQ==
