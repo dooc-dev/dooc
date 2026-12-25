@@ -53,6 +53,22 @@ export function mountCollapsedSidebarNavigation(): void {
         )
             dismissDisplay();
     });
+    // Replacing the hovered icon loses its pointerout, and a closed menu returns focus to the row.
+    document.addEventListener(
+        "pointermove",
+        (event) => {
+            if (event.pointerType === "touch" || displayAt(event.target)) return;
+            dismissDisplay();
+            const focused = document.activeElement;
+            if (
+                focused instanceof HTMLElement &&
+                document.body.classList.contains("sidebar-closed") &&
+                displayAt(focused)?.querySelector('[aria-expanded="true"]') === null
+            )
+                focused.blur();
+        },
+        true,
+    );
     document.addEventListener(
         "pointerdown",
         (event) => {

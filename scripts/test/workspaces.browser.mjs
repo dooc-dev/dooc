@@ -214,8 +214,21 @@ browserTest(
             await page.keyboard.press("Escape");
             await page.locator("#reading-layout-menu").waitFor({ state: "hidden" });
             assert(await layout.evaluate((element) => element === document.activeElement));
-            await toggle.focus();
+            await waitForStrip(true);
+            await page.mouse.move(490, 90);
             await waitForStrip(false);
+            await first.hover();
+            await waitForStrip(true);
+            // The browser sends no pointerout for an icon replaced under the pointer.
+            await display.evaluate((element) => {
+                element.addEventListener("pointerout", (event) => event.stopPropagation(), {
+                    once: true,
+                });
+            });
+            await page.mouse.move(480, 80);
+            await page.mouse.move(490, 90);
+            await waitForStrip(false);
+            await toggle.focus();
             await first.focus();
             await page.keyboard.press("Tab");
             await waitForStrip(true);

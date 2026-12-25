@@ -1,3 +1,5 @@
 version: 0.0.66
 status: Unreleased
 summary: Changes since 0.0.65.
+changes:
+  - The display controls in the collapsed sidebar close when the pointer leaves them, including after a menu is dismissed with Escape.
