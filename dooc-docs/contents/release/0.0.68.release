@@ -1,8 +1,17 @@
 version: 0.0.68
-status: Unreleased
+status: Publishing
+date: 2026-12-26
+tag: dooc-v0.0.68
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.68
+commit: ca06d744b5f984a27747c6494ad9bc8557f179df
 summary: Starting dooc prints just the manifest and the app addresses.
 changes:
   - dooc shows the manifest path and whether it was created or already existed, then the editor and reader addresses.
   - Notes beside an address say when the app is already running, or when the reader needs dooc.yaml to be committed first.
   - A turning icon shows which app is starting. It becomes a check, a warning or a cross.
   - Every launch command drops the title, blank lines and stop hint.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.68
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.68
+  integrity: sha512-r7nB0qKjQaEWLe0punMZFlVksxpD6rOucVwsGVU+IKpi224+53qPTRkqvQWHhL/sEyJRT60L6st5RZqopNZMNQ==
