@@ -1,4 +1,8 @@
-Run `dooc editor run` or `dooc reader run` from any directory and choose a workspace in the app. Pass `.` to open the current folder, or supply a folder, manifest or local `file://` URL. Launch options work on their own, for example `dooc editor run --port 4100`.
+Run `dooc` in a workspace folder to start the editor and the reader together. The editor opens at `http://localhost:3000/` and the reader at `http://localhost:3001/`. Pass a folder or manifest to open another workspace, as in `dooc ./handbook --port 4100`. If the folder has no manifest, `dooc` first creates `dooc.yaml`, as `dooc init` does. It never changes an existing one.
+
+Running the same command again while the apps are up prints their addresses and exits. In a Git repository, the reader shows a new workspace after you commit its `dooc.yaml`.
+
+To start one application, run `dooc editor run` or `dooc reader run` from any directory and choose a workspace in the app. Pass `.` to open the current folder, or supply a folder, manifest or local `file://` URL. Launch options work on their own, for example `dooc editor run --port 4100`.
 
 | Source or service | Example |
 | --- | --- |
@@ -7,7 +11,7 @@ Run `dooc editor run` or `dooc reader run` from any directory and choose a works
 | Files on a running workspace server | `dooc reader run --workspace-url wss://workspace.example/` |
 | Optional presence for an editor | `dooc editor run ./handbook --collab-url wss://presence.example/presence/handbook` |
 
-The app opens at `http://localhost:3000/`. Use `--port` to change its port. Passing a local path connects the app to that folder over a WebSocket at the same origin root. To also serve native HTTP MCP on a separate port, add `--mcp-port 4100`. Explicit native service options, such as `--mcp-transport stdio` and `--shared main`, default to the current folder's manifest. A remote workspace URL connects the client to that service.
+A single app opens at `http://localhost:3000/`. Use `--port` to change its port. Passing a local path connects the app to that folder over a WebSocket at the same origin root. To also serve native HTTP MCP on a separate port, add `--mcp-port 4100`. Explicit native service options, such as `--mcp-transport stdio` and `--shared main`, default to the current folder's manifest. A remote workspace URL connects the client to that service.
 
 Use `mise run docs` to edit the root handbook in place, or `mise run tmp` to try edits in a copy discarded on exit. Both start the editor and reader on ports `2000` and `2001` with application hot reload. The single-application tasks `mise run editor` and `mise run reader` open sample playgrounds. See [Development](dooc-docs/contents/md/development.md).
 
@@ -19,6 +23,7 @@ Run `dooc help` for the command tree. Use `dooc help editor run` for launch opti
 
 | Command | Purpose |
 | --- | --- |
+| `dooc [path] [options]` | Start the editor and the reader together |
 | `dooc editor build [--split] [--out <file-or-directory>]` | Build a portable editor or a static site for a CDN |
 | `dooc editor run [path] [options]` | Start the editor with an optional workspace |
 | `dooc reader build [--split] [--out <file-or-directory>]` | Build a portable reader or a static site for a CDN |
@@ -52,6 +57,8 @@ Application listeners bind to loopback. A portable application build writes `./d
 
 | Command | Option | Effect |
 | --- | --- | --- |
+| `dooc` | `--port <port>` | Set the editor port. The reader uses the next one. |
+| `dooc` | `--repo`, `--workspace-url`, `--reader-plugins`, `--viewers`, `--tls-cert`, `--tls-key` | Apply to both applications, as described below. Other options need `editor run` or `reader run`. |
 | `editor run` | `--shared <branch>` | Record shared-workspace snapshots on the named branch. Starts the client and file service by default. |
 | `editor/reader run` | `--only <components>` | Select `client`, `server`, `mcp` or `web-mcp`. Use commas or repeat the option. |
 | `editor/reader build` | `--only <components>` | Select the browser client with `client` or include browser tools with `web-mcp`. |

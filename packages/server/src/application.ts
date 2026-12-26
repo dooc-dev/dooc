@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { createServer as createSecureServer } from "node:https";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
@@ -10,15 +11,23 @@ import {
     projectRoot,
     unconfiguredRoot,
 } from "../../engine/src/compiler/manifest.js";
-import { MANIFEST_FILE } from "../../engine/src/core/content-metadata.js";
+import { MANIFEST_FILE, serializeManifest } from "../../engine/src/core/content-metadata.js";
 import { parseVersionSelection, selectVersions } from "../../engine/src/core/document-version.js";
 import { presenceServerUrl } from "../../workspace/src/editor-presence.js";
 import { validateRelayUrl } from "../../workspace/src/mcp-relay.js";
 import { validateServerUrl } from "../../workspace/src/protocol.js";
 import { applicationHtml, splitApplication } from "./application-html.js";
+import { packageVersion } from "./assets.js";
 import { writeBuildOutput } from "./build-output.js";
-import { applicationFlags, applicationOptions, checkOptionScope, commandHelp } from "./cli-help.js";
+import {
+    applicationFlags,
+    applicationOptions,
+    checkOptionScope,
+    commandHelp,
+    sharedLaunchOptions,
+} from "./cli-help.js";
 import { createDocumentVersions } from "./document-versions.js";
+import { git } from "./git.js";
 import { startMcp } from "./mcp.js";
 import { createMcpHandler } from "./mcp-http.js";
 import { loadReaderPlugins } from "./plugin-config.js";
@@ -67,6 +76,8 @@ export interface ApplicationOptions {
     shared?: string;
     versions?: string;
     viewers?: "minimum" | "standard";
+    /** Digest of the workspace and settings, so a repeated launch can recognize this one. */
+    instance?: string;
 }
 
 export const parseApplicationOptions = (
@@ -236,7 +247,13 @@ const clientOptions = (options: ApplicationOptions) => ({
     ...(options.collabUrl ? { collabUrl: options.collabUrl } : {}),
 });
 
-export const runApplication = async (options: ApplicationOptions, development = false) => {
+const INSTANCE_PATH = "/api/instance";
+
+export const runApplication = async (
+    options: ApplicationOptions,
+    development = false,
+    ready: typeof terminal.ready = terminal.ready,
+) => {
     if (development && (options.project === undefined || !options.client || !options.server))
         throw new Error("Development requires a local project and its client");
     if (options.project === undefined && (!options.client || options.mcp))
@@ -294,6 +311,10 @@ export const runApplication = async (options: ApplicationOptions, development = 
     const server = makeServer();
     if (client || localServer)
         server.on("request", (req, res) => {
+            if (options.instance && req.url === INSTANCE_PATH)
+                return void res
+                    .writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" })
+                    .end(options.instance);
             if (plugins && req.url?.startsWith("/api/plugins/")) return void plugins(req, res);
             if (client) return client(req, res);
             res.writeHead(404).end("Not found");
@@ -434,10 +455,10 @@ export const runApplication = async (options: ApplicationOptions, development = 
                 mcpUrl = `${mcpOrigin}/mcp`;
                 endpoints.MCP = mcpUrl;
             } else if (startStdio) endpoints.MCP = "stdio";
-            terminal.ready(options.product, endpoints, development);
+            ready(options.product, endpoints, development);
         }
         if (startStdio) {
-            if (!client && !options.server) terminal.ready(options.product, { MCP: "stdio" });
+            if (!client && !options.server) ready(options.product, { MCP: "stdio" });
             done = startStdio();
         }
         return { server, mcpUrl, close, done };
@@ -497,4 +518,127 @@ export const applicationCommand = async (
             }
         }
     }
+};
+
+/** Parse the options for `dooc [folder|manifest]`, which starts both applications. */
+export const parseBothApplicationOptions = (args: string[]): ApplicationOptions[] | undefined => {
+    const { positionals, values } = parseApplicationArgs(args);
+    checkOptionScope(values, sharedLaunchOptions, "dooc. Use dooc editor run or dooc reader run");
+    if (values.help) return;
+    const port = parsePort(values.port ?? "3000");
+    if (port === 65535) throw new Error("Choose a port below 65535; the reader uses the next one");
+    const local =
+        !positionals.length && values.repo === undefined && values["workspace-url"] === undefined;
+    return (["editor", "reader"] as const).flatMap(
+        (product, index) =>
+            parseApplicationOptions(product, [
+                "--port",
+                String(port + index),
+                ...(local ? ["."] : positionals),
+                ...Object.entries(values).flatMap(([name, value]) =>
+                    name === "port" ? [] : [`--${name}`, String(value)],
+                ),
+            ]) ?? [],
+    );
+};
+
+/** Create the manifest in an existing folder that has none, and return the workspace manifest. */
+const prepareWorkspace = (source: string): string => {
+    const path = /^file:/i.test(source) ? fileURLToPath(source) : source;
+    const empty = unconfiguredRoot(path);
+    if (empty) {
+        const file = join(empty, MANIFEST_FILE);
+        try {
+            writeFileSync(file, serializeManifest([], { format: "document" }), { flag: "wx" });
+            terminal.info(`Created ${file}`);
+        } catch (error) {
+            // Another run may have created it first.
+            if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))
+                throw error;
+        }
+    }
+    const input = existsSync(join(path, MANIFEST_FILE)) ? join(path, MANIFEST_FILE) : path;
+    const root = projectRoot(input);
+    return join(root, manifestFile(root));
+};
+
+const uncommitted = async (manifest: string): Promise<boolean> => {
+    const root = dirname(manifest);
+    if (!gitHeadFile(root)) return false;
+    try {
+        await git(root, ["cat-file", "-e", `HEAD:./${basename(manifest)}`]);
+        return false;
+    } catch {
+        return true;
+    }
+};
+
+const runningInstance = async (options: ApplicationOptions): Promise<boolean> => {
+    try {
+        const response = await fetch(new URL(INSTANCE_PATH, `http://localhost:${options.port}`), {
+            redirect: "error",
+            signal: AbortSignal.timeout(1000),
+        });
+        return response.ok && (await response.text()) === options.instance;
+    } catch {
+        return false;
+    }
+};
+
+export const bothApplicationsCommand = async (args: string[]): Promise<void> => {
+    const applications = parseBothApplicationOptions(args);
+    if (!applications) {
+        console.log(commandHelp());
+        return;
+    }
+    const [first] = applications;
+    const manifest =
+        first?.project !== undefined && first.repo === undefined
+            ? prepareWorkspace(first.project)
+            : undefined;
+    for (const options of applications) {
+        if (manifest) options.project = manifest;
+        options.instance = createHash("sha256")
+            .update(
+                JSON.stringify([
+                    packageVersion,
+                    { ...options, project: manifest ? realpathSync(manifest) : options.project },
+                ]),
+            )
+            .digest("hex");
+    }
+    // TLS launches use certificates that this check may not trust, so they report the busy port.
+    if (!first?.tls && (await Promise.all(applications.map(runningInstance))).every(Boolean)) {
+        const [editor, reader] = applications.map(({ port }) => `http://localhost:${port}/`);
+        terminal.info(`Already running. Editor: ${editor} Reader: ${reader}`);
+        return;
+    }
+    const endpoints: Record<string, string> = {};
+    const running: Awaited<ReturnType<typeof runApplication>>[] = [];
+    const close = async () => {
+        await Promise.all(running.map((application) => application.close()));
+    };
+    try {
+        for (const options of applications)
+            running.push(
+                await runApplication(options, false, (_mode, addresses) => {
+                    Object.assign(endpoints, addresses);
+                }),
+            );
+    } catch (error) {
+        await close();
+        if (error instanceof Error && "code" in error && error.code === "EADDRINUSE")
+            throw new Error(
+                `Port ${"port" in error ? error.port : first?.port} is already in use. Stop that program or choose another port with --port.`,
+            );
+        throw error;
+    }
+    terminal.ready("editor and reader", endpoints);
+    if (manifest && (await uncommitted(manifest)))
+        terminal.info(`The reader shows this workspace after you commit ${basename(manifest)}.`);
+    const stop = () => {
+        void close();
+    };
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
 };

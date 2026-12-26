@@ -24,6 +24,7 @@ Run `dooc init` in the project folder to create `dooc.yaml`. Run the following c
 
 | Task | Command |
 | --- | --- |
+| Open the project in the editor and reader | `dooc` |
 | Open the project in the editor | `dooc editor run .` |
 | Open the project in the reader | `dooc reader run .` |
 | Publish HTML to `build/index.html` | `dooc reader embed` |

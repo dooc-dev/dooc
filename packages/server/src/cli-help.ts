@@ -68,6 +68,17 @@ export const applicationFlags = (product: "editor" | "reader", build: boolean) =
     ...helpOptions,
 });
 
+/** Options with the same meaning for both applications when `dooc` starts them together. */
+export const sharedLaunchOptions = {
+    repo: launchSource.repo,
+    port: value("<port>", "Editor port; the reader uses the next one (default 3000)"),
+    "reader-plugins": serviceOptions["reader-plugins"],
+    viewers,
+    ...remoteWorkspace,
+    ...tls,
+    ...helpOptions,
+};
+
 export function checkOptionScope(values: object, options: object, command: string) {
     for (const name of Object.keys(values))
         if (!Object.hasOwn(options, name))
@@ -194,9 +205,14 @@ ${product === "editor" ? "The editor enables in-tab tools by default for individ
 
 const root: Command = {
     name: "dooc",
-    args: "<command>",
+    args: "[<command>|folder|manifest]",
     description: "Workspace and document tools",
-    options: { ...helpOptions, version: { ...flag("Print the installed version"), short: "v" } },
+    options: {
+        ...sharedLaunchOptions,
+        version: { ...flag("Print the installed version"), short: "v" },
+    },
+    notes: `With no command, start the editor and reader together. The source defaults to the current folder. A folder without a manifest gets a new dooc.yaml. Running the same command again shows the addresses already in use.
+Use dooc editor run or dooc reader run for one application and its own options.`,
     children: [
         application("editor"),
         application("reader"),

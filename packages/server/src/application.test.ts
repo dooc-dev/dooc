@@ -15,7 +15,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { expectOperationWarnings } from "../../../scripts/test/operation-warnings.js";
 import { createWorkspaceClient } from "../../workspace/src/client.js";
-import { buildApplication, parseApplicationOptions, runApplication } from "./application.js";
+import {
+    bothApplicationsCommand,
+    buildApplication,
+    parseApplicationOptions,
+    parseBothApplicationOptions,
+    runApplication,
+} from "./application.js";
 import { splitApplication } from "./application-html.js";
 import { git } from "./git.js";
 import { prepareGitWorkspace } from "./git-workspace.js";
@@ -984,4 +990,137 @@ it("rejects invalid local projects and failed clones before listening", async ()
     const parsed = options("--only", "server", "--repo", "https://example.com/repo.git");
     parsed.port = 0;
     await expect(runApplication(parsed)).rejects.toThrow("Git unavailable");
+});
+
+it("parses the options shared by the editor and reader", () => {
+    const root = fixture();
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    try {
+        const sources = (...args: string[]) =>
+            parseBothApplicationOptions(args)?.map(({ product, port, project, server }) => ({
+                product,
+                port,
+                project,
+                server,
+            }));
+        expect(sources()).toEqual([
+            { product: "editor", port: 3000, project: ".", server: true },
+            { product: "reader", port: 3001, project: ".", server: true },
+        ]);
+        expect(sources("./other", "--port", "4100")).toEqual([
+            { product: "editor", port: 4100, project: "./other", server: true },
+            { product: "reader", port: 4101, project: "./other", server: true },
+        ]);
+        expect(
+            parseBothApplicationOptions([
+                "--workspace-url",
+                "wss://workspace.example/",
+                "--viewers",
+                "minimum",
+            ]),
+        ).toMatchObject([
+            { workspaceUrl: "wss://workspace.example/", viewers: "minimum", server: false },
+            { workspaceUrl: "wss://workspace.example/", viewers: "minimum", server: false },
+        ]);
+        expect(parseBothApplicationOptions(["--help"])).toBeUndefined();
+        for (const option of ["--shared", "--versions", "--collab-url", "--only", "--mcp-port"])
+            expect(() => parseBothApplicationOptions([option, "4000"])).toThrow(option);
+        expect(() => parseBothApplicationOptions(["--port", "65535"])).toThrow("below 65535");
+    } finally {
+        cwd.mockRestore();
+    }
+});
+
+it("starts the editor and reader together and releases both when a port is taken", async () => {
+    const root = fixture();
+    const blocker = createServer();
+    // Find two free neighboring ports, then occupy the reader's.
+    let port = 0;
+    for (let attempt = 0; attempt < 20 && !port; attempt++) {
+        const probe = createServer();
+        await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+        const address = probe.address();
+        if (!address || typeof address === "string") throw new Error("Expected a port");
+        port = await new Promise<number>((resolve) => {
+            blocker.once("error", () => resolve(0));
+            blocker.listen(address.port + 1, "127.0.0.1", () => resolve(address.port));
+        });
+        await new Promise((resolve) => probe.close(resolve));
+    }
+    const ready = vi.spyOn(terminal, "ready").mockImplementation(() => {});
+    const once = vi.spyOn(process, "once");
+    await expect(bothApplicationsCommand([root, "--port", String(port)])).rejects.toThrow(
+        `Port ${port + 1} is already in use`,
+    );
+    expect(ready).not.toHaveBeenCalled();
+    await expect(fetch(`http://localhost:${port}/`)).rejects.toThrow();
+    await new Promise((resolve) => blocker.close(resolve));
+
+    await bothApplicationsCommand([root, "--port", String(port)]);
+    try {
+        expect(ready).toHaveBeenCalledExactlyOnceWith("editor and reader", {
+            Editor: `http://localhost:${port}/`,
+            Reader: `http://localhost:${port + 1}/`,
+        });
+        for (const each of [port, port + 1])
+            expect((await fetch(`http://localhost:${each}/`)).status).toBe(200);
+        const info = vi.spyOn(terminal, "info").mockImplementation(() => {});
+        await bothApplicationsCommand([join(root, "dooc.yaml"), "--port", String(port)]);
+        expect(info).toHaveBeenCalledExactlyOnceWith(
+            `Already running. Editor: http://localhost:${port}/ Reader: http://localhost:${port + 1}/`,
+        );
+        info.mockRestore();
+        expect(ready).toHaveBeenCalledOnce();
+        // Other workspaces and options never pass for this launch.
+        for (const args of [[fixture()], [root, "--viewers", "minimum"]])
+            await expect(
+                bothApplicationsCommand([...args, "--port", String(port)]),
+            ).rejects.toThrow(`Port ${port} is already in use`);
+    } finally {
+        for (const signal of ["SIGINT", "SIGTERM"]) {
+            const stop = once.mock.calls.findLast(([event]) => event === signal)?.[1];
+            expect(stop).toBeDefined();
+            stop?.();
+            if (stop) process.removeListener(signal, stop);
+        }
+        ready.mockRestore();
+        once.mockRestore();
+    }
+    await vi.waitFor(async () => {
+        for (const each of [port, port + 1])
+            await expect(fetch(`http://localhost:${each}/`)).rejects.toThrow();
+    });
+});
+
+it("creates a missing manifest once and leaves everything else alone", async () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-application-init-"));
+    roots.push(root);
+    const blocker = createServer((_req, res) => res.writeHead(404).end());
+    await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
+    const address = blocker.address();
+    if (!address || typeof address === "string") throw new Error("Expected a port");
+    const info = vi.spyOn(terminal, "info").mockImplementation(() => {});
+    // An occupied port stops each run after it prepares the workspace.
+    const run = (source: string) =>
+        bothApplicationsCommand([source, "--port", String(address.port)]);
+    try {
+        const file = join(root, "dooc.yaml");
+        await expect(run(root)).rejects.toThrow("already in use");
+        expect(info).toHaveBeenCalledExactlyOnceWith(`Created ${file}`);
+        writeFileSync(file, "document:\n  title: Mine\n");
+        await expect(run(root)).rejects.toThrow("already in use");
+        expect(readFileSync(file, "utf8")).toBe("document:\n  title: Mine\n");
+        expect(info).toHaveBeenCalledOnce();
+
+        await expect(run(join(root, "missing"))).rejects.toThrow("Specify an existing");
+        expect(existsSync(join(root, "missing"))).toBe(false);
+        const named = join(root, "named");
+        mkdirSync(named);
+        writeFileSync(join(named, "team.dooc.yaml"), "document: {}\n");
+        await expect(run(named)).rejects.toThrow("Specify an existing");
+        expect(readdirSync(named)).toEqual(["team.dooc.yaml"]);
+    } finally {
+        info.mockRestore();
+        await new Promise((resolve) => blocker.close(resolve));
+    }
 });

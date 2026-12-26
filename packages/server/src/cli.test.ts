@@ -85,6 +85,31 @@ describe("source-based CLI", () => {
         await cli(product, "./docs", "--port", "4000").run();
         expect(applicationCommand).toHaveBeenCalledWith(product, ["./docs", "--port", "4000"]);
     });
+    it("starts both applications without a command and rejects mistyped commands", async () => {
+        const bothApplicationsCommand = vi.fn();
+        vi.doMock("./application.js", () => ({ bothApplicationsCommand }));
+        const root = mkdtempSync(join(tmpdir(), "dooc-cli-both-"));
+        roots.push(root);
+        mkdirSync(join(root, "handbook"));
+        for (const args of [
+            [],
+            ["."],
+            ["handbook"],
+            ["./missing"],
+            ["team.dooc.yaml"],
+            ["--port", "4100"],
+        ]) {
+            await cli(...args).run();
+            expect(bothApplicationsCommand).toHaveBeenLastCalledWith(args);
+        }
+        bothApplicationsCommand.mockClear();
+        const mistyped = cli("edtor");
+        await expect(mistyped.run()).rejects.toThrow("CLI exit");
+        expect(mistyped.stderr).toHaveBeenCalledWith(
+            expect.stringContaining("unknown command: edtor"),
+        );
+        expect(bothApplicationsCommand).not.toHaveBeenCalled();
+    });
     it("dispatches self update", async () => {
         const selfUpdate = vi.fn();
         vi.doMock("./self.js", () => ({ selfUpdate, prepareSelfDocs: vi.fn() }));
@@ -436,11 +461,11 @@ describe("source-based CLI", () => {
         expect(result.stderr).not.toHaveBeenCalled();
     });
 
-    it.each([[], ["help"], ["--help"], ["-h"]])("shows help for %j", async (...args) => {
+    it.each([["help"], ["--help"], ["-h"]])("shows help for %j", async (...args) => {
         const result = cli(...args);
         await result.run();
         const help = result.stdout.mock.calls[0]?.[0];
-        expect(help).toMatch(/^usage: dooc <command> \[options\]/);
+        expect(help).toMatch(/^usage: dooc \[<command>\|folder\|manifest\] \[options\]/);
         expect(help).toMatch(/^ {2}--version, -v +Print/m);
         for (const product of ["editor", "reader"]) {
             const section = help

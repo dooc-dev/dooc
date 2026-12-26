@@ -1,3 +1,7 @@
 version: 0.0.67
 status: Unreleased
-summary: Changes since 0.0.66.
+summary: Running dooc on its own starts the editor and the reader together.
+changes:
+  - dooc [folder|manifest] starts the editor on --port (default 3000) and the reader on the next port. Help moves to dooc help and dooc --help.
+  - If the folder has no manifest, dooc creates dooc.yaml first. It never changes an existing one.
+  - Running the same command again while both apps are up prints their addresses and exits.

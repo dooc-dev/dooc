@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // CLI entry shared by npx and mise. The manifest defaults to ./dooc.yaml; project paths use its parent directory.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { setDownloadProgressListener } from "../../engine/src/compiler/download-progress.js";
@@ -23,6 +23,15 @@ const writeOut = (out: string, data: string | Buffer): void => {
 };
 
 const [command, ...args] = process.argv.slice(2);
+const launchBoth = async (args: string[]): Promise<void> => {
+    try {
+        setDownloadProgressListener(terminal.download);
+        const { bothApplicationsCommand } = await import("./application.js");
+        await bothApplicationsCommand(args);
+    } catch (error) {
+        fail(error instanceof Error ? error.message : String(error));
+    }
+};
 if (["editor", "reader", "self", "build", "zip"].includes(command ?? ""))
     setDownloadProgressListener(terminal.download);
 switch (command) {
@@ -332,6 +341,8 @@ switch (command) {
         console.log(packageVersion);
         break;
     case undefined:
+        await launchBoth([]);
+        break;
     case "help":
     case "--help":
     case "-h":
@@ -348,5 +359,10 @@ switch (command) {
         }
         break;
     default:
+        // Keep a mistyped command from starting servers.
+        if (/^-|^file:|[\\/]|^\.{1,2}$|\.yaml$/i.test(command) || existsSync(resolve(command))) {
+            await launchBoth([command, ...args]);
+            break;
+        }
         fail(`unknown command: ${command}\nRun dooc help to list available commands.`);
 }
