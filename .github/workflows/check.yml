@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -14,17 +15,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  unit:
+  changes:
     # Honor the explicit local check only on the exact tree pushed to main.
     if: &run-checks >-
       ${{ !cancelled() && (github.event_name != 'push' ||
           !github.event.head_commit.tree_id ||
           !contains(github.event.head_commit.message, format('Dooc-Local-Checks: {0}', github.event.head_commit.tree_id))) }}
+    uses: ./.github/workflows/changes.yml
+    with:
+      workflow: check.yml
+  unit:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/unit.yml
     with:
       node-version: '22'
+      without-documents: true
   package:
-    if: *run-checks
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -32,16 +41,51 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
+      # Prose alone skips this job, so prove that nothing here needs it.
+      - run: node scripts/ci/changes.ts isolate prose
       - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: pnpm run check:build
-      - run: pnpm run check:packages
+      - run: pnpm run test:install
+      - run: pnpm run test:plugin-package
       - run: pnpm run test:browser:smoke
-  # Keep the original check status tied to both sets of results.
+  docs:
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: corepack enable pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: node dist/server/cli.js check dooc.yaml
+      - run: pnpm run test:package
+      - run: pnpm exec vitest run $(node scripts/ci/changes.ts document-tests)
+      - name: Verify that these tests need the prose
+        run: |
+          node scripts/ci/changes.ts isolate prose
+          pnpm exec vitest run $(node scripts/ci/changes.ts document-tests) \
+            --reporter=json --outputFile="$RUNNER_TEMP/without-prose.json" > /dev/null 2>&1 || true
+          node scripts/ci/changes.ts verify-document-tests "$RUNNER_TEMP/without-prose.json"
+  # Keep the original check status tied to whichever jobs the change needs.
   check:
-    needs: [unit, package]
+    needs: [changes, unit, package, docs]
     if: *run-checks
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.unit.result }}" = success && test "${{ needs.package.result }}" = success
+      - run: |
+          test "$DOCS" = success
+          case "$CODE" in
+            true) test "$UNIT/$PACKAGE" = success/success ;;
+            false) test "$UNIT/$PACKAGE" = skipped/skipped ;;
+            *) exit 1 ;;
+          esac
+        env:
+          CODE: ${{ needs.changes.outputs.code }}
+          UNIT: ${{ needs.unit.result }}
+          PACKAGE: ${{ needs.package.result }}
+          DOCS: ${{ needs.docs.result }}

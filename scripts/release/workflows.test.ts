@@ -65,7 +65,7 @@ it("starts publication after shared tests and attaches each tested platform inde
 
 it("only honors a matching head tree for push jobs and keeps release checks independent", () => {
     const { jobs } = workflow("check");
-    for (const job of [jobs.unit, jobs.package, jobs.check, workflow("performance").jobs.measure]) {
+    for (const job of [jobs.changes, jobs.check, workflow("performance").jobs.changes]) {
         expect(job.if).toContain("github.event_name != 'push' ||");
         expect(job.if).toContain("!github.event.head_commit.tree_id ||");
         expect(job.if).toContain(
@@ -73,6 +73,9 @@ it("only honors a matching head tree for push jobs and keeps release checks inde
         );
     }
     expect(jobs.check.if).toContain("!cancelled()");
+    expect(jobs.check.needs).toEqual(["changes", "unit", "package", "docs"]);
+    // Every release runs all checks, whatever changed.
+    expect(JSON.stringify(workflow("release"))).not.toContain("changes.yml");
     for (const name of [
         "release",
         "unit",

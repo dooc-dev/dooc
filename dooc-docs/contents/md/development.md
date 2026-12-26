@@ -164,6 +164,16 @@ Both modes use up to four Vitest workers by default to leave CPU time for Git op
 
 Only `skip-actions` adds a `Dooc-Local-Checks` trailer after the checks succeed and the hook confirms the staged tree is unchanged. On a push to `main`, Check and Performance skip their jobs if the head commit carries its own tree ID in that trailer. GitHub still lists the workflows. Pull requests, manual runs and releases keep their checks. Treat the trailer as a statement by the committer. GitHub cannot verify the local test result independently.
 
+Check and Performance also skip jobs that a change cannot affect:
+
+| Change limited to | Check | Performance |
+| --- | --- | --- |
+| `README.md`, handbook pages, GIFs and release records | Documentation job | Runs, because it measures the handbook |
+| Tests, release scripts, Git hooks and other workflows | All jobs | Skipped |
+| Anything else | All jobs | Runs |
+
+The path lists are in `scripts/ci/changes.ts`, and CI verifies them. A job runs without the files that may skip it, so it fails if it starts to need one. The documentation job also checks that each of its tests fails without those pages. On `main` the comparison starts at the last commit that passed the same workflow, so a cancelled or failed run is never skipped over. To run everything, dispatch the workflow manually.
+
 `pnpm check` runs Biome, TypeScript, the production build, unit tests, all Chromium scenarios, installer checks, npm package contents checks and a packed plugin SDK consumer check. To run the browser scenarios directly, use `pnpm build && pnpm test:browser`. Up to four test files run in parallel. Each process owns its browser and temporary workspace and runs its scenarios in order.
 
 After building, you can run one browser group or select a scenario by name. On a machine with limited memory, the last command runs the full suite serially.
@@ -174,7 +184,7 @@ node --import tsx --test --test-name-pattern="Header commit" scripts/test/browse
 node --import tsx --test --test-concurrency=1 scripts/test/application-html.mjs scripts/test/browser.mjs
 ```
 
-Use `pnpm run check:ci` to reproduce the hosted checks locally. On pushes to main, pull requests and release preparation, GitHub Actions divides Vitest between two runners. A third runner checks formatting, types, the build and packages, then opens the editor and reader from a standalone HTML file and a nested static site in Chromium. The release workflow also builds and tests native executables for Linux (glibc) and macOS on x64 and arm64. Use `mise run binary` to exercise the executable on your own machine.
+Use `pnpm run check:ci` to reproduce the full hosted checks locally. For code changes on pushes to main, pull requests and release preparation, GitHub Actions divides Vitest between two runners. A third runner checks formatting, types, the build and packages, then opens the editor and reader from a standalone HTML file and a nested static site in Chromium. The release workflow also builds and tests native executables for Linux (glibc) and macOS on x64 and arm64. Use `mise run binary` to exercise the executable on your own machine.
 
 Production npm packages and standalone executables include runtime assets such as fonts, syntax grammars, and the Japanese proofreading dictionary. To read the handbook from a published installation, `dooc reader run --repo https://github.com/dooc-dev/dooc.git` clones the repository using system Git. `dooc self docs` downloads the root manifest, README, handbook contents, and themes from GitHub `main` into `<os.tmpdir()>/dooc-docs-<random>/`, without Git. Both readers remove their temporary workspace on exit and leave the invocation directory untouched. Edit pages in `dooc-docs/contents/` and register them in the root `dooc.yaml`.
 

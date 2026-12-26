@@ -1,0 +1,41 @@
+name: Changes
+
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        description: File name of the calling workflow, whose last success is the base on main
+        required: true
+        type: string
+    outputs:
+      code:
+        value: ${{ jobs.scope.outputs.code }}
+      performance:
+        value: ${{ jobs.scope.outputs.performance }}
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+      performance: ${{ steps.scope.outputs.performance }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - id: scope
+        run: node scripts/ci/changes.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ inputs.workflow }}
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}

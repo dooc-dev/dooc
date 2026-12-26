@@ -9,6 +9,10 @@ on:
       bump:
         default: ''
         type: string
+      without-documents:
+        description: Leave out the prose and the tests that the docs job runs
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -26,6 +30,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ inputs.node-version }}
+      - if: inputs.without-documents
+        run: node scripts/ci/changes.ts isolate prose documentTests
       - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
       - name: Apply the release version

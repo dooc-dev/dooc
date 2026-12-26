@@ -6,17 +6,24 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
   group: performance-${{ github.ref }}
 
 jobs:
-  measure:
+  changes:
     if: >-
       ${{ github.event_name != 'push' ||
           !github.event.head_commit.tree_id ||
           !contains(github.event.head_commit.message, format('Dooc-Local-Checks: {0}', github.event.head_commit.tree_id)) }}
+    uses: ./.github/workflows/changes.yml
+    with:
+      workflow: performance.yml
+  measure:
+    needs: changes
+    if: needs.changes.outputs.performance == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -24,6 +31,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
+      # Changes to these files skip this job, so prove that nothing here needs them.
+      - run: node scripts/ci/changes.ts isolate unmeasured
       - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps --only-shell chromium
