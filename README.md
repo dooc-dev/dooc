@@ -14,16 +14,16 @@
 
 **[Try the editor](https://editor.try.dooc.dev)** · **[Try the reader](https://reader.try.dooc.dev)** · **[Documentation](https://docs.dooc.dev)** 
 
-![Opening the sidebar and choosing a page in the dooc editor, adding a diagram, a CSV table and a typed policy record to it, then entering a limit that the schema rejects and correcting it](dooc-docs/contents/gif/editor.gif)
+![A payment service in the dooc editor: opening the page that claims a retry never charges twice, embedding its state diagram, source code and typed contract, then entering a retry limit that the schema rejects and correcting it](dooc-docs/contents/gif/editor.gif)
 
 
 </div>
 
 ## Why dooc?
 
-Intelligence has become cheap, and so has producing solutions. Understanding and verifying them has not. Understanding takes the right abstraction for each problem, and correctness has to be something you can check. If we break software down into lemmas, each one needs a representation that works for intelligence and behavior that works for the system.
+Intelligence has become cheap, and so has producing solutions. Understanding and verifying them has not, at least not by much. Understanding takes good abstractions, and correctness has to be something you can check. If we break software down into lemmas, each one should have a representation that works for intelligence and behavior that works for the system.
 
-That is why we built dooc. dooc orchestrates files, the lemmas of software, and gives each format its own way of being displayed and processed. A single document carries a schema that sets verifiable boundaries on behavior, while also presenting itself in a form that any intelligence can understand.
+That is why we built dooc. dooc orchestrates files, the lemmas of software, and gives each format a foundation for how it is displayed and processed. A single document carries a schema that sets verifiable boundaries on behavior, while also presenting itself in a form that works for intelligence.
 
 > **dooc is software for working with abstractions, not data.**
 
