@@ -1,7 +1,16 @@
 version: 0.0.67
-status: Unreleased
+status: Publishing
+date: 2026-12-26
+tag: dooc-v0.0.67
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.67
+commit: 24c3a1ed568ce4870c2a4d512130260bc3a15f92
 summary: Running dooc on its own starts the editor and the reader together.
 changes:
   - dooc [folder|manifest] starts the editor on --port (default 3000) and the reader on the next port. Help moves to dooc help and dooc --help.
   - If the folder has no manifest, dooc creates dooc.yaml first. It never changes an existing one.
   - Running the same command again while both apps are up prints their addresses and exits.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.67
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.67
+  integrity: sha512-o0fJXJUeCVIWk8BR9qysrP3Jc9ZxYUGeErZeBgV+poYKBHL0JA6ILrxwVJ7qrlXXNNuWTRM9W3BU85oSIPu7pg==
