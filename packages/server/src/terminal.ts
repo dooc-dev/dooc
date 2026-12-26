@@ -29,6 +29,8 @@ function amount(received: number, total?: number): string {
         : bytes(received);
 }
 
+const frames = ["◒", "◐", "◓", "◑"];
+
 export function createTerminal(output: Writable & { isTTY?: boolean } = process.stderr) {
     const rich =
         output.isTTY === true &&
@@ -40,15 +42,37 @@ export function createTerminal(output: Writable & { isTTY?: boolean } = process.
     const active = new Map<string, DownloadProgress>();
     let progress: ReturnType<typeof spinner> | undefined;
     let updated = 0;
+    let starting: { name: string; frame: number; timer: NodeJS.Timeout } | undefined;
     const color = (name: "cyan" | "green" | "yellow" | "red" | "gray" | "bold", text: string) =>
         rich ? styleText(name, text, { validateStream: false }) : text;
+    const icons = {
+        done: () => color("green", "✔"),
+        warn: () => color("yellow", "▲"),
+        failed: () => color("red", "✖"),
+    };
+    const row = (icon: string, name: string, value: string, note = "") =>
+        `${icon} ${safeText(name).padEnd("Manifest".length)} : ${value}${note && ` ${note}`}`;
+    const drawStarting = () => {
+        // A download reports on the same line and is more specific.
+        if (!starting || progress) return;
+        const icon = color("cyan", frames[starting.frame++ % frames.length] ?? "");
+        output.write(`\r\u001b[2K${row(icon, starting.name, color("gray", "starting"))}`);
+    };
+    const stopStarting = () => {
+        if (!starting) return;
+        clearInterval(starting.timer);
+        starting = undefined;
+        if (!progress) output.write("\r\u001b[2K");
+    };
     const clear = () => {
+        if (starting && !progress) output.write("\r\u001b[2K");
         progress?.clear();
         progress = undefined;
     };
     const close = () => {
         active.clear();
         clear();
+        stopStarting();
     };
     const summary = () => {
         const downloads = [...active.values()];
@@ -64,7 +88,8 @@ export function createTerminal(output: Writable & { isTTY?: boolean } = process.
         return `Downloading ${label} · ${detail === undefined ? amount(received, total) : safeText(detail)}`;
     };
     const render = () => {
-        if (!rich || !active.size) return;
+        if (!rich) return;
+        if (!active.size) return drawStarting();
         if (!progress) {
             progress = spinner({
                 output,
@@ -83,34 +108,54 @@ export function createTerminal(output: Writable & { isTTY?: boolean } = process.
         render();
     };
     return {
-        ready(mode: string, endpoints: Record<string, string>, compact = false) {
+        /** Print a summary line per address, with an optional state beside it. */
+        ready(
+            endpoints: Record<string, string>,
+            compact = false,
+            notes: Record<string, { text: string; warn?: boolean }> = {},
+        ) {
             clear();
-            if (compact) {
-                const line = Object.entries(endpoints)
-                    .map(
-                        ([name, value]) =>
-                            `${color("bold", safeText(name))}  ${color("cyan", safeText(value))}`,
-                    )
-                    .join("  ");
-                log.message(line, options);
-                render();
-                return;
-            }
-            const width =
-                Math.max(0, ...Object.keys(endpoints).map((name) => safeText(name).length)) + 1;
+            stopStarting();
+            const entries = Object.entries(endpoints);
             log.message(
-                [
-                    "",
-                    color("bold", `dooc · ${safeText(mode)}`),
-                    ...Object.entries(endpoints).map(
-                        ([name, value]) =>
-                            `  ${`${safeText(name)}:`.padEnd(width)} ${color("cyan", safeText(value))}`,
-                    ),
-                    color("gray", "  Ctrl+C to stop"),
-                    "",
-                ],
+                compact
+                    ? entries
+                          .map(
+                              ([name, value]) =>
+                                  `${color("bold", safeText(name))}  ${color("cyan", safeText(value))}`,
+                          )
+                          .join("  ")
+                    : entries.map(([name, value]) => {
+                          const note = notes[name];
+                          return row(
+                              note?.warn ? icons.warn() : icons.done(),
+                              name,
+                              color("cyan", safeText(value)),
+                              note && color("yellow", `(${safeText(note.text)})`),
+                          );
+                      }),
                 options,
             );
+            render();
+        },
+        manifest(file: string, created: boolean) {
+            clear();
+            const state = created ? color("green", "(created)") : color("gray", "(existing)");
+            log.message(row(icons.done(), "Manifest", safeText(file), state), options);
+            render();
+        },
+        /** Turn an icon beside the app until it is ready or fails. Pipes stay quiet. */
+        starting(name: string) {
+            if (!rich) return;
+            stopStarting();
+            starting = { name, frame: 0, timer: setInterval(drawStarting, 80) };
+            starting.timer.unref();
+            drawStarting();
+        },
+        failed(name: string) {
+            clear();
+            stopStarting();
+            log.message(row(icons.failed(), name, color("red", "not started")), options);
             render();
         },
         info(message: string) {
@@ -128,10 +173,11 @@ export function createTerminal(output: Writable & { isTTY?: boolean } = process.
         download(event: DownloadProgress) {
             if (event.state === "complete" || event.state === "error") {
                 active.delete(event.url);
+                const complete = event.state === "complete";
                 write(
-                    event.state === "complete" ? "Downloaded" : "Download failed",
+                    complete ? "✔ Downloaded" : "✖ Download failed",
                     `${event.url} · ${event.detail ?? amount(event.received, event.total)}`,
-                    event.state === "complete" ? "green" : "red",
+                    complete ? "green" : "red",
                 );
                 return;
             }

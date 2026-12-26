@@ -36,11 +36,13 @@ That is why we built dooc. dooc orchestrates files, the lemmas of software, and 
 | Homebrew | `brew install dooc-dev/tap/dooc`                                                                  |
 | npm      | `npm install -g @dooc-dev/dooc` (Node.js 22 or later)                                             |
 
-## Initialize and run
+## Run
 
-```sh
-dooc init # first time only
-dooc editor run .
+```console
+$ dooc
+✔ Manifest : /path/to/project/dooc.yaml (created)
+✔ Editor   : http://localhost:3000/
+✔ Reader   : http://localhost:3001/
 ```
 
 ## Add MCP

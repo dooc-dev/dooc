@@ -1,6 +1,6 @@
 Run `dooc` in a workspace folder to start the editor and the reader together. The editor opens at `http://localhost:3000/` and the reader at `http://localhost:3001/`. Pass a folder or manifest to open another workspace, as in `dooc ./handbook --port 4100`. If the folder has no manifest, `dooc` first creates `dooc.yaml`, as `dooc init` does. It never changes an existing one.
 
-Running the same command again while the apps are up prints their addresses and exits. In a Git repository, the reader shows a new workspace after you commit its `dooc.yaml`.
+The output shows the manifest path and whether it was `created` or `existing`, then both addresses. Running the same command again while the apps are up prints the same summary and exits. In a Git repository, the reader shows a new workspace after you commit its `dooc.yaml`.
 
 To start one application, run `dooc editor run` or `dooc reader run` from any directory and choose a workspace in the app. Pass `.` to open the current folder, or supply a folder, manifest or local `file://` URL. Launch options work on their own, for example `dooc editor run --port 4100`.
 

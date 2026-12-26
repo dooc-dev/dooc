@@ -455,10 +455,10 @@ export const runApplication = async (
                 mcpUrl = `${mcpOrigin}/mcp`;
                 endpoints.MCP = mcpUrl;
             } else if (startStdio) endpoints.MCP = "stdio";
-            ready(options.product, endpoints, development);
+            ready(endpoints, development);
         }
         if (startStdio) {
-            if (!client && !options.server) ready(options.product, { MCP: "stdio" });
+            if (!client && !options.server) ready({ MCP: "stdio" });
             done = startStdio();
         }
         return { server, mcpUrl, close, done };
@@ -502,7 +502,18 @@ export const applicationCommand = async (
         await buildApplication(options);
         console.log(options.out);
     } else {
-        const running = await runApplication(options);
+        const name = options.client
+            ? options.product === "editor"
+                ? "Editor"
+                : "Reader"
+            : options.server
+              ? "Workspace"
+              : "MCP";
+        terminal.starting(name);
+        const running = await runApplication(options).catch((error) => {
+            terminal.failed(name);
+            throw error;
+        });
         const stop = () => {
             void running.close();
         };
@@ -543,14 +554,15 @@ export const parseBothApplicationOptions = (args: string[]): ApplicationOptions[
 };
 
 /** Create the manifest in an existing folder that has none, and return the workspace manifest. */
-const prepareWorkspace = (source: string): string => {
+const prepareWorkspace = (source: string): { file: string; created: boolean } => {
     const path = /^file:/i.test(source) ? fileURLToPath(source) : source;
     const empty = unconfiguredRoot(path);
+    let created = false;
     if (empty) {
         const file = join(empty, MANIFEST_FILE);
         try {
             writeFileSync(file, serializeManifest([], { format: "document" }), { flag: "wx" });
-            terminal.info(`Created ${file}`);
+            created = true;
         } catch (error) {
             // Another run may have created it first.
             if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))
@@ -559,7 +571,7 @@ const prepareWorkspace = (source: string): string => {
     }
     const input = existsSync(join(path, MANIFEST_FILE)) ? join(path, MANIFEST_FILE) : path;
     const root = projectRoot(input);
-    return join(root, manifestFile(root));
+    return { file: join(root, manifestFile(root)), created };
 };
 
 const uncommitted = async (manifest: string): Promise<boolean> => {
@@ -597,20 +609,27 @@ export const bothApplicationsCommand = async (args: string[]): Promise<void> => 
             ? prepareWorkspace(first.project)
             : undefined;
     for (const options of applications) {
-        if (manifest) options.project = manifest;
+        if (manifest) options.project = manifest.file;
         options.instance = createHash("sha256")
             .update(
                 JSON.stringify([
                     packageVersion,
-                    { ...options, project: manifest ? realpathSync(manifest) : options.project },
+                    {
+                        ...options,
+                        project: manifest ? realpathSync(manifest.file) : options.project,
+                    },
                 ]),
             )
             .digest("hex");
     }
+    if (manifest) terminal.manifest(manifest.file, manifest.created);
     // TLS launches use certificates that this check may not trust, so they report the busy port.
     if (!first?.tls && (await Promise.all(applications.map(runningInstance))).every(Boolean)) {
-        const [editor, reader] = applications.map(({ port }) => `http://localhost:${port}/`);
-        terminal.info(`Already running. Editor: ${editor} Reader: ${reader}`);
+        const [Editor = "", Reader = ""] = applications.map(
+            ({ port }) => `http://localhost:${port}/`,
+        );
+        const running = { text: "already running" };
+        terminal.ready({ Editor, Reader }, false, { Editor: running, Reader: running });
         return;
     }
     const endpoints: Record<string, string> = {};
@@ -618,24 +637,32 @@ export const bothApplicationsCommand = async (args: string[]): Promise<void> => 
     const close = async () => {
         await Promise.all(running.map((application) => application.close()));
     };
+    let name = "";
     try {
-        for (const options of applications)
+        for (const options of applications) {
+            name = options.product === "editor" ? "Editor" : "Reader";
+            terminal.starting(name);
             running.push(
-                await runApplication(options, false, (_mode, addresses) => {
+                await runApplication(options, false, (addresses) => {
                     Object.assign(endpoints, addresses);
                 }),
             );
+        }
     } catch (error) {
         await close();
+        terminal.failed(name);
         if (error instanceof Error && "code" in error && error.code === "EADDRINUSE")
             throw new Error(
                 `Port ${"port" in error ? error.port : first?.port} is already in use. Stop that program or choose another port with --port.`,
             );
         throw error;
     }
-    terminal.ready("editor and reader", endpoints);
-    if (manifest && (await uncommitted(manifest)))
-        terminal.info(`The reader shows this workspace after you commit ${basename(manifest)}.`);
+    // A Git workspace publishes committed manifests only.
+    const notes: Parameters<typeof terminal.ready>[2] =
+        manifest && (await uncommitted(manifest.file))
+            ? { Reader: { text: `commit ${basename(manifest.file)} to view`, warn: true } }
+            : {};
+    terminal.ready(endpoints, false, notes);
     const stop = () => {
         void close();
     };

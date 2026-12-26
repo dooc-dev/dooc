@@ -42,12 +42,12 @@ afterEach(() => {
 it("keeps piped logs plain and removes credentials, URL parameters and terminal controls", () => {
     const stdout = vi.spyOn(process.stdout, "write");
     const { terminal, text } = capture();
-    terminal.ready("editor", {
+    terminal.ready({
         Client: "http://alice:secret@localhost:2000/?token=secret#secret",
         MCP: "http://localhost:4100/mcp",
         Project: "/docs\nforged line",
     });
-    terminal.ready("reader", {
+    terminal.ready({
         Client: "http://localhost:2001/",
         MCP: "http://localhost:4101/mcp",
     });
@@ -56,10 +56,10 @@ it("keeps piped logs plain and removes credentials, URL parameters and terminal 
     terminal.error("\u001b]8;;https://example.test/?secret\u0007failure\u001b]8;;\u0007");
     terminal.operation("Save", "file.md\u202E");
     expect(text()).toContain(
-        "  Client:  http://localhost:2000/\n" + "  MCP:     http://localhost:4100/mcp\n",
+        "✔ Client   : http://localhost:2000/\n" + "✔ MCP      : http://localhost:4100/mcp\n",
     );
     expect(text()).toContain(
-        "  Client: http://localhost:2001/\n  MCP:    http://localhost:4101/mcp\n",
+        "✔ Client   : http://localhost:2001/\n✔ MCP      : http://localhost:4101/mcp\n",
     );
     expect(text()).toContain("https://example.test/file");
     expect(text()).toContain("/docs forged line");
@@ -72,18 +72,60 @@ it("keeps piped logs plain and removes credentials, URL parameters and terminal 
 it("prints one concise line per development app, with an optional MCP endpoint", () => {
     const { terminal, text } = capture();
     terminal.ready(
-        "editor",
         {
             Editor: "http://localhost:2000/?secret=hidden",
             MCP: "http://localhost:4100/mcp",
         },
         true,
     );
-    terminal.ready("reader", { Reader: "http://localhost:2001/" }, true);
+    terminal.ready({ Reader: "http://localhost:2001/" }, true);
     expect(text()).toBe(
         "Editor  http://localhost:2000/  MCP  http://localhost:4100/mcp\n" +
             "Reader  http://localhost:2001/\n",
     );
+});
+
+it("aligns the summary and marks each state with an icon", () => {
+    const { terminal, text } = capture();
+    terminal.starting("Editor");
+    expect(text()).toBe("");
+    terminal.manifest("/docs/dooc.yaml", true);
+    terminal.ready({ Editor: "http://localhost:3000/", Reader: "http://localhost:3001/" }, false, {
+        Reader: { text: "commit dooc.yaml to view", warn: true },
+    });
+    terminal.failed("Reader");
+    expect(text()).toBe(
+        [
+            "✔ Manifest : /docs/dooc.yaml (created)",
+            "✔ Editor   : http://localhost:3000/",
+            "▲ Reader   : http://localhost:3001/ (commit dooc.yaml to view)",
+            "✖ Reader   : not started",
+            "",
+        ].join("\n"),
+    );
+});
+
+it("turns an icon while an app starts, around logs, until it is ready", () => {
+    interactive();
+    vi.useFakeTimers();
+    const { terminal, text } = capture(true);
+    const lines = () =>
+        text()
+            .split("\n")
+            .map((line) => stripVTControlCharacters(line.split("\r\u001b[2K").at(-1) ?? ""));
+    terminal.starting("Editor");
+    expect(lines()).toEqual(["◒ Editor   : starting"]);
+    vi.advanceTimersByTime(80);
+    expect(lines()).toEqual(["◐ Editor   : starting"]);
+    terminal.info("Saved workspace");
+    expect(lines()).toEqual(["Info Saved workspace", "◓ Editor   : starting"]);
+    terminal.ready({ Editor: "http://localhost:3000/" });
+    expect(lines()).toEqual(["Info Saved workspace", "✔ Editor   : http://localhost:3000/", ""]);
+    expect(text()).toContain("\u001b[32m✔\u001b[39m");
+    const finished = text();
+    vi.advanceTimersByTime(1000);
+    expect(text()).toBe(finished);
+    expect(vi.getTimerCount()).toBe(0);
 });
 
 it("reports known and unknown download sizes without flooding a pipe", () => {

@@ -610,7 +610,6 @@ it.each([
             expect.objectContaining({ readOnly, worker: true, mcp: true }),
         );
         expect(ready).toHaveBeenCalledWith(
-            product,
             {
                 [product === "editor" ? "Editor" : "Reader"]: `http://localhost:${address.port}/`,
                 MCP: mcpUrl,
@@ -1033,7 +1032,7 @@ it("parses the options shared by the editor and reader", () => {
 
 it("starts the editor and reader together and releases both when a port is taken", async () => {
     const root = fixture();
-    const blocker = createServer();
+    const blocker = createServer((_req, res) => res.writeHead(404).end());
     // Find two free neighboring ports, then occupy the reader's.
     let port = 0;
     for (let attempt = 0; attempt < 20 && !port; attempt++) {
@@ -1058,19 +1057,26 @@ it("starts the editor and reader together and releases both when a port is taken
 
     await bothApplicationsCommand([root, "--port", String(port)]);
     try {
-        expect(ready).toHaveBeenCalledExactlyOnceWith("editor and reader", {
-            Editor: `http://localhost:${port}/`,
-            Reader: `http://localhost:${port + 1}/`,
-        });
+        expect(ready).toHaveBeenCalledExactlyOnceWith(
+            {
+                Editor: `http://localhost:${port}/`,
+                Reader: `http://localhost:${port + 1}/`,
+            },
+            false,
+            {},
+        );
         for (const each of [port, port + 1])
             expect((await fetch(`http://localhost:${each}/`)).status).toBe(200);
-        const info = vi.spyOn(terminal, "info").mockImplementation(() => {});
         await bothApplicationsCommand([join(root, "dooc.yaml"), "--port", String(port)]);
-        expect(info).toHaveBeenCalledExactlyOnceWith(
-            `Already running. Editor: http://localhost:${port}/ Reader: http://localhost:${port + 1}/`,
+        expect(ready).toHaveBeenCalledTimes(2);
+        expect(ready).toHaveBeenLastCalledWith(
+            {
+                Editor: `http://localhost:${port}/`,
+                Reader: `http://localhost:${port + 1}/`,
+            },
+            false,
+            { Editor: { text: "already running" }, Reader: { text: "already running" } },
         );
-        info.mockRestore();
-        expect(ready).toHaveBeenCalledOnce();
         // Other workspaces and options never pass for this launch.
         for (const args of [[fixture()], [root, "--viewers", "minimum"]])
             await expect(
@@ -1090,7 +1096,7 @@ it("starts the editor and reader together and releases both when a port is taken
         for (const each of [port, port + 1])
             await expect(fetch(`http://localhost:${each}/`)).rejects.toThrow();
     });
-});
+}, 20_000); // Launches both applications several times.
 
 it("creates a missing manifest once and leaves everything else alone", async () => {
     const root = mkdtempSync(join(tmpdir(), "dooc-application-init-"));
@@ -1099,18 +1105,20 @@ it("creates a missing manifest once and leaves everything else alone", async () 
     await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
     const address = blocker.address();
     if (!address || typeof address === "string") throw new Error("Expected a port");
-    const info = vi.spyOn(terminal, "info").mockImplementation(() => {});
+    const manifest = vi.spyOn(terminal, "manifest").mockImplementation(() => {});
+    const failed = vi.spyOn(terminal, "failed").mockImplementation(() => {});
     // An occupied port stops each run after it prepares the workspace.
     const run = (source: string) =>
         bothApplicationsCommand([source, "--port", String(address.port)]);
     try {
         const file = join(root, "dooc.yaml");
         await expect(run(root)).rejects.toThrow("already in use");
-        expect(info).toHaveBeenCalledExactlyOnceWith(`Created ${file}`);
+        expect(manifest).toHaveBeenLastCalledWith(file, true);
+        expect(failed).toHaveBeenCalledWith("Editor");
         writeFileSync(file, "document:\n  title: Mine\n");
         await expect(run(root)).rejects.toThrow("already in use");
         expect(readFileSync(file, "utf8")).toBe("document:\n  title: Mine\n");
-        expect(info).toHaveBeenCalledOnce();
+        expect(manifest).toHaveBeenLastCalledWith(file, false);
 
         await expect(run(join(root, "missing"))).rejects.toThrow("Specify an existing");
         expect(existsSync(join(root, "missing"))).toBe(false);
@@ -1120,7 +1128,8 @@ it("creates a missing manifest once and leaves everything else alone", async () 
         await expect(run(named)).rejects.toThrow("Specify an existing");
         expect(readdirSync(named)).toEqual(["team.dooc.yaml"]);
     } finally {
-        info.mockRestore();
+        manifest.mockRestore();
+        failed.mockRestore();
         await new Promise((resolve) => blocker.close(resolve));
     }
 });

@@ -19,7 +19,14 @@ import { createLocalPluginStorage } from "./plugins/local-storage.js";
 import { terminal } from "./terminal.js";
 
 vi.mock("./terminal.js", () => ({
-    terminal: { ready: vi.fn(), info: vi.fn(), download: vi.fn(), close: vi.fn() },
+    terminal: {
+        ready: vi.fn(),
+        starting: vi.fn(),
+        failed: vi.fn(),
+        info: vi.fn(),
+        download: vi.fn(),
+        close: vi.fn(),
+    },
 }));
 
 const originalArgv = process.argv;

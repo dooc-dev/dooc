@@ -636,7 +636,7 @@ export const startServer = async (
     server.once("listening", () => {
         const addr = server.address();
         const p = typeof addr === "object" && addr ? addr.port : port;
-        terminal.ready(mode === "preview" ? "view" : mode, {
+        terminal.ready({
             [mode === "edit" ? "Editor" : "Reader"]: `${scheme}://localhost:${p}/`,
             Project: root,
         });
