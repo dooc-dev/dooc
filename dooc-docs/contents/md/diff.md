@@ -91,6 +91,18 @@ HTML and PDF default to `<project>/build/diff.html` and `<project>/build/diff.pd
 
 Successful comparisons return 0, including an empty diff. With `--exit-code`, a completed comparison with changes returns 1. Invocation, unavailable-history, snapshot, and export failures return 2. A timeout that prevents detailed text comparison must never be interpreted as no changes.
 
+## Review in a pull request
+
+On GitHub, the `dooc-dev/actions/diff` action runs this comparison for each pull request. It uploads the HTML review as a workflow artifact and links to it from one comment.
+
+| Part | What it shows |
+| --- | --- |
+| Comment | Changed document files, the kind of change and the line counts |
+| HTML artifact | The **Diff only** view. Set the `view` input to `all` for **Diff in all** |
+| Job summary | The same list as the comment, also when the token cannot write comments |
+
+The action compares the head commit with the commit where the pull request left its base branch. See [Review pull requests](dooc-docs/contents/md/ci.md#review-pull-requests) for the workflow file and its limits.
+
 ## Resolve snapshots, then compare
 
 Git supplies committed source data. It does not supply the presentation model. Resolve both selectors once to immutable commit IDs or retained snapshot IDs, capture the working tree if requested, and compare the resulting document inputs. Do not check out another revision, stash, stage, commit, or modify version counters.

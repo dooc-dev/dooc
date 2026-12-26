@@ -21,6 +21,27 @@ dooc reader embed --format zip dooc.yaml
 
 `dooc check` runs offline and reports remote content as unchecked. Network-mode HTML preserves supported remote references; it does not make those resources available offline. See [Build output](dooc-docs/contents/md/cli.md#build-output) for embed mode and download limits.
 
+## Review pull requests
+
+The `dooc-dev/actions/diff` action adds one comment to a pull request. It lists the changed document files and links to the HTML review from [`dooc diff`](dooc-docs/contents/md/diff.md). Later pushes update the same comment.
+
+```yaml
+name: Document diff
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  diff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: dooc-dev/actions/diff@v1
+```
+
+The workflow needs no checkout step. Set the `project` input if your manifest is not `dooc.yaml` in the repository root. The [action's README](https://github.com/dooc-dev/actions#diff) lists every input and output.
+
+The review contains both versions of each changed file. Opening it needs a GitHub sign-in, and the link stops working when the workflow artifact expires. Pull requests from forks and Dependabot get a read-only token, so their result appears in the job summary instead of a comment.
+
 ## Consume structured records
 
 Each `json_subformats` declaration supplies an extension, storage format and schema. A pipeline can read those declarations rather than hard-coding a second list of types.
