@@ -1,5 +1,14 @@
 version: 0.0.69
-status: Unreleased
+status: Publishing
+date: 2026-12-26
+tag: dooc-v0.0.69
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.69
+commit: c331037e1596ad0e008fb02799e7627d8272b5b7
 summary: A shorter npm install line in the README. dooc itself is unchanged.
 changes:
   - The README install table lists only the npm command. The supported Node.js version is unchanged.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.69
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.69
+  integrity: sha512-l6b9TxSfo10RAaEgZorfbnqREwkSuAEb5PAJzfk4NvnLvwtj5XhPPkYDHPuc9+mE9uRy9LEtbE2KKXcg6HsZcA==
