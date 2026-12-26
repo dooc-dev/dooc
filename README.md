@@ -34,7 +34,7 @@ That is why we built dooc. dooc orchestrates files, the lemmas of software, and 
 | curl     | `curl -fsSL https://github.com/dooc-dev/dooc/releases/latest/download/install.sh \| sh`           |
 | mise     | `mise use -g github:dooc-dev/dooc@latest`                                                         |
 | Homebrew | `brew install dooc-dev/tap/dooc`                                                                  |
-| npm      | `npm install -g @dooc-dev/dooc` (Node.js 22 or later)                                             |
+| npm      | `npm install -g @dooc-dev/dooc`                                                                   |
 
 ## Run
 

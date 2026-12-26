@@ -1,3 +1,5 @@
 version: 0.0.69
 status: Unreleased
-summary: Changes since 0.0.68.
+summary: A shorter npm install line in the README. dooc itself is unchanged.
+changes:
+  - The README install table lists only the npm command. The supported Node.js version is unchanged.
