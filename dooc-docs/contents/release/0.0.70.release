@@ -1,5 +1,9 @@
 version: 0.0.70
-status: Unreleased
+status: Publishing
+date: 2026-12-27
+tag: dooc-v0.0.70
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.70
+commit: 8422dcb9812c1a7d9216403de443f14674085dd6
 summary: Explore supported formats in the new Catalog and open interactive previews in the editor, reader and offline HTML.
 changes:
   - Browse working examples of standard file formats and inline views in the handbook Catalog.
@@ -16,3 +20,10 @@ changes:
   - Use shared playback controls for video, audio, Lottie and 3D previews.
   - Keep preview colors, checkboxes, scrollbars and loading indicators aligned with the current theme in the page and in separate tabs.
   - Review document changes in the automatic diff comment on pull requests to the dooc repository.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.70
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.70
+  integrity: sha512-GAOaJu18h1ECDSvSmAtFkfqjvxR44AzZxjABjQEMc2a81kivDqzfcJslI/AC52ZKBVoa400Wav/Lvypw+y7qlg==
+pull_requests:
+  - https://github.com/dooc-dev/dooc/pull/7
