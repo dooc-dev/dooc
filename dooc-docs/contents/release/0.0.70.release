@@ -1,5 +1,5 @@
 version: 0.0.70
-status: Publishing
+status: Released
 date: 2026-12-27
 tag: dooc-v0.0.70
 release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.70
@@ -27,3 +27,12 @@ npm:
   integrity: sha512-GAOaJu18h1ECDSvSmAtFkfqjvxR44AzZxjABjQEMc2a81kivDqzfcJslI/AC52ZKBVoa400Wav/Lvypw+y7qlg==
 pull_requests:
   - https://github.com/dooc-dev/dooc/pull/7
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: e3f1bfecb1f69be75e3e2aeaa12571b569476e337fd9e950ce230aba69185c47
+  - file: dooc-darwin-x64.tar.gz
+    sha256: d0ea66d5d0a55c7199b223f1b3391c5d6f41d64843ecf4ae948e894431ebfdc3
+  - file: dooc-linux-arm64.tar.gz
+    sha256: 146d5116d0aed1c722c4d65ef4c4d33c3db2eb91cde2d5da863017395b681277
+  - file: dooc-linux-x64.tar.gz
+    sha256: 88bb501b6957c7366155f4a61954d80a058c0482c5f17d27cb13be63ab0f6bf1
