@@ -5,6 +5,7 @@ import {
     defaultPreviewSettings,
     parsePreviewSettings,
     resolvePreviewer,
+    sourceLanguage,
 } from "./previewers.js";
 
 describe("preview registration", () => {
@@ -21,11 +22,32 @@ describe("preview registration", () => {
         ["drawing.DXF", "dxf"],
         ["models/cover.GLB", "dooc-model-viewer"],
         ["models/assembly.fbx", "dooc-model-viewer"],
+        ["scene.BLEND", "dooc-model-viewer"],
+        ["track.Ogg", "audio"],
+        ["specimen.woff2", "font"],
+        ["motion.lottie", "lottie"],
+        ["motion.json", "code"],
+        ["route.gpx", "map"],
+        ["tour.kmz", "map"],
+        ["week.ICS", "calendar"],
+        ["design.psd", "psd"],
+        ["large.psb", "psd"],
         ["data.zip", undefined],
         ["document.pdf", "pdf"],
         ["a.bin", undefined],
     ])("selects %s without reading the file", (file, kind) => {
         expect(resolvePreviewer(file)).toBe(kind);
+    });
+
+    it.each([
+        ["geojson", "json", "map"],
+        ["gltf", "json", "dooc-model-viewer"],
+        ["kml", "xml", "map"],
+        ["gpx", "xml", "map"],
+        ["ics", "ics", "calendar"],
+    ])("chooses the source grammar and the preview independently for %s", (ext, source, preview) => {
+        expect(sourceLanguage(ext)).toBe(source);
+        expect(resolvePreviewer(`asset.${ext}`)).toBe(preview);
     });
 
     it("keeps default domains independent and normalizes application settings", () => {

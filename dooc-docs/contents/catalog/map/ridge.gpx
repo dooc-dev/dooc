@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1" creator="dooc">
+  <wpt lat="35.062" lon="135.764"><ele>456</ele><name>Summit</name></wpt>
+  <trk>
+    <name>Ridge loop</name>
+    <desc>Sample track with elevation in metres.</desc>
+    <trkseg>
+      <trkpt lat="35.048" lon="135.747"><ele>128</ele></trkpt>
+      <trkpt lat="35.053" lon="135.743"><ele>157</ele></trkpt>
+      <trkpt lat="35.056" lon="135.747"><ele>201</ele></trkpt>
+      <trkpt lat="35.056" lon="135.753"><ele>192</ele></trkpt>
+      <trkpt lat="35.059" lon="135.755"><ele>262</ele></trkpt>
+      <trkpt lat="35.061" lon="135.753"><ele>317</ele></trkpt>
+      <trkpt lat="35.063" lon="135.758"><ele>393</ele></trkpt>
+      <trkpt lat="35.062" lon="135.764"><ele>456</ele></trkpt>
+      <trkpt lat="35.058" lon="135.769"><ele>343</ele></trkpt>
+      <trkpt lat="35.055" lon="135.768"><ele>297</ele></trkpt>
+      <trkpt lat="35.053" lon="135.762"><ele>338</ele></trkpt>
+      <trkpt lat="35.049" lon="135.760"><ele>216</ele></trkpt>
+      <trkpt lat="35.050" lon="135.753"><ele>163</ele></trkpt>
+      <trkpt lat="35.048" lon="135.747"><ele>128</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

@@ -1,3 +1,17 @@
 version: 0.0.70
 status: Unreleased
-summary: Changes since 0.0.69.
+summary: Explore supported formats in the new Catalog and open interactive previews in the editor, reader and offline HTML.
+changes:
+  - Browse working examples of standard file formats and inline views in the handbook Catalog.
+  - Play audio, seek on a waveform and loop a selected range.
+  - Try fonts with your own text, change variable font settings and browse characters.
+  - Step through Lottie animations and inspect layers, timing and nested compositions.
+  - Explore GeoJSON, GPX, KML and KMZ maps offline, show or hide features and inspect elevation profiles.
+  - Browse iCalendar events by month and inspect recurring events.
+  - Inspect PSD and PSB layer groups, hidden layers and saved composites.
+  - Open Blender files, switch between collections and parents, isolate objects and explore 3D scene hierarchies.
+  - Switch between source and matching inline previews, including Lottie and GeoJSON in JSON, while keeping the surrounding page in place.
+  - Configure project file viewers and inline views from local or GitHub modules. Inline viewer icons are optional.
+  - Use shared playback controls for video, audio, Lottie and 3D previews.
+  - Keep preview colors, checkboxes, scrollbars and loading indicators aligned with the current theme in the page and in separate tabs.
+  - Review document changes in the automatic diff comment on pull requests to the dooc repository.

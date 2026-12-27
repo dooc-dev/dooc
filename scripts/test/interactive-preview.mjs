@@ -3,6 +3,19 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+export async function checkViewerSize(viewer) {
+    const measure = () =>
+        viewer.evaluate((el) => {
+            const { width, height, top } = el.getBoundingClientRect();
+            const frame = el.closest(".downloadable-resource, .codeblk") ?? el;
+            const next = frame.nextElementSibling;
+            return { width, height, next: next && next.getBoundingClientRect().top - top };
+        });
+    const original = await measure();
+    assert.ok(original.width > 0 && original.height > 0);
+    return async () => assert.deepEqual(await measure(), original, String(viewer));
+}
+
 export async function openResourceTab(page, resource) {
     const action = resource.locator("[data-resource-open-tab]").first();
     await action.waitFor({ state: "visible" });

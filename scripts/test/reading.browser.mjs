@@ -8,6 +8,7 @@ import { browserTest, open, root, start, urls } from "./browser-fixture.mjs";
 import { testContinuousReading } from "./continuous-reading.mjs";
 import { testDocumentDownload } from "./document-download.mjs";
 import { testEditorLayout } from "./editor-layout.mjs";
+import { checkViewerSize } from "./interactive-preview.mjs";
 import { testLinkGraph } from "./link-graph.mjs";
 import { testTouchLinkPreviews } from "./link-preview-touch.mjs";
 import { testLlmCardTouch, testLlmChat } from "./llm.mjs";
@@ -60,6 +61,7 @@ for (const mode of ["editor", "reader"])
             "Concept",
             "Usage",
             "Specification",
+            "Catalog",
             "UseCases",
             "AGENTS.md",
             "Features",
@@ -189,7 +191,7 @@ browserTest(
         const blocks = page.locator("article .codeblk");
         const toggle = (block) => block.getByRole("button", { name: "OpenAPI viewer" });
         const show = async (block, title) => {
-            await toggle(block).click();
+            await block.scrollIntoViewIfNeeded();
             const frame = block.frameLocator("iframe.openapi-frame");
             await frame.getByText(title, { exact: true }).first().waitFor();
             await frame.getByRole("button", { name: /List notes/ }).click();
@@ -198,11 +200,14 @@ browserTest(
         };
         assert.equal(await blocks.count(), 3);
         assert.equal(await toggle(blocks.last()).count(), 0);
-        assert.equal(loads, 0);
         await show(blocks.nth(1), "Notes API");
-        assert.equal(await toggle(blocks.first()).getAttribute("aria-pressed"), "false");
+        assert.equal(loads, 1);
+        assert.equal(await toggle(blocks.first()).getAttribute("aria-pressed"), "true");
         const file = blocks.nth(1);
-        assert.equal(await toggle(file).innerText(), "");
+        const source = file.getByRole("button", { name: "YAML", exact: true });
+        assert.equal(await source.locator("svg").count(), 1);
+        assert.equal(await source.getAttribute("aria-pressed"), "false");
+        assert.equal(await toggle(file).innerText(), "OpenAPI");
         assert.equal(await toggle(file).locator("svg").count(), 1);
         const api = file.frameLocator(".openapi-frame");
         const thumb = (element) =>
@@ -240,6 +245,16 @@ browserTest(
         assert.equal(await file.evaluate((block) => block.matches(":popover-open")), false);
         const apiFrame = await (await file.locator("iframe").elementHandle()).contentFrame();
         await apiFrame.waitForFunction((top) => scrollY === top, position);
+        for (const theme of ["dark", "light"]) {
+            await page.locator("#sidebar-theme").click();
+            await page.locator(`#theme-picker [data-value="${theme}"]`).click();
+            await apiFrame.waitForFunction(
+                (value) => getComputedStyle(document.documentElement).colorScheme === value,
+                theme,
+            );
+            assert.equal(await api.locator("html").evaluate(thumb), await file.evaluate(thumb));
+            assert.equal(await apiFrame.evaluate(() => scrollY), position);
+        }
         await api.getByText("A list of notes", { exact: true }).first().waitFor();
         await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
             origin: new URL(url).origin,
@@ -257,8 +272,11 @@ browserTest(
         await file.locator(".codefold").click();
         assert.equal(await file.locator("iframe").isVisible(), false);
         await file.locator(".codefold").click();
-        await toggle(file).click();
+        const checkSize = await checkViewerSize(file);
+        await source.click();
+        assert.equal(await source.getAttribute("aria-pressed"), "true");
         assert.equal(await file.locator("pre").isVisible(), true);
+        await checkSize();
         await expanded.click();
         await file.locator("pre:visible").waitFor();
         await file.getByRole("button", { name: "Zoom out" }).click();
@@ -281,6 +299,11 @@ browserTest(
         for (const path of [singlePage, publication]) {
             await page.goto(pathToFileURL(path).href);
             await show(blocks.nth(1), "Notes API");
+            await source.click();
+            await file.locator("pre").waitFor();
+            assert.equal(await source.getAttribute("aria-pressed"), "true");
+            await blocks.first().getByRole("button", { name: "JSON", exact: true }).click();
+            await blocks.first().locator("pre").waitFor();
         }
         assert.deepEqual(external, []);
         assert.equal(loads, 1);

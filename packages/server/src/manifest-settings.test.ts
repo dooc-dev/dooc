@@ -12,6 +12,7 @@ import {
     readManifest,
 } from "../../engine/src/compiler/manifest.js";
 import { serializeManifest } from "../../engine/src/core/content-metadata.js";
+import { formatViewers } from "../../engine/src/core/format-viewers.js";
 import { textfileResponse } from "../../workspace/src/textfile.js";
 import { resourceIndex } from "./resource-library.js";
 
@@ -30,6 +31,49 @@ afterEach(() => {
 });
 const manifest = (files: unknown) =>
     stringify({ system: { library: { files } }, document: { title: "Handbook" } });
+
+it("keeps local viewer modules with their own manifests during moves and source exports", () => {
+    const root = fixture({
+        "dooc.yaml":
+            "system: {format: {note: {viewer: ./viewer.js}}}\ndocument: {children: [{document: {url: child/dooc.yaml}}]}\n",
+        "viewer.js": "throw new Error('Do not run viewer code in the compiler')",
+        "child/dooc.yaml":
+            "system: {format: {note: {viewer: dooc:code, inline_viewers: [{name: Note, svg: ./view/note.svg, path: view/}, 'https://github.com/org/repo/blob/main/tag.js']}}}\ndocument: {}\n",
+        "child/view/viewer.js": "export default class extends HTMLElement {}",
+        "child/view/note.svg": '<svg viewBox="0 0 10 10"/>',
+    });
+    const current = () => formatViewers(readManifest(root));
+    expect(current()).toContainEqual({
+        ext: "note",
+        inline: true,
+        source: "child/view/viewer.js",
+        name: "Note",
+        svg: "child/view/note.svg",
+        origin: "child/dooc.yaml",
+    });
+    expect(exportEntries(root).map(({ name }) => name)).toEqual(
+        expect.arrayContaining(["viewer.js", "child/view/viewer.js", "child/view/note.svg"]),
+    );
+    updateFiles(root, {
+        action: "move",
+        paths: ["child/view/viewer.js", "child/view/note.svg"],
+        directory: "child/modules",
+        revision: filesSnapshot(root).revision,
+    });
+    updateFiles(root, {
+        action: "move",
+        paths: ["viewer.js"],
+        directory: "custom",
+        revision: filesSnapshot(root).revision,
+    });
+    expect(current().find(({ name }) => name === "Note")?.svg).toBe("child/modules/note.svg");
+    expect(current().map(({ source }) => source)).toEqual([
+        "custom/viewer.js",
+        "dooc:code",
+        "child/modules/viewer.js",
+        "https://raw.githubusercontent.com/org/repo/main/tag.js",
+    ]);
+});
 
 it.each([
     "a.csv",

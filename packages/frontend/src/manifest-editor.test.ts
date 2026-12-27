@@ -86,6 +86,10 @@ it("retains the other theme when editing or clearing one path of a shared icon",
 
 it.each([
     "system:\n  library:\n    files:\n      - contents/",
+    "system:\n  format:\n    note:\n      viewer: contents/",
+    "system:\n  format:\n    json:\n      inline_viewers:\n        - contents/",
+    "system:\n  format:\n    json:\n      inline_viewers:\n        - path: contents/",
+    "system:\n  format:\n    json:\n      inline_viewers:\n        - name: Summary\n          svg: contents/",
     "system:\n  gitignore: contents/",
     "document:\n  url: contents/",
     "document:\n  icon:\n    light: contents/",

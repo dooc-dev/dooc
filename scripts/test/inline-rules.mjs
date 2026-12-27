@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { checkViewerSize } from "./interactive-preview.mjs";
 
 export async function testInlineRules(page, root, start, open) {
     const project = join(root, "inline-rules");
@@ -72,7 +73,6 @@ export async function testInlineRules(page, root, start, open) {
     const csv = (file) => page.locator(`dooc-file-view[data-file="${file}"]`).locator("..");
     await csv("points.csv").locator("td").first().waitFor();
     assert.equal(await toggle(page.locator("article")).count(), 0);
-    const position = await plain.boundingBox();
 
     const manager = await page.context().newPage();
     await open(manager, url);
@@ -88,13 +88,13 @@ export async function testInlineRules(page, root, start, open) {
     const row = panel.locator('[data-viewer-name="rule-viewer"]');
     await row.getByText(/\.yaml, \.csv › Compose view.*claimed\.example\.com/).waitFor();
 
-    // Only matching content gains an icon, and nothing moves until it is selected.
+    // Matching content opens immediately. Unmatched source keeps its regular view.
     await toggle(compose).waitFor();
     await toggle(both).waitFor();
     assert.equal(await toggle(plain).count(), 0);
-    assert.deepEqual(await plain.boundingBox(), position);
-    assert.equal(await compose.locator("pre").isVisible(), true);
-    await toggle(compose).click();
+    assert.equal(await plain.locator("pre").isVisible(), true);
+    assert.equal(await toggle(compose).innerText(), "Compose view");
+    assert.equal(await toggle(compose).locator(".inline-rule-icon").count(), 1);
     await compose.getByText("view inline.yaml:services: {web: {}}", { exact: true }).waitFor();
     assert.equal(await compose.locator("pre").isVisible(), false);
     assert.equal(await toggle(compose).getAttribute("aria-pressed"), "true");
@@ -103,27 +103,33 @@ export async function testInlineRules(page, root, start, open) {
     assert.equal(await compose.locator(".inline-view").count(), 0);
 
     // Bundled and installed rules share one view.
-    await toggle(both).click();
     await both.getByText(/^view inline\.yaml/).waitFor();
+    const checkApi = await checkViewerSize(both);
     await toggle(both, "OpenAPI viewer").click();
     await both.locator("iframe.openapi-frame").waitFor();
+    await checkApi();
     assert.equal(await both.locator(".inline-view").count(), 1);
     assert.equal(await toggle(both).getAttribute("aria-pressed"), "false");
     await toggle(both).click();
     await both.getByText(/^view inline\.yaml/).waitFor();
+    await checkApi();
     assert.equal(await both.locator("iframe").count(), 0);
     assert.equal(await toggle(both, "OpenAPI viewer").getAttribute("aria-pressed"), "false");
 
     // Formats without a code header use the preview's corner tools.
     const points = csv("points.csv");
-    await toggle(points).click();
     await points.getByText("view points.csv:lat,lon 1,2").waitFor();
     assert.equal(await points.locator("dooc-file-view").isVisible(), false);
+    const checkTable = await checkViewerSize(points);
+    await toggle(points, "CSV").click();
+    await points.locator("td").first().waitFor();
+    await checkTable();
+    await toggle(points).click();
+    await points.getByText("view points.csv:lat,lon 1,2").waitFor();
+    await checkTable();
     assert.equal(await toggle(csv("other.csv")).count(), 0);
     writeFileSync(join(project, "points.csv"), "lat,lon\n5,6\n");
-    // An edited block returns to its format view, as the OpenAPI toggle does.
-    await points.getByRole("cell", { name: "5", exact: true }).waitFor();
-    await toggle(points).click();
+    // Edits re-evaluate the content predicate and return to the fallback when needed.
     await points.getByText("view points.csv:lat,lon 5,6").waitFor();
     writeFileSync(join(project, "points.csv"), "x,y\n5,6\n");
     await points.locator("td").first().waitFor();
@@ -146,8 +152,9 @@ export async function testInlineRules(page, root, start, open) {
     await row.getByRole("button", { name: "Disable" }).click();
     await free.getByRole("link", { name: "Free", exact: true }).waitFor();
     await toggle(compose).waitFor({ state: "detached" });
-    assert.equal(await both.locator(".inline-view").count(), 0);
-    assert.equal(await both.locator("pre").isVisible(), true);
+    await both.locator("iframe.openapi-frame").waitFor();
+    assert.equal(await both.locator(".inline-view").count(), 1);
+    assert.equal(await both.locator("pre").isVisible(), false);
     assert.equal(await toggle(both, "OpenAPI viewer").count(), 1);
     await manager.close();
 }

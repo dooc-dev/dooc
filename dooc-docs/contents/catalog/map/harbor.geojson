@@ -1,0 +1,44 @@
+{
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "type": "Feature",
+            "properties": { "name": "Harbor shuttle", "departure": "Every 20 minutes", "stops": 3 },
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [
+                    [139.784, 35.629], [139.786, 35.627], [139.797, 35.623],
+                    [139.805, 35.623], [139.814, 35.627], [139.815, 35.631],
+                    [139.828, 35.633], [139.838, 35.637], [139.843, 35.644]
+                ]
+            }
+        },
+        {
+            "type": "Feature",
+            "properties": { "name": "Harbor reserve", "access": "Research vessels" },
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[
+                    [139.800, 35.642], [139.802, 35.639], [139.811, 35.632],
+                    [139.807, 35.628], [139.795, 35.629], [139.790, 35.632],
+                    [139.790, 35.635], [139.797, 35.641], [139.800, 35.642]
+                ]]
+            }
+        },
+        {
+            "type": "Feature",
+            "properties": { "name": "West pier", "stop": 1, "platform": "A" },
+            "geometry": { "type": "Point", "coordinates": [139.784, 35.629] }
+        },
+        {
+            "type": "Feature",
+            "properties": { "name": "Museum", "stop": 2, "platform": "B" },
+            "geometry": { "type": "Point", "coordinates": [139.815, 35.631] }
+        },
+        {
+            "type": "Feature",
+            "properties": { "name": "East pier", "stop": 3, "platform": "C" },
+            "geometry": { "type": "Point", "coordinates": [139.843, 35.644] }
+        }
+    ]
+}

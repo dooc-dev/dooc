@@ -63,6 +63,8 @@ temp/
 *.rej
 *.swp
 *.swo
+*.blend[0-9]*
+*.blend@
 *~
 .DS_Store
 Thumbs.db

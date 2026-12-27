@@ -50,7 +50,13 @@ export const PREVIEWERS = [
             "tdl",
         ],
     },
-    { id: "video", label: "Video", extensions: ["mp4", "webm", "ogg"] },
+    { id: "video", label: "Video", extensions: ["mp4", "webm"] },
+    { id: "audio", label: "Audio", extensions: ["mp3", "wav", "flac", "ogg", "oga", "m4a", "aac"] },
+    { id: "font", label: "Font", extensions: ["ttf", "otf", "woff", "woff2"] },
+    { id: "lottie", label: "Lottie", extensions: ["lottie"] },
+    { id: "map", label: "Map", extensions: ["geojson", "gpx", "kml", "kmz"] },
+    { id: "calendar", label: "Calendar", extensions: ["ics"] },
+    { id: "psd", label: "Photoshop", extensions: ["psd", "psb"] },
     { id: "pdf", label: "PDF", extensions: ["pdf"] },
     { id: "mermaid", label: "Mermaid", extensions: ["mermaid", "mmd"] },
     { id: "graphth", label: "Graph", extensions: ["graphth"] },
@@ -67,6 +73,50 @@ export type PreviewerId = (typeof PREVIEWERS)[number]["id"];
 export const defaultViewerMap = new Map<string, PreviewerId>(
     PREVIEWERS.flatMap(({ id, extensions }) => extensions.map((ext) => [ext, id] as const)),
 );
+
+/** These viewers construct their own UI from the file, without server-rendered markup. */
+export const fileOnlyViewers = new Set<PreviewerId>([
+    "audio",
+    "font",
+    "lottie",
+    "map",
+    "calendar",
+    "psd",
+    "dooc-model-viewer",
+]);
+
+// Container and binary assets cannot safely round-trip through a text editor.
+const binaryExtensions = new Set<string>([
+    ...PREVIEWERS.filter(({ id }) => ["audio", "font", "lottie", "psd"].includes(id)).flatMap(
+        ({ extensions }) => [...extensions],
+    ),
+    "kmz",
+    "blend",
+    "glb",
+    "vrm",
+    "3mf",
+    "3ds",
+    "drc",
+    "usdc",
+    "usdz",
+]);
+export const isBinaryAsset = (file: string) => binaryExtensions.has(fileExtension(file));
+
+/** Editor grammars describe the source representation independently of the preview. */
+export function sourceLanguage(extension: string) {
+    switch (extension) {
+        case "gltf":
+        case "geojson":
+            return "json";
+        case "gpx":
+        case "kml":
+        case "dae":
+            return "xml";
+        default:
+            return extension;
+    }
+}
+
 const figureViewers = new Set<PreviewerId | undefined>(["image", "html", "video", "pdf", "dxf"]);
 export const isFigureFile = (file: string): boolean =>
     figureViewers.has(defaultViewerMap.get(fileExtension(file)));

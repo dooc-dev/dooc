@@ -1,5 +1,6 @@
 import { buildBundle } from "../../dist/server/build.js";
 import { browserTest, open, root, start, urls } from "./browser-fixture.mjs";
+import { testCatalogViewers } from "./catalog-viewers.mjs";
 import { testEditorButtons } from "./editor-buttons.mjs";
 import { testEditorPresence, testWebPresence } from "./editor-presence.mjs";
 import { testFileViewers, testViewerTabs } from "./file-viewers.mjs";
@@ -18,6 +19,17 @@ import {
 } from "./git-console.mjs";
 import { testInlineRules } from "./inline-rules.mjs";
 import { testInteractivePreview, testLiveImageTabs } from "./interactive-preview.mjs";
+
+import { testViewerLoading } from "./viewer-loading.mjs";
+
+browserTest(
+    "Viewer loading keeps the pane colors and Lottie frame while the file arrives",
+    (page) => testViewerLoading(page, root, start, open),
+);
+
+browserTest("Catalog separates source drafts from binary previews and opens offline", (page) =>
+    testCatalogViewers(page, root, start, open, buildBundle),
+);
 
 browserTest("File viewers preserve layout, install, update, hot swap and publish offline", (page) =>
     testFileViewers(page, root, start, open, buildBundle),

@@ -1,6 +1,6 @@
 import { type EditorState, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
-import type { PreviewSettings } from "../../engine/src/core/previewers.js";
+import { isBinaryAsset, type PreviewSettings } from "../../engine/src/core/previewers.js";
 import { isRemoteTextfile } from "../../engine/src/core/textfile.js";
 import { type FilePreview, fileReferences } from "./file-references.js";
 import { t } from "./i18n.js";
@@ -78,7 +78,9 @@ const decorations = (state: EditorState, previews: Record<string, FilePreview>):
         )
             .filter(
                 ({ kind, file }) =>
-                    isRemoteTextfile(file) || (kind !== "textfile" && kind !== "term"),
+                    isBinaryAsset(file) ||
+                    isRemoteTextfile(file) ||
+                    (kind !== "textfile" && kind !== "term"),
             )
             .map(({ line, file }) => {
                 const preview = Object.hasOwn(previews, file)

@@ -8,6 +8,7 @@
 - [Concept](contents/md/concept.md) — 書き手と読み手が同じ原本を使うという考え方を知る。
 - [Usage](contents/md/usage.md) — 執筆、編集、公開の手順を調べる。
 - [Specification](contents/md/reference.md) — 構文、設定、動作仕様を確認する。
+- [Catalog](contents/md/catalog.md) — 形式別のプレビューとインライン表示の例を試す。
 - [UseCases](contents/md/samples.md) — 障害対応や設計判断をサンプルでたどる。
 - [AGENTS.md](contents/md/AGENTS.md) — コーディングエージェント向けのリポジトリの作業ルールを読む。
 

@@ -95,7 +95,7 @@ import {
 } from "../../engine/src/core/content-metadata.js";
 import type { CompiledDoc, FigureEntry, TermEntry } from "../../engine/src/core/content-types.js";
 import { figureFrameHtml, mountFigureFrames } from "../../engine/src/core/figure-frame.js";
-import { fileViewFallback, fileViewHtml } from "../../engine/src/core/file-view.js";
+import { fileViewFallback, fileViewHtml, previewLoading } from "../../engine/src/core/file-view.js";
 import {
     defaultFilePath,
     docIconFile,
@@ -112,6 +112,8 @@ import {
     matchesFormat,
     parseFormatQuery,
 } from "../../engine/src/core/format-collections.js";
+import { formatIcon, formatKinds, formatSymbols } from "../../engine/src/core/format-icons.js";
+import { type FormatViewer, formatViewers } from "../../engine/src/core/format-viewers.js";
 import {
     fenceFormat,
     fileFormat,
@@ -148,9 +150,13 @@ import { libraryReference, libraryUrl } from "../../engine/src/core/library-refe
 import {
     defaultPreviewSettings,
     defaultViewerMap,
+    fileOnlyViewers,
+    isBinaryAsset,
     isFigureFile,
     PREVIEWERS,
+    type PreviewerId,
     type PreviewSettings,
+    sourceLanguage,
 } from "../../engine/src/core/previewers.js";
 import {
     childrenOf,
@@ -202,6 +208,7 @@ import { linkGraphHtml } from "./link-graph.js";
 import { LINK_GRAPH_CSS } from "./link-graph-style.js";
 import { linkGraphScript } from "./link-graph-ui.js";
 import { mountLinkPreviews } from "./link-preview.js";
+import { MEDIA_CONTROLS_CSS } from "./media-controls.js";
 import { focusNavTree } from "./nav-focus.js";
 import { readNavigationText, startNavLoading } from "./nav-loading.js";
 import { updateNav } from "./nav-update.js";
@@ -209,6 +216,7 @@ import { INLINE_RULE_CSS, OPENAPI_BUTTON, openApiScript } from "./openapi-viewer
 import { documentIssues, type PageIssue } from "./page-issues.js";
 import { mountPageJump } from "./page-jump.js";
 import { PLUGIN_BLOCK_CSS } from "./plugin-style.js";
+import { PREVIEW_LOADING_CSS } from "./preview-loading.js";
 import {
     DISCLOSURE_ICON,
     DOC_FROM_C,
@@ -234,7 +242,7 @@ import {
     resourceLibraryHtml,
     resourceTabs,
 } from "./resource-library.js";
-import { mountResourceTabs } from "./resource-tab.js";
+import { resourceTabsScript } from "./resource-tab.js";
 import { SCROLLBAR_CSS } from "./scrollbars.js";
 import {
     mountSearch,
@@ -257,7 +265,7 @@ import {
     mountThemePickers,
 } from "./theme-picker.js";
 import { mountToc } from "./toc-ui.js";
-import { mountVideos } from "./video-ui.js";
+import { videoScript } from "./video-ui.js";
 import { readWithVisibleRetry } from "./visible-read.js";
 
 const DEFAULT_SITE_LANGUAGES: SiteLanguages = { languages: [ja] };
@@ -313,6 +321,7 @@ export interface Entry extends Pick<CompiledDoc, "url" | "root" | "name" | "orig
 export interface Site {
     root?: string;
     manifestFile?: string;
+    formatViewers?: FormatViewer[];
     sourceBase?: string;
     applySubformatChanges?: Awaited<ReturnType<typeof GitDiff.readSubformatChanges>>;
     subformats?: Compiled["subformats"];
@@ -369,6 +378,7 @@ type NavigationEntry = Pick<
 type NavigationSite = Pick<
     Site,
     | "root"
+    | "formatViewers"
     | "title"
     | "icon"
     | "iconVariants"
@@ -736,6 +746,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
                 : projectFiles(root).map(({ path }) => path);
             const loaded: Site = {
                 ...site,
+                formatViewers: formatViewers(manifest),
                 ctx: {
                     ...site.ctx,
                     figurePreview: deferredFigureHtml,
@@ -820,6 +831,7 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             const site = {
                 entries,
                 title,
+                formatViewers: formatViewers(manifest),
                 contentLanguage: locale,
                 themes: manifest.themes,
                 accentColor: manifest.accentColor,
@@ -974,12 +986,17 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
             .map((mount) => `(${mount.toString()})(document);`)
             .join("\n");
         const mounts = [
-            !content || content.includes("data-resource-expand") ? mountResourceExpand : undefined,
-            !content || content.includes("data-resource-open-tab") ? mountResourceTabs : undefined,
+            !content || content.includes("data-resource-expand")
+                ? `(${mountResourceExpand.toString()})(document);`
+                : "",
+            !content || content.includes("data-resource-open-tab")
+                ? resourceTabsScript(false, !content || content.includes("data-dooc-video"))
+                : content.includes("data-dooc-video")
+                  ? videoScript()
+                  : "",
         ]
-            .filter((mount) => mount !== undefined)
-            .map((mount) => `(${mount.toString()})(document);`)
-            .join("\n");
+            .join("\n")
+            .trim();
         const scripts =
             !content || content.includes("data-link-points=")
                 ? `${mounts}\n${linkGraphScript()}`
@@ -1567,8 +1584,9 @@ body { margin: 0; display: flex; min-height: 100dvh; background: var(--c-bg0); c
   overflow-x: hidden; }
 button { font-family: inherit; font-size: inherit; font-weight: var(--fw-body); }
 :where(input, select, textarea, progress) { accent-color: var(--c-accent); }
+@media (forced-colors: active) { audio, video { color-scheme: light dark; } }
 @media (forced-colors: none) {
-  :where(#sidebar, #panel, .resources-pane, .app-dialog, .workspace-dialog, #doc-search) :where(input, textarea)::selection {
+  :where(input, textarea)::selection {
     background: color-mix(in srgb, var(--c-accent) 25%, var(--c-bg0)); color: var(--c-fg);
   }
 }
@@ -1988,6 +2006,8 @@ body[data-download="normal"] a[download], body[data-download="block"] a[download
 .subformat-card:has(> .format-preview .figure-placeholder) > :is(.format-card-header, .subformat-card-tools) .resource-expand,
 .downloadable-resource:has(> dooc-file-view:not([data-viewer-file])) > .resource-download-tools > button.resource-open-tab,
 .subformat-card:has(dooc-file-view):not(:has(dooc-file-view[data-viewer-file])) .subformat-card-tools button.resource-open-tab { display: none; }
+.downloadable-resource:has(> [data-published-viewer], > dooc-file-view > :is(${[...fileOnlyViewers].map((id) => `dooc-viewer-${id}`).join(",")})) > .resource-download-tools { position: static; width: fit-content; margin: 0 0 4px auto; }
+[data-published-viewer] { display: block; min-width: 0; }
 .downloadable-resource:has(> dooc-file-view > * > .codeblk) > .resource-download-tools { top: -8px; right: 10px; }
 .downloadable-resource:has(> dooc-file-view > * > .codeblk) > .resource-download-tools .resource-download { width: 16px; height: 16px; }
 .downloadable-resource:has(> .resource-download-tools > .resource-open-tab) > dooc-file-view > * > .codeblk > .codeblk-head { padding-right: 24px; }
@@ -2115,36 +2135,8 @@ pre code.code-foldable { display: block; padding-left: 18px; }
 article:not(.res-page) :is(.fig, dooc-viewer-image):not(.format-collection *, .resource-modal *, .figpop *)
   > :is(img, [data-doc-figure-frame="svg"], [data-figure-size="svg"], [data-figure-size="image"]) { width: 100% !important; }
 ${LINK_GRAPH_CSS}
-.video-player { container-type: inline-size; width: 100%; min-width: 0; color: var(--doc-fg-2); }
-.video-player > video { display: block; width: 100%; height: auto; border-radius: 8px; background: #000; }
-.video-player > video:fullscreen { max-height: none; border-radius: 0; object-fit: contain; }
-.video-controls { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
-.video-controls > button { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0;
-  border: 0; border-radius: 5px; color: inherit; background: transparent; cursor: pointer; }
-.video-controls > button:hover, .video-controls > button[aria-expanded="true"] { color: var(--doc-fg); background: var(--doc-bg-3); }
-.video-controls > button:disabled { opacity: .4; cursor: default; }
-.video-controls :is(button, input):focus-visible, .video-settings input:focus-visible { outline: 2px solid var(--doc-accent); outline-offset: 2px; }
-:is(.video-controls, .video-settings) input { appearance: none; height: 24px; padding: 0; margin: 0; border: 0; background: transparent; cursor: pointer; }
-:is(.video-controls, .video-settings) input:disabled { opacity: .4; cursor: default; }
-:is(.video-controls, .video-settings) input::-webkit-slider-runnable-track { height: 2px; border-radius: 1px;
-  background: linear-gradient(to right, var(--doc-accent) var(--video-progress, 0%), var(--doc-border-2) var(--video-progress, 0%)); }
-:is(.video-controls, .video-settings) input::-webkit-slider-thumb { appearance: none; width: 8px; height: 8px; margin-top: -3px;
-  border: 0; border-radius: 50%; background: var(--doc-accent); }
-:is(.video-controls, .video-settings) input::-moz-range-track { height: 2px; border-radius: 1px; background: var(--doc-border-2); }
-:is(.video-controls, .video-settings) input::-moz-range-progress { height: 2px; border-radius: 1px; background: var(--doc-accent); }
-:is(.video-controls, .video-settings) input::-moz-range-thumb { width: 8px; height: 8px; border: 0; border-radius: 50%; background: var(--doc-accent); }
-.video-controls .video-seek { flex: 1; min-width: 24px; width: 0; }
-.video-controls .video-volume { flex: 0 0 60px; width: 60px; }
-.video-time { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.video-settings { position: fixed; inset: auto; box-sizing: border-box; width: min(240px, calc(100vw - 16px)); margin: 0;
-  padding: 12px; border: 1px solid var(--doc-border); border-radius: 8px; color: var(--doc-fg);
-  background: var(--doc-bg-2); box-shadow: 0 8px 24px var(--c-shadow); }
-.video-settings label { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 12px; font-size: 12px; }
-.video-speed-value { color: var(--doc-fg-2); font-variant-numeric: tabular-nums; }
-.video-settings .video-speed { grid-column: 1 / -1; width: 100%; }
-.video-status { color: var(--doc-danger); font-size: 12px; margin: 6px 0; }
-.video-player [hidden] { display: none; }
-@container (max-width: 420px) { .video-controls .video-volume { display: none; } }
+${MEDIA_CONTROLS_CSS}
+${PREVIEW_LOADING_CSS}
 .fig-frame { display: block; max-width: 100%; border: 0; background: transparent; }
 .md-block[data-align="center"] { text-align: center; }
 .md-block[data-align="right"] { text-align: right; }
@@ -2399,6 +2391,9 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .manifest-paths button { display: inline-grid; place-items: center; width: 30px; padding: 0; }
 .manifest-path-row { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
 .manifest-path-row input { flex: 1; }
+.manifest-inline-viewer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; flex: 1; min-width: 0; }
+.manifest-inline-viewer .manifest-field:last-child { grid-column: 1 / -1; }
+.manifest-path-row + .manifest-path-row:has(.manifest-inline-viewer) { border-top: 1px solid var(--c-line); padding-top: 10px; }
 .manifest-path-row button { flex: none; border-color: transparent; background: transparent; color: var(--c-fg-muted); }
 .manifest-schema-link { align-self: center; justify-self: start; color: var(--c-fg-muted); text-underline-offset: 3px; }
 .manifest-error { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -2585,7 +2580,7 @@ ${primaryAction(".subformat-create-actions button[type=submit]")}
 .subformat-embed .subformat-card-tools { background: var(--doc-bg); }
 .format-navigation { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; font-size: 12px; }
 .format-navigation label { display: flex; align-items: center; gap: 8px; }
-.format-navigation code { color: var(--doc-fg-3); overflow-wrap: anywhere; }
+.format-navigation code { display: inline-flex; align-items: center; gap: 6px; color: var(--doc-fg-3); overflow-wrap: anywhere; }
 .format-navigation select, .format-folder select { min-height: 34px; border: 1px solid var(--c-line); border-radius: 4px; padding: 4px 8px; background: var(--doc-bg); color: var(--doc-fg); font: inherit; box-sizing: border-box; }
 .format-navigation select { max-width: min(240px, 65vw); }
 .toc-library-options > code { flex-basis: 100%; user-select: all; }
@@ -3535,12 +3530,14 @@ body.edit .nav-row { cursor: grab; }
     /** Sidebar glyph of a page: its own icon, else its subformat's or Library view's, else the book. */
     const entryIcon = (e: NavigationEntry, cls: string): string => {
         const svg = e.icon ?? e.subformat?.iconSvg;
+        if (!svg && e.format)
+            return formatIcon(e.format).replace("<svg ", '<svg class="nav-icon" ');
         return svg
             ? svgImg(svg, cls)
             : e.subformat
               ? SUBFORMATS_ICON
-              : e.library || e.format
-                ? (libraryIcon(e.library ?? e.format ?? "") ?? STATICS_ICON)
+              : e.library
+                ? (libraryIcon(e.library) ?? STATICS_ICON)
                 : DOCS_ICON;
     };
     // `GET /api/nav` (edit mode; the client reconciles changed nodes after an md change)
@@ -3564,6 +3561,26 @@ body.edit .nav-row { cursor: grab; }
         const open = new Set(
             currentId == null ? [] : [...routes.ancestors(currentId).map((e) => e.id), currentId],
         );
+        const requests =
+            !published && site.formatViewers?.length
+                ? ` data-format-viewers="${escapeHtml(
+                      JSON.stringify({
+                          project: viewerProject,
+                          manifest: manifestFile(root),
+                          entries: site.formatViewers.map((entry) => {
+                              if (!entry.svg) return entry;
+                              try {
+                                  const svg = projectIcon(root, entry.svg);
+                                  if (Buffer.byteLength(svg) <= 65536)
+                                      return { ...entry, icon: svgDataUri(svg) };
+                              } catch {
+                                  // A missing optional icon leaves a usable text label.
+                              }
+                              return entry;
+                          }),
+                      }),
+                  )}"`
+                : "";
         const list = (parent: string | undefined, depth: number): string => {
             const items = (routes.children.get(parent) ?? [])
                 .map((e) => {
@@ -3608,7 +3625,7 @@ body.edit .nav-row { cursor: grab; }
                     ? `<div class="nav-item nav-placeholder"><div class="nav-row"><button class="nav-create" type="button" data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}" popovertarget="nav-page-menu" aria-haspopup="menu" title="Add doc" data-i18n-title="Add doc" aria-label="Add doc" data-i18n-aria-label="Add doc">${PLUS_ICON}</button></div></div>`
                     : "";
             return depth === 0
-                ? `<div class="nav-list nav-root" id="nav-docs" data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}"${rootPage ? ` ${readingAttributes("/", rootPage)}` : ""}${mode === "edit" && rootPage && isContentPage(rootPage) ? ` data-source-file="${escapeHtml(rootPage.sourceFile ?? CONTENT_PREFIX + rootPage.file)}"` : ""}${rootPage && !isContentPage(rootPage) ? " data-root-resource" : ""}${rootPage && isLinkedEntry(rootPage) ? " data-document-link" : ""}>${items}${placeholder}</div>`
+                ? `<div class="nav-list nav-root" id="nav-docs"${requests} data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}"${rootPage ? ` ${readingAttributes("/", rootPage)}` : ""}${mode === "edit" && rootPage && isContentPage(rootPage) ? ` data-source-file="${escapeHtml(rootPage.sourceFile ?? CONTENT_PREFIX + rootPage.file)}"` : ""}${rootPage && !isContentPage(rootPage) ? " data-root-resource" : ""}${rootPage && isLinkedEntry(rootPage) ? " data-document-link" : ""}>${items}${placeholder}</div>`
                 : `<div class="nav-list nav-tree" data-parent="${escapeHtml(parent ?? "")}" style="--nav-depth:${depth + 1}">${items}${placeholder}</div>`;
         };
         const languages = (currentId && routes.byId.get(currentId)?.translatedLanguages) || [];
@@ -3794,6 +3811,7 @@ body.edit .nav-row { cursor: grab; }
                             lang: language,
                             lines: source.split(/\r?\n/),
                             filename: file,
+                            viewerDraft: source,
                         },
                     ],
                     site.ctx,
@@ -3831,6 +3849,19 @@ body.edit .nav-row { cursor: grab; }
             const ext = fileExtension(ref.file);
             const record = ref.record || site.subformats?.some((format) => format.ext === ext);
             const viewer = record ? "record" : defaultViewerMap.get(ext);
+            if (viewer && fileOnlyViewers.has(viewer)) {
+                html = "";
+                if (!interactive && !minimum && site.ctx.publishedViewers) {
+                    const bytes =
+                        ref.source !== undefined
+                            ? Buffer.from(ref.source)
+                            : site.readLinkedFile?.(ref.file);
+                    if (bytes) {
+                        site.ctx.publishedViewers.add(viewer);
+                        return `<dooc-published-${viewer} data-published-viewer="${viewer}" data-name="${escapeHtml(textfileName(ref.file))}" data-bytes="${bytes.toString("base64")}">${previewLoading(viewer, fileViewFallback(ref, false))}</dooc-published-${viewer}>`;
+                    }
+                }
+            }
             if (viewer === "markdown" && !ref.page && !html) {
                 if (active.has(ref.file)) return fileViewFallback(ref, links);
                 ref = {
@@ -3926,9 +3957,9 @@ body.edit .nav-row { cursor: grab; }
         } else if (figurePreview) {
             preview = formatPreview(site, [file])(file);
             if (!/\.pdf$/i.test(file)) sourceFile = file;
-        } else if (/\.(mp4|webm|ogg)$/i.test(file)) {
+        } else if (viewer === "video") {
             preview = `<video data-dooc-video controls playsinline preload="metadata" aria-label="Video preview" src="data:video/${file.split(".").pop()};base64,${content.toString("base64")}"></video>`;
-        } else {
+        } else if (!isBinaryAsset(file)) {
             try {
                 const source = new TextDecoder("utf-8", { fatal: true }).decode(content);
                 if (source.includes("\0")) throw new Error("Binary file");
@@ -3946,7 +3977,10 @@ body.edit .nav-row { cursor: grab; }
         if (!figurePreview) {
             preview =
                 site.ctx.fileView?.({ file }, viewer === "markdown" ? "" : preview) ?? preview;
-            const expand = !site.ctx.minimumViewers && (viewer === "image" || viewer === "video");
+            const expand =
+                !site.ctx.minimumViewers &&
+                !!viewer &&
+                (viewer === "image" || viewer === "video" || fileOnlyViewers.has(viewer));
             preview = filePreviewHtml(preview, file, expand);
         }
         return {
@@ -4091,7 +4125,7 @@ body.edit .nav-row { cursor: grab; }
                     if (matchesFormat(format, trait)) choices.add(`${trait}/${format}`);
             }
             choices.add(selector);
-            const navigation = `<nav class="format-navigation" aria-label="Format collections" data-i18n-aria-label="Format collections"><label class="titled-field"><span class="field-title" data-i18n="Collection">Collection</span><select data-format-path>${[...choices].map((value) => `<option value="${escapeHtml(value)}"${value === selector ? " selected" : ""}${value ? "" : ' data-i18n="All formats"'}>${escapeHtml(value || "All formats")}</option>`).join("")}</select></label><code>format/${escapeHtml(selector || "all")}</code></nav>`;
+            const navigation = `<nav class="format-navigation" aria-label="Format collections" data-i18n-aria-label="Format collections"><label class="titled-field"><span class="field-title" data-i18n="Collection">Collection</span><select data-format-path>${[...choices].map((value) => `<option value="${escapeHtml(value)}"${value === selector ? " selected" : ""}${value ? "" : ' data-i18n="All formats"'}>${escapeHtml(value || "All formats")}</option>`).join("")}</select></label><code>${selector ? formatIcon(selector) : STATICS_ICON}format/${escapeHtml(selector || "all")}</code></nav>`;
             const content = renderFormatCollection(site, selector, query);
             return {
                 title: "Format",
@@ -4381,7 +4415,11 @@ ${favicons}`;
         const selectionSearch = opts.publish?.selectionSearch;
         const css = selectionSearch
             ? ""
-            : `dooc-file-view, dooc-viewer-table-header, ${PREVIEWERS.map(({ id }) => `dooc-viewer-${id}`).join(", ")} { display: contents; }
+            : `dooc-file-view, dooc-viewer-table-header, ${PREVIEWERS.filter(
+                  ({ id }) => !fileOnlyViewers.has(id),
+              )
+                  .map(({ id }) => `dooc-viewer-${id}`)
+                  .join(", ")} { display: contents; }
 ${fontCss(Boolean(opts.publish))}${CSS}${mode === "edit" ? EDIT_CSS : ""}`;
         const readerStyleId =
             selectionSearch || (opts.publish && site.download === "easy")
@@ -4466,10 +4504,10 @@ ${sidebarScripts}
 ${themePickers}
 ${site.download === "block" ? `(${inlineScript(mountDownloadBlock.toString())})();` : ""}
 (${mountResourceExpand.toString()})();
-${opts.publish ? `(${mountResourceTabs.toString()})(document${site.download === "block" ? `, ${mountDownloadBlock.toString()}` : ""});` : ""}
+${opts.publish ? resourceTabsScript(site.download === "block") : videoScript()}
 `)}
 ${bootScripts}${site.ctx.downloads ? (opts.publish ? (opts.publish.downloadData ?? "") + script(site.downloadClient ?? "") : '<script src="/assets/download.js"></script>') : ""}${graphScript}
-${opts.publish ? (opts.publish.openApiJs ? script(opts.publish.openApiJs) : "") : script(openApiScript({ url: "/assets/scalar.js" }))}
+${opts.publish ? (opts.publish.openApiJs ? script(opts.publish.openApiJs) : "") : script(openApiScript({ url: "/assets/scalar.js" }, false))}
 <script id="code-grammars" type="application/json"${opts.publish ? "" : ' data-src="/assets/code-grammars.json"'}>${opts.publish ? JSON.stringify(site.codeGrammars ?? []).replace(/</g, "\\u003c") : "[]"}</script>
 ${opts.publish ? script(opts.publish.codeJs) : `<script>(${loadPreviewScript.toString()})("/assets/code.js", ".codeblk");</script>`}
 ${script(`
@@ -4487,7 +4525,6 @@ ${site.ctx.downloads ? `(${mountResourceDownloads.toString()})(${workspaceFetch.
 (${mountToc.toString()})(document);
 ${linkGraphScript()}
 (${mountSectionFolds.toString()})(document);
-(${mountVideos.toString()})(document);
 ${opts.publish ? "" : `(${mountFigurePreviews.toString()})(readVisible, ${workspaceFetch.toString()});`}
 void (${mountFontPickers.toString()})(${createFontSettings.toString()}, projectFonts);
 (() => {
@@ -4950,6 +4987,8 @@ ${
   };
   let pageKind = "subformat";
   const libraryIcons = ${JSON.stringify(LIBRARY_ICONS)};
+  const formatIcons = ${JSON.stringify(formatSymbols)};
+  const formatKinds = ${JSON.stringify(formatKinds)};
   const openPages = (trigger, kind, names) => async (event) => {
     event.preventDefault();
     if (addingPage) return;
@@ -4981,6 +5020,10 @@ ${
         label.dataset.i18n = name;
         label.textContent = t(name);
         option.append(label);
+      } else if (kind === "format") {
+        const ext = name.split("/").pop();
+        const id = Object.hasOwn(formatKinds, ext) ? formatKinds[ext] : ext;
+        option.insertAdjacentHTML("afterbegin", Object.hasOwn(formatIcons, id) ? formatIcons[id] : formatIcons.code);
       } else if (Object.hasOwn(libraryIcons, name)) option.insertAdjacentHTML("afterbegin", libraryIcons[name]);
       row.append(option);
       formatsMenu.append(row);
@@ -5228,8 +5271,10 @@ ${opts.publish ? `${opts.publish.pages}${script(`${publishRouterScript(opts.publ
         pluginJs = "",
         subformatJs = "",
         output?: PublishOutput,
+        publishedViewers?: Set<PreviewerId>,
     ): string => {
         site = { ...site, ctx: { ...site.ctx } };
+        if (site.previews?.viewers !== "minimum") site.ctx.publishedViewers = publishedViewers;
         site.ctx.fileView = fileViews(site, false);
         const publishedSite = { ...site, title };
         const routes = documentRoutes(site.entries);
@@ -6381,7 +6426,7 @@ ${entry ? '<div id="editor-presence-status" role="status" hidden></div>' : ""}
                                   applicationPreviews.domains,
                               )?.format ??
                               grammar?.name ??
-                              extension);
+                              sourceLanguage(extension));
                         const result = await validateTextfileCode(
                             codeRoot,
                             language,

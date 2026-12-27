@@ -28,7 +28,7 @@ export const mountUrlViewers = (
             url.protocol === "https:" && !url.port
                 ? domainViewer(scopeOf(host), url.hostname)
                 : undefined;
-        const key = viewer ? JSON.stringify([source, viewer]) : "";
+        const key = viewer ? JSON.stringify([source, viewer.name, viewer.release.hash]) : "";
         if ((state.get(host) ?? "") === key) return;
         const claimed = host.hasAttribute("data-url-viewer");
         state.set(host, key);
@@ -40,7 +40,7 @@ export const mountUrlViewers = (
         if (!claimed) labels.set(host, host.querySelector("a[href]")?.textContent ?? "");
         host.dataset.urlViewer = viewer.name;
         try {
-            const tag = await viewerTag(registry, viewer.name, false);
+            const tag = await viewerTag(registry, viewer, false);
             if (state.get(host) !== key || !host.isConnected) return;
             const element = document.createElement(tag) as FileViewerElement;
             element.url = url;

@@ -7,11 +7,12 @@ import { mountGit } from "./git-ui.js";
 import { mountIdentity } from "./identity.js";
 import { hasManifestDraft, mountManifest } from "./manifest-ui.js";
 import { mountResourceEditors } from "./resource-editors.js";
+import { SCROLLBAR_CSS } from "./scrollbars.js";
 
 // Resource pages without an open document still need editor controls.
 mountIdentity();
 mountResourceEditors();
-mountEditorButtons();
+mountEditorButtons(SCROLLBAR_CSS);
 mountFiles();
 mountGit();
 mountFileUpload();

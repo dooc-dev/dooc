@@ -12,7 +12,7 @@ export interface InlineView {
     label: string;
     formats: string[];
     /** SVG data URL, painted in the surrounding text color. */
-    icon: string;
+    icon?: string;
 }
 export interface ExtensionPackage {
     name: string;
@@ -78,7 +78,11 @@ const inlineView = (value: unknown, files: ExtensionFile[]): InlineView => {
         formats.some((name) => typeof name !== "string" || !/^[a-z0-9][a-z0-9_+#-]*$/.test(name))
     )
         throw new Error("dooc.inline needs lowercase formats without a dot");
-    return { label, formats, icon: svgAsset(files, icon, "dooc.inline icon") };
+    return {
+        label,
+        formats,
+        ...(icon === undefined ? {} : { icon: svgAsset(files, icon, "dooc.inline icon") }),
+    };
 };
 const viewerDomains = (value: unknown): string[] => {
     if (!Array.isArray(value) || value.some((domain) => typeof domain !== "string"))

@@ -3,8 +3,12 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { writePsdUint8Array } from "ag-psd";
+import { strToU8, zipSync } from "fflate";
 import { PREVIEWERS } from "../../packages/engine/src/core/previewers.ts";
 import { openResourceTab } from "./interactive-preview.mjs";
+
+const sample = (path) => new Uint8Array(readFileSync(join("dooc-docs/contents/catalog", path)));
 
 function viewerFixtures() {
     const source = (type, file) => readFileSync(join("dooc-docs/contents", type, file), "utf8");
@@ -24,6 +28,16 @@ function viewerFixtures() {
         ],
         code: ["example.ts", "const result = 5;", ".codeblk pre"],
         video: ["clip.webm", "", "video[controls]"],
+        audio: ["sweep.wav", sample("audio/sweep.wav"), ".video-controls .video-seek"],
+        font: ["dm-sans.woff2", sample("font/dm-sans.woff2"), 'textarea[aria-label="Sample text"]'],
+        lottie: ["orbit.lottie", sample("lottie/orbit.lottie"), "canvas"],
+        map: ["harbor.geojson", source("catalog/map", "harbor.geojson"), "canvas"],
+        calendar: [
+            "launch.ics",
+            source("catalog/calendar", "launch.ics"),
+            'button[aria-label="Next month"]',
+        ],
+        psd: ["landscape.psd", sample("psd/landscape.psd"), "canvas"],
         pdf: ["report.pdf", "%PDF-1.4", "object[type='application/pdf']"],
         dxf: ["plate.dxf", source("dxf", "mounting-plate.dxf"), "iframe[sandbox='']"],
         schemath: ["demo.schemath", source("schemath", "document.schemath"), "svg"],
@@ -33,6 +47,62 @@ function viewerFixtures() {
         mermaid: ["demo.mermaid", "flowchart LR\nA-->B", "svg"],
         record: ["example.note", '{"title":"Demo"}', "dd"],
     };
+}
+
+// Change the file bytes while keeping each binary format decodable after the hot reload.
+function revisedFixture(id, contents) {
+    if (typeof contents === "string") return `${contents}\n`;
+    if (id === "lottie")
+        return zipSync({
+            "manifest.json": strToU8('{"version":"2","animations":[{"id":"single"}]}'),
+            "a/single.json": sample("lottie/orbit.json"),
+        });
+    if (id === "psd")
+        return writePsdUint8Array({
+            width: 1,
+            height: 1,
+            imageData: { width: 1, height: 1, data: new Uint8ClampedArray([50, 60, 70, 255]) },
+        });
+    const next = contents.slice();
+    if (id === "font")
+        next[27] ^= 1; // WOFF2 minor version.
+    else if (id === "audio")
+        next[next.length - 1] ^= 1; // Final PCM sample.
+    else throw new Error(`Missing binary test update for ${id}`);
+    return next;
+}
+
+async function exerciseCatalogViewer(id, viewer) {
+    const button = (name) => viewer.getByRole("button", { name, exact: true });
+    if (id === "audio") {
+        await viewer.getByLabel("Waveform position").waitFor();
+        await button("Loop").click();
+        assert.equal(await button("Loop").getAttribute("aria-pressed"), "true");
+    } else if (id === "font") {
+        const specimen = viewer.getByLabel("Sample text");
+        const original = await specimen.inputValue();
+        await specimen.fill("New specimen");
+        await button("Reset").click();
+        assert.equal(await specimen.inputValue(), original);
+    } else if (id === "lottie") {
+        await button("Next frame").click();
+        assert.equal(await viewer.getByLabel("Frame", { exact: true }).inputValue(), "1");
+        await viewer.getByLabel("Animation", { exact: true }).selectOption("Retrograde");
+        assert.equal(await viewer.getByLabel("Frame", { exact: true }).inputValue(), "0");
+    } else if (id === "map") {
+        await viewer.getByLabel("Feature").selectOption("Harbor reserve");
+        await viewer.locator("summary").click();
+        await viewer.getByText("Research vessels", { exact: true }).waitFor();
+    } else if (id === "calendar") {
+        await viewer.getByText("March 2027", { exact: true }).waitFor();
+        await button("Next month").click();
+        await viewer.getByText("April 2027", { exact: true }).waitFor();
+    } else if (id === "psd") {
+        await button("Sun and stars").click();
+        assert.equal(await viewer.locator("canvas").getAttribute("aria-label"), "Sun and stars");
+        await button("Composite").click();
+        assert.equal(await viewer.locator("canvas").getAttribute("aria-label"), "Composite");
+    }
 }
 
 export async function testFileViewers(page, root, start, open, buildBundle) {
@@ -117,22 +187,26 @@ export async function testFileViewers(page, root, start, open, buildBundle) {
         route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }),
     );
     await standalone.goto(new URL("blank", url).href);
-    for (const [name, [filename, source, selector]] of Object.entries(viewerFixtures())) {
+    const cases = Object.entries(viewerFixtures());
+    cases.push([
+        "dooc-model-viewer",
+        ["gantry.blend", sample("model/gantry.blend"), "output:empty"],
+    ]);
+    for (const [name, [filename, source, selector]] of cases) {
         await standalone.evaluate(
             async ({ name, filename, source, base }) => {
                 const cls = (await import(new URL(`assets/viewers/${name}.js`, base).href)).default;
                 const tag = `fixture-${name}`;
-                customElements.define(tag, cls);
+                if (!customElements.get(tag)) customElements.define(tag, cls);
                 const viewer = document.createElement(tag);
                 viewer.file = new File([source], filename);
                 document.body.replaceChildren(viewer);
             },
             { name, filename, source, base: url },
         );
-        await standalone
-            .locator(`fixture-${name} ${selector}`)
-            .first()
-            .waitFor({ state: "attached" });
+        const viewer = standalone.locator(`fixture-${name}`);
+        await viewer.locator(selector).first().waitFor({ state: "attached" });
+        await exerciseCatalogViewer(name, viewer);
     }
     await standalone.close();
     const ctx = page.context();
@@ -465,14 +539,19 @@ export async function testViewerTabs(page, root, start, open) {
             .last();
         const tab = await openResourceTab(page, resource);
         const viewer = tab.locator(`article > dooc-file-view > dooc-viewer-${id}`);
-        const content = viewer.locator(selector).first();
+        const content = viewer
+            .locator(id === "video" ? ".video-controls .video-seek" : selector)
+            .first();
         await content.waitFor({ state: "attached" });
         const initial = await viewer.elementHandle();
-        const next = `${contents}\n`;
+        const next = revisedFixture(id, contents);
         writeFileSync(join(project, filename), next);
         await tab.waitForFunction((node) => !node.isConnected, initial);
         await content.waitFor({ state: "attached" });
-        assert.equal(await viewer.evaluate((node) => node.file.text()), next, filename);
+        const updated = await viewer.evaluate(
+            async (node) => new Uint8Array(await node.file.arrayBuffer()),
+        );
+        assert.deepEqual(updated, new Uint8Array(Buffer.from(next)), filename);
         await tab.close();
     }
 }

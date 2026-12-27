@@ -60,6 +60,12 @@ declare global {
     }
 }
 
+// Direct SDK consumers can serve the element without importing application styles.
+const fallbackScrollbars = `
+@media (forced-colors: none) {
+  * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--c-fg-muted, currentColor) 55%, transparent) transparent; }
+}`;
+
 const style = `
 :host { --cell: 36px; display: block; height: var(--cell); min-width: 0; }
 :host([hidden]), :host(:not([data-buttons])) { display: none; }
@@ -243,7 +249,7 @@ function choiceButton(items: readonly ChoiceButton[], panel: HTMLElement) {
 }
 
 /** Mount host-owned DOM without extending the cross-origin button protocol. */
-export function defineSidebarPopover(): void {
+export function defineSidebarPopover(scrollbars = fallbackScrollbars): void {
     if (customElements.get("dooc-sidebar-popover")) return;
     customElements.define(
         "dooc-sidebar-popover",
@@ -256,6 +262,7 @@ export function defineSidebarPopover(): void {
                 super();
                 const styles = document.createElement("style");
                 styles.textContent = `
+${scrollbars}
 :host { display: block; flex: none; min-width: 0; }
 :host([hidden]) { display: none; }
 ::slotted(button[slot="trigger"]) { width: 100%; }
@@ -327,8 +334,8 @@ export function defineSidebarPopover(): void {
     );
 }
 
-export function defineEditorButtons(): void {
-    defineSidebarPopover();
+export function defineEditorButtons(scrollbars = fallbackScrollbars): void {
+    defineSidebarPopover(scrollbars);
     if (customElements.get("dooc-editor-buttons")) return;
     customElements.define(
         "dooc-editor-buttons",
@@ -340,7 +347,7 @@ export function defineEditorButtons(): void {
             constructor() {
                 super();
                 const styles = document.createElement("style");
-                styles.textContent = style;
+                styles.textContent = scrollbars + style;
                 this.#row.className = "row";
                 this.#panel.className = "options";
                 this.#panel.popover = "auto";
@@ -394,12 +401,12 @@ export function defineEditorButtons(): void {
 }
 
 /** Install host controls in the reader, editor and workspace chooser. */
-export function mountEditorButtons(): void {
+export function mountEditorButtons(scrollbars = fallbackScrollbars): void {
     const element = document
         .getElementById("sidebar-content")
         ?.querySelector("dooc-editor-buttons");
     if (!element || element.dataset.connected) return;
-    defineEditorButtons();
+    defineEditorButtons(scrollbars);
     element.dataset.connected = "true";
     const sync = () =>
         element.toggleAttribute("collapsed", document.body.classList.contains("sidebar-closed"));

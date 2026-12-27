@@ -20,7 +20,9 @@ Do not add manifest-specific Save, Reload or Saved text. Follow the editor's aut
 
 ## Collection sources
 
-Use `system.library` to select Library views, including `urls`, `url-previews`, `skills`, `toc`, and `link-graph`. Link graph draws the links that authors write between Markdown pages. The Skills view uses only `system.skills` and opens each entry's description, instructions, and source file. Format contains files and fenced blocks, grouped by extension. Add an extension under `system.format` and edit its `codeblock`, `folders`, and `files` controls. Folder selection accepts a directory; file selection continues into directories. Both use the existing completion menu.
+Use `system.library` to select Library views, including `urls`, `url-previews`, `skills`, `toc`, and `link-graph`. Link graph draws the links that authors write between Markdown pages. The Skills view uses only `system.skills` and opens each entry's description, instructions, and source file. Format contains files and fenced blocks, grouped by extension. Add an extension under `system.format`. Choose what to collect with `codeblock`, `folders`, and `files`. Folder selection accepts a directory and file selection continues into directories. Both use the existing completion menu.
+
+Set `viewer` for the primary file preview. In `inline_viewers`, add one row per component with its display `name`, optional `svg` icon path and module `path`. The first matching row opens automatically. Put specific views above general ones. Both viewer settings support local path completion, public GitHub links and shipped viewer IDs such as `dooc:table`. Saving the manifest makes requests visible in **Plugins → File viewers**. Each reader approves external code separately. See [Project viewers](dooc-docs/contents/md/file-viewer-plugins.md#project-viewers).
 
 The implementation design below defines collection and migration behavior.
 

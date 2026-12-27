@@ -1,5 +1,6 @@
 import { type Document, isMap, isScalar, isSeq } from "yaml";
 import { fileExtension, localFile } from "./files.js";
+import { formatViewerSource, type InlineViewer, parseInlineViewers } from "./format-viewers.js";
 
 export const REFERENCE_LIBRARIES = ["urls", "url-previews", "skills", "toc", "link-graph"] as const;
 export type ReferenceLibrary = (typeof REFERENCE_LIBRARIES)[number];
@@ -7,6 +8,8 @@ export interface FormatSources {
     folders?: string[];
     files?: string[];
     codeblock?: boolean;
+    viewer?: string;
+    inline_viewers?: InlineViewer[];
 }
 export type FormatSettings = Record<string, FormatSources>;
 
@@ -74,11 +77,31 @@ export const parseCollections = (
             if (!isFormat(format))
                 throw new Error("system.format keys must be extensions without a dot");
             const value = object(input, `system.format.${format}`);
-            if (Object.keys(value).some((key) => !["files", "folders", "codeblock"].includes(key)))
+            if (
+                Object.keys(value).some(
+                    (key) =>
+                        !["files", "folders", "codeblock", "viewer", "inline_viewers"].includes(
+                            key,
+                        ),
+                )
+            )
                 throw new Error(`Unknown system.format.${format} field`);
             if (value.codeblock !== undefined && typeof value.codeblock !== "boolean")
                 throw new Error(`system.format.${format}.codeblock must be a boolean`);
+            if (value.viewer !== undefined && !formatViewerSource(value.viewer))
+                throw new Error(
+                    `system.format.${format}.viewer must be a shipped dooc:<name>, a local module or folder, or a public GitHub module URL`,
+                );
             formats[format] = {
+                ...(typeof value.viewer === "string" ? { viewer: value.viewer } : {}),
+                ...(value.inline_viewers === undefined
+                    ? {}
+                    : {
+                          inline_viewers: parseInlineViewers(
+                              value.inline_viewers,
+                              `system.format.${format}.inline_viewers`,
+                          ),
+                      }),
                 ...(value.codeblock === undefined ? {} : { codeblock: value.codeblock as boolean }),
                 ...(value.folders === undefined
                     ? {}

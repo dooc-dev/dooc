@@ -7,7 +7,7 @@ import {
     matchesFormat,
 } from "../core/format-collections.js";
 import { fenceFormat, fileFormat } from "../core/formats.js";
-import { isFigureFile } from "../core/previewers.js";
+import { isBinaryAsset, isFigureFile } from "../core/previewers.js";
 import {
     filterSubformatRecords,
     type SubformatCollection,
@@ -86,7 +86,7 @@ export const readFormatCollection = (
         const source = sources.get(record);
         if (!inline && isFigureFile(file)) {
             record.preview = [{ type: "figureRef", name: figureName(file) }];
-        } else {
+        } else if (inline || !isBinaryAsset(file)) {
             try {
                 const content = source ?? textfiles?.get(file) ?? readTextfile(root, file);
                 const parsed = parseContentSource(format, content, file);

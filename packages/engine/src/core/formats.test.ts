@@ -1,7 +1,87 @@
 import { expect, it } from "vitest";
 import { parse, parseDocument } from "yaml";
 import { parseManifest, serializeManifest } from "./content-metadata.js";
+import { formatViewerSource, formatViewers } from "./format-viewers.js";
 import { fenceFormat, migrateCollections, parseCollections } from "./formats.js";
+
+it("round trips per-format viewer sources and resolves browser modules without running them", () => {
+    const source = "https://github.com/example/ui/blob/v1/views/one.mjs";
+    const folder = "https://github.com/example/ui/tree/main/views/two";
+    const raw = "https://raw.githubusercontent.com/example/ui/v1/views/one.mjs";
+    const format = {
+        csv: { viewer: "dooc:table", folders: ["tables"] },
+        json: {
+            viewer: "./views/note/",
+            inline_viewers: [
+                { name: "Summary", svg: "./icons/note.svg", path: source },
+                folder,
+                { name: "Fields", path: "dooc:record" },
+            ],
+        },
+    };
+    const manifest = parseManifest({ system: { format }, document: {} });
+    expect(manifest.errors).toEqual([]);
+    expect(parse(serializeManifest(manifest.tree, manifest)).system.format).toEqual(format);
+    expect(formatViewerSource(raw)).toBe(raw);
+    expect(formatViewers(manifest)).toEqual([
+        { ext: "csv", inline: false, source: "dooc:table" },
+        { ext: "json", inline: false, source: "views/note/viewer.js" },
+        { ext: "json", inline: true, name: "Summary", svg: "icons/note.svg", source: raw },
+        {
+            ext: "json",
+            inline: true,
+            source: "https://raw.githubusercontent.com/example/ui/main/views/two/viewer.js",
+        },
+        { ext: "json", inline: true, name: "Fields", source: "dooc:record" },
+    ]);
+});
+
+it.each([
+    { path: "note.js" },
+    { name: "  ", path: "note.js" },
+    { name: "Missing path" },
+    { name: "Summary", path: "../note.js" },
+    { name: "Summary", path: "note.js", svg: "note.png" },
+    { name: "Summary", path: "note.js", svg: "../note.svg" },
+    { name: "Summary", path: "note.js", svg: "https://example.org/note.svg" },
+    { name: "Summary", path: "note.js", icon: "note.svg" },
+])("rejects malformed named inline viewers %j", (entry) => {
+    expect(() => parseCollections({ format: { json: { inline_viewers: [entry] } } })).toThrow(
+        "inline_viewers",
+    );
+});
+
+it.each([
+    null,
+    1,
+    "",
+    "../a.js",
+    "/a.js",
+    "a.ts",
+    ".dooc/plugins/a.js",
+    "a/../b.js",
+    "node_modules/p/a.js",
+    "docs.config.mjs",
+    "dooc:unknown",
+    "file:///x.js",
+    "javascript:alert(1)",
+    "http://github.com/user/repo/blob/main/a.js",
+    "https://github.com/user/repo/main/a.js",
+    "https://github.com/user/repo/blob/main/a.js?query",
+    "https://github.com/user/repo/blob/main/a.js#x",
+    "https://raw.githubusercontent.com.evil.example/u/r/main/a.js",
+    "https://user@github.com/u/r/blob/main/a.js",
+    "https://raw.githubusercontent.com/u/r/main/%2e%2e/a.js",
+    "https://github.com/u/r/blob/main/%2fpath.js",
+    "https://github.com/u/r/blob/main/%zz.js",
+])("rejects an invalid format viewer %j", (viewer) => {
+    expect(() => parseCollections({ format: { note: { viewer } } })).toThrow(
+        "system.format.note.viewer",
+    );
+    expect(() => parseCollections({ format: { note: { inline_viewers: [viewer] } } })).toThrow(
+        "inline_viewers",
+    );
+});
 
 it("parses reference views and format paths with explicit codeblock selection", () => {
     const input = {
@@ -37,6 +117,9 @@ it.each([
     { format: { ".svg": {} } },
     { format: { svg: { unknown: true } } },
     { format: { svg: { codeblock: "false" } } },
+    { format: { svg: { inline_viewers: "image.js" } } },
+    { format: { svg: { inline_viewers: ["image/", "./image/viewer.js"] } } },
+    { format: { svg: { inline_viewers: ["image/", { name: "Same", path: "image/viewer.js" }] } } },
     { format: { svg: { files: ["image.png"] } } },
     { format: { ts: { folders: ["../src"] } } },
     { format: { ts: { folders: ["/src"] } } },

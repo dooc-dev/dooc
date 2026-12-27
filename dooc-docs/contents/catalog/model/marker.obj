@@ -1,0 +1,13 @@
+# Four sloping sides and a square base, with RGB vertex colors
+o Marker
+v -1 0 -1 0.08 0.56 0.63
+v 1 0 -1 0.12 0.48 0.57
+v 1 0 1 0.16 0.66 0.76
+v -1 0 1 0.12 0.52 0.61
+v 0 1.5 0 1.0 0.66 0.25
+s off
+f 1 5 2
+f 2 5 3
+f 3 5 4
+f 4 5 1
+f 1 2 3 4

@@ -1,0 +1,57 @@
+diff --git a/dist/src/scene/objects.js b/dist/src/scene/objects.js
+--- a/dist/src/scene/objects.js
++++ b/dist/src/scene/objects.js
+@@ -79,5 +79,5 @@
+     return datablocks(file, "SC").find((scene) => !isLinked(scene)) ?? null;
+ }
+-function activeViewLayer(file, scene) {
++export function activeViewLayer(file, scene) {
+     const layers = scene.list("view_layers");
+     const global = datablocks(file, "GLOB")[0];
+@@ -86,5 +86,5 @@
+ }
+ /** Objects the view layer hides with the eye, by struct offset in the file. */
+-function eyeHiddenObjects(viewLayer) {
++export function eyeHiddenObjects(viewLayer) {
+     const hidden = new Set();
+     for (const base of viewLayer?.list("object_bases") ?? []) {
+diff --git a/dist/src/read-blend.js b/dist/src/read-blend.js
+--- a/dist/src/read-blend.js
++++ b/dist/src/read-blend.js
+@@ -12,5 +12,6 @@
+ import { buildScene, grayCandidates, uvSetFor } from "./scene/build.js";
+ import { IMAGE_SOURCE_FILE, IMAGE_SOURCE_SEQUENCE, IMAGE_SOURCE_TILED, imageSource, packedFile, } from "./scene/materials.js";
+-import { collectSceneObjects } from "./scene/objects.js";
++import { idName as blockName, isLinked as linkedBlock } from "./blend/ids.js";
++import { activeViewLayer, eyeHiddenObjects, collectSceneObjects } from "./scene/objects.js";
+ /** Blender 2.80 brought collections and view layers, which the scene is read from. */
+ const OLDEST_VERSION = 280;
+@@ -288,4 +289,11 @@
+     const gray = await grayImages(file, candidates, readImage);
+     const { scene, clips } = readingScene(() => readScene(file, contents, (image) => gray.get(image.offset) ?? null));
++    if (options.inspectScene && contents.scene) {
++        const layer = activeViewLayer(file, contents.scene);
++        options.inspectScene({
++            scene: contents.scene, layer, eyeHidden: eyeHiddenObjects(layer),
++            meshes: scene.meshRecords, blockName, linkedBlock,
++        });
++    }
+     const images = new SceneImages(file);
+     const materials = buildMaterials(scene, images);
+diff --git a/dist/src/types.d.ts b/dist/src/types.d.ts
+--- a/dist/src/types.d.ts
++++ b/dist/src/types.d.ts
+@@ -24,4 +24,13 @@
+ }
+ export interface ReadBlendOptions {
++    /** Synchronous inspection of the active scene before the decoded blocks are released. */
++    inspectScene?: (data: {
++        scene: import("./blend/file.js").BlendStruct;
++        layer: import("./blend/file.js").BlendStruct | null;
++        eyeHidden: ReadonlySet<number>;
++        meshes: readonly import("./scene/build.js").MeshRecord[];
++        blockName: typeof import("./blend/ids.js").idName;
++        linkedBlock: typeof import("./blend/ids.js").isLinked;
++    }) => void;
+     /**
+      * Reads an image file that the .blend file names but does not pack, for the materials whose colors depend on whether

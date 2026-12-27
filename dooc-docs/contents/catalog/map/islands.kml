@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Island cities</name>
+    <open>1</open>
+    <Folder>
+      <name>East Asia</name>
+      <open>1</open>
+      <Placemark>
+        <name>Tokyo</name>
+        <description>Honshu, Japan</description>
+        <Point><coordinates>139.69,35.69</coordinates></Point>
+      </Placemark>
+      <Folder>
+        <name>Taiwan</name>
+        <open>1</open>
+        <Placemark>
+          <name>Taipei</name>
+          <visibility>0</visibility>
+          <description>Taiwan</description>
+          <Point><coordinates>121.56,25.04</coordinates></Point>
+        </Placemark>
+      </Folder>
+    </Folder>
+    <Folder>
+      <name>Southeast Asia</name>
+      <open>1</open>
+      <Placemark>
+        <name>Manila</name>
+        <description>Luzon, Philippines</description>
+        <Point><coordinates>120.98,14.60</coordinates></Point>
+      </Placemark>
+    </Folder>
+  </Document>
+</kml>

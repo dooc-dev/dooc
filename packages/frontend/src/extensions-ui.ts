@@ -347,7 +347,7 @@ const mountWorkspaceExtensions = (workspace: string): void => {
                     ),
                 ),
             );
-        viewers ??= fileViewerPanel(viewerScope(workspace, scope));
+        viewers ??= fileViewerPanel(viewerScope(workspace, scope), workspace);
         viewers.render();
         host.append(dropzone, message, list, viewers.section);
         if (loginUrl) {

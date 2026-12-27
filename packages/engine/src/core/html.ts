@@ -9,7 +9,8 @@ import { escapeHtml } from "./escape-html.js";
 import { figureFrameHtml } from "./figure-frame.js";
 import { parseFigureLink } from "./file-embed.js";
 import type { FileViewReference } from "./file-view.js";
-import { localFile } from "./files.js";
+import { fileExtension, localFile } from "./files.js";
+import { formatIcon, sourceButton, viewerIcon } from "./format-icons.js";
 import {
     GRAPH_LAYOUT_MARGIN,
     GRAPH_LEGEND,
@@ -17,10 +18,12 @@ import {
     graphUid,
     layoutGraph,
 } from "./graph.js";
-import { CHECK_ICON, OPENAPI_ICON, SEARCH_ICON_PATH } from "./icons.js";
+import { CHECK_ICON, SEARCH_ICON_PATH } from "./icons.js";
 import { type InlineSegment, inlineParser, termMap } from "./inline.js";
+import { jsonView } from "./json-views.js";
 import { type LanguageAdapter, termComparator } from "./language.js";
 import { isOpenApiSource } from "./openapi.js";
+import { defaultViewerMap, fileOnlyViewers, type PreviewerId } from "./previewers.js";
 import { renderStatic } from "./render-static.js";
 import { isReferenceUrl, parseDocLink } from "./routing.js";
 import {
@@ -38,6 +41,7 @@ import { parseFileReference, textfileName } from "./textfile.js";
 export { escapeHtml } from "./escape-html.js";
 
 export interface RenderCtx {
+    publishedViewers?: Set<PreviewerId>;
     fileView?: (ref: FileViewReference, html: string) => string;
     minimumViewers?: boolean;
     /** Maps links into a standalone document with a limited set of pages. */
@@ -577,7 +581,8 @@ export const resourcePreviewHtml = (
     `<div class="downloadable-resource"${interactive ? " data-resource-interactive" : ""}><div class="resource-download-tools">${expand ? resourceExpand() : ""}${file ? resourceTab(file, external) : ""}${download}</div>${html}</div>`;
 
 // The live renderer returns a host. A published preview or a cyclic reference can be plain HTML.
-const hasFileView = (html: string) => html.startsWith("<dooc-file-view");
+const hasFileView = (html: string) =>
+    html.startsWith("<dooc-file-view") || html.startsWith("<dooc-published-");
 export const filePreviewHtml = (html: string, file: string, expand = false) =>
     expand || hasFileView(html) ? resourcePreviewHtml(html, { file, expand }) : html;
 
@@ -619,7 +624,12 @@ const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
             b.type === "code" && b.filename && /\.(?:md|markdown)$/i.test(b.filename) ? "" : html,
         );
     }
+    const fileViewer =
+        file && !ctx.minimumViewers && hasFileView(html)
+            ? defaultViewerMap.get(fileExtension(file))
+            : undefined;
     const interactive =
+        (fileViewer && fileOnlyViewers.has(fileViewer)) ||
         figure?.kind === "html" ||
         figure?.kind === "pdf" ||
         b.type === "schemaGraph" ||
@@ -657,10 +667,15 @@ const blockHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
 };
 
 /** Code files and fenced code share markup without pulling in the page renderer. */
-export const codeHtml = (b: Extract<Block, { type: "code" }>): string => {
+export const codeHtml = (
+    b: Extract<Block, { type: "code" }>,
+    publishedViewers?: Set<PreviewerId>,
+): string => {
     const filename = b.filename ? textfileName(b.filename) : "";
     const lang = b.filename ? /^.+(\.[^.]+)$/.exec(filename)?.[1] : (b.lang ?? "text");
-    const langLabel = lang ? `<span class="codeblk-lang">${escapeHtml(lang)}</span>` : "";
+    const langLabel = lang
+        ? `<span class="codeblk-lang">${formatIcon(lang)}${escapeHtml(lang)}</span>`
+        : "";
     const filenameLabel = filename
         ? `<span class="codeblk-filename">${escapeHtml(filename)}</span>`
         : "";
@@ -672,11 +687,20 @@ export const codeHtml = (b: Extract<Block, { type: "code" }>): string => {
         return `<div class="codeblk textfile unavailable"${title}><span class="codeblk-head">${langLabel}${filenameLabel}</span><p class="textfile-unavailable" role="status">${b.alt ? `${escapeHtml(b.alt)} — ` : ""}<span data-i18n="${message}">${message}</span></p></div>`;
     }
     const source = b.lines.join("\n");
-    const viewer = isOpenApiSource(source, b.lang)
-        ? `<button class="inline-rule" data-inline-rule="openapi" type="button" aria-pressed="false" aria-label="OpenAPI viewer" title="OpenAPI viewer" data-i18n-title="OpenAPI viewer" data-i18n-aria-label="OpenAPI viewer">${OPENAPI_ICON}</button>`
+    const api = isOpenApiSource(source, b.lang);
+    let viewer = api
+        ? `<button class="inline-rule inline-rule-label" data-inline-rule="openapi" type="button" aria-pressed="false" aria-label="OpenAPI viewer" title="OpenAPI viewer" data-i18n-title="OpenAPI viewer" data-i18n-aria-label="OpenAPI viewer">${viewerIcon("openapi")}<span>OpenAPI</span></button>`
         : "";
+    const view =
+        !viewer && !b.range && b.lang?.toLowerCase() === "json" ? jsonView(source) : undefined;
+    if (view && publishedViewers) {
+        publishedViewers.add(view.name);
+        viewer = `<button type="button" class="inline-rule inline-rule-label" data-inline-rule="${view.name}" aria-pressed="false">${viewerIcon(view.name)}<span>${view.label}</span></button>`;
+    }
+    if (viewer) viewer = sourceButton(b.lang || "text", api ? source : undefined) + viewer;
+    const alternate = view && !publishedViewers ? ` data-json-viewer="${view.name}"` : "";
     // Copy/fold behavior and border-label styling are shared by the page shell.
-    return `<div class="codeblk${b.filename ? " textfile" : ""}" data-lang="${escapeHtml(b.lang ?? "text")}"${title}><span class="codeblk-head">${langLabel}${filenameLabel}${viewer}${resourceExpand("Expand code block")}<button class="codecopy" type="button" title="copy" aria-label="copy code"><svg class="ic-copy" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>${CHECK_ICON}</button><button class="codefold" type="button" aria-expanded="true" aria-label="Collapse code" title="Collapse code" data-i18n-aria-label="Collapse code" data-i18n-title="Collapse code"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7.5 5 5 5-5"/></svg></button></span><pre><code>${escapeHtml(source)}</code></pre></div>`;
+    return `<div class="codeblk${b.filename ? " textfile" : ""}" data-lang="${escapeHtml(b.lang ?? "text")}"${title}${alternate}><span class="codeblk-head">${langLabel}${filenameLabel}${viewer}${resourceExpand("Expand code block")}<button class="codecopy" type="button" title="copy" aria-label="copy code"><svg class="ic-copy" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>${CHECK_ICON}</button><button class="codefold" type="button" aria-expanded="true" aria-label="Collapse code" title="Collapse code" data-i18n-aria-label="Collapse code" data-i18n-title="Collapse code"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7.5 5 5 5-5"/></svg></button></span><pre><code>${escapeHtml(source)}</code></pre></div>`;
 };
 
 const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
@@ -732,7 +756,7 @@ const blockContentHtml = (b: Block, ctx: RenderCtx, seg: Segmenter): string => {
             }
             if (b.lang === "mermaid" && !b.unavailable)
                 return `<pre data-mermaid="pending" aria-label="${escapeHtml(b.alt || "Mermaid diagram")}" style="overflow:auto;background:var(--doc-bg);color:var(--doc-fg);padding:1rem">${escapeHtml(b.lines.join("\n"))}</pre>`;
-            return codeHtml(b);
+            return codeHtml(b, ctx.publishedViewers);
         }
         case "table":
             return tableHtml(b, ctx, seg);

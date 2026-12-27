@@ -14,7 +14,13 @@ Reinstalling an identical standard component from its ZIP preserves the displaye
 | --- | --- |
 | PNG, JPEG, WebP, GIF and SVG, including `.drawio.svg` | Display the selected image and preserve SVG isolation. |
 | Video, HTML, PDF and DXF | Play media or display the document or drawing. Active HTML keeps its isolated frame. |
-| GLB, glTF, FBX, OBJ, STL, PLY, DAE, 3MF, 3DS, DRC, USD, USDA, USDC, USDZ, AMF, VRML, WRL, VTK, PCD, XYZ and VRM | Open a local 3D model with the bundled `dooc-model-viewer`. VRM uses its glTF geometry. |
+| MP3, WAV, FLAC, OGG, OGA, M4A and AAC | Adjust playback speed, seek on a waveform and loop an excerpt. Ogg video has video controls. |
+| TTF, OTF, WOFF and WOFF2 | Try a text specimen at different sizes and variable font settings. |
+| Lottie | Change playback speed, step through frames and inspect nested compositions, layer timing and parents. |
+| GeoJSON, GPX, KML and KMZ | Show or hide features on an offline map, inspect KML folders and follow elevation profiles. |
+| ICS | Browse events by month, inspect recurring dates and filter the agenda. |
+| PSD and PSB | Browse layer groups, hidden layers and the saved composite. |
+| GLB, glTF, FBX, BLEND, OBJ, STL, PLY, DAE, 3MF, 3DS, DRC, USD, USDA, USDC, USDZ, AMF, VRML, WRL, VTK, PCD, XYZ and VRM | Explore a local model and its scene hierarchy with the bundled `dooc-model-viewer`. VRM uses its glTF geometry. |
 | CSV and TSV | Draw a table from the file. A Markdown table written in the page is ordinary Markdown. |
 | Source code, plain text, JSON, YAML, TOML and XML | Display source and provide format-specific tools such as highlighting or the OpenAPI view. |
 | Mermaid, `.graphth`, `.schemath`, `.callouth` and `.termth` | Render the diagram, callout or term from its source. |
@@ -22,7 +28,17 @@ Reinstalling an identical standard component from its ZIP preserves the displaye
 
 Shipped viewers work on the first open, including offline. [File embeds](dooc-docs/contents/md/embeds.md) and [Diagrams and blocks](dooc-docs/contents/md/blocks.md)
 
+## Editing and viewing
+
+The [Catalog](dooc-docs/contents/md/catalog.md) includes a working example for every standard viewer. When you expand an embedded text file in the editor, you can change the source and see the result before saving. Try moving a waypoint in a GPX track or rescheduling a meeting in an ICS calendar.
+
+dooc opens recognized GeoJSON, Lottie and OpenAPI descriptions in their matching views automatically. Other JSON opens as source code. Select **JSON** or **YAML** in the header to read the source.
+
+Binary files and archives keep their original bytes. To change a Blender scene, a Photoshop layer or a font, save the file with its authoring tool. Controls in dooc affect only the preview. Trying a different font weight, selecting a layer or moving a camera never updates the asset.
+
 ## 3D models
+
+[Blender projects](dooc-docs/contents/md/catalog/blend.md) show mesh surfaces, object transforms and basic material colors at rest. Browse collections and transform parents separately in the active scene. An object can belong to more than one collection. The viewer skips scripts, external data, textures and animation in these projects. Some modifiers and procedural details require Blender.
 
 Embed a model with `![Assembly](assembly.glb)`. The standard editor and reader include the viewer, its decoders and the UI font. Rendering needs WebGL 2. Drag the model to orbit, scroll to zoom, or double-click to reset. Select an axis beside the grid button to align the view. Hold and drag that axis to rotate around it. The timeline plays the first animation or one turn of a static model.
 
@@ -44,6 +60,56 @@ dooc owns the map from a file's final extension to a viewer name. Keys are lower
 ```
 
 For each whole-file preview, dooc looks up the extension and finds the active component by name. Once the file is available, it creates the element, sets **`element.file = file`** and connects it to the page. The extension is a lookup key inside dooc. The component's sole input is the file. A missing entry, an unknown extension or an unavailable viewer uses the caption or filename fallback. Restoring a shipped viewer means mapping the extension to that component again. All locations retain the file reference so a map change takes effect on screen.
+
+## Project viewers
+
+Set the default file viewer and any alternate views under the extension in `dooc.yaml`. Both settings are optional.
+
+```yaml
+system:
+  format:
+    note:
+      viewer: summary/
+    json:
+      inline_viewers:
+        - name: Summary
+          svg: summary/icon.svg
+          path: summary/viewer.js
+        - name: Record
+          path: dooc:record
+    data:
+      viewer: dooc:table
+```
+
+Open `sample/examples/file-viewers` in the dooc repository to try this configuration. After approval, the first component displays a whole `.note` file and opens **Summary** for JSON objects with a title. The second component opens **Record** for objects without a title.
+
+| Source | Example | Resolution |
+| --- | --- | --- |
+| Shipped viewer | `dooc:table` | Use the viewer bundled with this distribution. |
+| Project file | `./views/summary.mjs` | Resolve the path relative to the declaring manifest. |
+| Project folder | `views/summary/` | A trailing slash selects `viewer.js` inside the folder. |
+| GitHub file | `https://github.com/owner/repo/blob/main/views/summary.js` | Read a public file from GitHub. A raw URL on `raw.githubusercontent.com` also works. |
+| GitHub folder | `https://github.com/owner/repo/tree/main/views/summary` | Read `viewer.js` in that folder. |
+
+For local or GitHub sources, supply a single UTF-8 browser ES module (`.js` or `.mjs`, up to 16 MiB). Bundle dependencies into the file and export an `HTMLElement` subclass as its default export. The component receives the same `file` property as a packaged viewer. Use a commit ID in place of `main` to point to a particular GitHub revision.
+
+`viewer` selects the primary component for a whole file or rich fence. A personal extension mapping, including **Source link**, takes priority. Choose **Use project default** and **Apply** to clear that override. An included manifest can supply its own settings. Without an approved component, the reader uses its usual preview or source link.
+
+`inline_viewers` lists views in priority order. Each entry has a display `name` and a component `path`. Add `svg` for a monochrome SVG file relative to the declaring manifest. Bundled viewers have their own icons. A project SVG overrides the bundled icon. Other components show just the name when no SVG is supplied. A path string such as `summary/viewer.js` is also valid and gets its label from the path.
+
+dooc automatically opens the first enabled and approved view that accepts the input. An optional static `matches(file)` can return a boolean or a promise. Without it, the viewer accepts all files of that format, so put general viewers last. A failed import, a rejected check or a false result lets the next entry try. If no project view matches, dooc tries installed views and then built-in detection. If none matches, the primary view remains visible.
+
+Use the buttons above the file or code block to switch views. For example, select **Map** to explore the features in a GeoJSON document, then **JSON** to read the coordinates. Each button appears only when the viewer can open the content. The frame keeps its height when you switch views, so you can scroll within it or expand the preview without losing your place in the page. Archives such as ZIP, KMZ and dotLottie open in their regular file viewer.
+
+Ordinary fences use language aliases such as `typescript` for the `ts` setting. The collection flag `codeblock` has no effect on display priority.
+
+### Review a component
+
+1. Open **Plugins → File viewers → Project viewers**. Select **Review viewer** to read the file or fetch the GitHub module.
+2. Check the extension, source, SHA-256 digest and JavaScript. **Trust and enable** runs the module with the reader's access to the workspace. Only approve code you trust.
+3. Use **Review update** to fetch a new copy. The browser keeps the approved copy for offline use and retains it if the new module fails to import. **Revoke approval** removes the selection and stored copy for that declaration.
+
+Approval is specific to this browser, workspace, manifest, extension, role and source. Approve the same file separately for each use. Editing the module on disk or changing a GitHub branch leaves the approved copy in place. Editing the file being viewed still refreshes the preview. A source archive includes referenced local modules. Published HTML uses the distribution's standard mappings and omits project viewer declarations and approvals.
 
 ## Where the viewer appears
 
@@ -95,7 +161,7 @@ dooc owns custom element registration. It gives each package revision a distinct
 
 ### Inline views
 
-A viewer can offer an alternate view inside a format while the usual viewer stays the default. Declare its label, formats and a monochrome SVG icon:
+A packaged viewer can also register an inline view. In the package manifest, declare its label, formats and an optional monochrome SVG icon.
 
 ```json
 {
@@ -110,7 +176,7 @@ A viewer can offer an alternate view inside a format while the usual viewer stay
 }
 ```
 
-dooc looks only at the format. The viewer validates the content in an optional `static matches(file)` and bundles any parser it needs. The icon appears when `matches` returns `true`, beside the copy button of a code block or in the corner tools of another file preview. Select it to switch views and select it again to return. Without `matches`, the icon appears for every file of those formats. Ordinary fences are included, using their language as the format.
+dooc checks the format and lets the viewer validate the content in an optional `static matches(file)`. The viewer bundles any parser it needs. A matching view gets a labeled button beside the copy button of a code block or in the corner tools of another file preview. Ordinary fences are included, using their language as the format.
 
 ```javascript
 export default class ComposeView extends HTMLElement {
@@ -123,7 +189,7 @@ export default class ComposeView extends HTMLElement {
 }
 ```
 
-Copy and download keep using the source. When the source changes, the block returns to its usual view and dooc asks the viewer again. Installed inline views are not added to publications.
+Copy and download keep using the source. When the input changes, dooc checks the matches again. Publications use the bundled viewers available in the export. Personal installations stay in the reader.
 
 ### URL domains
 

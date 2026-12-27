@@ -104,7 +104,7 @@ export const manifestPathCompletion = async (
     const line = context.state.doc.lineAt(context.pos);
     const before = line.text.slice(0, context.pos - line.from);
     let match =
-        /^\s*(?:url|schema|licence|gitignore|icon|light|dark|upload_directory):\s*(["']?)([^"'\n]*)$/.exec(
+        /^\s*(?:-\s+)?(?:url|schema|licence|gitignore|icon|light|dark|upload_directory|viewer|path|svg):\s*(["']?)([^"'\n]*)$/.exec(
             before,
         );
     if (!match && /^\s*-\s/.test(before)) {
@@ -113,7 +113,7 @@ export const manifestPathCompletion = async (
             const parent = context.state.doc.line(n).text;
             if (!parent.trim() || parent.trimStart().startsWith("#")) continue;
             if (parent.search(/\S/) >= indent) continue;
-            if (/^\s*(?:files|folders|skills):\s*$/.test(parent))
+            if (/^\s*(?:files|folders|skills|inline_viewers):\s*$/.test(parent))
                 match = /^\s*-\s+(["']?)([^"'\n]*)$/.exec(before);
             break;
         }

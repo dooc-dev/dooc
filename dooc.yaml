@@ -226,6 +226,170 @@ document:
               title: Feature gaps
               icon: dooc-docs/contents/svg/icons/feature.svg
     - document:
+        url: dooc-docs/contents/md/catalog.md
+        title: Catalog
+        icon: dooc-docs/contents/svg/icons/overview.svg
+        children:
+          - document:
+              url: dooc-docs/contents/md/catalog/markdown.md
+              title: Markdown
+              icon: dooc-docs/contents/svg/icons/markdown.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/code.md
+              title: Code
+              icon: dooc-docs/contents/svg/icons/formats/code.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/catalog/json.md
+                    title: JSON
+                    icon: dooc-docs/contents/svg/icons/formats/json.svg
+                    children:
+                      - document:
+                          url: dooc-docs/contents/md/catalog/lottie-json.md
+                          title: Lottie animation
+                          icon: dooc-docs/contents/svg/icons/formats/lottie.svg
+                      - document:
+                          url: dooc-docs/contents/md/catalog/geojson-json.md
+                          title: GeoJSON map
+                          icon: dooc-docs/contents/svg/icons/formats/map.svg
+                      - document:
+                          url: dooc-docs/contents/md/catalog/openapi-json.md
+                          title: OpenAPI in JSON
+                          icon: dooc-docs/contents/svg/icons/formats/openapi.svg
+                - document:
+                    url: dooc-docs/contents/md/catalog/yaml.md
+                    title: YAML
+                    icon: dooc-docs/contents/svg/icons/formats/yaml.svg
+                    children:
+                      - document:
+                          url: dooc-docs/contents/md/catalog/openapi-yaml.md
+                          title: OpenAPI in YAML
+                          icon: dooc-docs/contents/svg/icons/formats/openapi.svg
+                - document:
+                    url: dooc-docs/contents/md/catalog/code-inline.md
+                    title: Inline source
+                    icon: dooc-docs/contents/svg/icons/formats/code.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/table.md
+              title: Table
+              icon: dooc-docs/contents/svg/icons/formats/table.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/catalog/csv-inline.md
+                    title: Inline CSV
+                    icon: dooc-docs/contents/svg/icons/formats/table.svg
+                - document:
+                    url: dooc-docs/contents/md/catalog/tsv-inline.md
+                    title: Inline TSV
+                    icon: dooc-docs/contents/svg/icons/formats/table.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/record.md
+              title: Subformat record
+              icon: dooc-docs/contents/svg/icons/formats/record.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/catalog/record-inline.md
+                    title: Inline record
+                    icon: dooc-docs/contents/svg/icons/formats/record.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/calendar.md
+              title: Calendar
+              icon: dooc-docs/contents/svg/icons/formats/calendar.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/pdf.md
+              title: PDF
+              icon: dooc-docs/contents/svg/icons/formats/pdf.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/html.md
+              title: HTML
+              icon: dooc-docs/contents/svg/icons/formats/html.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/image.md
+              title: Image
+              icon: dooc-docs/contents/svg/icons/formats/image.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/audio.md
+              title: Audio
+              icon: dooc-docs/contents/svg/icons/formats/audio.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/video.md
+              title: Video
+              icon: dooc-docs/contents/svg/icons/formats/video.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/font.md
+              title: Font
+              icon: dooc-docs/contents/svg/icons/formats/font.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/lottie.md
+              title: Lottie
+              icon: dooc-docs/contents/svg/icons/formats/lottie.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/psd.md
+              title: Photoshop
+              icon: dooc-docs/contents/svg/icons/formats/psd.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/map.md
+              title: Map
+              icon: dooc-docs/contents/svg/icons/formats/map.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/model.md
+              title: 3D model
+              icon: dooc-docs/contents/svg/icons/formats/model.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/catalog/blend.md
+                    title: Blender
+                    icon: dooc-docs/contents/svg/icons/formats/model.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/dxf.md
+              title: DXF
+              icon: dooc-docs/contents/svg/icons/formats/dxf.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/mermaid.md
+              title: Mermaid
+              icon: dooc-docs/contents/svg/icons/formats/mermaid.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/catalog/mermaid-inline.md
+                    title: Inline Mermaid
+                    icon: dooc-docs/contents/svg/icons/formats/mermaid.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/graphth.md
+              title: Graph
+              icon: dooc-docs/contents/svg/icons/formats/graphth.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/catalog/graphth-inline.md
+                    title: Inline graph
+                    icon: dooc-docs/contents/svg/icons/formats/graphth.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/schemath.md
+              title: Schema graph
+              icon: dooc-docs/contents/svg/icons/formats/schemath.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/catalog/schemath-inline.md
+                    title: Inline schema graph
+                    icon: dooc-docs/contents/svg/icons/formats/schemath.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/callouth.md
+              title: Callout
+              icon: dooc-docs/contents/svg/icons/formats/callouth.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/catalog/callouth-inline.md
+                    title: Inline callout
+                    icon: dooc-docs/contents/svg/icons/formats/callouth.svg
+          - document:
+              url: dooc-docs/contents/md/catalog/termth.md
+              title: Term
+              icon: dooc-docs/contents/svg/icons/formats/termth.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/md/catalog/termth-inline.md
+                    title: Inline term
+                    icon: dooc-docs/contents/svg/icons/formats/termth.svg
+    - document:
         url: dooc-docs/contents/md/samples.md
         title: UseCases
         icon: dooc-docs/contents/svg/icons/samples.svg

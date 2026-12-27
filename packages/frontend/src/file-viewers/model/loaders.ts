@@ -1,6 +1,5 @@
 import { unzipSync } from "fflate";
 import * as THREE from "three";
-import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { ThreeMFLoader } from "three/addons/loaders/3MFLoader.js";
 import { AMFLoader } from "three/addons/loaders/AMFLoader.js";
 import { ColladaLoader } from "three/addons/loaders/ColladaLoader.js";
@@ -21,6 +20,8 @@ import { VTKLoader } from "three/addons/loaders/VTKLoader.js";
 import { XYZLoader } from "three/addons/loaders/XYZLoader.js";
 
 import { modelFormats } from "../../../../engine/src/core/model-formats.js";
+import { loadBlend } from "./blend.js";
+import { inlineBuffer } from "./gltf-buffers.js";
 
 const formats = new Set<string>(modelFormats);
 const extension = (path: string) => path.slice(path.lastIndexOf(".") + 1).toLowerCase();
@@ -114,6 +115,8 @@ export async function loadModel(
     const ext = extension(name);
     const path = folder(name);
     switch (ext) {
+        case "blend":
+            return loadBlend(data);
         // VRM renders as glTF geometry. Avatar controls are outside this viewer.
         case "vrm":
         case "gltf":
@@ -124,10 +127,46 @@ export async function loadModel(
                 () => draco.dispose(),
                 () => basis.dispose(),
             );
-            const loader = new GLTFLoader(manager)
-                .setDRACOLoader(draco)
-                .setKTX2Loader(basis)
-                .setMeshoptDecoder(MeshoptDecoder);
+            const loader = new GLTFLoader(manager).setDRACOLoader(draco).setKTX2Loader(basis);
+            // Offline readers allow local images but disallow fetch, even for data URIs.
+            loader.register((parser) => {
+                const binaryChunk = parser.loadBuffer.bind(parser);
+                parser.loadBuffer = async (index) => {
+                    const uri: unknown = parser.json.buffers[index].uri;
+                    if (uri === undefined) return binaryChunk(index);
+                    if (typeof uri !== "string") throw new Error("Invalid glTF buffer URI.");
+                    if (/^data:/i.test(uri)) return inlineBuffer(uri);
+                    const content = assets.get(find(path + uri));
+                    if (!content) throw new Error("Missing glTF buffer.");
+                    return new Uint8Array(content).buffer;
+                };
+                parser.textureLoader = new THREE.TextureLoader(manager);
+                return { name: "dooc-local-resources" };
+            });
+            // Meshopt starts compiling WebAssembly at import time. Some offline readers
+            // prohibit WebAssembly, and ordinary models do not need this decoder.
+            const header = new DataView(data);
+            const json =
+                data.byteLength >= 20 && header.getUint32(0) === 0x676c5446
+                    ? new Uint8Array(
+                          data,
+                          20,
+                          Math.min(header.getUint32(12, true), data.byteLength - 20),
+                      )
+                    : new Uint8Array(data);
+            if (decode(json).includes("EXT_meshopt_compression")) {
+                const { MeshoptDecoder } = await import(
+                    "three/addons/libs/meshopt_decoder.module.js"
+                );
+                if (
+                    MeshoptDecoder.supported &&
+                    (await MeshoptDecoder.ready.then(
+                        () => true,
+                        () => false,
+                    ))
+                )
+                    loader.setMeshoptDecoder(MeshoptDecoder);
+            }
             const gltf = await loader.parseAsync(data, path);
             gltf.scene.animations = gltf.animations;
             return gltf.scene;

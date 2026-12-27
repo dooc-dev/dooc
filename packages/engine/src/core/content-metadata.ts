@@ -13,6 +13,7 @@ import {
     parseFileLayout,
 } from "./files.js";
 import { isFormatSelector } from "./format-collections.js";
+import { formatViewerFiles } from "./format-viewers.js";
 import {
     type FormatSettings,
     isReferenceLibrary,
@@ -84,6 +85,7 @@ export const manifestAssets = (manifest: ParsedManifest) => [
     ...Object.values(manifest.files?.icons ?? {}),
     ...(manifest.includedAssets ?? []),
     ...(manifest.skills ?? []),
+    ...formatViewerFiles(manifest),
     ...(manifest.subformats ?? []).flatMap((format) => [
         format.icon,
         format.schema,

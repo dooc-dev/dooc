@@ -1,4 +1,6 @@
 import { fileExtension } from "../../engine/src/core/files.js";
+import { viewerIcon } from "../../engine/src/core/format-icons.js";
+import { defaultViewerMap } from "../../engine/src/core/previewers.js";
 
 /*!
  * Lucide icons, rendered with a shared 1.5-unit stroke.
@@ -162,6 +164,7 @@ const extensions = new Map<string, keyof typeof paths>([
     ["mp3", "audio"],
     ["wav", "audio"],
     ["ogg", "audio"],
+    ["oga", "audio"],
     ["flac", "audio"],
     ["m4a", "audio"],
     ["aac", "audio"],
@@ -175,8 +178,13 @@ const extensions = new Map<string, keyof typeof paths>([
     ["drawio", "code"],
 ]);
 
-export const fileIcon = (path: string): string =>
-    filesIcon(extensions.get(fileExtension(path)) ?? "file");
+export const fileIcon = (path: string): string => {
+    const ext = fileExtension(path);
+    const known = extensions.get(ext);
+    if (known) return filesIcon(known);
+    const viewer = defaultViewerMap.get(ext);
+    return viewer && viewer !== "code" ? viewerIcon(viewer) : filesIcon("file");
+};
 
 export const folderIcon = (expanded: boolean): string =>
     filesIcon(expanded ? "folderOpen" : "folder");

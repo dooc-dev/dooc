@@ -34,6 +34,7 @@ import { focusNavTree } from "./nav-focus.js";
 import { readNavigationText, startNavLoading } from "./nav-loading.js";
 import { updateNav } from "./nav-update.js";
 import { mountPanelResize } from "./resize.js";
+import { SCROLLBAR_CSS } from "./scrollbars.js";
 import { initializeThemes } from "./theme-picker.js";
 import { showWorkspaceChooser, type WorkspaceOpening } from "./workspace-chooser.js";
 
@@ -374,7 +375,7 @@ function chooseWorkspace(pane?: string): void {
 }
 
 function attach(): void {
-    mountEditorButtons();
+    mountEditorButtons(SCROLLBAR_CSS);
     mountClientLinks();
     if (emptyEditor) {
         mountUiLanguage();

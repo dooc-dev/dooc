@@ -1,0 +1,11 @@
+{
+  "title": "Team meeting",
+  "summary": "Check the room and rehearse the workshop before the doors open.",
+  "date": "2027-03-13",
+  "venue": { "room": "North", "capacity": 24 },
+  "sessions": [
+    { "start": "08:15", "topic": "Arrange tables", "host": "Ren", "minutes": 10 },
+    { "start": "08:25", "topic": "Test the projector", "host": "Alex", "minutes": 10 },
+    { "start": "08:35", "topic": "Check registrations", "host": "Mina", "minutes": 15 }
+  ]
+}

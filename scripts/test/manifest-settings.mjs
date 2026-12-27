@@ -65,6 +65,10 @@ export async function testManifestSettings(page, url, project) {
         await host.getByRole("button", { name: "Add format", exact: true }).click();
         const codeblock = host.locator('[name="system.format.ts.codeblock"]');
         await codeblock.selectOption("false");
+        await host.locator('[name="system.format.ts.viewer"]').fill("dooc:code");
+        await host.locator('[name="system.format.ts.inline_viewers.name"]').fill("Fields");
+        await host.locator('[name="system.format.ts.inline_viewers.svg"]').fill("light.svg");
+        await host.locator('[name="system.format.ts.inline_viewers.path"]').fill("dooc:record");
         const folder = host.locator('[name="system.format.ts.folders"]').first();
         await folder.fill("contents/t");
         await host.getByRole("option", { name: "contents/ts/", exact: true }).click();
@@ -72,6 +76,7 @@ export async function testManifestSettings(page, url, project) {
         assert.equal(await host.locator(".manifest-completions").isVisible(), false);
         const icon = host.locator('details[data-path="document.icon"]');
         const library = host.locator('details[data-path="system.format.ts"]');
+        assert.equal(await library.locator(":scope > summary > svg").count(), 1);
         const libraryPaths = path.locator("xpath=ancestor::fieldset[1]");
         const light = icon.locator('[name="document.icon.light"]');
         assert.equal(await light.isVisible(), false);
@@ -119,6 +124,10 @@ export async function testManifestSettings(page, url, project) {
         );
         assert.deepEqual(parse(saved).system.format.ts.files, [libraryPath]);
         assert.equal(parse(saved).system.format.ts.codeblock, false);
+        assert.equal(parse(saved).system.format.ts.viewer, "dooc:code");
+        assert.deepEqual(parse(saved).system.format.ts.inline_viewers, [
+            { name: "Fields", svg: "light.svg", path: "dooc:record" },
+        ]);
         assert.deepEqual(parse(saved).system.format.ts.folders, ["contents/ts"]);
         await page.locator("#nav-format a").click();
         const preview = page.locator(`[data-record-file="${libraryPath}"] .format-preview`);

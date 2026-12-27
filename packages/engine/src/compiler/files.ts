@@ -26,6 +26,7 @@ import {
     parseFileLayout,
 } from "../core/files.js";
 import { formatReference } from "../core/format-collections.js";
+import { formatViewerSource } from "../core/format-viewers.js";
 import { fileFormat } from "../core/formats.js";
 import { libraryReference, libraryUrl } from "../core/library-reference.js";
 import { codeBlockAt, parseMdast } from "../core/markdown.js";
@@ -429,7 +430,22 @@ const rewriteManifestPaths = (
     if (manifest.gitignore && moves.has(manifest.gitignore))
         manifest.gitignore = rewrite(manifest.gitignore);
     const settings = manifest.formats ?? {};
+    const rewriteViewer = (source: string) => {
+        const file = formatViewerSource(source);
+        return localFile(file) && moves.has(file) ? rewrite(file) : source;
+    };
     for (const [format, sources] of Object.entries(settings)) {
+        if (sources.viewer) sources.viewer = rewriteViewer(sources.viewer);
+        if (sources.inline_viewers)
+            sources.inline_viewers = sources.inline_viewers.map((entry) => {
+                if (typeof entry === "string") return rewriteViewer(entry);
+                const icon = entry.svg?.replace(/^\.\//, "");
+                return {
+                    ...entry,
+                    path: rewriteViewer(entry.path),
+                    ...(icon && moves.has(icon) ? { svg: rewrite(icon) } : {}),
+                };
+            });
         if (sources.folders)
             sources.folders = sources.folders.map((folder) =>
                 folder === "." ? folder : rewrite(folder),

@@ -48,7 +48,7 @@ export interface FileViewerInline {
     /** Lowercase extensions or fence languages, without a dot. */
     formats: string[];
     /** Path of a monochrome SVG in the package. */
-    icon: string;
+    icon?: string;
 }
 export interface FileViewerManifest {
     name: string;

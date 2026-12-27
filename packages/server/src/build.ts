@@ -21,8 +21,13 @@ import { parseVersionConfig } from "../../engine/src/core/document-version.js";
 import { fileViewFallback } from "../../engine/src/core/file-view.js";
 import { isSkillFile } from "../../engine/src/core/files.js";
 import { fenceFormat } from "../../engine/src/core/formats.js";
-import { type PreviewSettings, parsePreviewSettings } from "../../engine/src/core/previewers.js";
+import {
+    type PreviewerId,
+    type PreviewSettings,
+    parsePreviewSettings,
+} from "../../engine/src/core/previewers.js";
 import type { PublishOutput } from "../../frontend/src/document-application.js";
+import { publishedViewerModule } from "../../frontend/src/published-viewer.js";
 import { loadBuildPlugins, pluginSnapshot } from "./build-plugins.js";
 import { buildSize, checkBuildSize, type SplitBuildOptions, splitBuild } from "./build-split.js";
 import { createDocumentVersions } from "./document-versions.js";
@@ -285,8 +290,9 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
             ? bundleClient("published-subformats.ts")
             : "",
     ]);
-    const render = (output?: PublishOutput): string => {
-        const html = publishHtml(
+    const render = async (output?: PublishOutput): Promise<string> => {
+        const viewers = new Set<PreviewerId>();
+        let html = publishHtml(
             site,
             graphJs,
             undefined,
@@ -295,7 +301,23 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
             pluginJs,
             subformatJs,
             output,
+            viewers,
         );
+        if (viewers.size) {
+            const scripts = await Promise.all(
+                [...viewers].map(async (id) => {
+                    const js = publishedViewerModule(
+                        id,
+                        await bundleClient(`file-viewers/${id}.ts`),
+                    );
+                    const tag = `<script type="module" data-viewer-module="${id}"`;
+                    return output
+                        ? `${tag} src="${output.asset(js, "js")}"></script>`
+                        : `${tag}>${js.replace(/<\/(script)/gi, "<\\/$1")}</script>`;
+                }),
+            );
+            html = html.replace(/<\/body><\/html>\s*$/, () => `${scripts.join("")}</body></html>`);
+        }
         return version
             ? html.replace(
                   "</head>",
@@ -310,7 +332,7 @@ export const buildBundle = async (root: string, options: BuildOptions): Promise<
               site.fonts.map((font) => font.source),
               diagrams ? await bundleGraph() : undefined,
           )
-        : { data: render(), files: undefined, warnings: [] };
+        : { data: await render(), files: undefined, warnings: [] };
     if (options.warningsAsErrors && output.warnings.length)
         throw new Error(`Build warnings treated as errors:\n${output.warnings.join("\n")}`);
     const bytes = split

@@ -2,5 +2,20 @@
   "name": "Field notes",
   "source": "local",
   "previews": ["images", "data", "code"],
+  "walks": [
+    {
+      "name": "Waterfront walk",
+      "date": "2027-03-13",
+      "stops": ["Cove", "Pier lookout", "Ferry plaza"],
+      "notes": { "draft": 4, "reviewed": 12 }
+    },
+    {
+      "name": "Ridge loop",
+      "date": "2027-03-14",
+      "stops": ["Trailhead", "Summit"],
+      "notes": { "draft": 2, "reviewed": 6 }
+    }
+  ],
+  "review": { "owners": ["Mina", "Ren"], "requireLocation": true },
   "published": false
 }

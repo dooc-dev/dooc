@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { publishHtml, siteFrom } from "../../../server/src/serve.js";
+import { formatIcon } from "../core/format-icons.js";
 import { blocksHtml } from "../core/html.js";
 import { compileDraft, compileSite, createCompiler } from "./compile.js";
 import { collectRefs, parseDoc } from "./dialect.js";
@@ -138,7 +139,7 @@ it("embeds files with extension languages, safe filename headers and standalone 
     const html = blocksHtml(doc?.blocks ?? []);
     expect(html).toContain('<div class="codeblk textfile"');
     expect(html).toContain('<span class="codeblk-head">');
-    expect(html).toContain('<span class="codeblk-lang">.TS</span>');
+    expect(html).toContain(`<span class="codeblk-lang">${formatIcon("ts")}.TS</span>`);
     expect(html).toContain('data-lang="ts"');
     expect(html).toContain('class="codeblk-filename">Sample.TS</span>');
     expect(html).toContain('class="codeblk-filename">a&lt;b&gt;.txt</span>');

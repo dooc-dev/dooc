@@ -1,6 +1,7 @@
 import type { FileViewerRelease } from "../../../plugins/src/index.js";
+import { formatIcon, viewerIcon } from "../../engine/src/core/format-icons.js";
 import { defaultViewerMap, normalizePreviewDomain } from "../../engine/src/core/previewers.js";
-import { confirmDialog } from "./edit-dialog.js";
+import { confirmDialog, showDialog } from "./edit-dialog.js";
 import {
     bundledCatalogUrl,
     domainViewer,
@@ -13,6 +14,7 @@ import {
 } from "./file-viewer-registry.js";
 import { titledField } from "./form-controls.js";
 import { t } from "./i18n.js";
+import { projectViewers, updateProjectViewer } from "./project-viewers.js";
 
 const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "") => {
     const el = document.createElement(tag);
@@ -20,13 +22,43 @@ const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "") => {
     return el;
 };
 
-export const fileViewerPanel = (scope: string) => {
+const reviewCode = async (label: string, source: string, hash: string, code: string) => {
+    const body = node("div");
+    const details = node("details");
+    const text = node("textarea");
+    text.readOnly = true;
+    text.spellcheck = false;
+    text.rows = 10;
+    text.value = code;
+    text.setAttribute("aria-label", t("Viewer source"));
+    details.append(node("summary", t("Viewer source")), text);
+    body.append(
+        node("p", `${label}\n${source}\nSHA-256 ${hash}`),
+        node(
+            "p",
+            t(
+                "This JavaScript runs with full access to the reader and its workspace. Only approve code you trust.",
+            ),
+        ),
+        details,
+    );
+    return (
+        (await showDialog(t("Review viewer"), body, [
+            { value: "", label: t("Cancel") },
+            { value: "approve", label: t("Trust and enable") },
+        ])) === "approve"
+    );
+};
+
+export const fileViewerPanel = (scope: string, workspace: string) => {
     const section = node("section");
     section.setAttribute("aria-label", t("File viewers"));
     const message = node("p");
     message.setAttribute("role", "status");
     const list = node("div");
     list.className = "extension-list";
+    const requested = node("div");
+    requested.className = "extension-list";
     const act = (label: string, action: () => void | Promise<void>) => {
         const button = node("button", t(label));
         button.type = "button";
@@ -54,12 +86,14 @@ export const fileViewerPanel = (scope: string) => {
         const key = ext.value.trim().replace(/^\./, "").toLowerCase();
         if (!/^[a-z0-9][a-z0-9_+#-]*$/.test(key)) throw new Error(t("Enter a file extension"));
         const p = prefs();
-        Object.defineProperty(p.map, key, {
-            enumerable: true,
-            configurable: true,
-            writable: true,
-            value: options.value || null,
-        });
+        if (options.value === ":default") delete p.map[key];
+        else
+            Object.defineProperty(p.map, key, {
+                enumerable: true,
+                configurable: true,
+                writable: true,
+                value: options.value || null,
+            });
         saveViewerPreferences(scope, p);
     };
     mapping.append(
@@ -139,11 +173,58 @@ export const fileViewerPanel = (scope: string) => {
         );
         if (!document.body.hasAttribute("data-minimum"))
             for (const key of records) assignments.set(key, "record");
+        requested.replaceChildren();
+        const project = projectViewers(workspace);
+        if (project) {
+            requested.append(node("h3", t("Project viewers")));
+            for (const request of project.requests) {
+                const { source, ext, origin, inline, choice } = request;
+                const row = node("div");
+                row.className = "extension-row";
+                row.dataset.viewerSource = source;
+                const info = node("div");
+                info.className = "extension-info";
+                const label = [
+                    `.${ext}`,
+                    inline ? t("Inline view") : t("File viewer"),
+                    request.name,
+                    origin ?? project.manifest,
+                ]
+                    .filter(Boolean)
+                    .join(" · ");
+                info.append(node("strong", label), node("small", source));
+                row.innerHTML = formatIcon(ext);
+                row.append(info);
+                if (choice && !inline && !origin) assignments.set(ext, choice.name);
+                if (source.startsWith("dooc:")) {
+                    row.append(node("small", t("Bundled")));
+                } else {
+                    if (choice?.release)
+                        info.append(node("small", `SHA-256 ${choice.release.hash.slice(0, 12)}…`));
+                    row.append(
+                        act(choice ? "Review update" : "Review viewer", () =>
+                            updateProjectViewer(workspace, request, (hash, code) =>
+                                reviewCode(label, source, hash, code),
+                            ),
+                        ),
+                    );
+                    if (choice)
+                        row.append(
+                            act("Revoke approval", () => updateProjectViewer(workspace, request)),
+                        );
+                }
+                if (!inline && Object.hasOwn(p.map, ext))
+                    info.append(node("small", t("Overridden in this browser")));
+                requested.append(row);
+            }
+        }
         for (const [key, name] of Object.entries(p.map)) assignments.set(key, name);
         const selected = options.value;
         const empty = node("option", t("Source link"));
         empty.value = "";
-        options.replaceChildren(empty);
+        const reset = node("option", t("Use project default"));
+        reset.value = ":default";
+        options.replaceChildren(empty, reset);
         const selectedDomain = domainOptions.value;
         const service = node("option", t("Service plugin or link"));
         service.value = "";
@@ -161,6 +242,7 @@ export const fileViewerPanel = (scope: string) => {
             const row = node("div");
             row.className = "extension-row";
             row.dataset.viewerName = name;
+            if (bundled) row.innerHTML = viewerIcon(name);
             const info = node("div");
             info.className = "extension-info";
             const extensions = [...assignments]
@@ -215,6 +297,7 @@ export const fileViewerPanel = (scope: string) => {
     }
     section.append(
         node("h2", t("File viewers")),
+        requested,
         list,
         mapping,
         domainMapping,

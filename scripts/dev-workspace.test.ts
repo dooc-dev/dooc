@@ -263,6 +263,7 @@ it("generates a complete feature playground and resets only the selected workspa
             "Concept",
             "Usage",
             "Specification",
+            "Catalog",
             "UseCases",
             "AGENTS.md",
             "Features",

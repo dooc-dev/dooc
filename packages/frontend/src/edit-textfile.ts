@@ -3,7 +3,11 @@ import { indentWithTab, isolateHistory } from "@codemirror/commands";
 import { EditorState, type Extension, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { isManifestFile } from "../../engine/src/core/content-metadata.js";
-import type { PreviewSettings } from "../../engine/src/core/previewers.js";
+import {
+    isBinaryAsset,
+    type PreviewSettings,
+    sourceLanguage,
+} from "../../engine/src/core/previewers.js";
 import { isRemoteTextfile, textfileName } from "../../engine/src/core/textfile.js";
 import {
     workspaceConnection,
@@ -36,7 +40,9 @@ export const textfileLines = (
     origin?: string,
 ): { line: number; file: string }[] =>
     fileReferences(body, settings, origin)
-        .filter((ref) => ref.kind === "textfile" || ref.kind === "term")
+        .filter(
+            (ref) => (ref.kind === "textfile" && !isBinaryAsset(ref.file)) || ref.kind === "term",
+        )
         .map(({ line, file }) => ({ line, file }));
 
 const reloadIcon =
@@ -314,7 +320,8 @@ export const createTextfileEditors = (
                 return;
             }
             const filename = textfileName(file);
-            const codeLanguage = language ?? (filename.split(".").at(-1) || filename).toLowerCase();
+            const codeLanguage =
+                language ?? sourceLanguage((filename.split(".").at(-1) || filename).toLowerCase());
             if (schema && !schemaDocument && !readOnly)
                 draft.cacheKey = subformatDraftKey(workspace, `file:${file}`);
             const cached = draft.cacheKey ? readSubformatDraft(draft.cacheKey) : undefined;

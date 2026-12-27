@@ -2,15 +2,22 @@
 
 ## Previewers
 
-The file extension selects the previewer. The standard distribution supplies the previews below as mapped Web Components. The minimum reader displays Markdown and source links. [File viewers](dooc-docs/contents/md/file-viewer-plugins.md)
+Open the [Catalog](dooc-docs/contents/md/catalog.md) for the full list of formats and interactive examples. The file extension selects the previewer. The standard distribution supplies the previews below as mapped Web Components. The minimum reader displays Markdown and source links. [File viewers](dooc-docs/contents/md/file-viewer-plugins.md)
 
 | Previewer | Extensions                                                                                                                                                                                                               | Example                                          |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
 | Table     | `csv`, `tsv`                                                                                                                                                                                                             | [Tables](dooc-docs/contents/md/embeds.md#tables)           |
-| Code      | `txt`, `log`, `json`, `yaml`, `yml`, `toml`, `xml`, `css`, `js`, `jsx`, `ts`, `tsx`, `mjs`, `cjs`, `py`, `rs`, `go`, `java`, `c`, `h`, `cpp`, `hpp`, `cs`, `rb`, `php`, `swift`, `kt`, `sh`, `bash`, `ps1`, `sql`, `tdl` | [Source code](dooc-docs/contents/md/embeds.md#source-code) |
+| Code      | `txt`, `text`, `diff`, `patch`, `graphql`, `tf`, `log`, `json`, `yaml`, `yml`, `toml`, `xml`, `css`, `js`, `jsx`, `ts`, `tsx`, `mjs`, `cjs`, `py`, `rs`, `go`, `java`, `c`, `h`, `cpp`, `hpp`, `cs`, `rb`, `php`, `swift`, `kt`, `sh`, `bash`, `ps1`, `sql`, `tdl` | [Source code](dooc-docs/contents/md/embeds.md#source-code) |
 | Markdown  | `md`, `markdown`                                                                                                                                                                                                         | [Blocks](dooc-docs/contents/md/blocks.md)                  |
 | Image     | `svg`, `png`, `jpg`, `jpeg`, `webp`, `gif`                                                                                                                                                                               | [Media](dooc-docs/contents/md/media.md)                    |
 | Video     | `mp4`, `webm`                                                                                                                                                                                                            | [Media](dooc-docs/contents/md/media.md)                    |
+| Audio | `mp3`, `wav`, `flac`, `ogg`, `oga`, `m4a`, `aac` | [Waveform and loop](dooc-docs/contents/md/catalog/audio.md) |
+| Font | `ttf`, `otf`, `woff`, `woff2` | [Specimen](dooc-docs/contents/md/catalog/font.md) |
+| Lottie | `lottie` and matching JSON | [Animation](dooc-docs/contents/md/catalog/lottie.md) |
+| Map | `geojson`, `gpx`, `kml`, `kmz` and matching JSON | [Offline maps](dooc-docs/contents/md/catalog/map.md) |
+| Calendar | `ics` | [Schedule](dooc-docs/contents/md/catalog/calendar.md) |
+| Photoshop | `psd`, `psb` | [Composite and layers](dooc-docs/contents/md/catalog/psd.md) |
+| 3D model | `blend`, `glb`, `gltf`, `obj` and [other model formats](dooc-docs/contents/md/catalog.md) | [3D model](dooc-docs/contents/md/catalog/model.md) |
 | HTML      | `html`, `htm`                                                                                                                                                                                                            | [Media](dooc-docs/contents/md/media.md)                    |
 | PDF       | `pdf`                                                                                                                                                                                                                    | [Media](dooc-docs/contents/md/media.md)                    |
 | DXF       | `dxf`                                                                                                                                                                                                                    | [Media](dooc-docs/contents/md/media.md)                    |
@@ -69,7 +76,7 @@ JSON, YAML, TOML, and XML use the code previewer.
 
 ## OpenAPI
 
-Select the OpenAPI icon on a JSON or YAML block to browse operations and schemas in Scalar API Reference. It appears for OpenAPI 3 and Swagger 2 descriptions, including linked files. Select it again to return to the source. Copy and download use the original text in either view. Internal schema references work offline. Bundle external schemas into the description to include them.
+OpenAPI 3 and Swagger 2 descriptions in JSON or YAML blocks and linked files open in Scalar API Reference automatically. Select **JSON** or **YAML** above the reference to return to the source. Copy and download use the original text in either view. Internal schema references work offline. Bundle external schemas into the description to include them.
 
 Use the corner arrows on any code block to expand the source or its open API reference. Adjust the zoom with **+** and **−**, or select the percentage to reset it. Press Escape or select the close icon to return to the document.
 

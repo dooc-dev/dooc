@@ -10,6 +10,7 @@ import {
 } from "../../engine/src/core/extension-package.js";
 import { defaultViewerMap, PREVIEWERS } from "../../engine/src/core/previewers.js";
 import { clientPath } from "../../workspace/src/client-path.js";
+import { workspaceFetch } from "../../workspace/src/connection.js";
 import {
     commitExtension,
     readBrowserExtension,
@@ -17,13 +18,23 @@ import {
     storedExtensions,
 } from "./extensions-store.js";
 
-interface InstalledViewer {
-    version: string;
+interface ViewerCode {
     hash: string;
     main: Uint8Array;
+    matchesBundle?: Promise<boolean>;
+}
+interface InstalledViewer extends ViewerCode {
+    version: string;
     inline?: InlineView;
     domains: string[];
-    matchesBundle?: Promise<boolean>;
+}
+export interface ViewerChoice {
+    name: string;
+    release?: ViewerCode;
+}
+export interface InlineChoice extends ViewerChoice {
+    label: string;
+    icon?: string;
 }
 interface Preferences {
     map: Record<string, string | null>;
@@ -45,7 +56,7 @@ browser.__doocFileViewers ??= {
 };
 const { installed, definitions } = browser.__doocFileViewers;
 const prefix = "dooc:file-viewers:";
-const changed = () => document.dispatchEvent(new Event("dooc:file-viewers"));
+export const viewersChanged = () => document.dispatchEvent(new Event("dooc:file-viewers"));
 const shipped = new Set<string>(PREVIEWERS.map(({ id }) => id));
 let loading: Promise<void> | undefined;
 const preferences = (workspace: string): Preferences => {
@@ -58,7 +69,7 @@ const preferences = (workspace: string): Preferences => {
 export const viewerPreferences = preferences;
 export const saveViewerPreferences = (workspace: string, prefs: Preferences) => {
     localStorage.setItem(prefix + workspace, JSON.stringify(prefs));
-    changed();
+    viewersChanged();
 };
 const asInstalled = (stored: StoredExtension): InstalledViewer => {
     const pkg = extensionManifest(stored.files);
@@ -78,7 +89,7 @@ export const loadFileViewers = () =>
         .then((records) => {
             installed.clear();
             for (const record of records) installed.set(record.file, asInstalled(record));
-            changed();
+            viewersChanged();
         })
         .catch(() => {
             loading = undefined;
@@ -92,12 +103,12 @@ export const viewerList = (minimum = false) =>
         inline: installed.get(name)?.inline,
         domains: installed.get(name)?.domains ?? [],
     }));
-export const inlineViews = (workspace: string, format: string) => {
+export const inlineViews = (workspace: string, format: string): InlineChoice[] => {
     if (!installed.size) return [];
     const { disabled } = preferences(workspace);
-    return [...installed].flatMap(([name, { inline, hash }]) =>
-        inline?.formats.includes(format) && !disabled.includes(name)
-            ? [{ ...inline, name, hash }]
+    return [...installed].flatMap(([name, release]) =>
+        release.inline?.formats.includes(format) && !disabled.includes(name)
+            ? [{ ...release.inline, name, release }]
             : [],
     );
 };
@@ -114,10 +125,23 @@ export const domainViewer = (workspace: string, domain: string) => {
           ? claims[0]?.[0]
           : undefined;
     const release = name && !disabled.includes(name) ? installed.get(name) : undefined;
-    return name && release ? { name, hash: release.hash } : undefined;
+    return name && release ? { name, release } : undefined;
 };
-export const mappedViewer = (workspace: string, ext: string, record: boolean, minimum: boolean) => {
+export const mappedViewer = (
+    workspace: string,
+    ext: string,
+    record: boolean,
+    minimum: boolean,
+    requested?: ViewerChoice,
+): ViewerChoice | undefined => {
     const prefs = preferences(workspace);
+    if (
+        requested &&
+        !Object.hasOwn(prefs.map, ext) &&
+        !prefs.disabled.includes(requested.name) &&
+        (requested.release || !minimum || requested.name === "markdown")
+    )
+        return requested;
     const name = Object.hasOwn(prefs.map, ext)
         ? prefs.map[ext]
         : minimum
@@ -130,7 +154,7 @@ export const mappedViewer = (workspace: string, ext: string, record: boolean, mi
     if (!name || prefs.disabled.includes(name)) return;
     const release = installed.get(name);
     if (release || (shipped.has(name) && (!minimum || name === "markdown")))
-        return { name, hash: release?.hash };
+        return { name, release };
 };
 
 type ViewerModule = FileViewerModule & { Header?: FileViewerConstructor };
@@ -153,7 +177,7 @@ export const viewerRegistry = (page: Document) => {
 const register = (
     registry: ReturnType<typeof viewerRegistry>,
     name: string,
-    release?: InstalledViewer,
+    release?: ViewerCode,
 ) => {
     const { definitions, target, load } = registry;
     const { customElements } = target;
@@ -190,8 +214,7 @@ const register = (
     return pending;
 };
 const bundledModuleUrl = (name: string) => clientPath(`/assets/viewers/${name}.js`);
-export const usesBundledMarkup = (name: string) => {
-    const release = installed.get(name);
+export const usesBundledMarkup = ({ name, release }: ViewerChoice) => {
     if (!release) return true;
     if (!shipped.has(name)) return false;
     // A ZIP from either npm package can contain the same module under a different release version.
@@ -209,10 +232,9 @@ export const usesBundledMarkup = (name: string) => {
 };
 export const viewerTag = async (
     registry: ReturnType<typeof viewerRegistry>,
-    name: string,
+    { name, release }: ViewerChoice,
     header: boolean,
 ) => {
-    const release = installed.get(name);
     if (!release && !shipped.has(name)) throw new Error("File viewer is unavailable");
     const tag = await register(registry, name, release);
     return header && name === "table" && registry.target.customElements.get(`${tag}-header`)
@@ -245,7 +267,7 @@ export const removeFileViewer = async (name: string) => {
     notifyInstalled();
 };
 const notifyInstalled = () => {
-    changed();
+    viewersChanged();
     try {
         localStorage.setItem(`${prefix}revision`, crypto.randomUUID());
     } catch {}
@@ -255,7 +277,7 @@ export const watchViewerPreferences = () =>
         if (event.key === `${prefix}revision`) {
             loading = undefined;
             void loadFileViewers();
-        } else if (event.key?.startsWith(prefix)) changed();
+        } else if (event.key?.startsWith(prefix)) viewersChanged();
     });
 export const bundledCatalogUrl = () =>
     new URL(`${globalThis.__doocClientBase ?? ""}/assets/viewers/catalog.json`, location.href).href;
@@ -289,8 +311,11 @@ const download = async (url: string, limit: number) => {
         redirect: "error",
         referrerPolicy: "no-referrer",
     });
+    return boundedDownload(response, limit);
+};
+const boundedDownload = async (response: Response, limit: number) => {
     if (!response.ok || !response.body)
-        throw new Error(`Marketplace request failed (${response.status})`);
+        throw new Error(`Viewer request failed (${response.status})`);
     const reader = response.body.getReader();
     const chunks: Uint8Array<ArrayBuffer>[] = [];
     let size = 0;
@@ -299,13 +324,28 @@ const download = async (url: string, limit: number) => {
             const { done, value } = await reader.read();
             if (done) break;
             size += value.length;
-            if (size > limit) throw new Error("Marketplace download exceeds the size limit");
+            if (size > limit) throw new Error("Download exceeds the size limit");
             chunks.push(new Uint8Array(value));
         }
     } finally {
         await reader.cancel();
     }
     return new Blob(chunks);
+};
+export const readViewerModule = async (source: string, workspace: string) => {
+    const blob = source.startsWith("https://")
+        ? await download(source, MAX_EXTENSION_BYTES)
+        : await boundedDownload(
+              await workspaceFetch(
+                  `/api/viewer-file?file=${encodeURIComponent(source)}`,
+                  undefined,
+                  workspace,
+              ),
+              MAX_EXTENSION_BYTES,
+          );
+    const main = new Uint8Array(await blob.arrayBuffer());
+    const hash = hex(await crypto.subtle.digest("SHA-256", main));
+    return { main, hash };
 };
 export const viewerCatalog = async (url: string): Promise<FileViewerRelease[]> => {
     const rows: unknown = JSON.parse(await (await download(url, 1024 * 1024)).text());

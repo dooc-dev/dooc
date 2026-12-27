@@ -9,6 +9,7 @@ import { mountPlugins } from "./plugins-ui.js";
 import { createPreviewUpdater } from "./preview-update.js";
 import { mountResourceLibrary } from "./resource-library-ui.js";
 import { mountLiveResourceTabs } from "./resource-tab.js";
+import { SCROLLBAR_CSS } from "./scrollbars.js";
 
 const bridge = window as unknown as { __docsHmr?: Partial<HmrBridge> };
 bridge.__docsHmr = {
@@ -17,7 +18,7 @@ bridge.__docsHmr = {
 };
 mountHmr(document.body.classList.contains("edit") ? "edit" : "preview");
 mountUiLanguage();
-mountEditorButtons();
+mountEditorButtons(SCROLLBAR_CSS);
 mountFileViewers();
 mountPlugins();
 mountLiveResourceTabs();

@@ -2,17 +2,18 @@ import { visit } from "unist-util-visit";
 import { flattenTree, isContentPage, pageUrlKind } from "../core/content-metadata.js";
 import { docFile, docIconFile, fileExtension, localFile } from "../core/files.js";
 import { formatReference, parseFormatQuery } from "../core/format-collections.js";
+import { formatViewerFiles } from "../core/format-viewers.js";
 import { libraryReference, missingLibrarySource } from "../core/library-reference.js";
 import { contentLinks, inlineToText, parseMdast } from "../core/markdown.js";
 import { dependencyUrls } from "../core/markdown-resources.js";
-import { resolvePreviewer } from "../core/previewers.js";
+import { isBinaryAsset, resolvePreviewer } from "../core/previewers.js";
 import { visitSchema } from "../core/schema-refs.js";
 import { isRemoteTextfile, parseFileReference } from "../core/textfile.js";
 import { assetReferences } from "./asset-references.js";
 import { CODE_LANGUAGES_DIR } from "./code-languages.js";
 import { CONFIG_FILE } from "./config.js";
 import { collectUrlRefs, markdownResources } from "./dialect.js";
-import { projectFiles, rebaseFileLinks, rewriteFileLinks } from "./files.js";
+import { isProjectFile, projectFiles, rebaseFileLinks, rewriteFileLinks } from "./files.js";
 import { PROJECT_FONTS_DIR } from "./fonts.js";
 import { readFormatCollection } from "./format-collections.js";
 import { formatFiles } from "./format-files.js";
@@ -121,6 +122,11 @@ const collectEntries = (
         }
         for (const file of manifest.includedManifests ?? []) add(file);
         for (const file of manifest.includedAssets ?? []) add(file);
+        for (const source of formatViewerFiles(manifest)) {
+            if (!isProjectFile(root, source))
+                throw new Error(`Viewer file is unavailable: ${source}`);
+            add(source);
+        }
         if (manifest.licence) add(manifest.licence);
         const collection = formatFiles(root, manifest);
         if (collection.errors.length)
@@ -220,7 +226,8 @@ const collectEntries = (
             for (const file of [...refs.terms, ...refs.textfiles])
                 if (!isRemoteTextfile(file)) {
                     const viewer = resolvePreviewer(file);
-                    if (viewer && viewer !== "dooc-model-viewer") readTextfile(root, file);
+                    if (viewer && viewer !== "dooc-model-viewer" && !isBinaryAsset(file))
+                        readTextfile(root, file);
                     add(file, origin);
                 }
             const reference = (

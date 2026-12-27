@@ -11,6 +11,7 @@ import { missingLibrarySource } from "../core/library-reference.js";
 import { contentLinks, type MarkdownPage, parseMdast } from "../core/markdown.js";
 import {
     defaultPreviewSettings,
+    isBinaryAsset,
     type PreviewSettings,
     parsePreviewSettings,
     resolvePreviewer,
@@ -328,14 +329,19 @@ const resolveFiles = (
                       (manifest && recordSubformat(root, manifest, file, previews?.domains)))
                     : undefined;
             structured = !!config;
-            // Hand whole models to the browser as files. Ranges and records still require text.
-            if (!config && !b.range && !b.embed && resolvePreviewer(file) === "dooc-model-viewer") {
+            // Keep the original bytes. Ranges and records still require text.
+            if (
+                !config &&
+                !b.range &&
+                !b.embed &&
+                (isBinaryAsset(file) || resolvePreviewer(file) === "dooc-model-viewer")
+            ) {
                 if (!textfiles?.has(file)) {
                     const path = textfilePath(root, file);
                     assertNotIgnored(root, file);
-                    if (!statSync(path).isFile()) throw new Error("expected a regular model file");
+                    if (!statSync(path).isFile()) throw new Error("expected a regular file");
                 }
-                return b;
+                return textfiles?.has(file) ? { ...b, viewerDraft: textfiles.get(file) } : b;
             }
             source = selectTextfileRange(
                 textfiles?.get(file) ??

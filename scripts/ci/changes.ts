@@ -41,6 +41,7 @@ export const lists = {
         "/scripts/performance/task.test.ts",
         "/scripts/release/record.test.ts",
         "/scripts/repository-artifacts.test.ts",
+        "/scripts/test/viewer-catalog.test.ts",
     ],
 };
 

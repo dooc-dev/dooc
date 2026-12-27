@@ -133,7 +133,7 @@ Implementation is tracked as **Manifest step-up authorization** in **Specificati
 | `system.gitignore`            | Optional [ignore file](#ignore-file) for this workspace    |
 | `system.skills`               | Project-authored `SKILL.md` paths published over [MCP](dooc-docs/contents/md/web-mcp.md#project-skills) |
 | `system.library`              | Reference views including `urls`, `url-previews`, `skills`, `toc`, and `link-graph` |
-| `system.format`               | Per-extension `codeblock`, `folders`, and `files` sources |
+| `system.format`               | Per-extension `viewer`, `inline_viewers`, `codeblock`, `folders`, and `files` |
 | `system.files.default_layout` | Use extension-based folders for legacy operations that generate a file without an explicit path. |
 | `system.files.upload_directory` | Default destination for new files in the editor. Use a relative folder path or `.` for the project root. |
 | `document`                    | Required root document                                    |
@@ -198,7 +198,9 @@ A `library: link-graph` page shows links between the owning manifest’s Markdow
 
 Open **dooc.yaml** at the top of the workspace tools card to edit settings. Under `system.format`, add an extension without a leading dot. `folders` collects matching files recursively and `files` adds exact paths. Both are relative to the owning manifest, respect workspace boundaries and Git ignore rules, and are retained in source exports. `codeblock` defaults to `true`; set it to `false` to collect files without inline fences of that format. It does not change document rendering or reference extraction. Known fence aliases share their extension: `typescript` and `ts` belong to `ts`.
 
-Images, PDF, video, tables, diagrams and code use their existing previews; other files retain a file link. Registered subformats retain their schema and record views. Existing `system.library.files` and content-format `library` pages remain readable and migrate on save without changing page routes. Conflicting old and new definitions are rejected. See [Manifest editor](dooc-docs/contents/md/manifest-editor.md).
+Set `viewer` for the ordinary file preview and list `inline_viewers` in priority order. Each entry takes a `name`, an optional local `svg` path and a component `path`. dooc opens the first matching inline view automatically. If none matches, it uses `viewer` or the standard preview for the extension. A project can select a shipped component, a local JavaScript module or a public GitHub module. Review local and GitHub code in **Plugins → File viewers** before it runs. See [Project viewers](dooc-docs/contents/md/file-viewer-plugins.md#project-viewers).
+
+By default, images, PDF, video, tables, diagrams and code use their existing previews. Other files retain a file link. Registered subformats retain their schema and record views. Existing `system.library.files` and content-format `library` pages remain readable and migrate on save without changing page routes. Conflicting old and new definitions are rejected. See [Manifest editor](dooc-docs/contents/md/manifest-editor.md).
 
 ## Page URLs
 

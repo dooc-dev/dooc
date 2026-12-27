@@ -20,6 +20,8 @@ export const mountPageJump = (select: typeof focusNavTree): void => {
         document.querySelector<HTMLAnchorElement>(
             "#site-title.cur, #nav-groups [data-doc-id] > .nav-row > a.cur",
         );
+    // A viewer's shadow host can conceal the focused control from document listeners.
+    const origin = (event: Event) => event.composedPath()[0] ?? event.target;
     const surface = (target: EventTarget | null): HTMLElement | null => {
         if (
             !enabled ||
@@ -52,14 +54,14 @@ export const mountPageJump = (select: typeof focusNavTree): void => {
         });
     }
     document.addEventListener("pointerdown", (event) => {
-        const pane = surface(event.target);
+        const pane = surface(origin(event));
         clicked = pane;
         if (pane !== held) reset();
         if (pane) focusPane(pane);
     });
     document.addEventListener("focusin", (event) => {
-        if (!surface(event.target)) clicked = null;
-        if (held && surface(event.target) !== held) reset();
+        if (!surface(origin(event))) clicked = null;
+        if (held && surface(origin(event)) !== held) reset();
     });
     window.addEventListener("blur", reset);
     document.addEventListener("visibilitychange", () => {
@@ -77,7 +79,7 @@ export const mountPageJump = (select: typeof focusNavTree): void => {
             reset();
             return;
         }
-        const pane = keySurface(event.target);
+        const pane = keySurface(origin(event));
         if (!pane) {
             reset();
             return;
@@ -136,7 +138,7 @@ export const mountPageJump = (select: typeof focusNavTree): void => {
     document.addEventListener("keyup", (event) => {
         if (event.code !== "Space" && event.key !== " ") return;
         const pane = held;
-        const scroll = !jumped && pane && keySurface(event.target) === pane;
+        const scroll = !jumped && pane && keySurface(origin(event)) === pane;
         reset();
         if (!pane) return;
         event.preventDefault();

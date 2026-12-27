@@ -4,6 +4,7 @@ import { join, relative } from "node:path";
 
 // Hash and stage the same source files for the compiler and the independent build checks.
 export const sources = [
+    "LICENSE",
     "package.json",
     "pnpm-lock.yaml",
     "tsconfig.json",

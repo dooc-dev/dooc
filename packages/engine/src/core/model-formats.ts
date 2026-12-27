@@ -4,6 +4,7 @@ export const modelFormats = [
     "gltf",
     "vrm",
     "fbx",
+    "blend",
     "obj",
     "stl",
     "ply",

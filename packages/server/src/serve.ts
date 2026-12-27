@@ -1,5 +1,5 @@
 import { MAX_FILE_UPLOAD_BYTES } from "../../engine/src/core/files.js";
-import { PREVIEWERS } from "../../engine/src/core/previewers.js";
+import { fileOnlyViewers, PREVIEWERS } from "../../engine/src/core/previewers.js";
 import { fileOperation } from "../../workspace/src/file-operation.js";
 // Serve frontend assets and the shared document application.
 // Workspace requests and change notifications travel over a same-origin WebSocket.
@@ -170,7 +170,7 @@ export const bundleClient = async (entry: string): Promise<string> => {
     if (viewer) {
         const script = new URL("../../../scripts/build/compile-viewer.mjs", import.meta.url).href;
         const { compileViewer } = await import(script);
-        return compileViewer(viewer.id);
+        return compileViewer(viewer.id, fileOnlyViewers.has(viewer.id));
     }
     const esbuild = await import("esbuild");
     const out = await esbuild.build({

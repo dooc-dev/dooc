@@ -90,7 +90,7 @@ const extensions: Record<string, string> = {
 };
 
 export const splitBuild = async (
-    render: (output: PublishOutput) => string,
+    render: (output: PublishOutput) => string | Promise<string>,
     options: SplitBuildOptions,
     fontSources: readonly string[] = [],
     graph: ReadonlyMap<string, Buffer> = new Map(),
@@ -112,7 +112,7 @@ export const splitBuild = async (
         for (const [name, data] of graph) files.set(`${directory}/${name}`, data);
         graphEntry = `./${directory}/schema-graph-global.js`;
     }
-    let html = render({
+    let html = await render({
         asset: (source, extension) => {
             const url = `./dooc-assets/${hash(source)}.${extension}`;
             sources.set(url, { source, extension });

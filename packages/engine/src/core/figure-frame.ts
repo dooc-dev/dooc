@@ -1,6 +1,7 @@
 // HTML figures run authored scripts in an opaque-origin iframe and exchange height and theme
 // messages with the reader. Script-free SVG frames use their viewBox ratio for sizing.
 import type { FigureEntry } from "./content-types.js";
+import { SCROLLBAR_CSS } from "./scrollbars.js";
 
 const esc = (s: string): string =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -21,7 +22,7 @@ const FRAME_SCRIPT =
 export type FigureTheme = "auto" | "light" | "dark";
 
 export const figureSrcdoc = (fig: FigureEntry, theme: FigureTheme = "auto"): string =>
-    `<!doctype html><html data-doc-theme="${theme}"><head><meta charset="utf-8">${BASE_STYLE}</head><body>${fig.markup}${fig.kind === "html" ? FRAME_SCRIPT : ""}</body></html>`;
+    `<!doctype html><html data-doc-theme="${theme}"><head><meta charset="utf-8">${BASE_STYLE}${fig.kind === "html" ? `<style>${SCROLLBAR_CSS}</style>` : ""}</head><body>${fig.markup}${fig.kind === "html" ? FRAME_SCRIPT : ""}</body></html>`;
 
 /**
  * Display width of the svg root (width attribute, or the viewBox width if absent) and its aspect

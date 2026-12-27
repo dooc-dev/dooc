@@ -249,3 +249,27 @@ it("keeps delayed textfile autosaves on the workspace that owns the draft", asyn
     expect(second).not.toHaveBeenCalled();
     expect(editors.hasUnsavedChanges()).toBe(false);
 });
+
+it("keeps binary assets out of source editors while retaining their preview references", () => {
+    const binary = [
+        "mark.blend",
+        "scene.glb",
+        "art.psd",
+        "type.woff2",
+        "clip.ogg",
+        "tour.kmz",
+        "motion.lottie",
+    ];
+    const editable = [
+        "week.ics",
+        "park.geojson",
+        "trip.gpx",
+        "roads.kml",
+        "clip.json",
+        "shape.obj",
+    ];
+    const files = [...binary, ...editable];
+    const body = files.map((file) => `![](${file})`).join("\n\n");
+    expect(fileReferences(body).map((ref) => ref.file)).toEqual(files);
+    expect(textfileLines(body).map((ref) => ref.file)).toEqual(editable);
+});

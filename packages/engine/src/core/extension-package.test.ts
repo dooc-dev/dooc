@@ -146,6 +146,8 @@ describe("viewer package declarations", () => {
         const pkg = read({ fileViewer: true, inline, domains: ["GitHub.com"] });
         expect(pkg.inline).toMatchObject({ label: "Compose", formats: ["yaml"] });
         expect(pkg.inline?.icon).toMatch(/^data:image\/svg\+xml;base64,/);
+        const textOnly = { label: "Fields", formats: ["json"] };
+        expect(read({ fileViewer: true, inline: textOnly }).inline).toEqual(textOnly);
         expect(pkg.domains).toEqual(["github.com"]);
         expect(read({ fileViewer: true })).toMatchObject({ inline: undefined, domains: [] });
     });

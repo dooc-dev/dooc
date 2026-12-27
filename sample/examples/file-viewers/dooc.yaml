@@ -1,0 +1,16 @@
+system:
+  format:
+    note:
+      viewer: summary/
+    json:
+      inline_viewers:
+        - name: Summary
+          svg: summary/icon.svg
+          path: summary/viewer.js
+        - name: Record
+          path: dooc:record
+    data:
+      viewer: dooc:table
+document:
+  title: Project viewers
+  url: examples.md

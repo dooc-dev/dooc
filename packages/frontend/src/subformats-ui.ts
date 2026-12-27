@@ -2,6 +2,7 @@ import { escapeHtml } from "../../engine/src/core/escape-html.js";
 import { fileViewHtml } from "../../engine/src/core/file-view.js";
 import { isDocumentFileName, localFile } from "../../engine/src/core/files.js";
 import { inFormatFolder } from "../../engine/src/core/format-collections.js";
+import { formatIcon as formatSymbol } from "../../engine/src/core/format-icons.js";
 import {
     resourceDownloadHtml,
     resourceTab,
@@ -412,7 +413,10 @@ export const filterSubformats = (
 const prependSubformatIcon = (element: HTMLElement, collection?: SubformatCollection): void => {
     if (!collection) return;
     if (!collection.iconSvg) {
-        element.insertAdjacentHTML("afterbegin", SUBFORMATS_ICON);
+        element.insertAdjacentHTML(
+            "afterbegin",
+            collection.resource ? formatSymbol(collection.ext) : SUBFORMATS_ICON,
+        );
         return;
     }
     // An <img> keeps ids and styles of a configured SVG from leaking into the page.

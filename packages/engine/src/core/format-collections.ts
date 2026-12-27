@@ -10,7 +10,7 @@ import { CODE_LANGS } from "./taxonomy.js";
 
 const images = ["svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "tif", "tiff"];
 const video = ["mp4", "webm", "mov", "m4v", "ogv"];
-const audio = ["mp3", "wav", "ogg", "m4a", "flac", "aac"];
+const audio = ["mp3", "wav", "ogg", "oga", "m4a", "flac", "aac"];
 export const FORMAT_TRAITS: Readonly<Record<string, readonly string[]>> = {
     media: [...images, ...video, ...audio, "pdf", "dxf"],
     images,

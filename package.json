@@ -121,6 +121,7 @@
         "build:relay": "node scripts/build/mcp-relay.mjs"
     },
     "devDependencies": {
+        "@arcue/blend": "0.1.0",
         "@biomejs/biome": "2.4.15",
         "@codemirror/autocomplete": "^6.20.4",
         "@codemirror/commands": "^6.11.1",
@@ -135,6 +136,7 @@
         "@noble/hashes": "^2.4.0",
         "@scalar/api-reference": "1.86.1",
         "@shikijs/themes": "^4.5.0",
+        "@tmcw/togeojson": "^7.1.4",
         "@types/d3-force": "^3.0.10",
         "@types/dxf": "4.6.10",
         "@types/mdast": "^4.0.4",
@@ -143,12 +145,16 @@
         "@types/react": "^19.2.17",
         "@types/react-dom": "^19.2.3",
         "@types/three": "0.187.0",
+        "@types/topojson-client": "^3.1.5",
         "@types/ws": "^8.18.2",
         "@xyflow/react": "^12.11.2",
+        "ag-psd": "^34.4.1",
         "buffer": "^6.0.3",
         "esbuild": "^0.28.1",
         "events": "^3.3.0",
+        "ical.js": "^2.2.1",
         "isomorphic-git": "^1.44.13",
+        "lottie-web": "^5.13.0",
         "memfs": "^4.80.0",
         "mermaid": "12.3.0",
         "path-browserify": "^1.0.1",
@@ -158,10 +164,12 @@
         "readable-stream": "^4.8.0",
         "textlint": "^15.8.0",
         "three": "0.187.0",
+        "topojson-client": "^3.1.0",
         "tsx": "^4.19.2",
         "typescript": "^5.8.3",
         "vite": "^7.3.8",
-        "vitest": "^4.1.12"
+        "vitest": "^4.1.12",
+        "world-atlas": "^2.0.2"
     },
     "dependencies": {
         "@clack/prompts": "1.9.0",
@@ -205,6 +213,7 @@
             "textlint@15.8.0>glob": "14.0.9"
         },
         "patchedDependencies": {
+            "@arcue/blend@0.1.0": "patches/@arcue__blend@0.1.0.patch",
             "mermaid@12.3.0": "patches/mermaid@12.3.0.patch"
         }
     },

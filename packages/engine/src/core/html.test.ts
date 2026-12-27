@@ -4,6 +4,7 @@ import { toBlocks } from "../compiler/from-mdast.js";
 import type { Block } from "./blocks.js";
 import type { FigureEntry } from "./content-types.js";
 import { fileViewHtml } from "./file-view.js";
+import { formatIcon } from "./format-icons.js";
 import { blocksHtml, docHtml, type RenderCtx, termsHtml } from "./html.js";
 import type { SchemaGraphClientData } from "./schema-graph.js";
 
@@ -289,7 +290,7 @@ describe("blocksHtml", () => {
         expect(out).toContain(
             `<div class="codeblk" data-lang="${lang}"><span class="codeblk-head">`,
         );
-        expect(out).toContain(`<span class="codeblk-lang">${lang}</span>`);
+        expect(out).toContain(`<span class="codeblk-lang">${formatIcon(lang)}${lang}</span>`);
         expect(out).not.toContain("codeblk-filename");
         expect(out).toContain('class="codecopy"');
         expect(out).toContain('class="codefold" type="button" aria-expanded="true"');

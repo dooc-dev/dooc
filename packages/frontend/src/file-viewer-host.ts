@@ -1,11 +1,12 @@
 import type { FileViewerElement } from "../../../plugins/src/index.js";
-import { fileViewFallback } from "../../engine/src/core/file-view.js";
+import { fileViewFallback, previewLoading } from "../../engine/src/core/file-view.js";
 import {
     fileExtension,
     isSkillFile,
     localFile,
     manifestDirectory,
 } from "../../engine/src/core/files.js";
+import { fileOnlyViewers, type PreviewerId } from "../../engine/src/core/previewers.js";
 import { textfileName } from "../../engine/src/core/textfile.js";
 import { watchWorkspaceFile } from "../../workspace/src/client.js";
 import {
@@ -22,6 +23,7 @@ import {
     watchViewerPreferences,
 } from "./file-viewer-registry.js";
 import { mountInlineRules, offerFileRules } from "./inline-rule-views.js";
+import { projectViewer, watchProjectViewers } from "./project-viewers.js";
 import { mountUrlViewers } from "./url-viewers.js";
 
 export const viewerScope = (workspace: string, project: string) =>
@@ -102,16 +104,23 @@ export const mountFileViewers = (page = document, tabLifetime?: AbortSignal) => 
                     break;
                 }
             const ext = fileExtension(file);
-            const mapped =
-                !cyclic &&
-                mappedViewer(
-                    scope,
-                    ext,
-                    this.hasAttribute("data-record") ||
-                        (page.body.dataset.viewerRecords ?? "").split(",").includes(ext),
-                    !!this.closest("[data-minimum]") || page.body.hasAttribute("data-minimum"),
-                );
-            const selection = JSON.stringify([key, mapped, this.hasAttribute("data-header")]);
+            const mapped = cyclic
+                ? undefined
+                : mappedViewer(
+                      scope,
+                      ext,
+                      this.hasAttribute("data-record") ||
+                          (page.body.dataset.viewerRecords ?? "").split(",").includes(ext),
+                      !!this.closest("[data-minimum]") || page.body.hasAttribute("data-minimum"),
+                      projectViewer(this, ext),
+                  );
+            const selection = JSON.stringify([
+                key,
+                cyclic,
+                mapped?.name,
+                mapped?.release?.hash,
+                this.hasAttribute("data-header"),
+            ]);
             if (selection === this.key) {
                 this.offer?.();
                 return;
@@ -132,15 +141,14 @@ export const mountFileViewers = (page = document, tabLifetime?: AbortSignal) => 
                 );
             if (!this.staticNodes && this.dataset.standard) this.staticNodes = [...this.childNodes];
             if (
-                !mapped ||
+                cyclic ||
                 (!this.hasAttribute("data-inline") && !localFile(file) && !isSkillFile(file))
             ) {
                 delete this.dataset.viewerFile;
                 this.innerHTML = fallback();
                 return;
             }
-            this.dataset.viewerFile = file;
-            if (tabLifetime && !this.watch && !this.hasAttribute("data-inline")) {
+            if (mapped && tabLifetime && !this.watch && !this.hasAttribute("data-inline")) {
                 this.watch = new AbortController();
                 watchWorkspaceFile(
                     workspace,
@@ -154,7 +162,7 @@ export const mountFileViewers = (page = document, tabLifetime?: AbortSignal) => 
                 this.pending = new AbortController();
                 signal = AbortSignal.any([tabLifetime, this.pending.signal]);
             }
-            const getFile = async () => {
+            const readFile = async () => {
                 if (source !== undefined)
                     return new target.File([JSON.parse(source)], textfileName(file));
                 const response = await workspaceFetch(
@@ -165,7 +173,9 @@ export const mountFileViewers = (page = document, tabLifetime?: AbortSignal) => 
                 if (!response.ok) throw new Error("File preview unavailable");
                 return new target.File([await response.arrayBuffer()], textfileName(file));
             };
-            // Personal rules add an alternate view; the format viewer never waits for them.
+            // All alternate views of this revision share the primary viewer's File.
+            let reading: Promise<File> | undefined;
+            const getFile = () => (reading ??= readFile());
             const offer = () => {
                 this.offer = offer;
                 if (!tabLifetime)
@@ -177,10 +187,24 @@ export const mountFileViewers = (page = document, tabLifetime?: AbortSignal) => 
                         () => this.revision === revision && this.isConnected,
                     ).catch(() => {});
             };
+            if (!mapped) {
+                delete this.dataset.viewerFile;
+                this.innerHTML = fallback();
+                offer();
+                return;
+            }
+            this.dataset.viewerFile = file;
+            // A separate file tab starts empty. Keep a working preview during a reload.
+            if (
+                !this.hasChildNodes() &&
+                !mapped.release &&
+                fileOnlyViewers.has(mapped.name as PreviewerId)
+            )
+                this.innerHTML = previewLoading(mapped.name);
             // The deferred preview already owns the built-in viewer's request and retries.
             if (
                 mapped.name === this.dataset.standard &&
-                !mapped.hash &&
+                !mapped.release &&
                 this.querySelector(
                     ":scope > .fig > [data-figure-preview], :scope > [data-figure-preview]",
                 )
@@ -190,9 +214,9 @@ export const mountFileViewers = (page = document, tabLifetime?: AbortSignal) => 
             }
             try {
                 const [tag, data, hydrate] = await Promise.all([
-                    viewerTag(registry, mapped.name, this.hasAttribute("data-header")),
+                    viewerTag(registry, mapped, this.hasAttribute("data-header")),
                     getFile(),
-                    mapped.name === this.dataset.standard && usesBundledMarkup(mapped.name),
+                    mapped.name === this.dataset.standard && usesBundledMarkup(mapped),
                 ]);
                 if (this.revision !== revision || !this.isConnected || signal?.aborted) return;
                 this.removeAttribute("title");
@@ -218,8 +242,17 @@ export const mountFileViewers = (page = document, tabLifetime?: AbortSignal) => 
             } catch (error) {
                 if (this.revision !== revision || !this.isConnected || tabLifetime?.aborted) return;
                 this.key = undefined;
-                if (tabLifetime && this.firstElementChild) return;
-                if (!this.dataset.standard || mapped.hash || mapped.name !== this.dataset.standard)
+                if (
+                    tabLifetime &&
+                    this.firstElementChild &&
+                    !this.firstElementChild.hasAttribute("data-preview-loading")
+                )
+                    return;
+                if (
+                    !this.dataset.standard ||
+                    mapped.release ||
+                    mapped.name !== this.dataset.standard
+                )
                     this.innerHTML = fallback();
                 this.title = error instanceof Error ? error.message : String(error);
             }
@@ -257,6 +290,7 @@ export const mountFileViewers = (page = document, tabLifetime?: AbortSignal) => 
     });
     mountInlineRules(registry, scopeOf);
     mountUrlViewers(registry, scopeOf);
+    watchProjectViewers();
     watchViewerPreferences();
     void loadFileViewers();
 };

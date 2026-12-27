@@ -1,8 +1,12 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { createPlaybackControls } from "../media-controls.js";
 import { attachAxes } from "./model/axes.js";
 import { control, controls, useControlFont } from "./model/controls.js";
+import { bounds, isSurface, modelHierarchy, type Surface } from "./model/hierarchy.js";
 import { loadModel } from "./model/loaders.js";
+import { attachOutliner } from "./model/outliner.js";
+import { watchViewerTheme } from "./theme.js";
 
 function disposeTree(root: THREE.Object3D) {
     const resources = new Set<
@@ -82,8 +86,11 @@ async function mount(
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 100);
+    let outline: ReturnType<typeof attachOutliner> | undefined;
     const draw = () => {
-        if (!signal.aborted && canvas.width && canvas.height) renderer.render(scene, camera);
+        if (signal.aborted || !canvas.width || !canvas.height) return;
+        outline?.update();
+        renderer.render(scene, camera);
     };
     dispose.push(
         () => renderer.dispose(),
@@ -94,7 +101,19 @@ async function mount(
         disposeTree(model);
         return;
     }
-    const box = new THREE.Box3().setFromObject(model, true);
+    const hierarchy = modelHierarchy(model);
+    const box = new THREE.Box3();
+    if (hierarchy) {
+        model.updateWorldMatrix(true, true);
+        const parts: Surface[] = [];
+        model.traverseVisible((node) => {
+            if (isSurface(node)) parts.push(node);
+        });
+        bounds(parts, box);
+    }
+    if (box.isEmpty()) box.setFromObject(model, true);
+    if (box.isEmpty() && hierarchy?.parents)
+        box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(2, 2, 2));
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     const scale = 2 / Math.max(size.x, size.y, size.z);
@@ -115,10 +134,10 @@ async function mount(
         if (node instanceof THREE.Mesh) node.castShadow = node.receiveShadow = true;
     });
     lightStudio(scene, renderer, dispose);
-    const grid = new THREE.GridHelper(16, 64, 0x8391a1, 0x748191);
+    const grid = new THREE.GridHelper(16, 64, 0xffffff, 0xd0d0d0);
     grid.position.y = (-size.y * scale) / 2 - 0.015;
     grid.material.transparent = true;
-    grid.material.opacity = 0.19;
+    grid.material.toneMapped = false;
     grid.material.depthWrite = false;
     const floor = new THREE.Mesh(
         new THREE.PlaneGeometry(16, 16),
@@ -128,7 +147,8 @@ async function mount(
     floor.position.y = grid.position.y - 0.005;
     floor.receiveShadow = true;
     scene.add(floor, grid);
-    scene.fog = new THREE.FogExp2(0x191e25, 0.068);
+    const fog = new THREE.FogExp2(0, 0.068);
+    scene.fog = fog;
 
     const direction = new THREE.Vector3(0.68, 0.68, 1).normalize();
     const view = attachAxes(root, camera, draw, home, dispose);
@@ -163,32 +183,34 @@ async function mount(
     if (action) action.paused = true;
     dispose.push(() => mixer.uncacheRoot(model));
     const duration = clip?.duration || 8;
-    const seek = control<HTMLInputElement>(root, "input");
-    const play = control<HTMLButtonElement>(root, ".play");
-    const time = control(root, "time");
+    const playback = createPlaybackControls(control(root, ".video-player"), {
+        settingsLabel: "Animation settings",
+        seekLabel: "Animation time",
+        step: "any",
+        signal,
+    });
+    const { play, seek, time, speed } = playback;
     const end = format(duration);
-    control(root, ".end").textContent = end;
-    // Reserve the widest clock so proportional digits never move the seek bar.
-    time.style.minWidth = `${end.length - 0.5}ch`;
-    seek.max = String(duration);
     let current = 0;
     let frame = 0;
     let start = 0;
+    function sync() {
+        playback.update(!frame, current, duration, `${format(current)} / ${end}`);
+    }
+    function rebase() {
+        start = performance.now() - (current * 1000) / speed.valueAsNumber;
+    }
     function show(t: number) {
         current = Math.max(0, Math.min(t, duration));
         if (action) {
             action.time = current;
             mixer.update(0);
         } else pivot.rotation.y = (2 * Math.PI * current) / duration;
-        const elapsed = format(current);
-        if (time.textContent !== elapsed) time.textContent = elapsed;
-        seek.valueAsNumber = current;
-        seek.setAttribute("aria-valuetext", `${elapsed} of ${end}`);
-        seek.style.setProperty("--progress", `${(current / duration) * 100}%`);
+        sync();
         draw();
     }
     function tick(now: number) {
-        const t = (now - start) / 1000;
+        const t = ((now - start) * speed.valueAsNumber) / 1000;
         show(t);
         if (t >= duration) setPlaying(false);
         else frame = requestAnimationFrame(tick);
@@ -196,19 +218,19 @@ async function mount(
     function setPlaying(playing: boolean) {
         cancelAnimationFrame(frame);
         frame = 0;
-        play.title = playing ? "Pause" : "Play";
-        play.setAttribute("aria-label", play.title);
         if (playing) {
             if (current >= duration) show(0);
-            start = performance.now() - current * 1000;
+            rebase();
             frame = requestAnimationFrame(tick);
         }
+        sync();
     }
     dispose.push(() => cancelAnimationFrame(frame));
+    speed.oninput = rebase;
     play.onclick = () => setPlaying(!frame);
     seek.oninput = () => {
         show(seek.valueAsNumber);
-        start = performance.now() - current * 1000;
+        rebase();
     };
     const gridButton = control(root, ".grid");
     gridButton.onclick = () => {
@@ -220,7 +242,7 @@ async function mount(
         if (event.code === "Space") setPlaying(!frame);
         else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
             show(current + (event.key === "ArrowRight" ? 0.5 : -0.5));
-            start = performance.now() - current * 1000;
+            rebase();
         } else if (event.key === "Home") home();
         else return;
         event.preventDefault();
@@ -234,6 +256,17 @@ async function mount(
         { signal },
     );
     resize();
+    if (hierarchy) outline = attachOutliner(root, hierarchy, scene, camera, draw, signal);
+    const section = control(root, "section");
+    watchViewerTheme(section, signal, (dark) => {
+        const style = getComputedStyle(section);
+        fog.color.setStyle(style.backgroundColor);
+        grid.material.color.setStyle(getComputedStyle(time).color);
+        grid.material.opacity = dark ? 0.15 : 0.12;
+        floor.material.opacity = dark ? 0.38 : 0.18;
+        outline?.setColor(getComputedStyle(canvas).outlineColor);
+        draw();
+    });
     show(0);
     control(root, "output").textContent = "";
 }

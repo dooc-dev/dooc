@@ -2,6 +2,8 @@ import { isNode, parseDocument } from "yaml";
 import { migrateDocumentIcon } from "../../engine/src/core/content-metadata.js";
 import { escapeHtml } from "../../engine/src/core/escape-html.js";
 import { manifestDirectory } from "../../engine/src/core/files.js";
+import { formatIcon } from "../../engine/src/core/format-icons.js";
+import type { InlineViewer } from "../../engine/src/core/format-viewers.js";
 import {
     isFormat,
     migrateCollections,
@@ -199,13 +201,15 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
         try {
             const paths = await client.request<string[]>("files", {
                 action: "complete",
-                prefix: (input.dataset.svg ? within : "") + input.value,
+                prefix: (input.dataset.svg || input.dataset.viewer ? within : "") + input.value,
                 ...(input.name === "system.gitignore" ? { includeIgnoreFiles: true } : {}),
             });
             if (disposed || request !== completionRevision || !input.isConnected) return false;
             const candidates = paths
                 .filter((path) => !input.dataset.svg || path.endsWith("/") || path.endsWith(".svg"))
-                .map((path) => (input.dataset.svg ? path.slice(within.length) : path))
+                .map((path) =>
+                    input.dataset.svg || input.dataset.viewer ? path.slice(within.length) : path,
+                )
                 .filter(
                     (path) => path !== input.value && (!input.dataset.folder || path.endsWith("/")),
                 );
@@ -386,6 +390,7 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
             parent.append(label);
             if (options.path && input instanceof HTMLInputElement) {
                 if (options.path === "folder") input.dataset.folder = "true";
+                if (path.at(-1) === "viewer") input.dataset.viewer = "true";
                 complete(input);
             }
             input.addEventListener(input instanceof HTMLSelectElement ? "change" : "input", () => {
@@ -472,31 +477,67 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
                 return button;
             };
             const add = button(folder ? "Add folder" : "Add file", "M10 4v12M4 10h12");
+            const inline = path.at(-1) === "inline_viewers";
+            const entries = new Map<HTMLElement, () => InlineViewer>();
             const update = () =>
-                change(
-                    path,
-                    [...rows.querySelectorAll("input")]
-                        .map((input) => input.value.trim())
-                        .filter(Boolean),
-                );
-            const row = (value = "") => {
+                change(path, [...entries.values()].map((read) => read()).filter(Boolean));
+            const row = (value: InlineViewer = "") => {
                 const row = document.createElement("div");
                 row.className = "manifest-path-row";
                 const input = document.createElement("input");
-                input.value = value;
+                input.value = typeof value === "string" ? value : (value?.path ?? "");
                 input.name = path.join(".");
                 if (folder) input.dataset.folder = "true";
                 input.setAttribute("aria-label", path.join("."));
                 const remove = button("Remove path", "m5 5 10 10M15 5 5 15");
                 remove.setAttribute(
                     "aria-label",
-                    `${t("Remove path")}: ${value || path.join(".")}`,
+                    `${t("Remove path")}: ${input.value || path.join(".")}`,
                 );
-                row.append(input, remove);
+                if (inline) {
+                    const group = document.createElement("div");
+                    group.className = "manifest-inline-viewer";
+                    const control = (key: string, field = document.createElement("input")) => {
+                        const label = document.createElement("label");
+                        label.className = "manifest-field";
+                        const caption = document.createElement("span");
+                        caption.className = "subformat-control-label";
+                        caption.textContent = key;
+                        field.name = [...path, key].join(".");
+                        field.setAttribute("aria-label", field.name);
+                        label.append(caption, field);
+                        group.append(label);
+                        return field;
+                    };
+                    const name = control("name");
+                    const svg = control("svg");
+                    svg.dataset.svg = "true";
+                    complete(svg);
+                    input.dataset.viewer = "true";
+                    control("path", input);
+                    if (value && typeof value !== "string") {
+                        name.value = value.name ?? "";
+                        svg.value = value.svg ?? "";
+                    }
+                    entries.set(row, () => {
+                        const label = name.value.trim();
+                        const icon = svg.value.trim();
+                        const path = input.value.trim();
+                        return label || icon
+                            ? { name: label, ...(icon ? { svg: icon } : {}), path }
+                            : path;
+                    });
+                    row.append(group);
+                } else {
+                    entries.set(row, () => input.value.trim());
+                    row.append(input);
+                }
+                row.append(remove);
                 rows.append(row);
                 complete(input);
-                input.addEventListener("input", update);
+                row.addEventListener("input", update);
                 remove.onclick = () => {
+                    entries.delete(row);
                     row.remove();
                     update();
                     add.focus();
@@ -505,7 +546,8 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
             };
             section.append(legend, rows, add);
             parent.append(section);
-            const values = listAt(path);
+            const raw = valueAt(path);
+            const values = inline && Array.isArray(raw) ? raw : listAt(path);
             for (const value of values) row(value);
             if (!values.length) row();
             add.onclick = () => row().focus();
@@ -601,6 +643,8 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
                     ["false", "false"],
                 ],
             });
+            field(section, [...path, "viewer"], { path: true });
+            paths(section, [...path, "inline_viewers"]);
             paths(section, [...path, "folders"], true);
             paths(section, [...path, "files"]);
             const remove = document.createElement("button");
@@ -610,7 +654,9 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
             remove.dataset.format = format;
             remove.innerHTML =
                 '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 5h12M8 5V3h4v2M6 5l1 12h6l1-12M9 8v6M11 8v6"/></svg>';
-            section.parentElement?.querySelector("summary")?.append(remove);
+            const heading = section.parentElement?.querySelector("summary");
+            heading?.insertAdjacentHTML("afterbegin", formatIcon(format));
+            heading?.append(remove);
             remove.onclick = (event) => {
                 event.preventDefault();
                 change(path, undefined);
@@ -750,9 +796,11 @@ ${sharedFiles ? "" : `<div class="resource-tabs manifest-tabs" role="tablist" ar
     const localizePaths = () => {
         for (const remove of fields.querySelectorAll<HTMLElement>(".manifest-remove-format"))
             remove.title = remove.ariaLabel = `${t("Remove format")}: ${remove.dataset.format}`;
-        for (const input of fields.querySelectorAll<HTMLInputElement>(".manifest-paths input")) {
-            const remove = input.nextElementSibling;
-            if (remove) remove.ariaLabel = `${t("Remove path")}: ${input.value || input.name}`;
+        for (const row of fields.querySelectorAll(".manifest-paths .manifest-path-row")) {
+            const input = row.querySelector<HTMLInputElement>("input[data-viewer], :scope > input");
+            const remove = row.querySelector("button");
+            if (input && remove)
+                remove.ariaLabel = `${t("Remove path")}: ${input.value || input.name}`;
         }
     };
     document.addEventListener("docs:ui-language", localizePaths);

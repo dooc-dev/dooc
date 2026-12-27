@@ -8,6 +8,7 @@ Write each part of a document with the tools that suit it, then refer to the sou
 - [Concept](contents/md/concept.md) — see how authors and readers work from the same sources.
 - [Usage](contents/md/usage.md) — find the steps to write, edit, and publish.
 - [Specification](contents/md/reference.md) — look up syntax, configuration, and behavior.
+- [Catalog](contents/md/catalog.md) — explore the file viewers and inline examples.
 - [UseCases](contents/md/samples.md) — follow an incident or design decision through a sample workspace.
 - [AGENTS.md](contents/md/AGENTS.md) — read the repository instructions for coding agents.
 
@@ -66,6 +67,17 @@ For an embedded website, open **Features → Iframe test page** while the develo
   - Follow the contributor guides for [development](contents/md/development.md), [performance](contents/md/performance.md), [Rust engine results](contents/md/rust-engine.md), and [releases](contents/md/release.md).
 - [Specification](contents/md/reference.md) covers [installation and updates](contents/md/install.md), [configuration](contents/md/manifest.md), [document versions](contents/md/version.md), [commands](contents/md/cli.md), [app runtimes](contents/md/runtimes.md), [architecture](contents/md/system.md), [plugin architecture](contents/md/plugin-architecture.md), [file viewers](contents/md/file-viewer-plugins.md), [diff behavior](contents/md/diff.md), [terms](contents/md/termth.md), and [viewer loading](contents/md/viewer-loading.md).
 - [UseCases](contents/md/samples.md) shows how to investigate incidents or review a rollout in a complete sample workspace.
+
+## File viewer examples
+
+| Group | Pages |
+| --- | --- |
+| Documents and data | [Markdown](contents/md/catalog/markdown.md), [Code](contents/md/catalog/code.md), [Tables](contents/md/catalog/table.md), [Records](contents/md/catalog/record.md), [Calendar](contents/md/catalog/calendar.md), [PDF](contents/md/catalog/pdf.md), [HTML](contents/md/catalog/html.md) |
+| Images, sound and motion | [Images](contents/md/catalog/image.md), [Audio](contents/md/catalog/audio.md), [Video](contents/md/catalog/video.md), [Fonts](contents/md/catalog/font.md), [Lottie](contents/md/catalog/lottie.md), [Photoshop](contents/md/catalog/psd.md) |
+| Maps and models | [Maps](contents/md/catalog/map.md), [3D models](contents/md/catalog/model.md), [Blender](contents/md/catalog/blend.md), [DXF](contents/md/catalog/dxf.md) |
+| Diagrams and text blocks | [Mermaid](contents/md/catalog/mermaid.md), [Graphs](contents/md/catalog/graphth.md), [Schema graphs](contents/md/catalog/schemath.md), [Callouts](contents/md/catalog/callouth.md), [Terms](contents/md/catalog/termth.md) |
+| Alternate views | [JSON](contents/md/catalog/json.md), [Lottie in JSON](contents/md/catalog/lottie-json.md), [GeoJSON in JSON](contents/md/catalog/geojson-json.md), [OpenAPI in JSON](contents/md/catalog/openapi-json.md), [YAML](contents/md/catalog/yaml.md), [OpenAPI in YAML](contents/md/catalog/openapi-yaml.md) |
+| Inline examples | [Source](contents/md/catalog/code-inline.md), [CSV](contents/md/catalog/csv-inline.md), [TSV](contents/md/catalog/tsv-inline.md), [Records](contents/md/catalog/record-inline.md), [Mermaid](contents/md/catalog/mermaid-inline.md), [Graphs](contents/md/catalog/graphth-inline.md), [Schemas](contents/md/catalog/schemath-inline.md), [Callouts](contents/md/catalog/callouth-inline.md), [Terms](contents/md/catalog/termth-inline.md) |
 
 ## A short editing loop
 
