@@ -1,5 +1,9 @@
 version: 0.0.71
-status: Unreleased
+status: Publishing
+date: 2026-12-27
+tag: dooc-v0.0.71
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.71
+commit: eb952a89dd2d2655802ae846e0d0a01682759963
 summary: Run dooc mcp to give a coding agent your workspace and dooc's own skills, over the latest MCP revision.
 changes:
   - Start the editor's MCP server with dooc mcp. It includes dooc's skills, so Claude Code offers commands such as /dooc:sync. A project skill with the same name takes precedence.
@@ -8,3 +12,8 @@ changes:
   - Choose sidebar and site icons from a set of 55 Lucide icons. The icon picker lists them with the project's own SVG files and searches both.
   - Register the browser relay in Claude Code, Codex and OpenCode with the commands in the README and the Web MCP guide.
   - Follow links between a skill's own files in the Library without reporting them as missing.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.71
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.71
+  integrity: sha512-GwlW+mCkWmHT4xIKRqyuJHVklRnyNu57ILmQMk8MIDM1zPE3lk7rliTVyNgoqPWsBJKQwpOHB9iAEXJaGmOPuQ==
