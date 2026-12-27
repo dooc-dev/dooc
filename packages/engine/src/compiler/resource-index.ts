@@ -4,6 +4,7 @@ import { docFile, fileExtension, localFile } from "../core/files.js";
 import { formatReference, inFormatFolder } from "../core/format-collections.js";
 import { fenceFormat, fileFormat, REFERENCE_LIBRARIES } from "../core/formats.js";
 import { type ResourceEvent, resourceEvents } from "../core/markdown-resources.js";
+import { isBinaryAsset, isFigureFile, resolvePreviewer } from "../core/previewers.js";
 import type { SchemaModel } from "../core/schema-graph.js";
 import { subformatReferences } from "../core/subformat-references.js";
 import type { SubformatCollection } from "../core/subformats.js";
@@ -220,7 +221,15 @@ const indexResources = (
                         formatReference(referencedFile) !== undefined
                     )
                         return;
-                    if (!preview || ref.kind !== "textfile") {
+                    // Whole models can be binary. The file pass below still indexes text models.
+                    if (
+                        !preview ||
+                        ref.kind !== "textfile" ||
+                        (!ref.range &&
+                            !ref.embed &&
+                            (isBinaryAsset(referencedFile) ||
+                                resolvePreviewer(referencedFile) === "dooc-model-viewer"))
+                    ) {
                         collect(referencedFile, source);
                         return;
                     }
@@ -351,8 +360,7 @@ const indexResources = (
             .map((item) => item.reference?.file ?? item.source.file),
     );
     for (const file of collected.keys()) {
-        if (indexed.has(file) || /\.(svg|html|png|webp|gif|mp4|webm|jpe?g|pdf|dxf)$/i.test(file))
-            continue;
+        if (indexed.has(file) || isFigureFile(file) || isBinaryAsset(file)) continue;
         try {
             const format = fileFormat(file);
             result.codeblocks.push({

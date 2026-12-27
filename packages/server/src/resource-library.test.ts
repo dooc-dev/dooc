@@ -45,6 +45,39 @@ it("counts authored links and embeds while keeping unreferenced records availabl
     ]);
 });
 
+it("indexes whole binary previews as files and preserves text sources and line checks", () => {
+    const { root, files } = fixture({
+        "doc.md": [
+            "![Track](track.wav)",
+            "[Download](track.wav)",
+            "![](scene.blend)",
+            "![](rig.FBX)",
+            "![](marker.obj)",
+            "![](map.geojson)",
+        ].join("\n"),
+        "track.wav": "RIFF\0",
+        "scene.blend": "BLENDER",
+        "rig.FBX": "Kaydara FBX Binary  \0",
+        "marker.obj": "v 1 2 3",
+        "map.geojson": "{}",
+    });
+    const index = resourceIndex(root, files);
+    expect(index.errors).toEqual([]);
+    expect(
+        index.files?.map(({ file, sources }) => [file, sources.map(({ line }) => line)]),
+    ).toEqual([
+        ["map.geojson", [6]],
+        ["marker.obj", [5]],
+        ["rig.FBX", [4]],
+        ["scene.blend", [3]],
+        ["track.wav", [1, 2]],
+    ]);
+    expect(index.codeblocks.map(({ content }) => content).sort()).toEqual(["v 1 2 3", "{}"]);
+
+    writeFileSync(join(root, "doc.md"), "![](track.wav#L1)");
+    expect(resourceIndex(root, files).errors).toEqual([expect.stringContaining("track.wav#L1")]);
+});
+
 it("indexes explicit references outside the managed file listing", () => {
     const { root } = fixture({
         "dooc.yaml": "document: {url: refs.md}\n",

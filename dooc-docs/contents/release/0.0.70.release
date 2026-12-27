@@ -10,6 +10,7 @@ changes:
   - Browse iCalendar events by month and inspect recurring events.
   - Inspect PSD and PSB layer groups, hidden layers and saved composites.
   - Open Blender files, switch between collections and parents, isolate objects and explore 3D scene hierarchies.
+  - Find binary previews and their references in the resource library without text decoding errors.
   - Switch between source and matching inline previews, including Lottie and GeoJSON in JSON, while keeping the surrounding page in place.
   - Configure project file viewers and inline views from local or GitHub modules. Inline viewer icons are optional.
   - Use shared playback controls for video, audio, Lottie and 3D previews.
