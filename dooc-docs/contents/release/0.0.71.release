@@ -7,3 +7,4 @@ changes:
   - Compare docs with implemented behavior using the read-only code-docs-diff skill, bring existing guides into dooc with import, and share one definition between docs and code with struct.
   - Choose sidebar and site icons from a set of 55 Lucide icons. The icon picker lists them with the project's own SVG files and searches both.
   - Register the browser relay in Claude Code, Codex and OpenCode with the commands in the README and the Web MCP guide.
+  - Follow links between a skill's own files in the Library without reporting them as missing.

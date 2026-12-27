@@ -13,7 +13,7 @@ import { markdownResources } from "./dialect.js";
 import { rebaseFileLinks } from "./files.js";
 import { PROJECT_FONTS_DIR } from "./fonts.js";
 import { formatFiles } from "./format-files.js";
-import { statSync } from "./host.js";
+import { posix, statSync } from "./host.js";
 import {
     assertNotIgnored,
     ignoredFiles,
@@ -108,6 +108,17 @@ const indexResources = (
             result.errors.push(error instanceof Error ? error.message : String(error));
         }
     }
+    const skillFolders = (manifest.skills ?? []).map((skill) =>
+        posix.join(posix.dirname(manifestFile(root)), posix.dirname(skill), "/"),
+    );
+    /** Skill files link relative to their own skill folder, following the Agent Skills format. */
+    const referenceTarget = (target: string, source: string): string => {
+        const folder = skillFolders.find((folder) => source.startsWith(folder));
+        const file = folder && posix.join(folder, target);
+        return !paths.has(target) && file && file.startsWith(folder) && paths.has(file)
+            ? file
+            : target;
+    };
     const discovered = new Set(Object.keys(manifest.formats ?? {}));
     for (const settings of Object.values(manifest.includedFormats ?? {}))
         for (const format of Object.keys(settings)) discovered.add(format);
@@ -214,7 +225,7 @@ const indexResources = (
                     const ref = parseFileEmbed(
                         preview ? target : (target.split(/[?#]/)[0] ?? target),
                     );
-                    const referencedFile = ref.file.replace(/^(\.\/)+/, "");
+                    const referencedFile = referenceTarget(ref.file.replace(/^(\.\/)+/, ""), file);
                     if (
                         ref.kind === "toc" ||
                         ref.kind === "link-graph" ||

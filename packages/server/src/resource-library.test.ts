@@ -300,6 +300,26 @@ it("renders a useful empty state", () => {
         );
 });
 
+it("resolves links in a configured skill from its own folder", () => {
+    const { root, files } = fixture({
+        "dooc.yaml": "system: { skills: [skills/review/SKILL.md] }\ndocument: {}\n",
+        "skills/review/SKILL.md":
+            "---\nname: review\ndescription: Review.\n---\n[Example](assets/example.md)\n[Project](guide.md)\n[Outside](../other/note.md)\n",
+        "skills/review/assets/example.md": "Example\n",
+        "skills/other/note.md": "[Example](assets/example.md)\n",
+        "guide.md": "Guide\n",
+    });
+    const index = resourceIndex(root, files);
+    const sources = (file: string) => index.files?.find((item) => item.file === file)?.sources;
+    expect(sources("skills/review/assets/example.md")).toEqual([
+        { file: "skills/review/SKILL.md", line: 5 },
+    ]);
+    expect(sources("guide.md")).toEqual([{ file: "skills/review/SKILL.md", line: 6 }]);
+    expect(index.errors).toHaveLength(2);
+    expect(index.errors[0]).toContain("skills/review/SKILL.md:L7");
+    expect(index.errors[1]).toContain("skills/other/note.md:L1");
+});
+
 it("indexes only configured skills and renders searchable, escaped entries with their own icon", () => {
     const file = ".agents/skills/review-docs/SKILL.md";
     const content =
