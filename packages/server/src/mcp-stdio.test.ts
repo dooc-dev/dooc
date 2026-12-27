@@ -184,3 +184,42 @@ it("still requires a manifest for typos, named manifests and the reader", () => 
     writeFileSync(join(root, "team.dooc.yaml"), "docs: []\n");
     expect(start("editor", root)).toThrow("Specify an existing dooc.yaml");
 }, 20000);
+
+it("offers bundled skills through dooc mcp and lets project skills replace them", () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-stdio-"));
+    roots.push(root);
+    const command = [...args("mcp", root).slice(0, 4)];
+    const _meta = {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+    };
+    const uri = "skill://sync/SKILL.md";
+    const input = [
+        request(1, "server/discover", { _meta }),
+        request(2, "skills/list", { _meta }),
+        request(3, "resources/read", { _meta, uri }),
+    ];
+    const [discovered, listed, read] = run("mcp", root, input, [], command);
+    expect(discovered.result.supportedVersions[0]).toBe("2026-07-28");
+    const names = (response: typeof listed) =>
+        response.result.skills.map(
+            (skill: { frontmatter: { name: string } }) => skill.frontmatter.name,
+        );
+    expect(names(listed)).toEqual(expect.arrayContaining(["sync", "import", "struct"]));
+    expect(read.result.contents[0].text).toContain("# Sync docs and code");
+    expect(readdirSync(root)).toEqual([]);
+
+    mkdirSync(join(root, "skills/sync"), { recursive: true });
+    const own = "---\nname: sync\ndescription: Our workflow.\n---\nProject steps\n";
+    writeFileSync(join(root, "skills/sync/SKILL.md"), own);
+    writeFileSync(
+        join(root, "dooc.yaml"),
+        "system: { skills: [skills/sync/SKILL.md] }\ndocument: {}\n",
+    );
+    const [, replaced, project] = run("mcp", root, input, [], command);
+    expect(names(replaced).filter((name: string) => name === "sync")).toHaveLength(1);
+    expect(names(replaced)).toHaveLength(names(listed).length);
+    expect(project.result.contents[0].text).toBe(own);
+    // The product commands publish only what the manifest lists.
+    expect(names(run("editor", root, input)[1])).toEqual(["sync"]);
+}, 30000);

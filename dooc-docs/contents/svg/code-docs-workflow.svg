@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="742" viewBox="0 0 1000 742"
+     role="img" aria-labelledby="workflow-title" aria-describedby="workflow-description" lang="en">
+  <title id="workflow-title">Six starting points for sync and an optional step to share a rule</title>
+  <desc id="workflow-description">Read across for implementation status and down for documentation status. Start a new project with a spec, or document existing code with c2d. Import existing guides in place. If code already exists, compare it with the guides before import. Implement a spec with d2c. Use sync to resolve differences. Once the worker count agrees, struct can make the dispatcher, guide and infrastructure plan all read one dooc pool record.</desc>
+  <style>
+    svg { font-family: Arial, Helvetica, sans-serif; color-scheme: light dark; }
+    text { fill: #1a1e23; font-size: 18px; }
+    .paper { fill: #fff; }
+    .rule { stroke: #d8dee4; }
+    .heading { font-weight: 600; font-size: 20px; }
+    .symbol { fill: none; stroke: #536273; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+    .state { fill: #f6f8fa; stroke: #cdd5df; stroke-width: 1.5; }
+    .number { fill: #334155; }
+    .index { fill: #fff; text-anchor: middle; font-weight: bold; font-size: 19px; }
+    .note { fill: #465668; font-size: 17px; }
+    .route, .option { fill: none; stroke: #b94409; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .option { stroke: #788597; stroke-width: 2; }
+    .action { font-family: Consolas, "Liberation Mono", monospace; font-weight: bold; fill: #aa3900; }
+    .goal { fill: #fff3e8; stroke: #cd5818; stroke-width: 2; }
+    .final { fill: #b94409; }
+    .source { fill: #e9f8f1; stroke: #15775e; stroke-width: 2; }
+    .reads { stroke: #15775e; }
+    .filename { fill: #136a53; }
+    /* Keep column labels clear of the reader's figure controls. */
+    @media (max-width: 420px) {
+      .columns { transform: translateX(-64px); }
+    }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #f5f6f7; }
+      .paper { fill: #101316; }
+      .rule { stroke: #353e47; }
+      .symbol, .option { stroke: #a7b4bf; }
+      .state { fill: #1c2229; stroke: #465260; }
+      .number { fill: #cbd5e1; }
+      .index { fill: #101316; }
+      .note { fill: #bdc8d2; }
+      .route { stroke: #ff975c; }
+      .action, .final { fill: #ffa36d; }
+      .goal { fill: #342319; stroke: #ff975c; }
+      .source { fill: #10332b; stroke: #71ddbc; }
+      .reads { stroke: #71ddbc; }
+      .filename { fill: #71ddbc; }
+    }
+  </style>
+  <rect class="paper" width="1000" height="742" rx="12"/>
+  <path class="rule" d="M20 53H980"/>
+  <g class="columns" text-anchor="middle">
+    <text class="heading" x="382" y="34">No code</text>
+    <text class="heading" x="760" y="34">With code</text>
+  </g>
+  <g id="documentation">
+    <path class="symbol" stroke-dasharray="4 4" d="M24 81H41L49 89V110H24Z"/>
+    <text class="heading" x="22" y="140">No docs</text>
+    <path class="symbol" d="M24 222H41L49 230V251H24Z M41 222V230H49 M30 236H43 M30 242H39"/>
+    <text class="heading" x="22" y="281">Docs</text>
+    <text class="heading" x="22" y="305">outside dooc</text>
+    <path class="symbol" d="M24 389H41L49 397V418H24Z M41 389V397H49 M30 406L35 411L43 402"/>
+    <text class="heading" x="22" y="448">Docs in dooc</text>
+  </g>
+
+  <g id="other-paths" text-anchor="middle">
+    <path class="option" stroke-dasharray="5 6" d="M516 116H625 M516 270H625 M382 168V218"/>
+    <path class="option" d="M618 109L626 116L618 123 M618 263L626 270L618 277 M375 210L382 218L389 210"/>
+    <text class="note" x="571" y="103">Build</text>
+    <text class="note" x="571" y="257">Build</text>
+    <text class="note" x="395" y="198" text-anchor="start">Write docs</text>
+  </g>
+  <g id="initialize" text-anchor="middle">
+    <path class="route" d="M250 116H215Q199 116 199 132V157 M199 231V408Q199 424 215 424H250 M242 417L250 424L242 431"/>
+    <text class="action" x="199" y="187">dooc init</text>
+    <text class="note" x="199" y="211">Write spec</text>
+    <path class="route" d="M892 116H924Q940 116 940 132V157 M940 231V408Q940 424 924 424H892 M900 417L892 424L900 431"/>
+    <text class="action" x="940" y="187">dooc init</text>
+    <text class="action" x="940" y="211">c2d</text>
+  </g>
+  <g id="import">
+    <path class="route" d="M382 322V372 M375 364L382 372L389 364 M760 322V372 M753 364L760 372L767 364"/>
+    <text class="action" x="395" y="352">import</text>
+    <text class="action" x="773" y="352">import</text>
+  </g>
+  <g id="implement-and-review" text-anchor="middle">
+    <path class="route" d="M516 424H626 M618 417L626 424L618 431"/>
+    <text class="action" x="571" y="411">d2c</text>
+    <path class="route" d="M854 476V488Q854 502 840 502H680Q666 502 666 488V476 M659 484L666 476L673 484"/>
+    <text class="action" x="760" y="532">semantic diff → sync</text>
+  </g>
+
+  <g id="new-project" transform="translate(258 72)">
+    <rect class="state" width="248" height="88" rx="12"/>
+    <circle class="number" cx="32" cy="44" r="18"/>
+    <text class="index" x="32" y="51">1</text>
+    <text class="heading" x="64" y="38">New project</text>
+    <text class="note" x="64" y="63">Agree on a goal</text>
+  </g>
+  <g id="code-only" transform="translate(636 72)">
+    <rect class="state" width="248" height="88" rx="12"/>
+    <circle class="number" cx="32" cy="44" r="18"/>
+    <text class="index" x="32" y="51">2</text>
+    <text class="heading" x="64" y="38">Code only</text>
+    <text class="note" x="64" y="63">Verify behavior</text>
+  </g>
+  <g id="existing-spec" transform="translate(258 226)">
+    <rect class="state" width="248" height="88" rx="12"/>
+    <circle class="number" cx="32" cy="44" r="18"/>
+    <text class="index" x="32" y="51">3</text>
+    <text class="heading" x="64" y="38">Existing spec</text>
+    <text class="note" x="64" y="63">Check requirements</text>
+  </g>
+  <g id="existing-project" transform="translate(636 226)">
+    <rect class="state" width="248" height="88" rx="12"/>
+    <circle class="number" cx="32" cy="44" r="18"/>
+    <text class="index" x="32" y="51">4</text>
+    <text class="heading" x="64" y="38">Docs and code</text>
+    <text class="note" x="64" y="63">Run a semantic diff</text>
+  </g>
+  <g id="managed-spec" transform="translate(258 380)">
+    <rect class="state" width="248" height="88" rx="12"/>
+    <circle class="number" cx="32" cy="44" r="18"/>
+    <text class="index" x="32" y="51">5</text>
+    <text class="heading" x="64" y="38">Spec in dooc</text>
+    <text class="note" x="64" y="63">Define the tests</text>
+  </g>
+  <g id="ongoing-review" transform="translate(636 380)">
+    <rect class="goal" width="248" height="88" rx="12"/>
+    <circle class="final" cx="32" cy="44" r="18"/>
+    <text class="index" x="32" y="51">6</text>
+    <text class="heading" x="64" y="38">Keep in sync</text>
+    <text class="note" x="64" y="63">Resolve each gap</text>
+  </g>
+  <g id="key" transform="translate(24 516)">
+    <path class="route" d="M0 0H42 M35 -6L42 0L35 6"/>
+    <text class="note" x="55" y="6">dooc workflow</text>
+    <path class="option" stroke-dasharray="5 6" d="M222 0H264"/>
+    <path class="option" d="M257 -6L264 0L257 6"/>
+    <text class="note" x="277" y="6">Other ways to start</text>
+  </g>
+  <g id="after-sync">
+    <path class="rule" d="M20 554H980"/>
+    <text class="heading" x="22" y="641">After sync</text>
+    <text class="note" x="22" y="666">One rule in three places</text>
+    <rect class="state" x="258" y="576" width="248" height="42" rx="9"/>
+    <rect class="state" x="258" y="628" width="248" height="42" rx="9"/>
+    <rect class="state" x="258" y="680" width="248" height="42" rx="9"/>
+    <text class="heading" x="278" y="604">Code</text>
+    <text class="heading" x="278" y="656">Docs</text>
+    <text class="heading" x="278" y="708">IaC</text>
+    <text x="378" y="604">N workers</text>
+    <text x="378" y="656">N workers</text>
+    <text x="378" y="708">N workers</text>
+    <g text-anchor="middle">
+      <path class="route" d="M516 649H626 M618 642L626 649L618 656"/>
+      <text class="action" x="571" y="636">struct</text>
+      <text class="note" x="571" y="674">Optional</text>
+      <rect class="source" x="636" y="595" width="152" height="108" rx="12"/>
+      <text class="note" x="712" y="623">dooc record</text>
+      <text class="action filename" x="712" y="654">preview.pool</text>
+      <text x="712" y="681">replicas = N</text>
+      <path class="route reads" d="M789 649H856 M849 642L856 649L849 656 M820 649V597H856 M849 590L856 597L849 604 M820 649V701H856 M849 694L856 701L849 708"/>
+      <rect class="state" x="866" y="576" width="110" height="42" rx="9"/>
+      <rect class="state" x="866" y="628" width="110" height="42" rx="9"/>
+      <rect class="state" x="866" y="680" width="110" height="42" rx="9"/>
+      <text class="heading" x="921" y="604">Code</text>
+      <text class="heading" x="921" y="656">Docs</text>
+      <text class="heading" x="921" y="708">IaC</text>
+    </g>
+  </g>
+</svg>

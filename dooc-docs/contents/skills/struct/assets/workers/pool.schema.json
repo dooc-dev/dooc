@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Worker pool",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "replicas"],
+  "properties": {
+    "name": { "title": "Pool", "type": "string", "minLength": 1 },
+    "replicas": {
+      "title": "Workers",
+      "description": "Number of workers to plan and distribute jobs across.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8
+    }
+  },
+  "examples": [{ "name": "New pool", "replicas": 1 }]
+}

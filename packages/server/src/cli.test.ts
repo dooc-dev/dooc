@@ -348,13 +348,32 @@ describe("source-based CLI", () => {
         expect(startMcp).toHaveBeenCalledTimes(1);
     });
 
-    it("rejects the removed root MCP command with its replacement", async () => {
-        const result = cli("mcp");
-        await expect(result.run()).rejects.toThrow("CLI exit");
-        expect(result.stderr).toHaveBeenCalledWith(
-            expect.stringContaining("--mcp-transport stdio"),
+    it("starts dooc mcp as an editor service with the bundled skills", async () => {
+        const root = mkdtempSync(join(tmpdir(), "dooc-cli-root-mcp-"));
+        roots.push(root);
+        const startMcp = vi.fn().mockResolvedValue(undefined);
+        vi.doMock("./mcp.js", () => ({ startMcp }));
+        await cli("mcp", root).run();
+        expect(startMcp).toHaveBeenCalledWith(
+            root,
+            expect.objectContaining({
+                readOnly: false,
+                bundledSkills: expect.arrayContaining([
+                    expect.objectContaining({
+                        frontmatter: expect.objectContaining({ name: "sync" }),
+                    }),
+                ]),
+            }),
+            expect.any(AbortSignal),
         );
-        expect(result.stderr).toHaveBeenCalledWith(expect.stringContaining("dooc relay"));
+        for (const args of [["--unknown"], [root, root]])
+            await expect(cli("mcp", ...args).run()).rejects.toThrow("CLI exit");
+        expect(startMcp).toHaveBeenCalledTimes(1);
+        const help = cli("mcp", "--help");
+        await help.run();
+        expect(help.stdout).toHaveBeenCalledWith(
+            expect.stringContaining("usage: dooc mcp [folder|manifest]"),
+        );
     });
 
     it.each([

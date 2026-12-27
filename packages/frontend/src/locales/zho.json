@@ -225,6 +225,8 @@
     "Choose one SVG file": "请选择一个 SVG 文件",
     "Search SVG files": "搜索 SVG 文件",
     "No matching SVG files": "没有匹配的 SVG 文件",
+    "Standard icons": "标准图标",
+    "Project SVG files": "项目中的 SVG 文件",
     "Choose from device": "从设备中选择",
     "Invalid SVG · {path}": "无效的 SVG · {path}",
     "Upload files": "上传文件",

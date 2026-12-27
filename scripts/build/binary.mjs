@@ -29,6 +29,7 @@ const assets = [
     "engine/rust/manifest.json",
     "engine/rust/LICENSES.txt",
     "build-profile.json",
+    "skills.json",
     "fonts/udev-gothic-regular.woff2",
     "fonts/LICENSE.txt",
     "flow.global.js",

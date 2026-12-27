@@ -11,6 +11,7 @@ import {
     projectRoot,
     unconfiguredRoot,
 } from "../../engine/src/compiler/manifest.js";
+import type { ProjectSkill } from "../../engine/src/compiler/skills.js";
 import { MANIFEST_FILE, serializeManifest } from "../../engine/src/core/content-metadata.js";
 import { parseVersionSelection, selectVersions } from "../../engine/src/core/document-version.js";
 import { presenceServerUrl } from "../../workspace/src/editor-presence.js";
@@ -76,6 +77,7 @@ export interface ApplicationOptions {
     shared?: string;
     versions?: string;
     viewers?: "minimum" | "standard";
+    bundledSkills?: readonly ProjectSkill[];
     /** Digest of the workspace and settings, so a repeated launch can recognize this one. */
     instance?: string;
 }
@@ -433,7 +435,11 @@ export const runApplication = async (
                               return root;
                           }
                         : root;
-                const mcpOptions = { readOnly: options.product === "reader", gitOrigin };
+                const mcpOptions = {
+                    readOnly: options.product === "reader",
+                    gitOrigin,
+                    ...(options.bundledSkills ? { bundledSkills: options.bundledSkills } : {}),
+                };
                 if (options.mcpTransport === "stdio")
                     startStdio = () => startMcp(mcpRoot, mcpOptions, stdioAbort.signal);
                 else {
@@ -483,8 +489,10 @@ export const applicationCommand = async (
     args: string[],
     entry: "cli" | "launcher" = "cli",
     defaults: LauncherDefaults = {},
+    bundledSkills?: readonly ProjectSkill[],
 ): Promise<void> => {
     const options = parseApplicationOptions(product, args, entry, defaults);
+    if (options && bundledSkills) options.bundledSkills = bundledSkills;
     if (!options) {
         console.log(
             commandHelp(

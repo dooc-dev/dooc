@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="316" viewBox="0 0 920 316"
+     role="img" aria-labelledby="comparison-title" aria-describedby="comparison-description" lang="en">
+  <title id="comparison-title">What changed over time and what agrees within a snapshot</title>
+  <desc id="comparison-description">At snapshot A the code retries twice but the guide says three retries. At B the guide has changed to two retries and now agrees. Horizontal arrows compare versions. Vertical arrows compare behavior with the guide.</desc>
+  <style>
+    svg { font-family: Arial, Helvetica, sans-serif; color-scheme: light dark; }
+    text { font-size: 20px; fill: #1a1e23; }
+    .paper { fill: #fff; }
+    .panel { fill: #f6f8fa; stroke: #cdd5df; stroke-width: 1.5; }
+    .label { font-weight: bold; }
+    .command { font-family: Consolas, "Liberation Mono", monospace; font-weight: bold; font-size: 19px; }
+    .caption { font-size: 17px; fill: #465668; }
+    .axis { fill: none; stroke: #536273; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.5; }
+    .conflict { fill: #aa3900; }
+    .matched { fill: #136a53; }
+    .conflict-line { stroke: #b94409; }
+    .matched-line { stroke: #15775e; }
+    /* Keep snapshot labels clear of the reader's figure controls. */
+    @media (max-width: 420px) {
+      .snapshot { transform: translateX(-90px); }
+    }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #f5f6f7; }
+      .paper { fill: #101316; }
+      .panel { fill: #1c2229; stroke: #465260; }
+      .caption { fill: #bdc8d2; }
+      .axis { stroke: #a7b4bf; }
+      .conflict { fill: #ffa36d; }
+      .matched { fill: #71ddbc; }
+      .conflict-line { stroke: #ff975c; }
+      .matched-line { stroke: #71ddbc; }
+    }
+  </style>
+  <rect class="paper" width="920" height="316" rx="12"/>
+  <g id="snapshot-a" transform="translate(22 0)">
+    <text class="label snapshot" x="142" y="34" text-anchor="middle">Snapshot A</text>
+    <rect class="panel" y="55" width="284" height="62" rx="10"/>
+    <text class="label" x="30" y="93">Code</text>
+    <text x="124" y="93">2 retries</text>
+    <path class="axis conflict-line" d="M59 129V230 M51 137L59 129L67 137 M51 222L59 230L67 222"/>
+    <text class="caption" x="99" y="172">Semantic diff</text>
+    <text class="label conflict" x="99" y="199">Conflict</text>
+    <rect class="panel" y="242" width="284" height="62" rx="10"/>
+    <text class="label" x="30" y="280">Docs</text>
+    <text x="124" y="280">3 retries</text>
+  </g>
+  <g id="revision-diffs" text-anchor="middle">
+    <path class="axis" d="M321 86H599 M590 78L599 86L590 94 M321 273H599 M590 265L599 273L590 281"/>
+    <text class="command" x="460" y="71">git diff</text>
+    <text class="caption" x="460" y="113">Code unchanged</text>
+    <text class="command" x="460" y="258">dooc diff</text>
+    <text class="caption" x="460" y="300">Guide corrected</text>
+  </g>
+  <g id="snapshot-b" transform="translate(614 0)">
+    <text class="label snapshot" x="142" y="34" text-anchor="middle">Snapshot B</text>
+    <rect class="panel" y="55" width="284" height="62" rx="10"/>
+    <text class="label" x="30" y="93">Code</text>
+    <text x="124" y="93">2 retries</text>
+    <path class="axis matched-line" d="M59 129V230 M51 137L59 129L67 137 M51 222L59 230L67 222"/>
+    <text class="caption" x="99" y="172">Semantic diff</text>
+    <text class="label matched" x="99" y="199">Matched</text>
+    <rect class="panel" y="242" width="284" height="62" rx="10"/>
+    <text class="label" x="30" y="280">Docs</text>
+    <text x="124" y="280">2 retries</text>
+  </g>
+</svg>

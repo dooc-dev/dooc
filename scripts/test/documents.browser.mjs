@@ -431,7 +431,18 @@ browserTest(
         await picker.getByRole("searchbox").fill("brand");
         assert.equal(await picker.locator(".icon-picker-grid button:visible").count(), 1);
         assert.equal(await picker.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
-        await page.keyboard.press("Escape");
+        // Keywords find a standard icon, which is copied into the workspace and referenced.
+        await picker.getByRole("searchbox").fill("handbook");
+        await picker.getByRole("button", { name: "book-open", exact: true }).click();
+        await review.getByLabel("Destination folder").fill("icons-used");
+        await review.getByRole("button", { name: "Add files" }).click();
+        await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+        const siteIcon = () =>
+            JSON.stringify(parse(readFileSync(join(project, "dooc.yaml"), "utf8")).document.icon);
+        for (let i = 0; i < 50 && !siteIcon().includes("icons-used/book-open.svg"); i++)
+            await page.waitForTimeout(100);
+        assert.match(siteIcon(), /icons-used\/book-open\.svg/);
+        assert.match(readFileSync(join(project, "icons-used/book-open.svg"), "utf8"), /Lucide/);
     },
 );
 

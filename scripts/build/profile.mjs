@@ -91,6 +91,7 @@ if (flag) {
         const env = {
             ...process.env,
             DOOC_ENGINE: "wasm",
+            DOOC_SOURCE_ROOT: resolve("."),
             DOOC_WIDGET_FOLDER: resolve(widgetFolder),
         };
         execFileSync("pnpm", ["run", "build:assets"], { cwd: stage, stdio: "inherit", env });

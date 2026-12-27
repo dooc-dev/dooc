@@ -164,7 +164,7 @@ export const createMcpRelay = (options: RelayOptions) => {
                 res.setHeader("Access-Control-Allow-Methods", "POST, DELETE");
                 res.setHeader(
                     "Access-Control-Allow-Headers",
-                    "Authorization, Content-Type, Accept, MCP-Protocol-Version",
+                    "Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Method, Mcp-Name",
                 );
                 sendJson(res, 204);
                 return;

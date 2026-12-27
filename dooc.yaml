@@ -2,8 +2,11 @@ system:
   default_lang: eng
   skills:
     - dooc-docs/contents/skills/sync/SKILL.md
+    - dooc-docs/contents/skills/struct/SKILL.md
+    - dooc-docs/contents/skills/import/SKILL.md
     - dooc-docs/contents/skills/d2c/SKILL.md
     - dooc-docs/contents/skills/c2d/SKILL.md
+    - dooc-docs/contents/skills/code-docs-diff/SKILL.md
   files:
     default_layout: false
   format:
@@ -32,6 +35,14 @@ document:
               url: dooc-docs/contents/md/quickstart.md
               title: First document
               icon: dooc-docs/contents/svg/icons/quickstart.svg
+          - document:
+              url: dooc-docs/contents/md/code-and-docs.md
+              title: Code and docs
+              icon: dooc-docs/contents/svg/icons/code-and-docs.svg
+              children:
+                - document:
+                    url: dooc-docs/contents/skills/struct/assets/workers/dooc.yaml
+                    title: Worker capacity
           - document:
               url: dooc-docs/contents/md/markdown.md
               title: Writing content

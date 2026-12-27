@@ -31,6 +31,7 @@ Write each part of a document with the tools that suit it, then refer to the sou
 | [Editable architecture drawing](contents/svg/hosting.drawio.svg) | Inspect an SVG that retains its draw.io source |
 | [Form controls](contents/md/form-controls.md) | Dates, enums, numbers, booleans, arrays, nested objects, validation, and schema editing |
 | [Embedded records](contents/md/form-controls.md#embedded-records) | Switch cards, lists, and tables; filter records and choose displayed fields |
+| [Worker capacity](contents/skills/struct/assets/workers/capacity.md) | Change one pool record to control job assignments and a local Terraform plan |
 | [Formats](contents/md/collections.md) | Resize grids, switch Grid/List/Table, filter folders, sort, paginate, expand, and download |
 | [Themes and languages](contents/md/variants.md) | Compare Light and Dark; switch this home page between English, Japanese, and Chinese |
 | [Custom highlighting](contents/md/playground.md#custom-highlighting) | Choose a bundled font and inspect the taskplan grammar |
@@ -61,6 +62,7 @@ For an embedded website, open **Features → Iframe test page** while the develo
 - [Concept](contents/md/concept.md) explains how authors and readers work from the same original sources.
 - [Usage](contents/md/usage.md) includes the following guides.
   - Create and share your [first document](contents/md/quickstart.md).
+  - Choose a workflow for [code and docs](contents/md/code-and-docs.md) and review a semantic diff.
   - Write with [Markdown](contents/md/markdown.md), [blocks](contents/md/blocks.md), [embeds](contents/md/embeds.md), [media](contents/md/media.md), [themes and languages](contents/md/variants.md), [subformats](contents/md/subformats.md), and [linked records](contents/md/records.md).
   - Use the [editor](contents/md/editor.md), [screen guide](contents/md/ux.md), [layout](contents/md/ux-layout.md), [sidebar](contents/md/ux-sidebar.md), [header](contents/md/ux-header.md), [workspaces](contents/md/workspaces.md), [settings](contents/md/manifest-editor.md), [code tools](contents/md/code-tools.md), and [LLM chat](contents/md/llm.md).
   - [Publish](contents/md/publishing.md), [validate](contents/md/ci.md), or connect [plugins](contents/md/plugins.md), [TaskApp](contents/md/taskapp.md), [GitApp](contents/md/gitapp.md), [ChatApp](contents/md/chatapp.md), a [custom plugin](contents/md/plugin-dev.md), and [MCP](contents/md/web-mcp.md).

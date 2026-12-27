@@ -53,6 +53,7 @@ try {
         "dist/client.global.js",
         "dist/workspace-worker.global.js",
         "dist/install.sh",
+        "dist/skills.json",
     ])
         assert.ok(paths.includes(path), `Missing runtime file: ${path}`);
     console.log(`npm package verified: ${paths.length} files, no bundled documentation or samples`);

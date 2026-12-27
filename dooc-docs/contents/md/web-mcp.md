@@ -85,6 +85,30 @@ claude mcp add --transport http dooc https://relay.example.com/mcp \
   --header "Authorization: Bearer <workspace-token>"
 ```
 
+The displayed command is for Claude Code. Codex and OpenCode read the token from an environment variable, so set `DOOC_RELAY_TOKEN` to the token from that command before starting either client.
+
+```sh
+codex mcp add dooc --url https://relay.example.com/mcp \
+  --bearer-token-env-var DOOC_RELAY_TOKEN
+```
+
+For OpenCode, add the server to its configuration file.
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "dooc": {
+        "type": "remote",
+        "url": "https://relay.example.com/mcp",
+        "oauth": false,
+        "headers": { "Authorization": "Bearer {env:DOOC_RELAY_TOKEN}" }
+      }
+    }
+  }
+}
+```
+
 For browser workspaces, the browser retains the connection credentials for this site, relay, workspace and access mode. In **Relay** mode, reopening the project reconnects it automatically. Server workspaces require a new pairing after reload. For a local folder, use the browser's folder picker and grant access.
 
 The first version uses an accountless, workspace-scoped bearer credential. A shared anonymous URL cannot identify the correct user's workspace. OAuth and account management are outside this implementation. Treat the copied command as a credential and keep it out of repositories and shared logs. Disconnecting stops browser execution and removes the saved pairing; reconnecting creates a new pairing. Rotating the relay secret invalidates all existing credentials.
@@ -115,13 +139,24 @@ An open tab is not an always-running server. Browser suspension, tab discard, cl
 
 ## Project skills
 
-The [dooc handbook](README.md#run-skills) publishes `sync`, `d2c`, and `c2d` at `https://mcp.dooc.dev`. Your coding agent reads the instructions from the server and applies them in your local project. To check the connection, ask the agent to call the dooc `skills` tool with `{"action":"list"}`.
+The [dooc handbook](README.md) publishes these skills at `https://mcp.dooc.dev`. Your coding agent reads the instructions from the server and applies them in your local project. To check the connection, ask the agent to call the dooc `skills` tool with `{"action":"list"}`. [Choose a starting point](dooc-docs/contents/md/code-and-docs.md#choose-a-starting-point) based on the docs and implementation you have.
 
 | Skill | When to use it |
 | --- | --- |
-| `sync` | Align the docs, `dooc.yaml`, and code. If needed, set up dooc with the project's existing tools first. |
+| [`sync`](dooc-docs/contents/skills/sync/SKILL.md) | Start here to reconcile code and docs for a feature and verify that they agree. |
+| [`struct`](dooc-docs/contents/skills/struct/SKILL.md) | Once they agree, use a dooc record, schema or file embed to [share a definition](dooc-docs/contents/md/code-and-docs.md#share-a-rule-with-struct) with an application or infrastructure plan. |
+| [`import`](dooc-docs/contents/skills/import/SKILL.md) | Bring existing guides into dooc without moving or rewriting them. |
+| [`code-docs-diff`](dooc-docs/contents/skills/code-docs-diff/SKILL.md) | Review docs and code at one snapshot. Get a read-only semantic diff in Markdown or JSON. |
 | `d2c` | **Docs to code.** Change the implementation and tests to match the documented behavior. |
 | `c2d` | **Code to docs.** Update the docs and `dooc.yaml` to explain the verified behavior to readers. |
+
+To use the same skills without the hosted server, register the installed CLI. The skills come with it, next to the tools for your own workspace.
+
+```sh
+claude mcp add dooc -- dooc mcp
+```
+
+Claude Code then offers `/dooc:sync`. A skill listed in the project's `system.skills` replaces the bundled one with the same name.
 
 Slash commands vary by client. With [MCP skills enabled in Claude Code](https://code.claude.com/docs/en/mcp#find-and-call-mcp-skills-by-name), run `claude mcp add --transport http dooc-skills https://mcp.dooc.dev` to register the server as `dooc-skills`, then run `/dooc-skills:sync`. Type `/` to see the available commands.
 
@@ -129,9 +164,29 @@ If the agent cannot find the skill, give it this prompt.
 
 > Use the dooc MCP `skills` tool to read `skill://sync/SKILL.md` and follow it in this repository.
 
+The agent stops after verifying agreement. To share a rule that still has two definitions, follow up with a separate request.
+
+> Read `skill://struct/SKILL.md` with the dooc MCP `skills` tool. Apply it to the default retry limit in the payment service and guide.
+
+The skill includes a [worker capacity example](dooc-docs/contents/skills/struct/assets/workers/capacity.md). To inspect it over MCP, get the `struct` file list and read `skill://struct/assets/workers/dooc.yaml` and its sibling files. Open a local copy of the example to try changes.
+
+### Compare code and docs
+
+Ask your coding agent to review a feature or a pull request before deciding what to change. For example, run `/dooc-skills:code-docs-diff` in a client that supports the command, or send this prompt.
+
+> Read `skill://code-docs-diff/SKILL.md` with the dooc MCP `skills` tool. Use it to compare the retry policy in our guide with the payment service. Check the defaults and failure cases in both directions.
+
+The agent reports conflicts, documented behavior missing from the code and implemented behavior missing from the docs. For example, the guide promises three retries. The service stops after three attempts including the first, so it retries only twice. The report cites both sources and lists unverified claims separately. The review leaves the project unchanged and works without a `dooc.yaml`.
+
+In [editor chat](dooc-docs/contents/md/llm.md#choose-the-context), a workspace that lists this skill in `system.skills` can attach it with `$code-docs-diff`. Include both sides in the message, using paths from your workspace.
+
+```text
+$code-docs-diff Compare the retry policy in /guide/payments.md with /src/index.mjs
+```
+
 ### Publish your own skills
 
-`system.skills` publishes Agent Skills authored and stored by the user for the selected dooc project. The selected `dooc.yaml` or `<name>.dooc.yaml` owns the list. Paths are relative to that manifest's folder. An omitted or empty list publishes no skills. There is no implicit discovery of user-home skills, installed dooc skills, or skills declared by included manifests.
+`system.skills` publishes Agent Skills authored and stored by the user for the selected dooc project. The selected `dooc.yaml` or `<name>.dooc.yaml` owns the list. Paths are relative to that manifest's folder. An omitted or empty list publishes no project skills. There is no implicit discovery of user-home skills or skills declared by included manifests. Only `dooc mcp` adds the skills bundled with dooc.
 
 ```yaml
 system:
@@ -163,7 +218,7 @@ Paths passed to document tools are project-relative. Paths to a skill's bundled 
 
 The skill directory is the publication boundary. Its supporting references, scripts, and assets are available on demand; scripts are transferred as files. Paths outside the project or skill directory, symlinks, and special files are rejected. Git-ignored files and hidden supporting files are excluded. Missing, ignored, or invalid configured `SKILL.md` files are configuration errors. No skill code executes while listing, reading, checking, or exporting a project.
 
-The MCP interface follows the [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview): `skills/list` returns metadata and complete file manifests with SHA-256 digests and byte sizes, `skills/get` retrieves one entry, and `resources/read` returns a file using a URI such as `skill://review-docs/SKILL.md`. Relative references resolve within that skill directory. Standard resource listing exposes the configured entry files. The read-only `skills` tool provides `list`, `get`, and `read` actions for clients using the existing tool interface. The native MCP service, browser Worker, and relay connections use the same operations and the same project scope. Automatic skill activation depends on the client's Skills support.
+The MCP interface follows the [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview): `skills/list` returns metadata and complete file manifests with SHA-256 digests and byte sizes, `skills/get` retrieves one entry, and `resources/read` returns a file using a URI such as `skill://review-docs/SKILL.md`. Relative references resolve within that skill directory. Standard resource listing exposes the configured entry files. All dooc MCP services support MCP 2026-07-28, which Claude Code requires for skills, and keep answering clients that start with `initialize` (2025-11-25 and earlier). The read-only `skills` tool provides `list`, `get`, and `read` actions for clients using the existing tool interface. The native MCP service, browser Worker, and relay connections use the same operations and the same project scope. Automatic skill activation depends on the client's Skills support.
 
 Manifest edits retain the configured paths. Automatic file restructuring preserves skill directories and their owning manifests; file operations cannot split or relocate a configured skill. To relocate one, update its paths and configuration together. Source ZIPs include the complete published skill directories, preserving their paths and bytes. Skills in locally included manifests are also preserved in source ZIPs, so each included project remains usable on its own; they are exposed over MCP only when explicitly configured in the selected manifest. Each skill is limited to 512 files, 16 MiB of content, and 32 directory levels; relay messages retain their existing 8 MiB limit. The implementation reaches manifest parsing and serialization, file operations, source exports, configuration checking, the shared MCP catalog and dispatcher, and their tests. Existing project-path validation remains in place for other content.
 

@@ -35,6 +35,7 @@ Run `dooc help` for the command tree. Use `dooc help editor run` for launch opti
 | `dooc init [path]` | Create a manifest without overwriting an existing one |
 | `dooc check [dooc.yaml]` | Print a JSON consistency report |
 | `dooc diff [<from>] [<to>]` | Compare saved files, document versions, or Git commits. Output text, JSON, HTML, or PDF. See [Document comparison](dooc-docs/contents/md/diff.md). |
+| `dooc mcp [path]` | Serve editable workspace operations and dooc's own skills over stdio |
 | `dooc editor run --mcp-transport stdio` | Serve editable workspace operations over stdio |
 | `dooc reader run --mcp-transport stdio` | Serve read-only published content over stdio |
 | `dooc relay --stdio` | Connect a Desktop MCP host to a browser workspace |
@@ -216,10 +217,12 @@ Additional assets are written before the entry point is switched. Unrelated file
 ## MCP server
 
 ```sh
-claude mcp add docs -- dooc editor run --mcp-transport stdio /path/to/dooc.yaml
+claude mcp add dooc -- dooc mcp
 ```
 
-Start native MCP with `editor run` or `reader run` and pass a workspace folder or manifest. The reader provides read-only access to the publication selected by `--versions` (default `latest`). The editor reads and edits the working files. Use `--reader-plugins` to supply a custom Git origin.
+`dooc mcp` serves the current folder, or the folder or manifest you pass to it. Along with the editing tools, it offers dooc's own skills such as `sync` and `import`. If `system.skills` lists a skill with the same name, the project's version is used.
+
+To serve only the project's skills or to choose the transport, start native MCP with `editor run` or `reader run` and pass a workspace folder or manifest. The reader provides read-only access to the publication selected by `--versions` (default `latest`). The editor reads and edits the working files. Use `--reader-plugins` to supply a custom Git origin.
 
 The editor MCP server also starts in a folder without `dooc.yaml`. File tools work immediately, and the first document added with `add_doc` creates the manifest. If the folder contains only `<name>.dooc.yaml` files, pass the one to open. The reader needs a manifest because it serves published documents.
 

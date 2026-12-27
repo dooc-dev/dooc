@@ -49,16 +49,33 @@ $ dooc
 
 ```sh
 # Claude Code
-claude mcp add dooc -- dooc editor run --mcp-transport stdio
+claude mcp add dooc -- dooc mcp
 
 # Codex
-codex mcp add dooc -- dooc editor run --mcp-transport stdio
+codex mcp add dooc -- dooc mcp
 
 # OpenCode
-opencode mcp add dooc -- dooc editor run --mcp-transport stdio
+opencode mcp add dooc -- dooc mcp
 ```
 
+To work in a dooc workspace open in your browser, add the relay.
+
+```sh
+# Claude Code
+claude mcp add dooc-relay -- dooc relay --stdio
+
+# Codex
+codex mcp add dooc-relay -- dooc relay --stdio
+
+# OpenCode
+opencode mcp add dooc-relay -- dooc relay --stdio
+```
+
+Ask the agent to connect to the page's URL, then open the link it returns. See [Web MCP](dooc-docs/contents/md/web-mcp.md#desktop-connections) for browser requirements and hosted relays.
+
 ## Run Skills
+
+`dooc mcp` includes these skills. In Claude Code, run `/dooc:sync`.
 
 | Skill                                              | What it does                  |
 | -------------------------------------------------- | ----------------------------- |

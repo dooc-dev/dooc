@@ -1,22 +1,36 @@
 ---
 name: sync
-description: Bring human-readable docs, dooc.yaml, and code into agreement, in whichever direction each difference needs. Use for a dooc sync or to introduce dooc to an existing project.
+description: Compare code and docs, resolve differences and verify agreement. Use for a dooc sync, starting a project from requirements or adopting dooc and reconciling existing work.
 ---
 
 # Sync docs and code
 
-Work in the user's target repository and follow its instructions. The dooc handbook served by the MCP server describes dooc itself, not this project. If the project has no `dooc.yaml`, run `dooc init` with the project's existing tools and list its pages under `document`.
+Work in the user's target project and follow its instructions. The hosted dooc handbook describes dooc itself. Respect the requested scope. For a review alone, report the differences and stop before making any changes.
 
-## Decide the direction
+## Choose a starting point
 
-Take the requested area or, for a general sync, the project's main user journeys. Compare what the docs say with what the code does, one behavior at a time.
+Inspect the requested feature or, for a general sync, the project's main user journeys. Locate the guides and implementation independently. Check which pages the owning manifest actually includes. Even with an empty manifest, look for existing guides outside dooc. Apply the relevant row to each area in a mixed project.
 
-| Docs | Code | Docs vs code | What to do |
-| --- | --- | --- | --- |
-| Exists | Missing | — | Implement the documented behavior and cover it with tests. |
-| Missing | Exists | — | Write the docs from the behavior you verified. |
-| Exists | Exists | No contradiction | One side is ahead. Bring the other side up to it. |
-| Exists | Exists | Contradiction | Judge which side is right. Ask the user when you cannot. |
+| Docs | No implementation | Implementation exists |
+| --- | --- | --- |
+| None | 1. Establish the goal and acceptance criteria with the user. Initialize dooc, write the agreed spec, then implement it. | 2. Initialize dooc and document verified behavior (`c2d`). |
+| Outside dooc | 3. Import the existing spec, then implement it (`d2c`). | 4. Compare the original docs and code before import. Import the guides, then resolve the differences. |
+| In dooc | 5. Implement the documented contract and test it (`d2c`). | 6. Compare the current snapshot and resolve each difference below. |
+
+Reuse the owning manifest, including named or nested ones. Initialize with the project's `dooc init` only if needed. To import, register the original files in reading order with manifest-relative URLs under `document` and `document.children`. Preserve existing entries, settings and source files. Skip duplicates.
+
+## Decide per behavior
+
+Use a semantic diff (`code-docs-diff`) to compare the same inputs and conditions in one snapshot. Trace current promises and examples to public entry points and tests. Independently check that public options, defaults, results and failure cases are documented. Include unchanged files. Exclude plans unless requested. For selected findings from a previous report, recheck their evidence and keep the edits within those findings.
+
+| Result | Action |
+| --- | --- |
+| Code only | Write or update the guide from verified behavior (`c2d`). |
+| Docs only | Implement the promised behavior and cover it with tests (`d2c`). |
+| Conflict | Determine which side should change from the evidence below. |
+| Matched | Leave both sides alone. |
+| Neither exists | Establish intent for a requested new behavior before writing a spec. |
+| Unverified | Identify missing evidence. Leave the case open until it can be checked. |
 
 For a contradiction, judge which side is right from explicit user decisions, tests, recent changes, and observable behavior, then fix the side that is wrong. File age alone decides nothing. If you cannot decide, show the user the concrete choice and ask about that point only. Finish every difference that does not depend on the answer.
 
@@ -34,4 +48,6 @@ Write in the project's language and leave unrelated work alone.
 
 ## Finish
 
-Run the project's `dooc check` and the relevant tests. Follow the navigation to each page you changed and try its example where safe. Report what now agrees, which direction you took for each difference, and anything left undecided or unverified.
+Run the project's `dooc check` and the relevant tests. Follow the navigation to each page you changed and try its example where safe. Compare the resulting snapshot again. Report the starting point, what now agrees, which direction you took for each difference, and anything left undecided or unverified.
+
+Stop at agreement. Two independently maintained definitions can agree. Leave them in place unless the user also requests `struct` to share a definition. In that case, finish verification for the requested scope before starting that separate step.

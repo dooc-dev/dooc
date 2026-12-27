@@ -164,6 +164,13 @@ try {
     run("reader", "embed", "--format", "zip");
     assert.equal(readFileSync(join(root, "build/index.html"), "utf8"), html);
     assert.ok(readFileSync(join(root, "dist/bundle.zip")).subarray(0, 2).equals(Buffer.from("PK")));
+    const skills = JSON.parse(
+        execFileSync(binary, ["mcp"], {
+            ...options,
+            input: `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "skills/list" })}\n`,
+        }),
+    ).result.skills;
+    assert.ok(skills.some(({ uri }) => uri === "skill://sync/SKILL.md"));
     const rpc = execFileSync(binary, ["editor", "run", "--mcp-transport", "stdio"], {
         ...options,
         input: [

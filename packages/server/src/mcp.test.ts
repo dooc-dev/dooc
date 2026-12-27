@@ -66,13 +66,21 @@ describe("mcp", () => {
         const root = fixture("handbook");
         const tools = createTools(root, { readOnly: true });
         const { skills } = await call(tools, "skills", { action: "list" });
-        for (const name of ["sync", "d2c", "c2d"]) {
+        for (const name of ["sync", "struct", "import", "d2c", "c2d", "code-docs-diff"]) {
             const uri = `skill://${name}/SKILL.md`;
             expect(skills).toContainEqual(expect.objectContaining({ uri }));
             const { contents } = await call(tools, "skills", { action: "read", uri });
             const file = join(root, "dooc-docs/contents/skills", name, "SKILL.md");
             expect(contents[0].text).toBe(readFileSync(file, "utf8"));
         }
+        const asset = "struct/assets/workers/preview.pool";
+        const { contents } = await call(tools, "skills", {
+            action: "read",
+            uri: `skill://${asset}`,
+        });
+        expect(contents[0].text).toBe(
+            readFileSync(join(root, "dooc-docs/contents/skills", asset), "utf8"),
+        );
     });
 
     it("reads and writes the manifest's document paths", async () => {

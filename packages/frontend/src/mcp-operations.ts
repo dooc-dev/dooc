@@ -19,7 +19,7 @@ import {
 } from "../../engine/src/compiler/host.js";
 import { manifestFile } from "../../engine/src/compiler/manifest.js";
 import { createDocOps, isOpError } from "../../engine/src/compiler/ops.js";
-import { readProjectSkills } from "../../engine/src/compiler/skills.js";
+import { type ProjectSkill, readProjectSkills } from "../../engine/src/compiler/skills.js";
 import { validateSubformatFile } from "../../engine/src/compiler/subformats.js";
 import { readTextfile, textfilePath, writeTextfile } from "../../engine/src/compiler/textfile.js";
 import { localFile } from "../../engine/src/core/files.js";
@@ -29,7 +29,7 @@ import { resourceIndex } from "./resource-library.js";
 
 export const createMcpOperations = (
     root: string,
-    options: CompileOptions = {},
+    options: CompileOptions & { bundledSkills?: readonly ProjectSkill[] } = {},
 ): Record<string, (args: Args) => unknown> => {
     const compiler = createCompiler(root, options);
     const ops = createDocOps(root);
@@ -53,7 +53,14 @@ export const createMcpOperations = (
 
     return {
         skills: (a) => {
-            const skills = readProjectSkills(root);
+            const project = readProjectSkills(root);
+            const names = new Set(project.map((skill) => skill.frontmatter.name));
+            const skills = [
+                ...project,
+                ...(options.bundledSkills ?? []).filter(
+                    (skill) => !names.has(skill.frontmatter.name),
+                ),
+            ];
             const uri = (name: string, file: string) =>
                 `skill://${name}/${file.split("/").map(encodeURIComponent).join("/")}`;
             const entry = (skill: (typeof skills)[number]) => ({

@@ -11,6 +11,8 @@ export const sources = [
     "tsconfig.build.json",
     "scripts/build",
     "scripts/release/install.sh",
+    "dooc.yaml",
+    "dooc-docs/contents/skills",
     "plugins/src",
     "plugins/package.json",
     ...["engine", "workspace", "frontend", "server"].flatMap((pkg) => [

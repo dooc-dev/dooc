@@ -83,3 +83,8 @@ Thumbs.db
 
 # Rust compiler outputs and local build staging.
 /rust/target/
+
+# Local Terraform runs in the struct example.
+/dooc-docs/contents/skills/struct/assets/workers/.terraform/
+/dooc-docs/contents/skills/struct/assets/workers/terraform.tfstate*
+/dooc-docs/contents/skills/struct/assets/workers/*.tfplan

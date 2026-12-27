@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer, request, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMcpHandler } from "./mcp-http.js";
 
 vi.mock("./terminal.js", () => ({ terminal: { ready: vi.fn() } }));
@@ -161,4 +161,71 @@ it("keeps editing tools available for an editor MCP service", async () => {
     ).json();
     expect(response).toMatchObject({ result: { isError: false } });
     expect(readFileSync(join(root, "content/guide.md"), "utf8")).toBe("Changed\n");
+});
+
+describe("stateless revision", () => {
+    const version = "2026-07-28";
+    const _meta = {
+        "io.modelcontextprotocol/protocolVersion": version,
+        "io.modelcontextprotocol/clientCapabilities": {},
+    };
+    const modern = (method: string, params: object = {}, extra: Record<string, string> = {}) =>
+        post(
+            { jsonrpc: "2.0", id: 1, method, params: { _meta, ...params } },
+            { "MCP-Protocol-Version": version, "Mcp-Method": method, ...extra },
+        );
+
+    it("answers without initialize and marks results", async () => {
+        const discovered = await modern("server/discover");
+        expect(discovered.status).toBe(200);
+        expect(await discovered.json()).toMatchObject({
+            result: {
+                resultType: "complete",
+                supportedVersions: [version, "2025-11-25", "2025-06-18", "2025-03-26"],
+                capabilities: { extensions: { "io.modelcontextprotocol/skills": {} } },
+                ttlMs: 300_000,
+                cacheScope: "private",
+                _meta: { "io.modelcontextprotocol/serverInfo": { name: "dooc" } },
+            },
+        });
+        expect(await (await modern("skills/list")).json()).toMatchObject({
+            result: { resultType: "complete", skills: [], ttlMs: 0, cacheScope: "private" },
+        });
+        const params = { name: "read_doc", arguments: { id: "guide" } };
+        for (const name of ["read_doc", "=?base64?cmVhZF9kb2M=?="]) {
+            const called = await modern("tools/call", params, { "Mcp-Name": name });
+            const { result } = (await called.json()) as { result: Record<string, unknown> };
+            expect(result).toMatchObject({ resultType: "complete", isError: false });
+            expect(result).not.toHaveProperty("ttlMs");
+        }
+    });
+
+    it("rejects missing metadata, other versions, header mismatches and removed methods", async () => {
+        const other = { ..._meta, "io.modelcontextprotocol/protocolVersion": "1900-01-01" };
+        const cases: [Promise<Response>, number, number][] = [
+            [modern("tools/list", { _meta: {} }), 400, -32602],
+            [
+                modern("tools/list", {
+                    _meta: { "io.modelcontextprotocol/protocolVersion": version },
+                }),
+                400,
+                -32602,
+            ],
+            [
+                modern("tools/list", { _meta: other }, { "MCP-Protocol-Version": "1900-01-01" }),
+                400,
+                -32022,
+            ],
+            [modern("tools/list", {}, { "MCP-Protocol-Version": "2025-11-25" }), 400, -32020],
+            [modern("tools/list", {}, { "Mcp-Method": "tools/call" }), 400, -32020],
+            [modern("tools/call", { name: "read_doc" }), 400, -32020],
+            [modern("tools/call", { name: "read_doc" }, { "Mcp-Name": "list_docs" }), 400, -32020],
+            [modern("initialize"), 404, -32601],
+            [modern("ping"), 404, -32601],
+        ];
+        for (const [response, status, code] of cases) {
+            expect((await response).status).toBe(status);
+            expect(await (await response).json()).toMatchObject({ id: 1, error: { code } });
+        }
+    });
 });

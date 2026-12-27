@@ -1,0 +1,14 @@
+system:
+  default_lang: eng
+  format:
+    pool:
+      files: [preview.pool]
+json_subformats:
+  - ext: pool
+    format: json
+    schema: pool.schema.json
+    layouts:
+      card_title: name
+document:
+  title: Worker capacity
+  url: capacity.md

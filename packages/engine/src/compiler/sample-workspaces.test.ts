@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+    copyFileSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -16,10 +24,56 @@ afterEach(() => {
 });
 
 it.each([
-    [".", ["feature", "release", "performance", "speed", "migration", "limit"]],
+    [".", ["feature", "release", "performance", "speed", "migration", "limit", "pool"]],
     ["sample/dooc-sample-saas", ["container", "slo", "incident"]],
     ["sample/dooc-sample-project", ["project", "milestone", "issue", "note"]],
 ] as const)("keeps %s usable as an independent source export", checkSourceExport, 20_000);
+
+function writeSourceExport(source: string, destination: string) {
+    for (const { name, data } of exportEntries(source)) {
+        const path = join(destination, name);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, data);
+    }
+}
+
+it("uses the exported struct record for the capacity table and dispatch", () => {
+    const source = resolve(
+        import.meta.dirname,
+        "../../../../dooc-docs/contents/skills/struct/assets/workers",
+    );
+    const root = mkdtempSync(join(tmpdir(), "dooc-workers-"));
+    roots.push(root);
+    writeSourceExport(source, root);
+    expect(existsSync(join(root, "main.tf"))).toBe(true);
+    const file = join(root, "preview.pool");
+    const pool = JSON.parse(readFileSync(file, "utf8"));
+    for (const replicas of [1, 3]) {
+        writeFileSync(file, JSON.stringify({ ...pool, replicas }));
+        const site = compileSite(root);
+        expect(site.errors).toEqual([]);
+        const table = site.docs[0]?.blocks.find(
+            (block) => block.type === "code" && block.filename === "preview.pool",
+        );
+        expect(table).toMatchObject({
+            embed: { view: "table" },
+            subformat: { records: [{ file: "preview.pool", data: { ...pool, replicas } }] },
+        });
+        const workers = JSON.parse(
+            execFileSync(process.execPath, ["dispatch.mjs"], {
+                cwd: root,
+                encoding: "utf8",
+            }),
+        );
+        expect(workers).toHaveLength(replicas);
+        expect(workers[0].jobs).toContain("build");
+        expect(workers.at(-1).jobs).toContain("archive");
+    }
+    writeFileSync(file, JSON.stringify({ ...pool, replicas: 0 }));
+    expect(checkSite(root, { only: ["render"] }).diagnostics).toContainEqual(
+        expect.objectContaining({ severity: "error", kind: "schema" }),
+    );
+});
 
 function checkSourceExport(source: string, expectedTypes: readonly string[]) {
     const temp = mkdtempSync(join(tmpdir(), "dooc-workspace-"));
@@ -63,11 +117,7 @@ function checkSourceExport(source: string, expectedTypes: readonly string[]) {
         expect(() => validateSubformatRecord(format, template)).not.toThrow();
     }
     const exported = join(temp, "exported");
-    for (const entry of exportEntries(root)) {
-        const path = join(exported, entry.name);
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, entry.data);
-    }
+    writeSourceExport(root, exported);
     rmSync(root, { recursive: true });
     const reopened = compileSite(exported);
     expect(reopened.errors).toEqual([]);

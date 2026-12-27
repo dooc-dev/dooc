@@ -147,6 +147,8 @@ export const placeFiles = async (
         directory?: string;
         review?: "always" | "new" | "ambiguous";
         within?: string;
+        /** Copy again when the only identical files are outside `within`. */
+        copy?: boolean;
         progress?: (count: number) => void;
     } = {},
 ): Promise<{ paths: string[]; documents: Record<string, string> } | undefined> => {
@@ -190,7 +192,11 @@ export const placeFiles = async (
                 digest.update(chunk.value);
             const hash = bytesToHex(digest.digest());
             entry.matches = entry.matches.filter((path) => hashes[path] === hash);
-            if (entry.matches.length && !entry.matches.some((path) => path.startsWith(within)))
+            if (
+                !options.copy &&
+                entry.matches.length &&
+                !entry.matches.some((path) => path.startsWith(within))
+            )
                 throw new Error(t("Choose a file inside the document’s manifest folder"));
             entry.matches = entry.matches.filter((path) => path.startsWith(within));
             if (entry.matches.length === 1) entry.path = entry.matches[0];

@@ -911,13 +911,18 @@ describe("publishHtml (a single HTML file with everything embedded)", () => {
         expect(home).toContain('id="add-mcp"');
         const setup = home.slice(home.indexOf('id="add-mcp"'), home.indexOf('id="run-skills"'));
         const blocks = [...setup.matchAll(/<pre\b[^>]*>(.*?)<\/pre>/gs)];
-        expect(blocks).toHaveLength(1);
-        const commands = blocks[0]?.[1]?.replace(/<[^>]+>/g, "").split("\n");
+        expect(blocks).toHaveLength(2);
+        const commands = blocks.flatMap(
+            (block) => block[1]?.replace(/<[^>]+>/g, "").split("\n") ?? [],
+        );
         expect(commands).toEqual(
             expect.arrayContaining([
-                "claude mcp add dooc -- dooc editor run --mcp-transport stdio",
-                "codex mcp add dooc -- dooc editor run --mcp-transport stdio",
-                "opencode mcp add dooc -- dooc editor run --mcp-transport stdio",
+                "claude mcp add dooc -- dooc mcp",
+                "codex mcp add dooc -- dooc mcp",
+                "opencode mcp add dooc -- dooc mcp",
+                "claude mcp add dooc-relay -- dooc relay --stdio",
+                "codex mcp add dooc-relay -- dooc relay --stdio",
+                "opencode mcp add dooc-relay -- dooc relay --stdio",
             ]),
         );
         expect(home).toContain('id="run-skills"');

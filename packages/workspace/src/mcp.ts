@@ -26,7 +26,24 @@ export const describeMcpTool = (name: string, tool: Omit<Tool, "run">) => ({
     },
 });
 
+/** The stateless revision: each request names its version in _meta. */
+export const MCP_VERSION = "2026-07-28";
+/** Revisions that open with initialize. */
 export const MCP_HTTP_VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25"];
+
+const META = "io.modelcontextprotocol/";
+const SERVER_INFO = { name: "dooc", version: "0" };
+const LIST_TTL_MS = 300_000;
+/** Workspace files can change at any time, so clients must revalidate them. */
+const CACHE_TTL_MS: Readonly<Record<string, number>> = {
+    "server/discover": LIST_TTL_MS,
+    "tools/list": LIST_TTL_MS,
+    "skills/list": 0,
+    "skills/get": 0,
+    "resources/list": 0,
+    "resources/templates/list": 0,
+    "resources/read": 0,
+};
 
 const record = (value: unknown): value is Args =>
     value !== null && typeof value === "object" && !Array.isArray(value);
@@ -67,6 +84,33 @@ export const callMcpTool = (
     return tool.run(validateMcpArgs(tool, args));
 };
 
+const requestMeta = (msg: unknown): Args | undefined =>
+    record(msg) && record(msg.params) && record(msg.params._meta) ? msg.params._meta : undefined;
+
+export const mcpRequestVersion = (msg: unknown): unknown =>
+    requestMeta(msg)?.[`${META}protocolVersion`];
+
+export const isModernMcpRequest = (msg: unknown): msg is Args =>
+    record(msg) && (msg.method === "server/discover" || mcpRequestVersion(msg) !== undefined);
+
+/** Check the metadata that replaces the initialize handshake. */
+export const modernMcpError = (
+    msg: unknown,
+    versions: readonly string[] = MCP_HTTP_VERSIONS,
+): { code: number; message: string; data?: object } | undefined => {
+    const requested = mcpRequestVersion(msg);
+    if (typeof requested !== "string")
+        return { code: -32602, message: `_meta requires ${META}protocolVersion` };
+    if (requested !== MCP_VERSION)
+        return {
+            code: -32022,
+            message: "Unsupported protocol version",
+            data: { supported: [MCP_VERSION, ...versions.toReversed()], requested },
+        };
+    if (!record(requestMeta(msg)?.[`${META}clientCapabilities`]))
+        return { code: -32602, message: `_meta requires ${META}clientCapabilities` };
+};
+
 /** One request → response (undefined for notifications). */
 export const handleRpc = async (
     tools: Record<string, Tool>,
@@ -93,20 +137,46 @@ export const handleRpc = async (
     }
     if (msg.params !== undefined && !record(msg.params)) return error(-32602, "invalid params");
     const params = (msg.params ?? {}) as Args;
-    const reply = (result: unknown) => ({ jsonrpc: "2.0", id: msg.id, result });
+    const modern = isModernMcpRequest(msg);
+    if (modern) {
+        const invalid = modernMcpError(msg, versions);
+        if (invalid) return { jsonrpc: "2.0", id: msg.id, error: invalid };
+        // The stateless revision has no handshake or connection to keep alive.
+        if (msg.method === "initialize" || msg.method === "ping")
+            return error(-32601, "method not found");
+    }
+    const ttlMs = CACHE_TTL_MS[msg.method];
+    const reply = (result: object) => ({
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: modern
+            ? {
+                  ...result,
+                  resultType: "complete",
+                  ...(ttlMs === undefined ? {} : { ttlMs, cacheScope: "private" }),
+                  _meta: { [`${META}serverInfo`]: SERVER_INFO },
+              }
+            : result,
+    });
+    const capabilities = {
+        tools: {},
+        ...(Object.hasOwn(tools, "skills")
+            ? { resources: {}, extensions: { [`${META}skills`]: {} } }
+            : {}),
+    };
     switch (msg.method) {
+        case "server/discover":
+            return reply({
+                supportedVersions: [MCP_VERSION, ...versions.toReversed()],
+                capabilities,
+            });
         case "initialize":
             return reply({
                 protocolVersion: versions.includes(String(params.protocolVersion))
                     ? params.protocolVersion
                     : "2025-11-25",
-                capabilities: {
-                    tools: {},
-                    ...(Object.hasOwn(tools, "skills")
-                        ? { resources: {}, extensions: { "io.modelcontextprotocol/skills": {} } }
-                        : {}),
-                },
-                serverInfo: { name: "dooc", version: "0" },
+                capabilities,
+                serverInfo: SERVER_INFO,
             });
         case "ping":
             return reply({});

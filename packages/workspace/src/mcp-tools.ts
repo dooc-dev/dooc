@@ -10,7 +10,7 @@ const kinds = { type: "array", items: { ...str, enum: ERROR_KINDS } } as const;
 const definitions: Record<string, Omit<Tool, "run">> = {
     skills: {
         description:
-            "Discover project-authored workflows for applying dooc content as checklists, development conventions or other guidance. list returns skill metadata and file URIs; get returns one skill's metadata; read retrieves its instructions or supporting files. Use document tools to read the project information those instructions reference. Skill files are returned as content, never executed.",
+            "Discover workflows for applying dooc content as checklists, development conventions or other guidance. list returns skill metadata and file URIs; get returns one skill's metadata; read retrieves its instructions or supporting files. Use document tools to read the project information those instructions reference. Skill files are returned as content, never executed.",
         props: {
             action: { ...str, enum: ["list", "get", "read"] },
             uri: {

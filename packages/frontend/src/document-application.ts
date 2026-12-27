@@ -2823,7 +2823,10 @@ ${primaryAction(".app-dialog button.primary")}
 .file-placement-list li > :is(small, label) { grid-column: 2; }
 .file-placement-list small, .icon-picker small { color: var(--c-fg-muted); }
 .file-placement-list svg { display: block; color: var(--c-fg-muted); }
-.icon-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(110px, 100%), 1fr)); gap: 6px; max-height: min(48dvh, 360px); overflow: auto; }
+.icon-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(110px, 100%), 1fr)); gap: 6px; }
+.icon-picker-list { display: grid; gap: 14px; max-height: min(48dvh, 360px); overflow: auto; }
+.icon-picker-list section[hidden] { display: none; }
+.icon-picker-list h3 { margin: 0 0 6px; font-size: 12px; color: var(--c-fg-muted); }
 .icon-picker-grid button { display: grid; gap: 3px; align-content: start; justify-items: center; overflow-wrap: anywhere; min-width: 0; }
 .icon-picker-grid button[hidden] { display: none; }
 .icon-picker-grid img { width: 36px; height: 36px; object-fit: contain; margin: 3px 0 5px; }

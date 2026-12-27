@@ -1,3 +1,9 @@
 version: 0.0.71
 status: Unreleased
-summary: Changes since 0.0.70.
+summary: Run dooc mcp to give a coding agent your workspace and dooc's own skills, over the latest MCP revision.
+changes:
+  - Start the editor's MCP server with dooc mcp. It includes dooc's skills, so Claude Code offers commands such as /dooc:sync. A project skill with the same name takes precedence.
+  - Connect MCP clients that use the 2026-07-28 revision over stdio, HTTP and the relay. Clients on earlier revisions keep working.
+  - Compare docs with implemented behavior using the read-only code-docs-diff skill, bring existing guides into dooc with import, and share one definition between docs and code with struct.
+  - Choose sidebar and site icons from a set of 55 Lucide icons. The icon picker lists them with the project's own SVG files and searches both.
+  - Register the browser relay in Claude Code, Codex and OpenCode with the commands in the README and the Web MCP guide.

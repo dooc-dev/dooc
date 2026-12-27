@@ -332,9 +332,29 @@ switch (command) {
         break;
     }
     case "mcp":
-        fail(
-            "dooc mcp has moved: use dooc editor run --mcp-transport stdio (or reader for read-only access). Browser relays use dooc relay.",
-        );
+        try {
+            const { positionals, values } = parseArgs({
+                args,
+                allowPositionals: true,
+                options: helpOptions,
+            });
+            if (values.help) {
+                console.log(commandHelp([command]));
+                break;
+            }
+            if (positionals.length > 1) throw new Error("mcp accepts at most one path");
+            const { applicationCommand } = await import("./application.js");
+            const { readBundledSkills } = await import("./bundled-skills.js");
+            await applicationCommand(
+                "editor",
+                ["run", "--mcp-transport", "stdio", "--", ...positionals],
+                "cli",
+                {},
+                readBundledSkills(),
+            );
+        } catch (error) {
+            fail(error instanceof Error ? error.message : String(error));
+        }
         break;
     case "--version":
     case "-v":

@@ -6,6 +6,7 @@ import type { CompileOptions } from "../../engine/src/compiler/compile.js";
 import { addProjectFont } from "../../engine/src/compiler/fonts.js";
 import { manifestFile, writeManifest } from "../../engine/src/compiler/manifest.js";
 import { isOpError } from "../../engine/src/compiler/ops.js";
+import type { ProjectSkill } from "../../engine/src/compiler/skills.js";
 import { textfilePath } from "../../engine/src/compiler/textfile.js";
 import { createMcpOperations } from "../../frontend/src/mcp-operations.js";
 import type { GitOrigin } from "../../workspace/src/git-types.js";
@@ -22,6 +23,8 @@ export { handleRpc, MCP_HTTP_VERSIONS } from "../../workspace/src/mcp.js";
 export interface McpOptions extends CompileOptions {
     gitOrigin?: GitOrigin;
     readOnly?: boolean;
+    /** Offered with the project's own skills, which win when names match. */
+    bundledSkills?: readonly ProjectSkill[];
 }
 export const createTools = (root: string, options: McpOptions = {}) => {
     const origin = options.gitOrigin && validateGitOrigin(options.gitOrigin);

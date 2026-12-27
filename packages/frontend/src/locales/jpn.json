@@ -225,6 +225,8 @@
     "Choose one SVG file": "SVG ファイルを1つ選んでください",
     "Search SVG files": "SVG ファイルを検索",
     "No matching SVG files": "該当する SVG ファイルはありません",
+    "Standard icons": "標準アイコン",
+    "Project SVG files": "プロジェクトの SVG ファイル",
     "Choose from device": "端末から選択",
     "Invalid SVG · {path}": "無効な SVG · {path}",
     "Upload files": "ファイルを追加",

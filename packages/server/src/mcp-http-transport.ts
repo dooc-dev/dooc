@@ -1,6 +1,37 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { MCP_HTTP_VERSIONS } from "../../workspace/src/mcp.js";
+import {
+    isModernMcpRequest,
+    MCP_HTTP_VERSIONS,
+    MCP_VERSION,
+    mcpRequestVersion,
+    modernMcpError,
+} from "../../workspace/src/mcp.js";
 import { HttpError, readJson, sendJson } from "./http-json.js";
+
+const NAMED: Readonly<Record<string, string>> = {
+    "tools/call": "name",
+    "resources/read": "uri",
+};
+
+/** Clients encode header values outside printable ASCII. */
+const headerText = (value: string | string[] | undefined): string | undefined => {
+    if (typeof value !== "string") return;
+    const encoded = /^=\?base64\?([A-Za-z0-9+/]*={0,2})\?=$/.exec(value)?.[1];
+    return encoded === undefined ? value : Buffer.from(encoded, "base64").toString("utf8");
+};
+
+/** Proxies route on headers, so they must agree with the body that is executed. */
+const headerMismatch = (
+    headers: IncomingMessage["headers"],
+    message: Record<string, unknown>,
+): string | undefined => {
+    if (headers["mcp-protocol-version"] !== mcpRequestVersion(message))
+        return "MCP-Protocol-Version";
+    if (headers["mcp-method"] !== message.method) return "Mcp-Method";
+    const field = NAMED[String(message.method)];
+    const params = message.params as Record<string, unknown>;
+    if (field && headerText(headers["mcp-name"]) !== params[field]) return "Mcp-Name";
+};
 
 export const serveMcpHttp = async (
     req: IncomingMessage,
@@ -23,16 +54,6 @@ export const serveMcpHttp = async (
         return;
     }
     const version = req.headers["mcp-protocol-version"];
-    if (
-        version !== undefined &&
-        (typeof version !== "string" || !MCP_HTTP_VERSIONS.includes(version))
-    ) {
-        sendJson(res, 400, {
-            error: "Unsupported MCP protocol version",
-            supported: MCP_HTTP_VERSIONS,
-        });
-        return;
-    }
     try {
         const message = await readJson(req, limit);
         if (res.destroyed) return;
@@ -49,8 +70,33 @@ export const serveMcpHttp = async (
             sendJson(res, 202);
             return;
         }
+        const request = !!message && typeof message === "object" && "id" in message;
+        const modern = request && (version === MCP_VERSION || isModernMcpRequest(message));
+        if (modern) {
+            const mismatch = headerMismatch(req.headers, message as Record<string, unknown>);
+            const error =
+                mcpRequestVersion(message) !== undefined && mismatch
+                    ? { code: -32020, message: `Header mismatch: ${mismatch}` }
+                    : modernMcpError(message);
+            if (error) {
+                sendJson(res, 400, { jsonrpc: "2.0", id: message.id, error });
+                return;
+            }
+        } else if (
+            version !== undefined &&
+            version !== MCP_VERSION &&
+            (typeof version !== "string" || !MCP_HTTP_VERSIONS.includes(version))
+        ) {
+            sendJson(res, 400, {
+                error: "Unsupported MCP protocol version",
+                supported: [MCP_VERSION, ...MCP_HTTP_VERSIONS],
+            });
+            return;
+        }
         const result = await execute(message);
-        sendJson(res, result === undefined ? 202 : 200, result);
+        const missing =
+            modern && (result as { error?: { code?: number } } | undefined)?.error?.code === -32601;
+        sendJson(res, result === undefined ? 202 : missing ? 404 : 200, result);
     } catch (error) {
         sendJson(
             res,

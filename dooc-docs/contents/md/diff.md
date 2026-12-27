@@ -1,5 +1,7 @@
 Run `dooc diff` to compare committed HEAD with the saved document. Text and JSON go to stdout by default. HTML produces a self-contained review of the selected document and its dependencies. PDF prints the review using an installed Chrome or Chromium. Set `DOOC_CHROMIUM` to the browser executable if it is outside your PATH. The CLI works with the npm package and standalone binary.
 
+To check whether the implementation matches the guide at a single snapshot, ask your coding agent for a [semantic diff](dooc-docs/contents/md/code-and-docs.md#read-a-semantic-diff) with the `code-docs-diff` skill. It can find discrepancies even when neither file has changed.
+
 ## Command
 
 In the editor, open the **Git** card, select **Diff only** or **Diff in all**, then choose **Generate diff viewer**. The preview compares the current commit with the saved document. The frame shows your branch name. Use its download icon to save the review on screen for offline use, or close it with **Escape**. The header counts files under **Updated**, **Created**, **Deleted** and **Renamed**. Expand the file count for paths, added and deleted line counts, and links to each comparison. This works after the first commit in Git repositories opened through the workspace server or in the browser.
