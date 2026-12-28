@@ -1,5 +1,5 @@
 version: 0.0.73
-status: Publishing
+status: Released
 date: 2026-12-28
 tag: dooc-v0.0.73
 release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.73
@@ -15,3 +15,12 @@ npm:
   version: 0.0.73
   url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.73
   integrity: sha512-0Vzt8X9ycB5OZN67Iz8c7FZISn2p8N2ieH9gocrV0w+CBW0Wwds+w8alRmQ8E1IMBq5ymZyZolv8w8nxl1SvCg==
+artifacts:
+  - file: dooc-darwin-arm64.tar.gz
+    sha256: 5012b79539d61bfddd1c1e20253fb110c35cb0bb4f344eaadffffefdd6c08c5a
+  - file: dooc-darwin-x64.tar.gz
+    sha256: 158bdab85af777d8d256889a2f048db41d6d868f538a88949e05fc45196a08d6
+  - file: dooc-linux-arm64.tar.gz
+    sha256: 77f72c7f700aa6139e63a34e8770cc7d32c7eea25a5c054123590bb7ca558ab6
+  - file: dooc-linux-x64.tar.gz
+    sha256: 81c468bca7dd77817d7672569f4052b58caa6ab36c27bd719f6ebe1eaf8c9b9e
