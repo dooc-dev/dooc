@@ -42,6 +42,7 @@ jobs:
           path: build/performance/latest.json
           key: dooc-performance-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: dooc-performance-
+      - uses: ./.github/actions/rust-output
       - run: pnpm run performance
       - run: cat build/performance/*/summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v6

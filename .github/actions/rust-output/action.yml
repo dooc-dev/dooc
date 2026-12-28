@@ -1,0 +1,9 @@
+name: Rust output
+description: Reuse the compiled Wasm until its Rust sources change. Published builds must not use this.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v5
+      with:
+        path: ~/.cache/dooc/rust
+        key: rust-output-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/**', 'scripts/build/rust.mjs') }}

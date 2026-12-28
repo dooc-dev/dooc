@@ -73,7 +73,7 @@ it("only honors a matching head tree for push jobs and keeps release checks inde
         );
     }
     expect(jobs.check.if).toContain("!cancelled()");
-    expect(jobs.check.needs).toEqual(["changes", "unit", "package", "docs"]);
+    expect(jobs.check.needs).toEqual(["changes", "unit", "package", "browser", "docs"]);
     // Every release runs all checks, whatever changed.
     expect(JSON.stringify(workflow("release"))).not.toContain("changes.yml");
     for (const name of [
@@ -85,4 +85,11 @@ it("only honors a matching head tree for push jobs and keeps release checks inde
         "rust-engine",
     ])
         expect(JSON.stringify(workflow(name))).not.toContain("Dooc-Local-Checks");
+});
+
+it("compiles Rust from source for every published file", () => {
+    for (const name of ["binaries", "publish-binary", "publish-plugin"])
+        expect(JSON.stringify(workflow(name))).not.toContain("rust-output");
+    const { prepare, release } = workflow("release").jobs;
+    expect(JSON.stringify([prepare, release])).not.toContain("rust-output");
 });

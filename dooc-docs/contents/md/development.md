@@ -151,7 +151,7 @@ mise run binary
 
 `pnpm run hooks:install` enables the tracked `pre-commit` and `commit-msg` hooks. Run it again if you installed only the earlier browser hook. The hook installs the locked dependencies in a temporary checkout of the staged files, keeping unrelated working tree edits out of the tests.
 
-A normal commit runs only the Chromium suites its files can affect.
+Commits run no tests by default. Push the commit and let Check run them in parallel on GitHub, including the Chromium suites the change can affect.
 
 | Staged change | Browser suites |
 | --- | --- |
@@ -162,18 +162,21 @@ A normal commit runs only the Chromium suites its files can affect.
 
 The feature list is in `scripts/ci/browser-suites.ts`. A unit test compares it with the real imports and fails when a listed module becomes shared.
 
-To check more, choose a mode for one commit.
+To check before pushing, choose a mode for one commit.
 
 ```sh
+DOOC_PRECOMMIT=browser git commit -m "Update the editor"
 DOOC_PRECOMMIT=skip-actions git commit -m "Update the editor"
 DOOC_PRECOMMIT=ci git commit -m "Update the editor"
 ```
+
+`browser` builds the staged files and runs only the suites selected above.
 
 `skip-actions` runs the same jobs as Check and Performance on this machine, plus the affected browser suites, and GitHub then skips those two workflows for the commit. It covers every change since the last commit that passed locally or on GitHub, so an earlier failure stays in scope. To use it for every commit in this checkout, run `git config dooc.precommit skip-actions`. `DOOC_PRECOMMIT` overrides that setting.
 
 `ci` always runs everything: `pnpm check`, the Wasm engine, the packed npm installation, the standalone executable for the current machine and the performance suite. It does not skip GitHub.
 
-In both modes a failure stops the commit, and performance results are saved under `build/pre-commit/<tree>/performance/`. The hook uses up to four Vitest workers to leave CPU time for Git operations. Set `VITEST_MAX_WORKERS` to change that.
+In every mode a failure stops the commit. Performance results are saved under `build/pre-commit/<tree>/performance/`. The hook uses up to four Vitest workers to leave CPU time for Git operations. Set `VITEST_MAX_WORKERS` to change that.
 
 After the checks succeed, `skip-actions` adds a `Dooc-Local-Checks` trailer with the staged tree ID. Check and Performance skip their jobs on a push to `main` if the head commit carries its own tree ID there. GitHub still lists the workflows. Pull requests, manual runs and releases keep their checks. Treat the trailer as a statement by the committer. GitHub cannot verify the local test result independently.
 
@@ -181,11 +184,15 @@ Check and Performance also skip jobs that a change cannot affect:
 
 | Change limited to | Check | Performance |
 | --- | --- | --- |
-| `README.md`, handbook pages, GIFs and release records | Documentation job | Runs, because it measures the handbook |
-| Tests, release scripts, Git hooks and other workflows | All jobs | Skipped |
-| Anything else | All jobs | Runs |
+| `README.md`, handbook pages, GIFs and release records | Documentation job, no browser suites | Runs, because it measures the handbook |
+| Tests, release scripts, Git hooks and other workflows | All jobs, browser suites as listed above | Skipped |
+| Anything else | All jobs, browser suites as listed above | Runs |
 
 The path lists are in `scripts/ci/changes.ts`, and CI verifies them. A job runs without the files that may skip it, so it fails if it starts to need one. The documentation job also checks that each of its tests fails without those pages. On `main` the comparison starts at the last commit that passed the same workflow, so a cancelled or failed run is never skipped over. To run everything, dispatch the workflow manually.
+
+Check splits the selected browser suites over several runners. `seconds` in `scripts/ci/browser-suites.ts` holds the measured duration of each suite and only affects how evenly they are split.
+
+Builds reuse the compiled Wasm while the Rust sources, lockfile, toolchain and `scripts/build/rust.mjs` stay the same. The files live in `~/.cache/dooc/rust` and are shared by every checkout. Set `DOOC_RUST_CACHE` to another folder, or to `off` to compile every time. Check and Performance keep the same folder between runs. Published packages and executables are always compiled from source.
 
 `pnpm check` runs Biome, TypeScript, the production build, unit tests, all Chromium scenarios, installer checks, npm package contents checks and a packed plugin SDK consumer check. To run the browser scenarios directly, use `pnpm build && pnpm test:browser`. Up to four test files run in parallel. Each process owns its browser and temporary workspace and runs its scenarios in order.
 

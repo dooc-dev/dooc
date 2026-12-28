@@ -16,7 +16,7 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { suiteNames } from "./ci/browser-suites.js";
-import { lists } from "./ci/changes.js";
+import { lists } from "./ci/paths.js";
 
 it("runs the checks a staged change needs, blocks failures and records local results", {
     // Each commit starts Node.js and Git several times.
@@ -53,7 +53,7 @@ if [ "$1 $2" = 'run check' ] || [ "$1 $2" = 'run test' ]; then
     printf '%s' "$VITEST_MAX_WORKERS" > "$HOOK_CALLS.workers"
 fi
 if [ "$1 $2" = 'run test:browser' ] || [ "$1 $2" = 'run check' ]; then
-    test "$(cat packages/input.txt)" = staged
+    test "$(cat packages/input.txt)" = "staged again"
 fi
 `,
         );
@@ -89,9 +89,15 @@ fi
         const input = join(repo, "packages/input.txt");
         writeFileSync(input, "staged\n");
         git("add", ".");
+        // GitHub checks the push, so an ordinary commit does not wait.
+        git("commit", "-m", "Commit without local checks");
+        expect(existsSync(calls)).toBe(false);
+        env.DOOC_PRECOMMIT = "browser";
+        writeFileSync(input, "staged again\n");
+        git("add", input);
         writeFileSync(input, "unstaged\n");
         git("commit", "-m", "Add browser input");
-        expect(git("show", "HEAD:packages/input.txt")).toBe("staged");
+        expect(git("show", "HEAD:packages/input.txt")).toBe("staged again");
         expect(readFileSync(input, "utf8")).toBe("unstaged\n");
         const every = `run test:browser smoke ${suiteNames().join(" ")}`;
         const recorded = () => readFileSync(calls, "utf8").trim().split("\n");
@@ -102,7 +108,7 @@ fi
         expect(
             spawnSync("git", ["commit", "-m", "Fail browser check"], { cwd: repo, env }).status,
         ).toBe(1);
-        expect(git("show", "HEAD:packages/input.txt")).toBe("staged");
+        expect(git("show", "HEAD:packages/input.txt")).toBe("staged again");
         expect(git("show", ":packages/input.txt")).toBe("unstaged");
         git("restore", "--staged", "packages/input.txt");
         mkdirSync(join(repo, "rust"));

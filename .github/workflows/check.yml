@@ -46,10 +46,33 @@ jobs:
       - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - uses: ./.github/actions/rust-output
       - run: pnpm run check:build
       - run: pnpm run test:install
       - run: pnpm run test:plugin-package
       - run: pnpm run test:browser:smoke
+  browser:
+    needs: changes
+    if: needs.changes.outputs.browsers != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suites: ${{ fromJSON(needs.changes.outputs.browsers) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: corepack enable pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - uses: ./.github/actions/rust-output
+      - run: pnpm run build
+      - run: pnpm run test:browser $SUITES
+        env:
+          SUITES: ${{ matrix.suites }}
   docs:
     needs: changes
     runs-on: ubuntu-latest
@@ -61,6 +84,7 @@ jobs:
           node-version: '22'
       - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/rust-output
       - run: pnpm run build
       - run: pnpm run check:docs
       - run: pnpm run test:package
@@ -73,12 +97,16 @@ jobs:
           node scripts/ci/changes.ts verify-document-tests "$RUNNER_TEMP/without-prose.json"
   # Keep the original check status tied to whichever jobs the change needs.
   check:
-    needs: [changes, unit, package, docs]
+    needs: [changes, unit, package, browser, docs]
     if: *run-checks
     runs-on: ubuntu-latest
     steps:
       - run: |
           test "$DOCS" = success
+          case "$BROWSERS" in
+            '[]') test "$BROWSER" = skipped ;;
+            *) test "$BROWSER" = success ;;
+          esac
           case "$CODE" in
             true) test "$UNIT/$PACKAGE" = success/success ;;
             false) test "$UNIT/$PACKAGE" = skipped/skipped ;;
@@ -88,4 +116,6 @@ jobs:
           CODE: ${{ needs.changes.outputs.code }}
           UNIT: ${{ needs.unit.result }}
           PACKAGE: ${{ needs.package.result }}
+          BROWSERS: ${{ needs.changes.outputs.browsers }}
+          BROWSER: ${{ needs.browser.result }}
           DOCS: ${{ needs.docs.result }}

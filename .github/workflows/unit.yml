@@ -39,6 +39,7 @@ jobs:
         run: npm version "$BUMP" --no-git-tag-version --ignore-scripts --package-lock=false
         env:
           BUMP: ${{ inputs.bump }}
+      - uses: ./.github/actions/rust-output
       # Server and compiler tests read bundled assets from dist.
       - run: pnpm run build
       - run: pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }}

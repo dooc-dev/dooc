@@ -1,11 +1,13 @@
 #!/bin/sh
 set -eu
 
-mode=${DOOC_PRECOMMIT:-$(git config --get dooc.precommit || echo browser)}
+mode=${DOOC_PRECOMMIT:-$(git config --get dooc.precommit || echo none)}
 unset DOOC_PRECOMMIT
 code=true performance=true suites=
 tree=$(git write-tree)
 case "$mode" in
+    # GitHub checks every push. Local checks are opt-in.
+    none) exit 0 ;;
     browser)
         # Run the browser suites this commit can affect.
         scope=$(node --no-warnings scripts/ci/staged.ts "$tree")
@@ -24,7 +26,7 @@ case "$mode" in
         scope=$(node --no-warnings scripts/ci/staged.ts "$tree" checked)
         eval "$scope"
         ;;
-    *) echo 'DOOC_PRECOMMIT must be browser, ci or skip-actions.' >&2; exit 1 ;;
+    *) echo 'DOOC_PRECOMMIT must be none, browser, ci or skip-actions.' >&2; exit 1 ;;
 esac
 
 root=$(git rev-parse --show-toplevel)

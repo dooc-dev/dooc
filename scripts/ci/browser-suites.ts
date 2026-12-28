@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { listed, lists } from "./changes.ts";
+import { listed, lists } from "./paths.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const folder = "scripts/test/";
@@ -184,4 +184,38 @@ export function browserSuites(changed: string[]): string[] {
         for (const suite of suites) selected.add(suite);
     }
     return selected.size ? [...new Set(["smoke", ...[...selected].sort()])] : [];
+}
+
+/** Scenario seconds measured on 2026-12-28. They only balance the hosted runners. */
+export const seconds: Record<string, number> = {
+    appearance: 213,
+    branches: 195,
+    documents: 128,
+    engine: 23,
+    "file-viewers": 141,
+    files: 77,
+    integrations: 149,
+    llm: 72,
+    navigation: 271,
+    reading: 146,
+    reviews: 217,
+    subformats: 194,
+    versions: 125,
+    viewers: 119,
+    workspaces: 228,
+};
+
+/** Split suites over hosted runners, filling each up to a limit. The package job runs smoke. */
+export function suiteGroups(suites: string[], limit = 300): string[] {
+    const groups: { names: string[]; total: number }[] = [];
+    const cost = (name: string) => seconds[name] ?? limit;
+    const pending = suites.filter((name) => name !== "smoke");
+    for (const name of pending.sort((a, b) => cost(b) - cost(a))) {
+        const group = groups.find(({ total }) => total + cost(name) <= limit);
+        if (group) {
+            group.names.push(name);
+            group.total += cost(name);
+        } else groups.push({ names: [name], total: cost(name) });
+    }
+    return groups.map(({ names }) => names.join(" "));
 }

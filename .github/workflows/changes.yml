@@ -12,6 +12,9 @@ on:
         value: ${{ jobs.scope.outputs.code }}
       performance:
         value: ${{ jobs.scope.outputs.performance }}
+      browsers:
+        description: JSON list of browser suites for each runner
+        value: ${{ jobs.scope.outputs.browsers }}
 
 permissions:
   actions: read
@@ -24,6 +27,7 @@ jobs:
     outputs:
       code: ${{ steps.scope.outputs.code }}
       performance: ${{ steps.scope.outputs.performance }}
+      browsers: ${{ steps.scope.outputs.browsers }}
     steps:
       - uses: actions/checkout@v5
         with:

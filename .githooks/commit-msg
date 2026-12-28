@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-mode=${DOOC_PRECOMMIT:-$(git config --get dooc.precommit || echo browser)}
+mode=${DOOC_PRECOMMIT:-$(git config --get dooc.precommit || echo none)}
 if [ "$mode" != skip-actions ]; then
     # An amended or reused message must not silently opt the new commit in.
     if grep -qi '^Dooc-Local-Checks: ' "$1"; then

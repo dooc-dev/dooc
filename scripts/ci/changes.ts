@@ -2,64 +2,15 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-
-// Paths a job may skip, in .gitignore order: a later "!" entry keeps a path. Jobs that skip a
-// list run without its files, so CI fails when a job starts to depend on one of them.
-export const lists = {
-    /** Only the docs job reads these. */
-    prose: [
-        "/README.md",
-        "/dooc-docs/contents/md/",
-        "/dooc-docs/contents/gif/",
-        "/dooc-docs/contents/release/",
-    ],
-    /** Performance reads none of these. The handbook is its input. */
-    unmeasured: [
-        "*.test.ts",
-        "/scripts/release/",
-        "!/scripts/release/install.sh",
-        "/scripts/test/",
-        "!/scripts/test/reading-surface.mjs",
-        "!/scripts/test/engine-probe.mjs",
-        "/.githooks/",
-        "/.github/workflows/",
-        "!/.github/workflows/performance.yml",
-        "!/.github/workflows/changes.yml",
-    ],
-    /** Tests that fail without the prose. The docs job runs them and checks that they do. */
-    documentTests: [
-        "/packages/engine/src/compiler/compile.test.ts",
-        "/packages/engine/src/compiler/document-previews.test.ts",
-        "/packages/engine/src/compiler/format.test.ts",
-        "/packages/engine/src/compiler/markdown-html.test.ts",
-        "/packages/engine/src/compiler/sample-workspaces.test.ts",
-        "/packages/server/src/mcp.test.ts",
-        "/packages/server/src/plugins/sample.test.ts",
-        "/packages/server/src/self.test.ts",
-        "/packages/server/src/serve.test.ts",
-        "/scripts/dev-workspace.test.ts",
-        "/scripts/performance/task.test.ts",
-        "/scripts/release/record.test.ts",
-        "/scripts/repository-artifacts.test.ts",
-        "/scripts/test/viewer-catalog.test.ts",
-    ],
-};
-
-function matches(path: string, pattern: string): boolean {
-    if (pattern.startsWith("*")) return path.endsWith(pattern.slice(1));
-    return pattern.endsWith("/") ? `/${path}`.startsWith(pattern) : `/${path}` === pattern;
-}
-
-export function listed(path: string, patterns: string[]): boolean {
-    const last = patterns.findLast((pattern) => matches(path, pattern.replace(/^!/, "")));
-    return last !== undefined && !last.startsWith("!");
-}
+import { browserSuites, suiteGroups, suiteNames } from "./browser-suites.ts";
+import { listed, lists } from "./paths.ts";
 
 /** Paths missing from the lists count as code, so a new folder is never skipped. */
 export function changeScope(files: string[]) {
     return {
         code: files.some((file) => !listed(file, lists.prose)),
         performance: files.some((file) => !listed(file, lists.unmeasured)),
+        suites: browserSuites(files),
     };
 }
 
@@ -81,7 +32,7 @@ export function unneeded(report: { testResults: { name: string; status: string }
     );
 }
 
-export const everything = { code: true, performance: true };
+export const everything = { code: true, performance: true, suites: ["smoke", ...suiteNames()] };
 export const run = (command: string, args: string[]) =>
     execFileSync(command, args, { encoding: "utf8" }).trim();
 
@@ -174,7 +125,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     } else {
         const { reason, ...scope } = detect(process.env);
         console.log(reason, scope);
-        const lines = Object.entries(scope).map(([name, value]) => `${name}=${value}\n`);
+        const outputs = { ...scope, browsers: JSON.stringify(suiteGroups(scope.suites)) };
+        const lines = Object.entries(outputs).map(([name, value]) => `${name}=${value}\n`);
         if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, lines.join(""));
     }
 }

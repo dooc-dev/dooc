@@ -4,7 +4,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { expect, it } from "vitest";
-import { areaSuites, areas, browserSuites, suiteNames } from "./browser-suites.js";
+import {
+    areaSuites,
+    areas,
+    browserSuites,
+    seconds,
+    suiteGroups,
+    suiteNames,
+} from "./browser-suites.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const all = ["smoke", ...suiteNames()];
@@ -81,4 +88,14 @@ it("names existing suites and paths", () => {
     }
     const listed = areas.flatMap(({ paths }) => paths);
     expect(new Set(listed).size).toBe(listed.length);
+});
+
+it("gives every selected suite to exactly one balanced runner", () => {
+    expect(Object.keys(seconds).sort()).toEqual(suiteNames());
+    const groups = suiteGroups(["smoke", ...suiteNames()]);
+    expect(groups.join(" ").split(" ").sort()).toEqual(suiteNames());
+    expect(groups.length).toBeLessThanOrEqual(10);
+    expect(suiteGroups(["smoke", "llm"])).toEqual(["llm"]);
+    expect(suiteGroups(["smoke"])).toEqual([]);
+    expect(suiteGroups(["added-later", "llm"])).toEqual(["added-later", "llm"]);
 });

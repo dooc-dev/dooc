@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { changeScope, detect, lists, unneeded } from "./changes.js";
+import { changeScope, detect, unneeded } from "./changes.js";
+import { lists } from "./paths.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -23,7 +24,7 @@ it.each([
     [["a-new-folder/README.md"], true, true],
     [[], false, false],
 ])("selects the jobs for %j", (files, code, performance) => {
-    expect(changeScope(files)).toEqual({ code, performance });
+    expect(changeScope(files)).toMatchObject({ code, performance });
 });
 
 it("reports a listed test that no longer needs the prose", () => {
