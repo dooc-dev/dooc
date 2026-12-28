@@ -1,8 +1,17 @@
 version: 0.0.73
-status: Unreleased
+status: Publishing
+date: 2026-12-28
+tag: dooc-v0.0.73
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.73
+commit: 8846b8de5b5efd1482fa7a3d66155f93eee0325c
 summary: Open a Git document in the local reader before its first commit.
 changes:
   - The local reader previews saved files in read-only mode until the first document commit, then follows committed content.
   - The reader and editor show -.-.- and Draft when a Git version is unset. The first committed version defaults to 0.0.0.
   - On a working branch, the editor shows -.-.- until the document has a version at the common ancestor with the default branch.
   - Explicit --versions selections, remote repositories, server-only readers, and Reader MCP still require a published Git version.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.73
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.73
+  integrity: sha512-0Vzt8X9ycB5OZN67Iz8c7FZISn2p8N2ieH9gocrV0w+CBW0Wwds+w8alRmQ8E1IMBq5ymZyZolv8w8nxl1SvCg==
