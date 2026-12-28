@@ -1,47 +1,11 @@
-import { buildBundle } from "../../dist/server/build.js";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { test } from "node:test";
+import { chromium } from "playwright";
 import { browserTest, open, root, start, urls } from "./browser-fixture.mjs";
-import { testCatalogViewers } from "./catalog-viewers.mjs";
 import { testEditorButtons } from "./editor-buttons.mjs";
 import { testEditorPresence, testWebPresence } from "./editor-presence.mjs";
-import { testFileViewers, testViewerTabs } from "./file-viewers.mjs";
-import {
-    testBranchConflicts,
-    testBranchMenu,
-    testConflictPager,
-    testDirectMerge,
-    testGitConsole,
-    testHeaderCommit,
-    testHeaderPullRequests,
-    testInjectedMerge,
-    testMergeElement,
-    testMergeRefresh,
-    testOriginPullRequests,
-} from "./git-console.mjs";
-import { testInlineRules } from "./inline-rules.mjs";
-import { testInteractivePreview, testLiveImageTabs } from "./interactive-preview.mjs";
-
-import { testViewerLoading } from "./viewer-loading.mjs";
-
-browserTest(
-    "Viewer loading keeps the pane colors and Lottie frame while the file arrives",
-    (page) => testViewerLoading(page, root, start, open),
-);
-
-browserTest("Catalog separates source drafts from binary previews and opens offline", (page) =>
-    testCatalogViewers(page, root, start, open, buildBundle),
-);
-
-browserTest("File viewers preserve layout, install, update, hot swap and publish offline", (page) =>
-    testFileViewers(page, root, start, open, buildBundle),
-);
-
-browserTest("Inline rules and URL domains switch views only where they match", (page) =>
-    testInlineRules(page, root, start, open),
-);
-
-browserTest("Viewer tabs reload every bundled file viewer after a save", (page) =>
-    testViewerTabs(page, root, start, open),
-);
+import { testBrowserMcp, testWorkerModes } from "./workspace-browser.mjs";
 
 browserTest("Embedded editor buttons call the host and expand within one sidebar row", (page) =>
     testEditorButtons(page, urls),
@@ -57,61 +21,71 @@ browserTest(
     (page) => testWebPresence(page, urls.web),
 );
 
-browserTest(
-    "Expanded interactive figures retain input, focus and running scripts across reader surfaces",
-    (page) => testInteractivePreview(page, root, start, open, buildBundle),
-    { hasTouch: true },
-);
+browserTest("Editor keeps MCP in place on reload", async (page) => {
+    await open(page, urls.editor);
+    const mcp = page.locator("#sidebar-display #continuous-reading + #open-mcp");
+    await page.locator("#open-mcp:enabled").waitFor();
+    for (const expanded of [true, false]) {
+        if (!expanded) await page.locator("#nav-tools summary").click();
+        const position = await mcp.boundingBox();
+        const settings = Promise.withResolvers();
+        await page.route(
+            "**/dooc-client.json",
+            async (route) => {
+                await settings.promise;
+                await route.continue();
+            },
+            { times: 1 },
+        );
+        await page.reload({ waitUntil: "domcontentloaded" });
+        try {
+            assert(await mcp.isVisible());
+            assert(await mcp.isDisabled());
+            assert.deepEqual(await mcp.boundingBox(), position);
+        } finally {
+            settings.resolve();
+        }
+        await page.locator("#open-mcp:enabled").waitFor();
+        assert.deepEqual(await mcp.boundingBox(), position);
+    }
+});
 
-browserTest("Image tabs follow the original file across workspace changes", (page) =>
-    testLiveImageTabs(page, root, start, open),
-);
+test("WebMCP provides editor controls and read-only tools in the reader", {
+    timeout: 120_000,
+}, async () => {
+    const webMcpBrowser = await chromium.launch({
+        args: ["--enable-features=WebMCPTesting", "--enable-blink-features=WebMCP,WebMCPTesting"],
+    });
+    try {
+        await testBrowserMcp(await webMcpBrowser.newPage(), urls.web);
+        const reader = await webMcpBrowser.newPage();
+        await open(
+            reader,
+            await start("reader", "node", join(root, "workspace"), ["--only", "web-mcp"]),
+            false,
+        );
+        await reader.waitForFunction(async () =>
+            (await (document.modelContext ?? navigator.modelContext).getTools()).some(
+                (tool) => tool.name === "read_doc",
+            ),
+        );
+        const toggle = reader.locator("#sidebar-toggle");
+        const expanded = await toggle.getAttribute("aria-expanded");
+        assert.equal(await reader.locator("#open-mcp").count(), 0);
+        await toggle.click();
+        assert.notEqual(await toggle.getAttribute("aria-expanded"), expanded);
+        assert.equal(await reader.locator("#open-mcp").count(), 0);
+    } finally {
+        await webMcpBrowser.close();
+    }
+});
 
-browserTest(
-    "Branch menu fetches and deletes locally and merges into the selected worktree",
-    (page) => testBranchMenu(page, root, start),
-);
-
-browserTest("Header commit keeps the editor open and respects staged changes", (page) =>
-    testHeaderCommit(page, root, start),
-);
-
-browserTest(
-    "Header pull requests open with one press and merge selected changes in the editor",
-    (page) => testHeaderPullRequests(page, root, start),
-);
-
-browserTest("Origin PR merges stay inline across local and snapshot workspaces", (page) =>
-    testOriginPullRequests(page, root, start),
-);
-
-for (const origin of [true, false]) {
-    browserTest(`The open branch merges directly and stays local (origin: ${origin})`, (page) =>
-        testDirectMerge(page, root, start, origin),
-    );
-}
-
-browserTest("Injected PR merge applies reviewed decisions only through the host", (page) =>
-    testInjectedMerge(page, root, start),
-);
-
-browserTest("Standalone PR merge confirms only the displayed revision once", testMergeElement);
-
-for (const mode of ["hosted", "origin", "offline"]) {
-    browserTest(`Refresh the merged target without reloading (${mode})`, (page) =>
-        testMergeRefresh(page, root, start, mode),
-    );
-}
-
-browserTest("Conflict pager stays fixed across digit boundaries and accepts direct jumps", (page) =>
-    testConflictPager(page, root, start),
-);
-
-browserTest("Branch conflicts resolve inline in a single editor pane", (page) =>
-    testBranchConflicts(page, root, start),
-);
-
-browserTest(
-    "Git console commits the reviewed index and takes a document PR through review and merge",
-    (page) => testGitConsole(page, root, start),
-);
+for (const product of ["editor", "reader"])
+    for (const mcp of [false, true])
+        browserTest(`Browser Worker capabilities (${product}, MCP=${mcp})`, async (page) => {
+            const url = await start(product, "web", join(root, "workspace"), [
+                "--only",
+                mcp ? "web-mcp" : "client",
+            ]);
+            await testWorkerModes(page, url, product === "reader", mcp);
+        });

@@ -50,7 +50,7 @@ function matches(path: string, pattern: string): boolean {
     return pattern.endsWith("/") ? `/${path}`.startsWith(pattern) : `/${path}` === pattern;
 }
 
-function listed(path: string, patterns: string[]): boolean {
+export function listed(path: string, patterns: string[]): boolean {
     const last = patterns.findLast((pattern) => matches(path, pattern.replace(/^!/, "")));
     return last !== undefined && !last.startsWith("!");
 }
@@ -81,8 +81,8 @@ export function unneeded(report: { testResults: { name: string; status: string }
     );
 }
 
-const everything = { code: true, performance: true };
-const run = (command: string, args: string[]) =>
+export const everything = { code: true, performance: true };
+export const run = (command: string, args: string[]) =>
     execFileSync(command, args, { encoding: "utf8" }).trim();
 
 /** A cancelled or failed run leaves its changes unchecked, so compare with the last success. */
@@ -97,12 +97,53 @@ function lastSuccess({ GITHUB_REPOSITORY, GITHUB_REF_NAME, WORKFLOW }: NodeJS.Pr
 }
 
 /** Release commits bump the version after running every check on it. */
-function onlyVersionChanged(file: string, base: string): boolean {
+function onlyVersionChanged(file: string, base: string, target: string): boolean {
     if (!/^(?:plugins\/)?package\.json$/.test(file)) return false;
-    const [before, after] = [base, "HEAD"].map((revision) =>
+    const [before, after] = [base, target].map((revision) =>
         JSON.stringify({ ...JSON.parse(run("git", ["show", `${revision}:${file}`])), version: "" }),
     );
     return before === after;
+}
+
+/** Paths that differ between two trees. A moved file counts at both paths. */
+export function changedFiles(range: string[], base: string, target = "HEAD"): string[] {
+    const output = run("git", ["diff", "--name-only", "--no-renames", "-z", ...range, "--"]);
+    return output.split("\0").filter((file) => file && !onlyVersionChanged(file, base, target));
+}
+
+/** Commits whose Check and Performance runs both passed. */
+function checkedCommits(): string[] {
+    const [check = [], performance = []] = ["check.yml", "performance.yml"].map((workflow) =>
+        run("gh", [
+            "run",
+            "list",
+            `--workflow=${workflow}`,
+            "--branch=main",
+            "--event=push",
+            "--status=success",
+            "--limit=50",
+            "--json=headSha",
+            "--jq=.[].headSha",
+        ]).split("\n"),
+    );
+    return check.filter((commit) => performance.includes(commit));
+}
+
+/** The nearest ancestor that passed the checks here or on GitHub. Later failures stay in scope. */
+export function checkedBase(passed = checkedCommits): string | undefined {
+    const format = "--format=%H %T %(trailers:key=Dooc-Local-Checks,valueonly,separator=%x20)";
+    const log = run("git", ["log", "--first-parent", "-200", format]).split("\n");
+    const commits = log.map((line) => line.split(" "));
+    let remote: string[] = [];
+    try {
+        remote = passed();
+    } catch (error) {
+        console.error(`Could not read the GitHub runs: ${error}`);
+    }
+    return commits.find(
+        ([commit = "", tree = "", ...trailers]) =>
+            trailers.includes(tree) || remote.includes(commit),
+    )?.[0];
 }
 
 export function detect(env: NodeJS.ProcessEnv, lookup = lastSuccess) {
@@ -114,10 +155,8 @@ export function detect(env: NodeJS.ProcessEnv, lookup = lastSuccess) {
                   ? lookup(env)
                   : undefined;
         if (!base) return { ...everything, reason: "No base to compare with" };
-        // A moved file must count at both paths.
         const range = `${base}${env.GITHUB_EVENT_NAME === "pull_request" ? "..." : ".."}HEAD`;
-        const output = run("git", ["diff", "--name-only", "--no-renames", "-z", range, "--"]);
-        const files = output.split("\0").filter((file) => file && !onlyVersionChanged(file, base));
+        const files = changedFiles([range], base);
         return { ...changeScope(files), reason: `${files.length} files changed since ${base}` };
     } catch (error) {
         return { ...everything, reason: `Could not compare changes: ${error}` };

@@ -134,3 +134,27 @@ export async function blank(page, mode = "editor") {
     );
     await page.goto(url);
 }
+
+/** Run the functions a bundled page script defines, each on its own blank page. */
+export function injectedTests(files, mode = "editor") {
+    for (const [file, names] of Object.entries(files))
+        for (const name of names)
+            browserTest(name, async (page) => {
+                await blank(page, mode);
+                await page.route("https://preview.example/**", (route) =>
+                    route.fulfill({ contentType: "text/html", body: "<h1>External page</h1>" }),
+                );
+                await inject(page, file);
+                await page.evaluate((name) => window[name](), name);
+            });
+}
+
+/** Run functions from bundled page scripts inside the open editor. */
+export function editorTests(files) {
+    for (const [file, name] of Object.entries(files))
+        browserTest(name, async (page) => {
+            await open(page, urls.editor);
+            await inject(page, file);
+            await page.evaluate((name) => window[name](), name);
+        });
+}

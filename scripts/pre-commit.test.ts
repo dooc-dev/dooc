@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
     chmodSync,
     copyFileSync,
+    cpSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -14,8 +15,13 @@ import { devNull, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
+import { suiteNames } from "./ci/browser-suites.js";
+import { lists } from "./ci/changes.js";
 
-it("checks the staged browser inputs, blocks failures and skips handbook prose", () => {
+it("runs the checks a staged change needs, blocks failures and records local results", {
+    // Each commit starts Node.js and Git several times.
+    timeout: 60_000,
+}, () => {
     const root = mkdtempSync(join(tmpdir(), "dooc-hook-test-"));
     try {
         const repo = join(root, "working checkout");
@@ -43,7 +49,7 @@ set -eu
 test -z "\${DOOC_PRECOMMIT:-}"
 printf '%s\\n' "$*" >> "$HOOK_CALLS"
 test "$*" != "\${FAIL_COMMAND:-}"
-if [ "$1 $2" = 'run check' ]; then
+if [ "$1 $2" = 'run check' ] || [ "$1 $2" = 'run test' ]; then
     printf '%s' "$VITEST_MAX_WORKERS" > "$HOOK_CALLS.workers"
 fi
 if [ "$1 $2" = 'run test:browser' ] || [ "$1 $2" = 'run check' ]; then
@@ -52,6 +58,13 @@ fi
 `,
         );
         chmodSync(pnpm, 0o755);
+        // No GitHub runs are visible, so only local trailers can be a base.
+        writeFileSync(join(bin, "gh"), "#!/bin/sh\nexit 1\n");
+        chmodSync(join(bin, "gh"), 0o755);
+        for (const folder of ["ci", "test"])
+            cpSync(new URL(folder, import.meta.url), join(repo, "scripts", folder), {
+                recursive: true,
+            });
         git("init", "-b", "main");
         git("config", "user.name", "Hook Test");
         git("config", "user.email", "hook@dooc.invalid");
@@ -61,17 +74,17 @@ fi
             copyFileSync(new URL(`../.githooks/${name}`, import.meta.url), hook);
             chmodSync(hook, 0o755);
         }
-        const install = fileURLToPath(new URL("./install-hook.mjs", import.meta.url));
+        const installer = fileURLToPath(new URL("./install-hook.mjs", import.meta.url));
         const installed = join(repo, ".git/hooks/pre-commit");
         const messageHook = join(repo, ".git/hooks/commit-msg");
         const customHook = "#!/bin/sh\necho 'existing checks'\n";
         writeFileSync(messageHook, customHook);
-        expect(spawnSync(process.execPath, [install], { cwd: repo, env }).status).toBe(1);
+        expect(spawnSync(process.execPath, [installer], { cwd: repo, env }).status).toBe(1);
         expect(readFileSync(messageHook, "utf8")).toBe(customHook);
         expect(existsSync(installed)).toBe(false);
         rmSync(messageHook);
-        execFileSync(process.execPath, [install], { cwd: repo, env });
-        execFileSync(process.execPath, [install], { cwd: repo, env });
+        execFileSync(process.execPath, [installer], { cwd: repo, env });
+        execFileSync(process.execPath, [installer], { cwd: repo, env });
         mkdirSync(join(repo, "packages"));
         const input = join(repo, "packages/input.txt");
         writeFileSync(input, "staged\n");
@@ -80,11 +93,10 @@ fi
         git("commit", "-m", "Add browser input");
         expect(git("show", "HEAD:packages/input.txt")).toBe("staged");
         expect(readFileSync(input, "utf8")).toBe("unstaged\n");
-        expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([
-            "install --frozen-lockfile --prefer-offline",
-            "run build",
-            "run test:browser",
-        ]);
+        const every = `run test:browser smoke ${suiteNames().join(" ")}`;
+        const recorded = () => readFileSync(calls, "utf8").trim().split("\n");
+        const install = "install --frozen-lockfile --prefer-offline";
+        expect(recorded()).toEqual([install, "run build", every]);
 
         git("add", "packages/input.txt");
         expect(
@@ -98,7 +110,20 @@ fi
         git("add", "rust");
         const previous = readFileSync(calls, "utf8");
         git("commit", "-m", "Update the workspace engine");
-        expect(readFileSync(calls, "utf8").slice(previous.length)).toContain("run test:browser");
+        expect(readFileSync(calls, "utf8").slice(previous.length)).toContain(every);
+
+        mkdirSync(join(repo, "packages/frontend/src"), { recursive: true });
+        const feature = join(repo, "packages/frontend/src/llm-agent.ts");
+        writeFileSync(feature, "export {};\n");
+        git("add", feature);
+        writeFileSync(calls, "");
+        git("commit", "-m", "Change one feature");
+        expect(recorded()).toEqual([install, "run build", "run test:browser smoke llm"]);
+        writeFileSync(join(repo, "packages/frontend/src/llm-agent.test.ts"), "export {};\n");
+        git("add", "packages/frontend");
+        writeFileSync(calls, "");
+        git("commit", "-m", "Test one feature");
+        expect(readFileSync(calls, "utf8")).toBe("");
 
         mkdirSync(join(repo, "dooc-docs/contents/md"), { recursive: true });
         writeFileSync(join(repo, "dooc-docs/contents/md/guide.md"), "# Guide\n");
@@ -109,7 +134,7 @@ fi
         expect(readdirSync(scratch)).toEqual([]);
 
         const all = [
-            "install --frozen-lockfile --prefer-offline",
+            install,
             "run check",
             "run test:engine wasm",
             "run test:engine-package",
@@ -137,7 +162,19 @@ fi
         git("add", "dooc-docs");
         const tree = git("write-tree");
         const previousHead = git("rev-parse", "HEAD");
-        for (const failure of all) {
+        // Without a checked ancestor, everything GitHub would run is in scope.
+        const hosted = [
+            install,
+            "run check:build",
+            "run check:docs",
+            "run test:package",
+            "run test",
+            "run test:install",
+            "run test:plugin-package",
+            every,
+            "run performance:measure",
+        ];
+        for (const failure of hosted) {
             writeFileSync(receipt, tree);
             const result = spawnSync("git", ["commit", "-m", "Should fail"], {
                 cwd: repo,
@@ -149,7 +186,7 @@ fi
         }
         writeFileSync(calls, "");
         git("commit", "-m", "Check this tree locally");
-        expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual(all);
+        expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual(hosted);
         expect(workers()).toBe(6);
         expect(git("log", "-1", "--format=%B")).toBe(
             `Check this tree locally\n\nDooc-Local-Checks: ${tree}`,
@@ -157,17 +194,48 @@ fi
         expect(git("rev-parse", "HEAD^{tree}")).toBe(tree);
         expect(existsSync(receipt)).toBe(false);
         expect(readFileSync(input, "utf8")).toBe("unstaged\n");
+
+        // Later commits only cover what changed since, and the setting can stay on.
+        env.DOOC_PRECOMMIT = undefined;
+        git("config", "dooc.precommit", "skip-actions");
+        writeFileSync(guide, "# Scoped\n");
+        git("add", "dooc-docs");
+        writeFileSync(calls, "");
+        git("commit", "-m", "Check the prose locally");
+        const documents = lists.documentTests.map((path) => path.slice(1)).join(" ");
+        expect(recorded()).toEqual([
+            install,
+            "run check:build",
+            "run check:docs",
+            "run test:package",
+            `run test ${documents}`,
+            "run performance:measure",
+        ]);
+        expect(git("log", "-1", "--format=%B")).toContain("Dooc-Local-Checks: ");
+        // An unchecked commit in between stays in scope.
+        env.DOOC_PRECOMMIT = "browser";
+        writeFileSync(feature, "export const changed = 1;\n");
+        git("add", feature);
+        git("commit", "-m", "Commit without the full checks");
+        env.DOOC_PRECOMMIT = undefined;
+        writeFileSync(guide, "# Later\n");
+        git("add", "dooc-docs");
+        writeFileSync(calls, "");
+        git("commit", "-m", "Check both commits");
+        expect(recorded()).toContain("run test");
+        expect(recorded()).toContain("run test:browser smoke llm");
+        env.DOOC_PRECOMMIT = "skip-actions";
         const message = join(repo, ".git/COMMIT_EDITMSG");
         expect(spawnSync(messageHook, [message], { cwd: repo, env }).status).toBe(1);
         writeFileSync(receipt, git("rev-parse", "HEAD^^{tree}"));
         expect(spawnSync(messageHook, [message], { cwd: repo, env }).status).toBe(1);
-        env.DOOC_PRECOMMIT = undefined;
+        env.DOOC_PRECOMMIT = "browser";
         git("commit", "--amend", "--no-edit");
-        expect(git("log", "-1", "--format=%B")).toBe("Check this tree locally");
+        expect(git("log", "-1", "--format=%B")).toBe("Check both commits");
         expect(readdirSync(scratch)).toEqual([]);
 
         writeFileSync(installed, customHook);
-        expect(spawnSync(process.execPath, [install], { cwd: repo, env }).status).toBe(1);
+        expect(spawnSync(process.execPath, [installer], { cwd: repo, env }).status).toBe(1);
         expect(readFileSync(installed, "utf8")).toBe(customHook);
     } finally {
         rmSync(root, { recursive: true, force: true });

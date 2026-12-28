@@ -183,8 +183,8 @@ async function checkHierarchies(main) {
     await checkAnimation();
 }
 
-export async function testCatalogViewers(page, root, start, open, buildBundle) {
-    const project = join(root, "catalog-viewers");
+function catalogProject(root, name) {
+    const project = join(root, name);
     mkdirSync(project);
     const assets = [
         "calendar/launch.ics",
@@ -216,87 +216,93 @@ export async function testCatalogViewers(page, root, start, open, buildBundle) {
             '```json\n{"type":"unrelated","layers":[]}\n```',
         ].join("\n\n"),
     );
-    const original = readFileSync(join(project, "launch.ics"), "utf8");
-    const check = async (page) => {
-        const main = page.locator("main");
-        const calendar = main.locator("dooc-viewer-calendar");
-        await calendar.locator(".grid").waitFor();
-        const checkCalendar = await checkViewerSize(calendar);
-        await calendar.getByRole("button", { name: "2027-03-13 · 2 events" }).click();
-        await checkCalendar();
-        assert.equal(await calendar.locator("article").count(), 2);
-        await calendar.getByText("First light", { exact: true }).waitFor();
-        await calendar.getByRole("button", { name: "Next month" }).click();
-        await checkCalendar();
-        await calendar.getByRole("button", { name: "Previous month" }).click();
-        const font = main.locator("dooc-viewer-font");
-        await font.locator("textarea").waitFor();
-        const checkFont = await checkViewerSize(font);
-        await font.getByLabel("Font size").fill("86");
-        await checkFont();
-        await font.getByRole("button", { name: "Reset" }).click();
-        await checkFont();
-        await font.locator("summary").click();
-        await font.getByLabel("Character set").selectOption("Greek");
-        await font.getByRole("button", { name: "Ω", exact: true }).click();
-        await checkFont();
-        const audio = main.locator("dooc-viewer-audio");
-        await audio.getByLabel("Waveform position").waitFor();
-        const checkAudio = await checkViewerSize(audio);
-        await audio.getByRole("button", { name: "Loop", exact: true }).click();
-        await checkAudio();
-        await audio.getByRole("button", { name: "Reset", exact: true }).click();
-        await checkAudio();
-        await main.locator("dooc-viewer-map canvas").first().waitFor();
-        await main.locator("dooc-viewer-psd canvas").waitFor();
-        await main.locator("dooc-viewer-lottie:not(.inline-view *) canvas").waitFor();
-        await checkHierarchies(main);
-        await checkPlayback(main);
-        for (const name of ["map", "lottie"]) {
-            const button = main.locator(`button[data-inline-rule="${name}"]`);
-            const alternate = main.locator(`.codeblk > .inline-view dooc-viewer-${name}`);
-            await alternate.locator("canvas").waitFor();
-            const block = button.locator("../..");
-            const checkSize = await checkViewerSize(block);
-            const json = block.getByRole("button", { name: "JSON", exact: true });
-            assert.equal(await json.locator("svg").count(), 1);
-            assert.equal(await button.locator("svg").count(), 1);
-            assert.equal(await json.getAttribute("aria-pressed"), "false");
-            assert.equal(await button.getAttribute("aria-pressed"), "true");
-            if (name === "map") {
-                await alternate.getByLabel("Feature").selectOption({ label: "Picnic area" });
-                const visibility = alternate.getByRole("checkbox", { name: "Show Picnic area" });
-                await visibility.uncheck();
-                await alternate.getByLabel("Feature").selectOption({ label: "Cove" });
-                assert.ok(await alternate.getByRole("checkbox", { name: "Show Cove" }).isChecked());
-                await alternate.getByLabel("Feature").selectOption({ label: "Picnic area" });
-                assert.equal(await visibility.isChecked(), false);
-                await visibility.check();
-                await alternate.locator(".properties summary").click();
-                await alternate.getByText("tables", { exact: true }).waitFor();
-            } else {
-                await alternate.getByRole("button", { name: "Play", exact: true }).click();
-                await alternate.getByRole("button", { name: "Expand Planets" }).click();
-            }
-            await checkInlineViewport(block);
-            await checkSize();
-            await json.click();
-            await block.locator("pre").waitFor();
-            assert.equal(await json.getAttribute("aria-pressed"), "true");
-            assert.equal(await button.getAttribute("aria-pressed"), "false");
-            assert.equal(await alternate.count(), 0);
-            await checkSize();
-            await button.click();
-            await alternate.locator("canvas").waitFor();
-            assert.equal(await json.getAttribute("aria-pressed"), "false");
-            await checkSize();
+    return project;
+}
+
+async function checkCatalog(page) {
+    const main = page.locator("main");
+    const calendar = main.locator("dooc-viewer-calendar");
+    await calendar.locator(".grid").waitFor();
+    const checkCalendar = await checkViewerSize(calendar);
+    await calendar.getByRole("button", { name: "2027-03-13 · 2 events" }).click();
+    await checkCalendar();
+    assert.equal(await calendar.locator("article").count(), 2);
+    await calendar.getByText("First light", { exact: true }).waitFor();
+    await calendar.getByRole("button", { name: "Next month" }).click();
+    await checkCalendar();
+    await calendar.getByRole("button", { name: "Previous month" }).click();
+    const font = main.locator("dooc-viewer-font");
+    await font.locator("textarea").waitFor();
+    const checkFont = await checkViewerSize(font);
+    await font.getByLabel("Font size").fill("86");
+    await checkFont();
+    await font.getByRole("button", { name: "Reset" }).click();
+    await checkFont();
+    await font.locator("summary").click();
+    await font.getByLabel("Character set").selectOption("Greek");
+    await font.getByRole("button", { name: "Ω", exact: true }).click();
+    await checkFont();
+    const audio = main.locator("dooc-viewer-audio");
+    await audio.getByLabel("Waveform position").waitFor();
+    const checkAudio = await checkViewerSize(audio);
+    await audio.getByRole("button", { name: "Loop", exact: true }).click();
+    await checkAudio();
+    await audio.getByRole("button", { name: "Reset", exact: true }).click();
+    await checkAudio();
+    await main.locator("dooc-viewer-map canvas").first().waitFor();
+    await main.locator("dooc-viewer-psd canvas").waitFor();
+    await main.locator("dooc-viewer-lottie:not(.inline-view *) canvas").waitFor();
+    await checkHierarchies(main);
+    await checkPlayback(main);
+    for (const name of ["map", "lottie"]) {
+        const button = main.locator(`button[data-inline-rule="${name}"]`);
+        const alternate = main.locator(`.codeblk > .inline-view dooc-viewer-${name}`);
+        await alternate.locator("canvas").waitFor();
+        const block = button.locator("../..");
+        const checkSize = await checkViewerSize(block);
+        const json = block.getByRole("button", { name: "JSON", exact: true });
+        assert.equal(await json.locator("svg").count(), 1);
+        assert.equal(await button.locator("svg").count(), 1);
+        assert.equal(await json.getAttribute("aria-pressed"), "false");
+        assert.equal(await button.getAttribute("aria-pressed"), "true");
+        if (name === "map") {
+            await alternate.getByLabel("Feature").selectOption({ label: "Picnic area" });
+            const visibility = alternate.getByRole("checkbox", { name: "Show Picnic area" });
+            await visibility.uncheck();
+            await alternate.getByLabel("Feature").selectOption({ label: "Cove" });
+            assert.ok(await alternate.getByRole("checkbox", { name: "Show Cove" }).isChecked());
+            await alternate.getByLabel("Feature").selectOption({ label: "Picnic area" });
+            assert.equal(await visibility.isChecked(), false);
+            await visibility.check();
+            await alternate.locator(".properties summary").click();
+            await alternate.getByText("tables", { exact: true }).waitFor();
+        } else {
+            await alternate.getByRole("button", { name: "Play", exact: true }).click();
+            await alternate.getByRole("button", { name: "Expand Planets" }).click();
         }
-        assert.equal(await main.locator(".codeblk .inline-rule").count(), 2);
-        await checkViewerThemes(page);
-    };
+        await checkInlineViewport(block);
+        await checkSize();
+        await json.click();
+        await block.locator("pre").waitFor();
+        assert.equal(await json.getAttribute("aria-pressed"), "true");
+        assert.equal(await button.getAttribute("aria-pressed"), "false");
+        assert.equal(await alternate.count(), 0);
+        await checkSize();
+        await button.click();
+        await alternate.locator("canvas").waitFor();
+        assert.equal(await json.getAttribute("aria-pressed"), "false");
+        await checkSize();
+    }
+    assert.equal(await main.locator(".codeblk .inline-rule").count(), 2);
+    await checkViewerThemes(page);
+}
+
+export async function testCatalogDrafts(page, root, start, open) {
+    const project = catalogProject(root, "catalog-drafts");
+    const original = readFileSync(join(project, "launch.ics"), "utf8");
     const url = await start("editor", "node", project);
     await open(page, url);
-    await check(page);
+    await checkCatalog(page);
     const liveTab = await openResourceTab(
         page,
         page.locator(".downloadable-resource:has(dooc-viewer-calendar)"),
@@ -327,11 +333,14 @@ export async function testCatalogViewers(page, root, start, open, buildBundle) {
         .getByText("Draft only", { exact: true })
         .waitFor();
     assert.equal(readFileSync(join(project, "launch.ics"), "utf8"), original);
+}
+
+export async function testCatalogPublication(offline, root, buildBundle) {
+    const project = catalogProject(root, "catalog-publication");
     const output = join(root, "catalog-viewers.html");
     const html = (await buildBundle(project, { format: "html" })).data;
     assert.ok(html.includes("dooc-published-calendar"));
     writeFileSync(output, html);
-    const offline = await page.context().newPage();
     const requests = [];
     const errors = [];
     offline.on("pageerror", (error) => errors.push(error.message));
@@ -339,7 +348,7 @@ export async function testCatalogViewers(page, root, start, open, buildBundle) {
         if (/^https?:/.test(request.url())) requests.push(request.url());
     });
     await offline.goto(pathToFileURL(output).href);
-    await check(offline);
+    await checkCatalog(offline);
     const detached = await openResourceTab(
         offline,
         offline.locator(".downloadable-resource:has(dooc-published-calendar)"),
@@ -368,7 +377,6 @@ export async function testCatalogViewers(page, root, start, open, buildBundle) {
     }
     assert.deepEqual(errors, []);
     assert.deepEqual(requests, []);
-    await offline.close();
     const minimum = (await buildBundle(project, { format: "html", viewers: "minimum" })).data;
     assert.ok(!minimum.includes("<dooc-published-"));
     assert.ok(!minimum.includes("export default DoocViewer.default"));

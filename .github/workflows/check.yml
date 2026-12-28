@@ -62,7 +62,7 @@ jobs:
       - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
-      - run: node dist/server/cli.js check dooc.yaml
+      - run: pnpm run check:docs
       - run: pnpm run test:package
       - run: pnpm exec vitest run $(node scripts/ci/changes.ts document-tests)
       - name: Verify that these tests need the prose

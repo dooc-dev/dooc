@@ -1,15 +1,16 @@
 #!/bin/sh
 set -eu
 
-mode=${DOOC_PRECOMMIT:-browser}
+mode=${DOOC_PRECOMMIT:-$(git config --get dooc.precommit || echo browser)}
 unset DOOC_PRECOMMIT
+code=true performance=true suites=
+tree=$(git write-tree)
 case "$mode" in
     browser)
-        if git diff --cached --quiet --no-renames -- .githooks packages plugins rust scripts sample themes \
-            patches dooc.yaml package.json pnpm-lock.yaml pnpm-workspace.yaml 'tsconfig*.json' \
-            dooc-docs/contents ':(exclude,glob)dooc-docs/contents/md/**/*.md'; then
-            exit 0
-        fi
+        # Run the browser suites this commit can affect.
+        scope=$(node --no-warnings scripts/ci/staged.ts "$tree")
+        eval "$scope"
+        if [ -z "$suites" ]; then exit 0; fi
         ;;
     ci) ;;
     skip-actions)
@@ -19,12 +20,14 @@ case "$mode" in
         fi
         result=$(git rev-parse --path-format=absolute --git-path dooc-checked-tree)
         rm -f -- "$result"
+        # Cover everything since the last commit checked here or on GitHub.
+        scope=$(node --no-warnings scripts/ci/staged.ts "$tree" checked)
+        eval "$scope"
         ;;
     *) echo 'DOOC_PRECOMMIT must be browser, ci or skip-actions.' >&2; exit 1 ;;
 esac
 
 root=$(git rev-parse --show-toplevel)
-tree=$(git write-tree)
 # Nested Git commands must use the snapshot's index, including during a partial commit.
 for variable in $(git rev-parse --local-env-vars); do unset "$variable"; done
 unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE
@@ -37,16 +40,36 @@ git clone --quiet --shared --no-checkout -- "$root" "$snapshot"
 git -C "$snapshot" read-tree --reset -u "$tree"
 
 printf 'Running %s checks against staged tree %s.\n' "$mode" "$tree"
+if [ "$mode" != ci ]; then
+    printf 'Browser suites: %s\n' "${suites:-none}"
+fi
 (
     cd "$snapshot"
     pnpm install --frozen-lockfile --prefer-offline
+    # Leave CPU time for the subprocesses used by the Git integration tests.
+    VITEST_MAX_WORKERS=${VITEST_MAX_WORKERS:-$(node -p 'Math.min(4, Math.max(1, require("node:os").availableParallelism() - 1))')}
+    export VITEST_MAX_WORKERS
+    # Suite names are plain words, so they split into arguments.
+    # shellcheck disable=SC2086
     if [ "$mode" = browser ]; then
         pnpm run build
-        pnpm run test:browser
+        pnpm run test:browser $suites
+    elif [ "$mode" = skip-actions ]; then
+        # The jobs that Check and Performance would run for this change.
+        pnpm run check:build
+        pnpm run check:docs
+        pnpm run test:package
+        if [ "$code" = true ]; then
+            pnpm run test
+            pnpm run test:install
+            pnpm run test:plugin-package
+        else
+            pnpm run test $(node --no-warnings scripts/ci/changes.ts document-tests)
+        fi
+        if [ -n "$suites" ]; then pnpm run test:browser $suites; fi
+        if [ "$performance" = true ]; then pnpm run performance:measure; fi
     else
-        # Leave CPU time for the subprocesses used by the Git integration tests.
-        workers=${VITEST_MAX_WORKERS:-$(node -p 'Math.min(4, Math.max(1, require("node:os").availableParallelism() - 1))')}
-        VITEST_MAX_WORKERS="$workers" pnpm run check
+        pnpm run check
         pnpm run test:engine wasm
         pnpm run test:engine-package
         pnpm run build:binary

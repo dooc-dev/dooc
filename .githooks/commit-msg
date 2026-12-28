@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 
-if [ "${DOOC_PRECOMMIT:-}" != skip-actions ]; then
+mode=${DOOC_PRECOMMIT:-$(git config --get dooc.precommit || echo browser)}
+if [ "$mode" != skip-actions ]; then
     # An amended or reused message must not silently opt the new commit in.
     if grep -qi '^Dooc-Local-Checks: ' "$1"; then
         git interpret-trailers --in-place --trim-empty --if-exists replace \

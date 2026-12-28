@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { buildBundle } from "../../dist/server/build.js";
 import { browserTest, open, root, start } from "./browser-fixture.mjs";
+import { testCatalogDrafts, testCatalogPublication } from "./catalog-viewers.mjs";
+import { testInlineRules } from "./inline-rules.mjs";
 import { checkViewerSize, openResourceTab } from "./interactive-preview.mjs";
+import { testViewerLoading } from "./viewer-loading.mjs";
 
 const fixture = (name) => {
     const project = join(root, name);
@@ -308,4 +311,21 @@ browserTest(
         assert(!html.includes("class SummaryViewer"));
         assert(!html.includes(raw));
     },
+);
+
+browserTest(
+    "Viewer loading keeps the pane colors and Lottie frame while the file arrives",
+    (page) => testViewerLoading(page, root, start, open),
+);
+
+browserTest("Catalog separates source drafts from binary previews", (page) =>
+    testCatalogDrafts(page, root, start, open),
+);
+
+browserTest("Catalog previews open offline from a publication", (page) =>
+    testCatalogPublication(page, root, buildBundle),
+);
+
+browserTest("Inline rules and URL domains switch views only where they match", (page) =>
+    testInlineRules(page, root, start, open),
 );

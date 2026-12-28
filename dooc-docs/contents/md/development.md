@@ -149,20 +149,33 @@ mise run binary
 ./build/bin/dooc --help
 ```
 
-`pnpm run hooks:install` enables the tracked `pre-commit` and `commit-msg` hooks. Run it again if you installed only the earlier browser hook. A normal commit runs the full Chromium suite for changes to application code, build inputs, tests, samples, themes or handbook assets. Commits limited to handbook prose skip that run. The hook installs the locked dependencies in a temporary checkout of the staged files, keeping unrelated working tree edits out of the tests.
+`pnpm run hooks:install` enables the tracked `pre-commit` and `commit-msg` hooks. Run it again if you installed only the earlier browser hook. The hook installs the locked dependencies in a temporary checkout of the staged files, keeping unrelated working tree edits out of the tests.
 
-To verify a commit locally, choose one of these commands after staging your changes.
+A normal commit runs only the Chromium suites its files can affect.
+
+| Staged change | Browser suites |
+| --- | --- |
+| Handbook prose, release records, unit tests, CI, hooks | None |
+| A script in `scripts/test/` | The suites that use it |
+| A module listed for one feature | That feature and the standalone smoke scenarios |
+| Anything else | All |
+
+The feature list is in `scripts/ci/browser-suites.ts`. A unit test compares it with the real imports and fails when a listed module becomes shared.
+
+To check more, choose a mode for one commit.
 
 ```sh
-DOOC_PRECOMMIT=ci git commit -m "Update the editor"
 DOOC_PRECOMMIT=skip-actions git commit -m "Update the editor"
+DOOC_PRECOMMIT=ci git commit -m "Update the editor"
 ```
 
-Both run `pnpm check`, exercise the Wasm engine and packed npm installation, build and test the standalone executable for the current machine with Bun, and run the performance suite. They check every staged tree, including documentation changes. A failure stops the commit. The performance results are saved under `build/pre-commit/<tree>/performance/`.
+`skip-actions` runs the same jobs as Check and Performance on this machine, plus the affected browser suites, and GitHub then skips those two workflows for the commit. It covers every change since the last commit that passed locally or on GitHub, so an earlier failure stays in scope. To use it for every commit in this checkout, run `git config dooc.precommit skip-actions`. `DOOC_PRECOMMIT` overrides that setting.
 
-Both modes use up to four Vitest workers by default to leave CPU time for Git operations. Set `VITEST_MAX_WORKERS` to adjust local concurrency.
+`ci` always runs everything: `pnpm check`, the Wasm engine, the packed npm installation, the standalone executable for the current machine and the performance suite. It does not skip GitHub.
 
-Only `skip-actions` adds a `Dooc-Local-Checks` trailer after the checks succeed and the hook confirms the staged tree is unchanged. On a push to `main`, Check and Performance skip their jobs if the head commit carries its own tree ID in that trailer. GitHub still lists the workflows. Pull requests, manual runs and releases keep their checks. Treat the trailer as a statement by the committer. GitHub cannot verify the local test result independently.
+In both modes a failure stops the commit, and performance results are saved under `build/pre-commit/<tree>/performance/`. The hook uses up to four Vitest workers to leave CPU time for Git operations. Set `VITEST_MAX_WORKERS` to change that.
+
+After the checks succeed, `skip-actions` adds a `Dooc-Local-Checks` trailer with the staged tree ID. Check and Performance skip their jobs on a push to `main` if the head commit carries its own tree ID there. GitHub still lists the workflows. Pull requests, manual runs and releases keep their checks. Treat the trailer as a statement by the committer. GitHub cannot verify the local test result independently.
 
 Check and Performance also skip jobs that a change cannot affect:
 
@@ -176,12 +189,12 @@ The path lists are in `scripts/ci/changes.ts`, and CI verifies them. A job runs 
 
 `pnpm check` runs Biome, TypeScript, the production build, unit tests, all Chromium scenarios, installer checks, npm package contents checks and a packed plugin SDK consumer check. To run the browser scenarios directly, use `pnpm build && pnpm test:browser`. Up to four test files run in parallel. Each process owns its browser and temporary workspace and runs its scenarios in order.
 
-After building, you can run one browser group or select a scenario by name. On a machine with limited memory, the last command runs the full suite serially.
+After building, you can run single suites by name or select a scenario. On a machine with limited memory, the last command runs every file in turn.
 
 ```sh
-node --import tsx --test scripts/test/integrations.browser.mjs
-node --import tsx --test --test-name-pattern="Header commit" scripts/test/browser.mjs
-node --import tsx --test --test-concurrency=1 scripts/test/application-html.mjs scripts/test/browser.mjs
+pnpm test:browser reviews llm
+node --import tsx --test --test-name-pattern="Header commit" scripts/test/*.browser.mjs
+node --import tsx --test --test-concurrency=1 scripts/test/application-html.mjs scripts/test/*.browser.mjs
 ```
 
 Use `pnpm run check:ci` to reproduce the full hosted checks locally. For code changes on pushes to main, pull requests and release preparation, GitHub Actions divides Vitest between two runners. A third runner checks formatting, types, the build and packages, then opens the editor and reader from a standalone HTML file and a nested static site in Chromium. The release workflow also builds and tests native executables for Linux (glibc) and macOS on x64 and arm64. Use `mise run binary` to exercise the executable on your own machine.
