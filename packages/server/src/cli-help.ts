@@ -278,6 +278,8 @@ Set DOOC_CHROMIUM to the Chrome or Chromium executable if needed.`,
             description: "Serve a workspace and dooc's skills to an MCP client over stdio",
             notes: `The default is the current folder. A folder without a manifest works too; the first added document creates dooc.yaml.
 A project skill in system.skills replaces the bundled skill with the same name.
+When Codex connects, dooc adds $dooc and $dooc-* under ~/.codex/skills/dooc-mcp.
+Set DOOC_CODEX_SKILLS=0 on the MCP server to skip registration.
 For read-only access, run dooc reader run --mcp-transport stdio.`,
         },
         {

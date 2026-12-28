@@ -87,6 +87,17 @@ export const callMcpTool = (
 const requestMeta = (msg: unknown): Args | undefined =>
     record(msg) && record(msg.params) && record(msg.params._meta) ? msg.params._meta : undefined;
 
+/** Only the two discovery requests identify a client for connection setup. */
+export const mcpDiscoveryClient = (msg: unknown): string | undefined => {
+    if (!record(msg) || !record(msg.params)) return;
+    if (msg.method !== "server/discover" && msg.method !== "initialize") return;
+    const client =
+        msg.method === "server/discover"
+            ? requestMeta(msg)?.[`${META}clientInfo`]
+            : msg.params.clientInfo;
+    if (record(client) && typeof client.name === "string") return client.name;
+};
+
 export const mcpRequestVersion = (msg: unknown): unknown =>
     requestMeta(msg)?.[`${META}protocolVersion`];
 

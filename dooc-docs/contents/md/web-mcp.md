@@ -170,6 +170,26 @@ The agent stops after verifying agreement. To share a rule that still has two de
 
 The skill includes a [worker capacity example](dooc-docs/contents/skills/struct/assets/workers/capacity.md). To inspect it over MCP, get the `struct` file list and read `skill://struct/assets/workers/dooc.yaml` and its sibling files. Open a local copy of the example to try changes.
 
+### Codex skills
+
+Register the installed CLI once.
+
+```sh
+codex mcp add dooc -- dooc mcp
+```
+
+Start Codex in your project. On the first connection, `dooc mcp` creates user skills in `~/.codex/skills/dooc-mcp/`. Type `$dooc` to browse them. You can also pick a workflow directly with `$dooc-sync`, `$dooc-import`, `$dooc-struct`, `$dooc-code-docs-diff`, `$dooc-d2c` or `$dooc-c2d`.
+
+```text
+$dooc-code-docs-diff Compare the retry policy in the guide with the payment service.
+```
+
+Each shortcut reads the current instructions from the dooc MCP server. A project can override a workflow through `system.skills`. Project files stay in the workspace. If a shortcut is missing, check `/mcp` for a working dooc connection and restart Codex to refresh its skill list.
+
+dooc preserves existing files. If you use a custom Codex home, pass its absolute path to the server with `codex mcp add dooc --env CODEX_HOME="$CODEX_HOME" -- dooc mcp`.
+
+To use MCP without creating shortcuts, register it with `codex mcp add dooc --env DOOC_CODEX_SKILLS=0 -- dooc mcp`. Disabling registration or running `codex mcp remove dooc` leaves existing shortcuts in place. To remove them, delete the generated skill folders under `skills/dooc-mcp/` after checking for your own edits.
+
 ### Compare code and docs
 
 Ask your coding agent to review a feature or a pull request before deciding what to change. For example, run `/dooc-skills:code-docs-diff` in a client that supports the command, or send this prompt.

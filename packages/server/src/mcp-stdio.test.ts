@@ -1,10 +1,18 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 const roots: string[] = [];
 const cli = fileURLToPath(new URL("./cli.ts", import.meta.url));
@@ -17,6 +25,7 @@ const fixture = () => {
     return root;
 };
 afterEach(() => {
+    vi.unstubAllEnvs();
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 const args = (product: string, root: string) => [
@@ -24,9 +33,7 @@ const args = (product: string, root: string) => [
     import.meta.resolve("tsx"),
     cli,
     product,
-    "--mcp-transport",
-    "stdio",
-    root,
+    ...(product === "mcp" ? [] : ["--mcp-transport", "stdio", root]),
 ];
 const request = (id: number, method: string, params?: unknown) =>
     JSON.stringify({ jsonrpc: "2.0", id, method, params });
@@ -188,7 +195,6 @@ it("still requires a manifest for typos, named manifests and the reader", () => 
 it("offers bundled skills through dooc mcp and lets project skills replace them", () => {
     const root = mkdtempSync(join(tmpdir(), "dooc-stdio-"));
     roots.push(root);
-    const command = [...args("mcp", root).slice(0, 4)];
     const _meta = {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},
@@ -199,7 +205,7 @@ it("offers bundled skills through dooc mcp and lets project skills replace them"
         request(2, "skills/list", { _meta }),
         request(3, "resources/read", { _meta, uri }),
     ];
-    const [discovered, listed, read] = run("mcp", root, input, [], command);
+    const [discovered, listed, read] = run("mcp", root, input);
     expect(discovered.result.supportedVersions[0]).toBe("2026-07-28");
     const names = (response: typeof listed) =>
         response.result.skills.map(
@@ -216,10 +222,99 @@ it("offers bundled skills through dooc mcp and lets project skills replace them"
         join(root, "dooc.yaml"),
         "system: { skills: [skills/sync/SKILL.md] }\ndocument: {}\n",
     );
-    const [, replaced, project] = run("mcp", root, input, [], command);
+    const [, replaced, project] = run("mcp", root, input);
     expect(names(replaced).filter((name: string) => name === "sync")).toHaveLength(1);
     expect(names(replaced)).toHaveLength(names(listed).length);
     expect(project.result.contents[0].text).toBe(own);
     // The product commands publish only what the manifest lists.
     expect(names(run("editor", root, input)[1])).toEqual(["sync"]);
+}, 30000);
+
+const codex = { name: "codex-mcp-client", title: "Codex", version: "0.180.0" };
+const initialize = request(1, "initialize", { clientInfo: codex, protocolVersion: "2025-11-25" });
+const codexHome = () => {
+    const home = mkdtempSync(join(tmpdir(), "dooc-codex-"));
+    roots.push(home);
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("CODEX_HOME", undefined);
+    vi.stubEnv("DOOC_CODEX_SKILLS", undefined);
+    return home;
+};
+
+it("registers Codex shortcuts for bundled skills and reads project overrides through MCP", () => {
+    const home = codexHome();
+    const root = fixture();
+    for (const name of ["sync", "internal"]) {
+        mkdirSync(join(root, "skills", name), { recursive: true });
+        writeFileSync(
+            join(root, "skills", name, "SKILL.md"),
+            `---\nname: ${name}\ndescription: Private workflow.\n---\nProject instructions\n`,
+        );
+    }
+    writeFileSync(
+        join(root, "dooc.yaml"),
+        "system: { skills: [skills/sync/SKILL.md, skills/internal/SKILL.md] }\ndocument: {}\n",
+    );
+    const _meta = {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientInfo": codex,
+    };
+    const uri = "skill://sync/SKILL.md";
+    const [discovered, read] = run("mcp", root, [
+        request(1, "server/discover", { _meta }),
+        call(2, "skills", { action: "read", uri }),
+    ]);
+    expect(discovered.result._meta["io.modelcontextprotocol/serverInfo"].name).toBe("dooc");
+    expect(JSON.parse(read.result.content[0].text).contents[0].text).toContain(
+        "Project instructions",
+    );
+    const folder = join(home, ".codex/skills/dooc-mcp");
+    const names = ["sync", "struct", "import", "d2c", "c2d", "code-docs-diff"];
+    expect(readdirSync(folder).sort()).toEqual(["dooc", ...names.map((n) => `dooc-${n}`)].sort());
+    expect(readFileSync(join(folder, "dooc/SKILL.md"), "utf8")).toContain('"action":"list"');
+    for (const name of names) {
+        const skill = readFileSync(join(folder, `dooc-${name}/SKILL.md`), "utf8");
+        expect(skill).toContain(`name: dooc-${name}\n`);
+        expect(skill).toContain(`skill://${name}/SKILL.md`);
+        expect(skill).not.toMatch(/Private workflow|Project instructions/);
+    }
+}, 20000);
+
+it("keeps Codex files intact on restart and serves MCP with an unavailable skill directory", () => {
+    const home = codexHome();
+    const root = fixture();
+    const custom = join(home, "custom");
+    vi.stubEnv("CODEX_HOME", custom);
+    const folder = join(custom, "skills/dooc-mcp");
+    mkdirSync(folder, { recursive: true });
+    symlinkSync(join(root, "content"), join(folder, "dooc"), "dir");
+    run("mcp", root, [initialize]);
+    const file = join(folder, "dooc-sync/SKILL.md");
+    expect(readFileSync(file, "utf8")).toContain("skill://sync/SKILL.md");
+    writeFileSync(file, "User edits");
+    run("mcp", root, [initialize]);
+    expect(readFileSync(file, "utf8")).toBe("User edits");
+
+    symlinkSync(join(root, "content"), join(home, ".codex"), "dir");
+    vi.stubEnv("CODEX_HOME", undefined);
+    const [, tools] = run("mcp", root, [initialize, request(2, "tools/list")]);
+    expect(tools.result.tools).toContainEqual(expect.objectContaining({ name: "skills" }));
+    expect(readdirSync(join(root, "content"))).toEqual(["guide.md"]);
+}, 30000);
+
+it("limits registration to successful Codex discovery on dooc mcp and honors opt-out", () => {
+    const home = codexHome();
+    const root = fixture();
+    const [invalid] = run("mcp", root, [
+        request(1, "server/discover", { _meta: { "io.modelcontextprotocol/clientInfo": codex } }),
+        request(2, "initialize", { clientInfo: { name: "other" } }),
+        JSON.stringify({ jsonrpc: "2.0", method: "initialize", params: { clientInfo: codex } }),
+        request(3, "tools/list", { clientInfo: codex }),
+    ]);
+    expect(invalid.error.code).toBe(-32602);
+    run("editor", root, [initialize]);
+    vi.stubEnv("DOOC_CODEX_SKILLS", "0");
+    expect(run("mcp", root, [initialize])[0].result.serverInfo.name).toBe("dooc");
+    expect(readdirSync(home)).toEqual([]);
 }, 30000);

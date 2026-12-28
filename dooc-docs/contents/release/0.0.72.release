@@ -1,3 +1,7 @@
 version: 0.0.72
 status: Unreleased
-summary: Changes since 0.0.71.
+summary: Register dooc as a local MCP server in Codex and type $dooc to find its workflows.
+changes:
+  - Run codex mcp add dooc -- dooc mcp once. When Codex connects, dooc adds $dooc and six shortcuts including $dooc-sync and $dooc-code-docs-diff.
+  - The shortcuts load the current instructions through MCP so each workspace can override a workflow without copying project files into your Codex home.
+  - Existing skill files are preserved. Set DOOC_CODEX_SKILLS=0 in the server environment to skip registration.

@@ -216,11 +216,19 @@ Additional assets are written before the entry point is switched. Unrelated file
 
 ## MCP server
 
+Run the command for your coding agent.
+
 ```sh
+# Codex
+codex mcp add dooc -- dooc mcp
+
+# Claude Code
 claude mcp add dooc -- dooc mcp
 ```
 
 `dooc mcp` serves the current folder, or the folder or manifest you pass to it. Along with the editing tools, it offers dooc's own skills such as `sync` and `import`. If `system.skills` lists a skill with the same name, the project's version is used.
+
+In Codex, type `$dooc` to see the available workflows. The first connection creates [shortcuts for these workflows](dooc-docs/contents/md/web-mcp.md#codex-skills) in `~/.codex/skills/dooc-mcp/`. You can skip this step by setting `DOOC_CODEX_SKILLS=0` in the server environment.
 
 To serve only the project's skills or to choose the transport, start native MCP with `editor run` or `reader run` and pass a workspace folder or manifest. The reader provides read-only access to the publication selected by `--versions` (default `latest`). The editor reads and edits the working files. Use `--reader-plugins` to supply a custom Git origin.
 

@@ -11,10 +11,11 @@ import { textfilePath } from "../../engine/src/compiler/textfile.js";
 import { createMcpOperations } from "../../frontend/src/mcp-operations.js";
 import type { GitOrigin } from "../../workspace/src/git-types.js";
 import { parsePerson } from "../../workspace/src/history.js";
-import { type Args, handleRpc } from "../../workspace/src/mcp.js";
+import { type Args, handleRpc, mcpDiscoveryClient } from "../../workspace/src/mcp.js";
 import { createMcpTools } from "../../workspace/src/mcp-tools.js";
 import { buildBundle } from "./build.js";
 import { outputFile, writeBuildOutput } from "./build-output.js";
+import { registerCodexSkills } from "./codex-skills.js";
 import { createGitHandler, validateGitOrigin } from "./git.js";
 import { folderHistory, gitHistory, workspaceHistory } from "./history.js";
 import { prepareDocumentSources } from "./remote-manifests.js";
@@ -135,6 +136,7 @@ export const startMcp = async (
 ): Promise<void> => {
     let currentRoot = typeof root === "string" ? root : "";
     let tools = currentRoot ? createTools(currentRoot, options) : undefined;
+    let pendingSkills = options.bundledSkills;
     // Process requests in order so asynchronous builds and Git mutations cannot race edits.
     for await (const line of createInterface({ input: process.stdin, signal })) {
         if (signal?.aborted) break;
@@ -157,6 +159,14 @@ export const startMcp = async (
         }
         const res = await handleRpc(tools, msg);
         if (res) {
+            if (
+                pendingSkills &&
+                "result" in res &&
+                mcpDiscoveryClient(msg) === "codex-mcp-client"
+            ) {
+                registerCodexSkills(pendingSkills);
+                pendingSkills = undefined;
+            }
             process.stdout.write(`${JSON.stringify(res)}\n`);
         }
     }
