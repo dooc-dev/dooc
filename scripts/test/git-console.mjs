@@ -261,7 +261,8 @@ export async function testGitConsole(page, root, start) {
             "Confirm release notes",
         ).trim();
         const previousFetches = fetches;
-        git("push", remote, `${updated}:refs/heads/docs/release`);
+        // Git 2.56 moves the tracking branch when pushing to a remote's URL. Only the app may do that.
+        git("--git-dir", remote, "fetch", repo, `${updated}:refs/heads/docs/release`);
         await page.clock.setFixedTime(new Date(startedAt + 125_000));
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         await host.locator(".git-tracking").getByText("1 behind", { exact: true }).waitFor();
