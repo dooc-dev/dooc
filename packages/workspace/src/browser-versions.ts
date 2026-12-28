@@ -11,6 +11,7 @@ import {
     createVersionHistory,
     historicalVersionInput,
     localVersions,
+    usesHashVersion,
     type VersionCatalog,
 } from "../../engine/src/compiler/version-history.js";
 import { createVersionSnapshots } from "../../engine/src/compiler/version-snapshots.js";
@@ -94,7 +95,14 @@ export const createBrowserVersions = (
         if (!fs.existsSync(`${root}/${name}`)) return { rows: [] };
         const local = localVersions(root, name, fs.existsSync(`${repository}/.git`));
         if (local) return local;
-        const head = await git.resolveRef({ fs, dir: repository, ref: "HEAD" }).catch(() => "");
+        const head = await git.resolveRef({ fs, dir: repository, ref: "HEAD" }).catch((error) => {
+            if (
+                error instanceof git.Errors.NotFoundError &&
+                error.data.what.startsWith("refs/heads/")
+            )
+                return "";
+            throw error;
+        });
         return history(head);
     };
     const list = async () => (await catalog()).rows;
@@ -102,6 +110,7 @@ export const createBrowserVersions = (
         enabled: () =>
             fs.existsSync(`${repository}/.git`) ||
             (fs.existsSync(`${root}/${name}`) && !!readManifest(root, name).version),
+        catalog,
         list,
         async workingVersion() {
             if (!fs.existsSync(`${repository}/.git`)) return;
@@ -111,6 +120,7 @@ export const createBrowserVersions = (
             const branches = await git.listBranches(local);
             const primary = browserDefaultBranch(repository, branches);
             if (!primary || branch === primary) return;
+            if (usesHashVersion(readManifest(root, name).version)) return;
             const ref = branches.includes(primary)
                 ? `refs/heads/${primary}`
                 : `refs/remotes/origin/${primary}`;

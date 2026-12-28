@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 vi.mock("../../engine/src/compiler/host.js", () => import("./browser-host.js"));
 
 import { manifestFile, projectRoot } from "../../engine/src/compiler/manifest.js";
+import { resolveVersionSelection } from "../../engine/src/compiler/version-history.js";
+import { parseVersionSelection } from "../../engine/src/core/document-version.js";
 import { gitDiffHtml } from "../../frontend/src/document-diff-report.js";
 import { createBrowserGit } from "./browser-git.js";
 import { fs } from "./browser-host.js";
@@ -11,6 +13,36 @@ import { createBrowserVersions } from "./browser-versions.js";
 
 const root = "/browser-version-test";
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+it("distinguishes a Git draft from an unversioned folder and missing hash snapshots", async () => {
+    fs.mkdirSync(root, { recursive: true });
+    const file = `${root}/dooc.yaml`;
+    fs.writeFileSync(file, "document: {}\n");
+    const versions = createBrowserVersions(root, root);
+    const latest = (preview = true) =>
+        resolveVersionSelection(versions, parseVersionSelection("latest"), "latest", preview);
+    try {
+        expect((await latest()).gitDraft).toBeFalsy();
+        await git.init({ fs, dir: root, defaultBranch: "main" });
+        expect(await latest()).toMatchObject({ rows: [], gitDraft: true });
+        await expect(latest(false)).rejects.toThrow("No published document versions");
+        fs.writeFileSync(file, "version: { minor: hash, patch: hash }\ndocument: {}\n");
+        await expect(latest()).rejects.toThrow("No published document versions");
+        fs.writeFileSync(file, "version: { major: 1, minor: 4, patch: git }\ndocument: {}\n");
+        expect((await latest()).gitDraft).toBe(true);
+        await git.add({ fs, dir: root, filepath: "dooc.yaml" });
+        await git.commit({
+            fs,
+            dir: root,
+            message: "First",
+            author: { name: "Test", email: "test@example.com" },
+        });
+        expect((await latest()).rows[0]?.version).toBe("1.4.0");
+    } finally {
+        versions.close();
+    }
+});
+
 it("reads first-parent versions in memory without checking out or changing working files", async () => {
     fs.mkdirSync(`${root}/docs`, { recursive: true });
     await git.init({ fs, dir: root, defaultBranch: "main" });

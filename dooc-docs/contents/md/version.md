@@ -155,6 +155,10 @@ Versions outside the selected range are excluded from delivery as well as from t
 
 In a live reader, the version field sits at the bottom of the left sidebar. It stays blank while the workspace looks up the current section. The reader opens the latest published version unless the URL selects another available version.
 
+Until a Git document has a committed version, the editor and local reader show `-.-.-` and **Draft**. Each dash stands for an unset number. Staging files or committing unrelated files leaves the version unset. The first document commit starts at `0.0.0` with the default settings, or `1.4.0` with `major: 1`, `minor: 4`, and `patch: git`.
+
+By default, `dooc` and `dooc reader run` let you read the saved draft in a local workspace until that first commit. The draft has no selectable version or version URL. To require a published version even locally, use `dooc reader run . --versions latest`. Remote repositories, server-only readers, and Reader MCP require a published version for Git documents.
+
 With `--versions latest`, the version number stays visible as a read-only value. The same applies whenever only one version matches. When several versions match, open the field to see them in descending order. The first entry is marked **latest**. An unversioned document shows a dash. An HTML snapshot exported with `dooc reader embed` has no live version selector.
 
 Switching versions keeps the current page open if it exists in the destination. Otherwise the reader opens that version's first page. The URL retains the selected version for reloads and shared links.

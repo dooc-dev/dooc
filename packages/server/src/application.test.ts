@@ -77,6 +77,24 @@ it("defaults reader publication to latest and validates launch and build selecto
     expect(() => options("--versions", "latest")).toThrow("Unknown option");
 });
 
+it("limits Git draft previews to the default local interactive reader", () => {
+    expect(parseBothApplicationOptions([])?.[1]?.previewGitDraft).toBe(true);
+    expect(parseApplicationOptions("reader", ["run", "."])?.previewGitDraft).toBe(true);
+    expect(parseApplicationOptions("reader", ["run"])?.previewGitDraft).toBe(true);
+    for (const args of [
+        ["build"],
+        [".", "--versions", "latest"],
+        [".", "--versions", "*"],
+        [".", "--only", "server"],
+        [".", "--only", "mcp"],
+        [".", "--client-origin", "https://reader.example"],
+        ["--repo", "https://git.example/docs.git"],
+        ["--workspace-url", "wss://workspace.example/"],
+    ])
+        expect(parseApplicationOptions("reader", args)?.previewGitDraft).toBeFalsy();
+    expect(parseApplicationOptions("reader", ["."], "launcher")?.previewGitDraft).toBeFalsy();
+});
+
 it.each([
     "editor",
     "reader",

@@ -18,6 +18,44 @@ for (const check of [testDocumentVersionLayout, testDocumentVersionDrafts]) {
     });
 }
 
+browserTest("The first document commit replaces the Git draft in both apps", async (editor) => {
+    const project = join(root, "first-document-version");
+    mkdirSync(project);
+    const git = (...args) => execFileSync("git", ["-C", project, ...args], { stdio: "pipe" });
+    git("init", "-b", "main");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.com");
+    writeFileSync(join(project, "dooc.yaml"), "document: { title: Guide, url: guide.md }\n");
+    const source = join(project, "guide.md");
+    writeFileSync(source, "Draft preview text.\n");
+    const reader = await editor.context().newPage();
+    await open(editor, await start("editor", "node", project));
+    await open(reader, await start("reader", "node", project), false);
+    const check = async (page, value, status) => {
+        await page.waitForFunction(
+            ([value, status]) =>
+                document.querySelector(".version-select > input")?.value === value &&
+                document.querySelector(".version-select > .version-status")?.textContent === status,
+            [value, status],
+        );
+        assert.equal(await page.locator("#document-version-select").isDisabled(), true);
+    };
+    for (const page of [reader, editor]) {
+        await check(page, "-.-.-", "Draft");
+        assert.equal(await page.locator("#document-version-select option").count(), 0);
+        assert.equal(new URL(page.url()).searchParams.has("version"), false);
+    }
+    assert.match(await reader.locator("main article").innerText(), /Draft preview text/);
+    assert.equal(await reader.locator("#cm .cm-content").count(), 0);
+    git("add", ".");
+    git("commit", "-m", "Publish guide");
+    for (const page of [reader, editor]) await check(page, "0.0.0", "latest");
+    writeFileSync(source, "Later working changes.\n");
+    await reader.reload();
+    await check(reader, "0.0.0", "latest");
+    assert.match(await reader.locator("main article").innerText(), /Draft preview text/);
+});
+
 browserTest(
     "Document versions stay stable during autosave and update after a commit",
     async (page) => {

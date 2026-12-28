@@ -99,19 +99,19 @@ it("does not queue live previews or saves behind version history", async () => {
     const gate = new Promise<void>((resolve) => {
         release = resolve;
     });
-    const list = vi.fn(async () => {
+    const catalog = vi.fn(async () => {
         await gate;
-        return [];
+        return { rows: [] };
     });
     vi.spyOn(versions, "createDocumentVersions").mockImplementation((...args) => ({
         ...create(...args),
-        list,
+        catalog,
     }));
     const manager = await nodeWorkspaceOperations(join(root, "dooc.yaml"));
     const session = { local: true };
     const history = manager.ops.versions?.({ action: "list" }, session);
     try {
-        await vi.waitFor(() => expect(list).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(catalog).toHaveBeenCalledOnce());
         const file = `${fileDocumentId("content/guide.md")}.md`;
         const body = JSON.stringify({ file, baseRaw: "Guide.\n", body: "Updated" });
         const requests = ["/api/render", "/api/save"].map((url) =>

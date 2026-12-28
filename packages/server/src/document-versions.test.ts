@@ -251,6 +251,88 @@ it("does not expose an uncommitted Git workspace as the default latest publicati
     }
 });
 
+it("previews saved files locally only until the first Git document version", async () => {
+    const root = mkdtempSync(join(tmpdir(), "dooc-git-draft-"));
+    roots.push(root);
+    const manifest = join(root, "dooc.yaml");
+    const source = join(root, "guide.md");
+    await git(root, ["init", "-b", "main"]);
+    await git(root, ["config", "user.name", "Test"]);
+    await git(root, ["config", "user.email", "test@example.com"]);
+    const guide = "document: { title: Guide, url: guide.md }\n";
+    writeFileSync(manifest, guide);
+    writeFileSync(source, "First draft\n");
+    const reader = await nodeWorkspaceOperations(
+        manifest,
+        undefined,
+        undefined,
+        true,
+        undefined,
+        "latest",
+        undefined,
+        false,
+        "local",
+    );
+    const editor = await nodeWorkspaceOperations(manifest);
+    const session = { local: true };
+    const request = { method: "GET", url: "/", headers: {}, body: "" };
+    const display = { action: "list", display: true };
+    const body = async () => ((await reader.ops.http?.(request, session)) as { body: string }).body;
+    try {
+        for (const app of [reader, editor]) {
+            const list = (await app.ops.versions?.(display, session)) as DocumentVersionList;
+            expect(list).toMatchObject({ gitDraft: true, versions: [], showSelector: false });
+            expect(list.selected).toBeUndefined();
+            expect(list.current).toBeUndefined();
+        }
+        expect(await body()).toContain("First draft");
+        await expect(reader.ops.http?.(request, { local: false })).rejects.toThrow("No published");
+        await expect(
+            reader.ops.files?.({ action: "read", path: "guide.md" }, session),
+        ).rejects.toThrow("No published");
+        expect(() =>
+            reader.ops.http?.({ ...request, method: "POST", url: "/api/save" }, session),
+        ).toThrow("read-only");
+        for (const version of ["latest", "0.0.0", "-.-.-"])
+            await expect(
+                reader.ops.versions?.({ action: "open", version }, session),
+            ).rejects.toThrow("No published");
+
+        await git(root, ["commit", "--allow-empty", "-m", "Unrelated"]);
+        await git(root, ["switch", "-c", "topic"]);
+        expect(await editor.ops.versions?.(display, session)).toMatchObject({
+            gitDraft: true,
+            workingBranch: true,
+            versions: [],
+        });
+        writeFileSync(manifest, `version: { minor: hash, patch: hash }\n${guide}`);
+        expect(await editor.ops.versions?.(display, session)).not.toHaveProperty("gitDraft");
+        await expect(reader.ops.http?.(request, session)).rejects.toThrow("No published");
+        writeFileSync(manifest, guide);
+        await git(root, ["switch", "main"]);
+        writeFileSync(source, "Staged guide\n");
+        await git(root, ["add", "."]);
+        expect(await body()).toContain("Staged guide");
+        expect(await reader.ops.versions?.(display, session)).toMatchObject({
+            gitDraft: true,
+            versions: [],
+        });
+        await git(root, ["commit", "-m", "First document"]);
+        writeFileSync(source, "Next private draft\n");
+        for (const app of [reader, editor]) {
+            const list = (await app.ops.versions?.(display, session)) as DocumentVersionList;
+            expect(list.gitDraft).toBeFalsy();
+            expect(list.selected).toBe("0.0.0");
+        }
+        const published = await body();
+        expect(published).toContain("Staged guide");
+        expect(published).not.toContain("Next private draft");
+    } finally {
+        reader.close();
+        editor.close();
+    }
+});
+
 it("shows the shared version on working branches without changing the release catalog", async () => {
     const root = mkdtempSync(join(tmpdir(), "dooc-working-version-"));
     roots.push(root);

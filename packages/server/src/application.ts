@@ -12,8 +12,12 @@ import {
     unconfiguredRoot,
 } from "../../engine/src/compiler/manifest.js";
 import type { ProjectSkill } from "../../engine/src/compiler/skills.js";
+import {
+    resolveVersionSelection,
+    usesHashVersion,
+} from "../../engine/src/compiler/version-history.js";
 import { MANIFEST_FILE, serializeManifest } from "../../engine/src/core/content-metadata.js";
-import { parseVersionSelection, selectVersions } from "../../engine/src/core/document-version.js";
+import { parseVersionSelection } from "../../engine/src/core/document-version.js";
 import { presenceServerUrl } from "../../workspace/src/editor-presence.js";
 import { validateRelayUrl } from "../../workspace/src/mcp-relay.js";
 import { validateServerUrl } from "../../workspace/src/protocol.js";
@@ -76,6 +80,7 @@ export interface ApplicationOptions {
     tls?: { cert: string; key: string };
     shared?: string;
     versions?: string;
+    previewGitDraft?: boolean;
     viewers?: "minimum" | "standard";
     bundledSkills?: readonly ProjectSkill[];
     /** Digest of the workspace and settings, so a repeated launch can recognize this one. */
@@ -158,6 +163,17 @@ export const parseApplicationOptions = (
         (only
             ? only.has("server") || (client && (source !== undefined || values.repo !== undefined))
             : client && project !== undefined);
+    // A standalone client can only preview a folder the user opens on their device.
+    const previewGitDraft =
+        product === "reader" &&
+        !build &&
+        client &&
+        (!server || entry === "cli") &&
+        !browserMcp &&
+        values.repo === undefined &&
+        workspaceUrl === undefined &&
+        values["client-origin"] === undefined &&
+        values.versions === undefined;
     const mcp =
         !build && (only ? only.has("mcp") : mcpTransport !== undefined || mcpPort !== undefined);
     if (workspaceUrl !== undefined && (!client || server || mcp))
@@ -235,6 +251,7 @@ export const parseApplicationOptions = (
         ...(cert && key ? { tls: { cert: resolve(cert), key: resolve(key) } } : {}),
         ...(values.shared === undefined ? {} : { shared: values.shared }),
         ...(product === "reader" ? { versions: values.versions ?? "latest" } : {}),
+        ...(previewGitDraft ? { previewGitDraft } : {}),
     };
 };
 
@@ -244,6 +261,7 @@ const clientOptions = (options: ApplicationOptions) => ({
     viewers: options.viewers,
     worker: options.client,
     ...(options.versions === undefined ? {} : { versions: options.versions }),
+    ...(options.previewGitDraft && !options.server ? { previewGitDraft: true } : {}),
     ...(options.browserMcp ? { mcp: true } : {}),
     ...(options.relayUrl ? { relayUrl: options.relayUrl } : {}),
     ...(options.collabUrl ? { collabUrl: options.collabUrl } : {}),
@@ -406,7 +424,7 @@ export const runApplication = async (
                     options.product === "reader",
                     options.shared,
                     options.versions,
-                    development,
+                    development ? "development" : options.previewGitDraft ? "local" : "published",
                     options.viewers,
                     options.serverWebMcp,
                 );
@@ -421,17 +439,13 @@ export const runApplication = async (
                 const mcpRoot =
                     options.product === "reader" && !development
                         ? async () => {
-                              const all = await catalog.list();
-                              const latest = selectVersions(all, selection)[0];
+                              const { rows } = await resolveVersionSelection(
+                                  catalog,
+                                  selection,
+                                  options.versions ?? "latest",
+                              );
+                              const latest = rows[0];
                               if (latest) return catalog.open(latest.revision);
-                              if (!all.length && catalog.enabled())
-                                  throw new Error(
-                                      "No published document versions. Commit Git sources or build a source snapshot first.",
-                                  );
-                              if (all.length || (options.versions ?? "latest") !== "latest")
-                                  throw new Error(
-                                      "No document versions match the publication selection",
-                                  );
                               return root;
                           }
                         : root;
@@ -584,7 +598,7 @@ const prepareWorkspace = (source: string): { file: string; created: boolean } =>
 
 const uncommitted = async (manifest: string): Promise<boolean> => {
     const root = dirname(manifest);
-    if (!gitHeadFile(root)) return false;
+    if (!gitHeadFile(root) || usesHashVersion(manifestSettings(root)?.version)) return false;
     try {
         await git(root, ["cat-file", "-e", `HEAD:./${basename(manifest)}`]);
         return false;
@@ -665,10 +679,9 @@ export const bothApplicationsCommand = async (args: string[]): Promise<void> => 
             );
         throw error;
     }
-    // A Git workspace publishes committed manifests only.
     const notes: Parameters<typeof terminal.ready>[2] =
-        manifest && (await uncommitted(manifest.file))
-            ? { Reader: { text: `commit ${basename(manifest.file)} to view`, warn: true } }
+        manifest && applications[1]?.previewGitDraft && (await uncommitted(manifest.file))
+            ? { Reader: { text: "read-only draft until the first document commit" } }
             : {};
     terminal.ready(endpoints, false, notes);
     const stop = () => {

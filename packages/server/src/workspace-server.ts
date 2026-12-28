@@ -9,12 +9,12 @@ import {
     readManifest,
     sectionManifest,
 } from "../../engine/src/compiler/manifest.js";
+import { resolveVersionSelection } from "../../engine/src/compiler/version-history.js";
 import { flattenTree } from "../../engine/src/core/content-metadata.js";
 import {
     type DocumentRevision,
     latestVersionOnly,
     parseVersionSelection,
-    selectVersions,
 } from "../../engine/src/core/document-version.js";
 import { MAX_FILE_UPLOAD_BYTES } from "../../engine/src/core/files.js";
 import { parsePreviewSettings } from "../../engine/src/core/previewers.js";
@@ -94,6 +94,8 @@ export { clientOrigin };
 const publicationKey = (row: DocumentRevision) =>
     row.revision === "current" ? `current-${row.version}` : row.revision;
 
+type ReaderMode = "published" | "local" | "development";
+
 export const nodeWorkspaceOperations = async (
     manifest: string,
     pluginModule?: string,
@@ -103,9 +105,9 @@ export const nodeWorkspaceOperations = async (
     versions = "latest",
     viewers?: "standard" | "minimum",
     serverWebMcp = false,
-    workingCopy = false,
+    readerMode: ReaderMode = "published",
 ) => {
-    const published = readOnly && !workingCopy;
+    const published = readOnly && readerMode !== "development";
     const primary = projectRoot(manifest);
     const selection = parseVersionSelection(published ? versions : "*");
     const entries = new Map<
@@ -260,20 +262,17 @@ export const nodeWorkspaceOperations = async (
             basePath: mount ? docPath(pages, mount.id) : "",
         };
     };
-    const versionRows = async (current: ReturnType<typeof entry>) => {
+    const versionRows = async (current: ReturnType<typeof entry>, preview?: Session) => {
         await prepareDocumentSources(current.sourceRoot);
-        const all = await current.versions.list();
-        const rows = selectVersions(all, selection);
-        if (published && !all.length && current.versions.enabled())
-            throw new Error(
-                "No published document versions. Commit Git sources or build a source snapshot first.",
-            );
-        if (published && !rows.length && (all.length || versions !== "latest"))
-            throw new Error("No document versions match the publication selection");
-        return rows;
+        return resolveVersionSelection(
+            current.versions,
+            selection,
+            published ? versions : undefined,
+            readerMode === "local" && preview?.local === true,
+        );
     };
     const openVersion = async (current: ReturnType<typeof entry>, value: string) => {
-        const rows = await versionRows(current);
+        const { rows } = await versionRows(current);
         const revision = value === "latest" ? rows[0] : rows.find((row) => row.version === value);
         if (!revision) throw new Error("Document version is not published");
         const owner = entries.get(current.owner);
@@ -299,7 +298,7 @@ export const nodeWorkspaceOperations = async (
         snapshotReady?: () => void,
     ) => unknown;
     const ops: Record<string, Operation> = {
-        versions: async (input) => {
+        versions: async (input, session) => {
             const { current, basePath } = await versionContext(entry(input), input.manifest);
             if (input.action === "open") {
                 if (typeof input.version !== "string") throw new Error("Choose a document version");
@@ -310,9 +309,10 @@ export const nodeWorkspaceOperations = async (
                 const display = await current.versions.workingVersion();
                 if (display) return { ...display, basePath };
             }
-            const rows = await versionRows(current);
+            const { rows, gitDraft } = await versionRows(current, session);
             return {
                 versions: rows,
+                ...(gitDraft ? { gitDraft } : {}),
                 basePath,
                 selected:
                     current.description.revision?.version ??
@@ -479,7 +479,7 @@ export const nodeWorkspaceOperations = async (
                         target.description.revision &&
                         !["versions", "workspaces"].includes(name)
                     ) {
-                        const rows = await versionRows(target);
+                        const { rows } = await versionRows(target);
                         const key = publicationKey(target.description.revision);
                         if (!rows.some((row) => publicationKey(row) === key))
                             throw new Error("Document version is not published");
@@ -489,7 +489,10 @@ export const nodeWorkspaceOperations = async (
                         !["versions", "workspaces"].includes(name) &&
                         !target.description.revision
                     ) {
-                        const rows = await versionRows(target);
+                        const { rows } = await versionRows(
+                            target,
+                            name === "http" ? session : undefined,
+                        );
                         if (rows.length)
                             target = await openVersion(target, rows[0]?.version ?? "latest");
                     }
@@ -611,7 +614,7 @@ export const attachWorkspaceServer = async (
     readOnly = false,
     shared?: string,
     versions = "latest",
-    workingCopy = false,
+    readerMode: ReaderMode = "published",
     viewers?: "standard" | "minimum",
     serverWebMcp = false,
 ) => {
@@ -627,7 +630,7 @@ export const attachWorkspaceServer = async (
         versions,
         viewers,
         serverWebMcp,
-        workingCopy,
+        readerMode,
     );
     const activeChannel = createWorkspaceServer(loggedWorkspaceOps(manager.ops), {
         boot: crypto.randomUUID(),

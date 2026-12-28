@@ -24,6 +24,7 @@ export interface DocumentVersionList {
     selector: string;
     showSelector: boolean;
     workingBranch?: boolean;
+    gitDraft?: boolean;
 }
 
 export const workingVersionList = (rows: DocumentRevision[]): DocumentVersionList => {
@@ -35,6 +36,7 @@ export const workingVersionList = (rows: DocumentRevision[]): DocumentVersionLis
         selector: "*",
         showSelector: false,
         workingBranch: true,
+        ...(!base ? { gitDraft: true } : {}),
     };
 };
 

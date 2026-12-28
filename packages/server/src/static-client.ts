@@ -9,6 +9,7 @@ import { bundleClient, bundledViewerAssets, bundleWorkspace, clientShell } from 
 
 export interface ClientOptions {
     versions?: string;
+    previewGitDraft?: boolean;
     viewers?: "standard" | "minimum";
     readOnly?: boolean;
     client?: boolean;
@@ -37,6 +38,7 @@ export const clientAssets = async (
                         worker: options.worker !== false,
                         ...(!server && options.worker !== false ? { workspaceHost: 1 } : {}),
                         ...(options.versions === undefined ? {} : { versions: options.versions }),
+                        ...(options.previewGitDraft ? { previewGitDraft: true } : {}),
                         ...(options.mcp ? { mcp: true } : {}),
                         ...(options.collabUrl
                             ? { collabUrl: presenceServerUrl(options.collabUrl) }

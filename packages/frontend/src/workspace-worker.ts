@@ -1,5 +1,6 @@
 import git from "isomorphic-git";
 import { projectRoot, readManifest, sectionManifest } from "../../engine/src/compiler/manifest.js";
+import { resolveVersionSelection } from "../../engine/src/compiler/version-history.js";
 import { configureEngine, EngineError, requireEngine } from "../../engine/src/core/compute.js";
 import {
     flattenTree,
@@ -10,7 +11,6 @@ import {
     type DocumentRevision,
     latestVersionOnly,
     parseVersionSelection,
-    selectVersions,
 } from "../../engine/src/core/document-version.js";
 import { docPath } from "../../engine/src/core/routing.js";
 import { type EmbeddedWasm, loadEmbedded } from "../../engine/src/core/widget.js";
@@ -81,6 +81,7 @@ let baseHead: string | undefined;
 let catalog: ReturnType<typeof createBrowserVersions>;
 let selection = parseVersionSelection(readOnly ? "latest" : "*");
 let selectionText = readOnly ? "latest" : "*";
+let previewGitDraft = false;
 const historicalApps = new Map<string, ReturnType<typeof createDocumentApplication>>();
 const sectionCatalogs = new Map<string, ReturnType<typeof createBrowserVersions>>();
 
@@ -130,17 +131,13 @@ const makeApp = (path: string) => {
         documentApp.configure({ previews: { domains: [], viewers: "minimum" } });
     return documentApp;
 };
-const versionRows = async (selected = catalog) => {
-    const all = await selected.list();
-    const rows = selectVersions(all, selection);
-    if (readOnly && !all.length && selected.enabled())
-        throw new Error(
-            "No published document versions. Commit Git sources or build a source snapshot first.",
-        );
-    if (readOnly && !rows.length && (all.length || selectionText !== "latest"))
-        throw new Error("No document versions match the publication selection");
-    return rows;
-};
+const versionRows = (selected: typeof catalog, preview: boolean) =>
+    resolveVersionSelection(
+        selected,
+        selection,
+        readOnly ? selectionText : undefined,
+        preview && previewGitDraft,
+    );
 const versionContext = (input: Record<string, unknown>) => {
     const section = typeof input.section === "string" ? input.section : undefined;
     const selected =
@@ -260,6 +257,7 @@ const initialize = async (input: Record<string, unknown>) => {
     selectionText =
         readOnly && typeof input.versions === "string" ? input.versions : readOnly ? "latest" : "*";
     selection = parseVersionSelection(selectionText);
+    previewGitDraft = input.previewGitDraft === true;
     label = typeof input.label === "string" ? input.label : directory.name;
     manifest = typeof input.manifest === "string" ? input.manifest : "dooc.yaml";
     if (
@@ -334,7 +332,7 @@ const operations = {
             const display = await context.catalog.workingVersion();
             if (display) return { ...display, basePath: context.basePath };
         }
-        const rows = await versionRows(context.catalog);
+        const { rows, gitDraft } = await versionRows(context.catalog, input.action === "list");
         const selectedVersion =
             typeof input.revision === "string"
                 ? await context.catalog.versionAt(input.revision)
@@ -342,6 +340,7 @@ const operations = {
         if (input.action === "list")
             return {
                 versions: rows,
+                ...(gitDraft ? { gitDraft } : {}),
                 basePath: context.basePath,
                 current: rows.find((row) => row.current)?.version,
                 selected:
@@ -440,7 +439,7 @@ const server = createWorkspaceServer(
                         if (name === "versions" || (!readOnly && input.revision === undefined))
                             return op(input);
                         const context = versionContext(input);
-                        const rows = await versionRows(context.catalog);
+                        const { rows } = await versionRows(context.catalog, name === "http");
                         const row: DocumentRevision | undefined =
                             input.revision === undefined
                                 ? rows[0]

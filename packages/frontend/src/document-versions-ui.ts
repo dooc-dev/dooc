@@ -59,6 +59,7 @@ export const mountDocumentVersions = () => {
             if (request !== sequence || id !== workspaceId() || manifest !== section()) return;
             if (!hello.ops.includes("versions")) {
                 select.replaceChildren();
+                delete select.dataset.gitDraft;
                 select.disabled = true;
                 status.hidden = true;
                 return;
@@ -70,6 +71,7 @@ export const mountDocumentVersions = () => {
             });
             if (request !== sequence || id !== workspaceId() || manifest !== section()) return;
             basePath = data.basePath ?? "";
+            select.toggleAttribute("data-git-draft", !!data.gitDraft);
             const options = [...select.options];
             if (
                 select.value !== (data.selected ?? "") ||
@@ -100,6 +102,7 @@ export const mountDocumentVersions = () => {
         } catch (error) {
             if (request !== sequence || id !== workspaceId() || manifest !== section()) return;
             select.replaceChildren();
+            delete select.dataset.gitDraft;
             showError(error);
         } finally {
             if (request === sequence) {
@@ -109,6 +112,7 @@ export const mountDocumentVersions = () => {
         }
     };
     select.addEventListener("change", () => {
+        if (select.disabled || !select.value) return;
         const request = ++sequence;
         const from = workspaceId();
         const version = select.value;

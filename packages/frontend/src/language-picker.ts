@@ -261,14 +261,13 @@ export const mountSelectPickers = (
         const isOpen = (): boolean => popup.matches(":popover-open");
         // True while the open list follows a branch switch instead of closing.
         let holding = false;
-        const selectedText = (): string =>
-            settings.numbered && (select.disabled || !select.options.length)
-                ? "0"
-                : translations
-                  ? ""
-                  : ((versions && !select.selectedOptions[0]?.dataset.working
-                        ? select.selectedOptions[0]?.value
-                        : select.selectedOptions[0]?.text) ?? "");
+        const selectedText = (): string => {
+            if (settings.numbered && (select.disabled || !select.options.length)) return "0";
+            if (translations) return "";
+            if (versions && select.hasAttribute("data-git-draft")) return "-.-.-";
+            const option = select.selectedOptions[0];
+            return (versions && !option?.dataset.working ? option?.value : option?.text) ?? "";
+        };
         const position = (): void => {
             const rect = (workspace ? wrapper : (trigger ?? input)).getBoundingClientRect();
             const minWidth =
@@ -479,7 +478,9 @@ export const mountSelectPickers = (
                 : (select.selectedOptions[0]?.text ?? "");
             if (settings.numbered) input.setAttribute("aria-description", input.title);
             if (status) {
-                status.textContent = select.selectedOptions[0]?.dataset.status ?? "";
+                status.textContent = select.hasAttribute("data-git-draft")
+                    ? t("Draft")
+                    : (select.selectedOptions[0]?.dataset.status ?? "");
                 status.hidden = !!query;
                 input.setAttribute("aria-description", status.textContent);
             }

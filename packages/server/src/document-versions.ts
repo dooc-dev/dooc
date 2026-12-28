@@ -9,6 +9,7 @@ import {
     createVersionHistory,
     historicalVersionInput,
     localVersions,
+    usesHashVersion,
     type VersionCatalog,
 } from "../../engine/src/compiler/version-history.js";
 import {
@@ -56,12 +57,14 @@ export const createDocumentVersions = (
     const catalog = async (): Promise<VersionCatalog> => {
         const local = localVersions(root, name, !!gitHeadFile(root));
         if (local) return local;
-        const head = (await git(root, ["rev-parse", "--verify", "HEAD"]).catch(() => "")).trim();
+        // An unborn branch yields no revision. Git execution failures must still surface.
+        const head = (await git(root, ["rev-parse", "--revs-only", "HEAD"])).trim();
         return history(head);
     };
     const list = async () => (await catalog()).rows;
     return {
         enabled: () => !!gitHeadFile(root) || !!readManifest(root, name).version,
+        catalog,
         list,
         async workingVersion() {
             if (!gitHeadFile(root)) return;
@@ -76,6 +79,7 @@ export const createDocumentVersions = (
                 .split("\n");
             const primary = await nativeDefaultBranch(root, branches);
             if (!primary || branch === primary) return;
+            if (usesHashVersion(readManifest(root, name).version)) return;
             const ref = branches.includes(primary)
                 ? `refs/heads/${primary}`
                 : `refs/remotes/origin/${primary}`;

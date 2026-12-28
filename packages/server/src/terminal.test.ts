@@ -91,14 +91,14 @@ it("aligns the summary and marks each state with an icon", () => {
     expect(text()).toBe("");
     terminal.manifest("/docs/dooc.yaml", true);
     terminal.ready({ Editor: "http://localhost:3000/", Reader: "http://localhost:3001/" }, false, {
-        Reader: { text: "commit dooc.yaml to view", warn: true },
+        Reader: { text: "no published version", warn: true },
     });
     terminal.failed("Reader");
     expect(text()).toBe(
         [
             "✔ Manifest : /docs/dooc.yaml (created)",
             "✔ Editor   : http://localhost:3000/",
-            "▲ Reader   : http://localhost:3001/ (commit dooc.yaml to view)",
+            "▲ Reader   : http://localhost:3001/ (no published version)",
             "✖ Reader   : not started",
             "",
         ].join("\n"),

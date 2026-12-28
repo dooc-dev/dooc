@@ -1,3 +1,8 @@
 version: 0.0.73
 status: Unreleased
-summary: Changes since 0.0.72.
+summary: Open a Git document in the local reader before its first commit.
+changes:
+  - The local reader previews saved files in read-only mode until the first document commit, then follows committed content.
+  - The reader and editor show -.-.- and Draft when a Git version is unset. The first committed version defaults to 0.0.0.
+  - On a working branch, the editor shows -.-.- until the document has a version at the common ancestor with the default branch.
+  - Explicit --versions selections, remote repositories, server-only readers, and Reader MCP still require a published Git version.

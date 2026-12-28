@@ -77,6 +77,7 @@ type ClientSettings = {
     server?: string;
     readOnly?: boolean;
     versions?: string;
+    previewGitDraft?: boolean;
     worker?: boolean;
     relayUrl?: string;
     collabUrl?: string;
@@ -170,6 +171,7 @@ async function openBrowser(
                 label: item.name,
                 git,
                 versions: settings.versions,
+                previewGitDraft: settings.previewGitDraft,
                 ...initial,
             },
             signal,

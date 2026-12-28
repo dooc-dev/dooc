@@ -4,7 +4,9 @@ import {
     parseVersionConfig,
     parseVersionSelection,
     selectVersions,
+    type VersionConfig,
     type VersionInput,
+    type VersionSelection,
     type VersionState,
 } from "../core/document-version.js";
 import { exportEntries } from "./export.js";
@@ -15,7 +17,33 @@ import { versionInput } from "./version-input.js";
 export interface VersionCatalog {
     rows: DocumentRevision[];
     byRevision?: ReadonlyMap<string, string>;
+    /** The complete Git history contains no document version yet. */
+    gitDraft?: boolean;
 }
+
+export const usesHashVersion = (config?: VersionConfig) =>
+    config?.minor === "hash" || config?.patch === "hash";
+
+/** Only the default local preview can read a Git draft. A filter must match a real version. */
+export const resolveVersionSelection = async (
+    source: { catalog(): Promise<VersionCatalog>; enabled(): boolean },
+    selection: VersionSelection,
+    publication?: string,
+    previewGitDraft = false,
+) => {
+    const { rows: all, gitDraft } = await source.catalog();
+    const rows = selectVersions(all, selection);
+    if (publication !== undefined && !rows.length) {
+        const preview = previewGitDraft && gitDraft && publication === "latest";
+        if (!all.length && !preview && source.enabled())
+            throw new Error(
+                "No published document versions. Commit Git sources or build a source snapshot first.",
+            );
+        if (all.length || publication !== "latest")
+            throw new Error("No document versions match the publication selection");
+    }
+    return { rows, gitDraft };
+};
 
 /** Return undefined when the catalog must be read from committed Git sources. */
 export const localVersions = (
@@ -25,7 +53,7 @@ export const localVersions = (
 ): VersionCatalog | undefined => {
     const { errors, version } = readManifest(root, name);
     if (errors.length && !inGit) throw new Error(errors.join("\n"));
-    if (version && [version.minor, version.patch].includes("hash"))
+    if (usesHashVersion(version))
         return {
             rows: selectVersions(storedDocumentVersions(root, name), parseVersionSelection("*")),
         };
@@ -53,7 +81,7 @@ export const historicalVersionInput = (
     const manifest = readManifest(snapshot, name);
     if (manifest.errors.length) throw new Error(manifest.errors.join("\n"));
     const config = manifest.version ?? parseVersionConfig({});
-    if (config.minor === "hash" || config.patch === "hash") return;
+    if (usesHashVersion(config)) return;
     return versionInput(snapshot, config, exportEntries(snapshot, name), name);
 };
 
@@ -94,10 +122,14 @@ export const createVersionHistory = (
         }
         if (state)
             rows.set(state.version, { version: state.version, revision: head, current: true });
-        return { rows: selectVersions([...rows.values()], parseVersionSelection("*")), byRevision };
+        return {
+            rows: selectVersions([...rows.values()], parseVersionSelection("*")),
+            byRevision,
+            gitDraft: rows.size === 0,
+        };
     };
     return async (head: string): Promise<VersionCatalog> => {
-        if (!head) return { rows: [] };
+        if (!head) return { rows: [], gitDraft: true };
         const cached = scans.get(head);
         if (cached) return cached.result;
         const inputs: Inputs = new Map();
