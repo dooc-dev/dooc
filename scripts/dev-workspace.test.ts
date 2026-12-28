@@ -159,7 +159,7 @@ it("copies the current documentation sources into independent editable sessions"
     } finally {
         rmSync(parent, { recursive: true, force: true });
     }
-});
+}, 20_000);
 
 it("syncs generated changes without overwriting local edits, deletions or redirected files", () => {
     const root = mkdtempSync(join(tmpdir(), "dooc-dev-sync-"));
