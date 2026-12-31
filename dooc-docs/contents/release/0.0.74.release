@@ -1,6 +1,15 @@
 version: 0.0.74
-status: Unreleased
+status: Publishing
+date: 2026-12-31
+tag: dooc-v0.0.74
+release: https://github.com/dooc-dev/dooc/releases/tag/dooc-v0.0.74
+commit: 71f33298caa286e9580b166117cd0e5650181b09
 summary: Search translations in the live reader and use consistent dropdowns throughout the reader and editor.
 changes:
   - The reader and editor share a searchable language menu. The reader marks the active language and shows only translations of the chapter in view.
   - Single-choice menus in settings, workspace tools, forms and file viewers follow the surrounding theme in supported browsers. Forced colors, list boxes and multiple selection keep their system controls.
+npm:
+  package: "@dooc-dev/dooc"
+  version: 0.0.74
+  url: https://www.npmjs.com/package/@dooc-dev/dooc/v/0.0.74
+  integrity: sha512-Jd8ihcA4fEbfNmmt8xJH7tn8ozjGwWWawv9LqGMep/eUgx1C3NLGdmWvSIJ5GvJ5VO1x/I0Smulr8l6VAVzoXA==
