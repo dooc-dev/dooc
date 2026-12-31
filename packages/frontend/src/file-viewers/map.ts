@@ -21,11 +21,7 @@ canvas:active{cursor:grabbing}
 nav{display:flex;gap:5px;align-items:center;padding:7px 10px;border-top:1px solid var(--edge)}
 select,button{border:0;background:none;color:inherit;cursor:pointer;font:inherit;border-radius:6px;height:32px}
 .feature-visibility{display:flex;align-items:center;gap:8px;height:32px;padding-inline:5px;cursor:pointer}
-.feature-picker{position:relative;min-width:0;flex:1}
-.feature-picker::after{content:"";position:absolute;inset-inline-end:10px;top:11px;
-    width:6px;height:6px;pointer-events:none;border-right:1px solid currentColor;
-    border-bottom:1px solid currentColor;transform:rotate(45deg)}
-select{appearance:none;width:100%;min-width:0;text-overflow:ellipsis;padding-inline:8px 26px;
+select{flex:1;min-width:0;text-overflow:ellipsis;padding-inline:8px;
     border:1px solid var(--doc-border-2,var(--edge));border-radius:5px;background:var(--doc-panel,Canvas)}
 select:is(:hover,:focus-visible){background:var(--doc-panel-2,color-mix(in srgb,currentColor 7%,Canvas))}
 button{display:grid;place-items:center;padding:0;width:32px;flex:none}
@@ -71,8 +67,6 @@ small{display:block;padding:2px 13px 10px}
     section{--edge:CanvasText;--accent:Highlight;--quiet:CanvasText}
     canvas,.profile svg{color:LinkText}
     nav button,select{border:1px solid ButtonText}
-    select{appearance:auto;padding-inline-end:6px}
-    .feature-picker::after{display:none}
     .kml-row button[aria-current]{border-color:Highlight;text-decoration:underline}
     .kml-row button:disabled{color:GrayText}
     button:enabled:hover,select:hover,summary:hover{outline:1px solid Highlight;outline-offset:-1px}
@@ -87,7 +81,7 @@ small{display:block;padding:2px 13px 10px}
  <canvas tabindex="0" aria-label="Map. Drag to pan, scroll to zoom, click for properties. Use arrows, plus, minus or Home."></canvas>
  <nav aria-label="Map controls">
   <label class="feature-visibility"><input type="checkbox"><span>Show</span></label>
-  <span class="feature-picker"><select aria-label="Feature"></select></span>
+  <select aria-label="Feature"></select>
   <span class="count"></span>
   <button type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></button>
   <button type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg></button>

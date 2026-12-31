@@ -196,6 +196,7 @@ import {
     CHECKBOX_CSS,
     compactCheckbox,
     primaryAction,
+    SELECT_CSS,
     TITLED_FIELD_CSS,
     textField,
 } from "./form-controls.js";
@@ -892,8 +893,6 @@ export const createDocumentApplication = (root: string, host: ApplicationHost) =
     // language's adapter (term ordering) and `<article lang>`.
     const isLinkedEntry = (entry: NavigationEntry): boolean =>
         !!entry.included || !!(entry.url && ["link", "redirect"].includes(pageUrlKind(entry.url)));
-    const readingAttributes = (path: string, entry: NavigationEntry): string =>
-        `data-reading-path="${escapeHtml(path)}"${entry.origin ? ` data-document-manifest="${escapeHtml(entry.origin)}"` : ""}${entry.url && ["link", "redirect"].includes(pageUrlKind(entry.url)) ? " data-reading-link" : ""}`;
     const docLinks = (
         site: NavigationSite,
         html: string,
@@ -1579,6 +1578,7 @@ main:has(> .subformat-page [data-subformat-page]) > .page-actions { float: right
 * { box-sizing: border-box; }
 ${SCROLLBAR_CSS}
 ${CHECKBOX_CSS}
+${SELECT_CSS}
 body { margin: 0; display: flex; min-height: 100dvh; background: var(--c-bg0); color: var(--c-fg);
   font-family: var(--font-sans); font-weight: var(--fw-body); font-size: 13px; line-height: 1.55;
   overflow-x: hidden; }
@@ -1784,12 +1784,10 @@ body.sidebar-closed #nav-docs { width: 51px; transition: width 0s var(--sidebar-
 #sidebar-display .pbtn { width: 30px; height: 30px; }
 #sidebar-display .pbtn[aria-expanded="true"] {
   color: var(--c-accent); background: color-mix(in srgb, var(--c-accent) 10%, transparent); }
-#sidebar-display :is(.pbtn:focus-visible, .reader-language:focus-within) {
+#sidebar-display .pbtn:focus-visible {
   outline: 2px solid var(--c-accent); outline-offset: -2px; }
 #sidebar-display .pbtn[hidden], body:not([data-web-mcp]) #open-mcp { display: none; }
 #open-mcp:disabled { cursor: default; }
-.reader-language { position: relative; }
-.reader-language select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 /* Keep one slot in the rail. The fixed row opens over the page without moving the tree. */
 body.sidebar-closed .sidebar-display-slot { --display-size: 36px; align-self: center; margin-inline: 0;
   width: var(--display-size); height: var(--display-size); }
@@ -1824,6 +1822,9 @@ select:focus-visible, .language-select-input:focus-visible, .subformat-control >
 .language-picker { position: fixed; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--c-line);
   border-radius: 5px; color: var(--c-fg); background: var(--c-surface); box-shadow: 0 8px 24px var(--c-shadow); }
 .language-picker:popover-open { display: flex; flex-direction: column; }
+#fm-lang-picker .language-options button { white-space: normal; overflow-wrap: anywhere; }
+#fm-lang-picker [aria-multiselectable="false"] button { display: flex; align-items: center; gap: 8px; }
+#fm-lang-picker [aria-multiselectable="false"] [aria-current="true"]::after { content: "✓"; margin-inline-start: auto; color: var(--c-accent); }
 .language-options { overflow-y: auto; min-height: 0; }
 .language-options button { display: block; width: 100%; padding: 6px 8px; border: 0;
   color: inherit; background: transparent; font: inherit; text-align: left;
@@ -2425,7 +2426,6 @@ body.extensions-over #nav-extensions, body.extensions-over .extensions-dropzone 
 .resource-search input:focus-visible {outline:none;}
 .resource-toolbar select { flex: 0 1 auto; min-width: 50px; max-width: 110px; height: 24px; padding: 0 4px;
   border: 0; border-radius: 0; background: transparent; color: var(--c-fg-muted); font: inherit; }
-.resource-toolbar select option { background: var(--c-bg1); color: var(--c-fg); }
 .resource-count { margin-left: auto; color: var(--doc-fg-3); font-variant-numeric: tabular-nums; }
 .resource-items { display: flex; flex-direction: column; }
 .resource-items[hidden], [data-subformat-board][hidden] { display: none; }
@@ -3185,7 +3185,6 @@ ${compactCheckbox(':is(.schema-builder, .sidebar-removal, .merge-filter-menu) in
 .workspace-picker .language-options button[aria-selected="true"] { text-decoration: underline; text-underline-offset: 3px; }
 .workspace-picker .language-options button:focus-visible { outline: 0; background: var(--c-raised); }
 #phead #status { padding-inline: 0; }
-#fm-lang-picker .language-options button { white-space: normal; overflow-wrap: anywhere; }
 @container editor-panel (max-width: 459px) {
   #phead { grid-template-columns: 36px minmax(0, 1fr) auto; }
   body.textfile-open #phead { grid-template-columns: minmax(0, 1fr) 96px auto; }
@@ -3266,7 +3265,6 @@ body.edit #nav-docs { --nav-pad: 21px; --nav-tree-start: 56px; }
 .editor-setting .setting-picker > svg { flex: none; }
 .editor-setting .language-select-input { padding-right: 26px; }
 .editor-setting .setting-picker:hover { background: var(--c-raised); }
-.editor-setting select.setting-picker { display: block; }
 .read-edit-switch { display: inline-flex; flex: none; align-items: stretch; pointer-events: auto; padding: 2px;
   border: 1px solid var(--c-line); border-radius: 5px; }
 .read-edit-switch button { min-height: 24px; border: 0; border-radius: 3px; padding: 2px 7px; background: transparent;
@@ -3584,6 +3582,20 @@ body.edit .nav-row { cursor: grab; }
                       }),
                   )}"`
                 : "";
+        // A chapter can become current by scrolling without fetching a new sidebar.
+        const languageNames = new Map<string, string>();
+        const readingAttributes = (path: string, entry: NavigationEntry): string => {
+            const attributes = `data-reading-path="${escapeHtml(path)}"${entry.origin ? ` data-document-manifest="${escapeHtml(entry.origin)}"` : ""}${entry.url && ["link", "redirect"].includes(pageUrlKind(entry.url)) ? " data-reading-link" : ""}`;
+            const codes = entry.translatedLanguages;
+            if (editor || published || !codes || codes.length < 2) return attributes;
+            for (const code of codes)
+                if (!languageNames.has(code))
+                    languageNames.set(
+                        code,
+                        contentLanguages.find((item) => item.code === code)?.name ?? code,
+                    );
+            return `${attributes} data-reading-languages="${escapeHtml(codes.join(" "))}"`;
+        };
         const list = (parent: string | undefined, depth: number): string => {
             const items = (routes.children.get(parent) ?? [])
                 .map((e) => {
@@ -3631,21 +3643,24 @@ body.edit .nav-row { cursor: grab; }
                 ? `<div class="nav-list nav-root" id="nav-docs"${requests} data-parent="${rootPage?.file ? escapeHtml(rootPage.id) : ""}"${rootPage ? ` ${readingAttributes("/", rootPage)}` : ""}${mode === "edit" && rootPage && isContentPage(rootPage) ? ` data-source-file="${escapeHtml(rootPage.sourceFile ?? CONTENT_PREFIX + rootPage.file)}"` : ""}${rootPage && !isContentPage(rootPage) ? " data-root-resource" : ""}${rootPage && isLinkedEntry(rootPage) ? " data-document-link" : ""}>${items}${placeholder}</div>`
                 : `<div class="nav-list nav-tree" data-parent="${escapeHtml(parent ?? "")}" style="--nav-depth:${depth + 1}">${items}${placeholder}</div>`;
         };
-        const languages = (currentId && routes.byId.get(currentId)?.translatedLanguages) || [];
-        const languageControl = editor
-            ? `<button class="pbtn pane-language" id="sidebar-language" type="button"${empty ? " disabled" : ""} aria-haspopup="listbox" aria-expanded="false" aria-controls="fm-lang-options" aria-label="Change language" data-i18n-aria-label="Change language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}</button>`
-            : !published && languages.length > 1
-              ? `<label class="pbtn reader-language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}<select aria-label="Change language" data-i18n-aria-label="Change language">${languages.map((code) => `<option value="${escapeHtml(code)}"${code === site.contentLanguage ? " selected" : ""}>${escapeHtml(contentLanguages.find((language) => language.code === code)?.name ?? code)}</option>`).join("")}</select></label>`
-              : "";
+        const tree = list(rootPage?.id, 0);
+        const names = languageNames.size
+            ? ` data-language-names="${escapeHtml(JSON.stringify(Object.fromEntries(languageNames)))}"`
+            : "";
+        const multilingual =
+            currentId && (routes.byId.get(currentId)?.translatedLanguages?.length ?? 0) > 1;
+        const languageControl = published
+            ? ""
+            : `<button class="pbtn pane-language" id="sidebar-language" type="button"${editor ? (empty ? " disabled" : "") : multilingual ? "" : " hidden"} aria-haspopup="listbox" aria-expanded="false" aria-controls="fm-lang-options" aria-label="Change language" data-i18n-aria-label="Change language" title="Change language" data-i18n-title="Change language">${GLOBE_ICON}</button>`;
         const reading = `<button type="button" id="continuous-reading" class="pbtn" data-reading-mode="joined" aria-label="Page layout" data-i18n-aria-label="Page layout" title="Page layout" data-i18n-title="Page layout" aria-haspopup="menu" aria-expanded="false" aria-controls="reading-layout-menu" popovertarget="reading-layout-menu"${empty ? " disabled" : ""}>${PAGE_LAYOUT_ICON}</button>`;
         // Adapted from the MCP project mark in modelcontextprotocol/modelcontextprotocol, docs/logo/dark.svg.
         const mcp =
             editor && !published
                 ? `<button id="open-mcp" type="button" class="pbtn" aria-label="MCP connection" title="MCP connection" aria-haspopup="menu" aria-controls="mcp-picker" aria-expanded="false" popovertarget="mcp-picker" disabled><svg width="18" height="18" viewBox="0 0 194 194" fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round" aria-hidden="true"><path d="M25 98 93 30a24 24 0 0 1 34 34l-51 51m51-51a24 24 0 0 1 34 34l-61 62a8 8 0 0 0 0 11l12 12M110 47 60 97a24 24 0 0 0 34 34l50-50"/></svg></button>`
                 : "";
-        const display = `<div class="sidebar-display-slot"><div id="sidebar-display">${languageControl}<button id="sidebar-theme" class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}${reading}${mcp}${editor || published ? "" : `<a class="pbtn" id="nav-extensions" data-scope="${viewerProject}" href="/_extensions" aria-label="Plugins" title="Plugins">${PLUGINS_ICON}</a>`}</div></div>`;
+        const display = `<div class="sidebar-display-slot"><div id="sidebar-display"${names}>${languageControl}<button id="sidebar-theme" class="pbtn" type="button" data-theme-picker="document" aria-label="Preview theme"></button>${fontButton("reader")}${reading}${mcp}${editor || published ? "" : `<a class="pbtn" id="nav-extensions" data-scope="${viewerProject}" href="/_extensions" aria-label="Plugins" title="Plugins">${PLUGINS_ICON}</a>`}</div></div>`;
         const html =
-            list(rootPage?.id, 0) +
+            tree +
             display +
             (published
                 ? ""

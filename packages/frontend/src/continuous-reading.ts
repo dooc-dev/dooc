@@ -906,16 +906,5 @@ export function mountContinuousReading(
             "href",
         ],
     });
-    document.addEventListener("change", (event) => {
-        const select = event.target;
-        if (!(select instanceof HTMLSelectElement) || !select.closest(".reader-language")) return;
-        const url = new URL(globalThis.__doocAppNavigation?.page ?? location.href);
-        url.searchParams.set("lang", select.value);
-        const link = document.createElement("a");
-        link.href = url.pathname + url.search + url.hash;
-        document.body.append(link);
-        link.click();
-        link.remove();
-    });
     schedule();
 }

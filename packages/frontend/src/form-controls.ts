@@ -7,6 +7,33 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--c-accent); outli
 input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 @media (forced-colors: active) { input[type="checkbox"] { appearance: auto; } input[type="checkbox"]::after { display: none; } }`;
 
+// Keep form values and keyboard handling on the native control. List boxes have no popup.
+const dropdown = 'select:where(:not([multiple], [size]:not([size="0"], [size="1"]), [hidden]))';
+export const SELECT_CSS = `
+@media (forced-colors: none) {
+  ${dropdown} :is(option, optgroup) { color: var(--doc-fg, CanvasText); background: var(--doc-panel, Canvas); }
+  @supports (appearance: base-select) and selector(select::picker(select)) {
+    ${dropdown}, ${dropdown}::picker(select) { appearance: base-select; }
+    ${dropdown} { min-width: 0; cursor: pointer; text-overflow: ellipsis; }
+    ${dropdown}:disabled { cursor: default; }
+    ${dropdown}::picker-icon { content: ""; flex: none; box-sizing: content-box; width: 6px; height: 6px;
+      margin: -3px 4px 0 6px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
+    ${dropdown}::picker(select) { box-sizing: border-box; padding: 4px; margin-block: 4px;
+      min-width: min(max(148px, anchor-size(width)), 100vw - 16px); max-width: calc(100vw - 16px);
+      max-height: min(360px, 100dvh - 16px); overflow: auto; overscroll-behavior: contain;
+      border: 1px solid var(--doc-border-2, ButtonBorder); border-radius: 6px;
+      color: var(--doc-fg, CanvasText); background: var(--doc-panel, Canvas);
+      box-shadow: 0 8px 24px var(--c-shadow, #0003); }
+    ${dropdown} option:not([hidden]) { display: flex; gap: 8px; align-items: center; padding: 6px 8px;
+      border-radius: 4px; white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+      font: 13px/18px var(--font-sans, system-ui, sans-serif); }
+    ${dropdown} option:enabled:is(:hover, :focus-visible) { background: var(--doc-panel-2, ButtonFace); }
+    ${dropdown} option:focus-visible { outline: 1px solid var(--doc-fg-2, Highlight); outline-offset: -1px; }
+    ${dropdown} option:disabled { color: var(--doc-fg-3, GrayText); cursor: default; }
+    ${dropdown} option::checkmark { order: 1; margin-inline-start: auto; color: var(--doc-accent, Highlight); }
+  }
+}`;
+
 export const compactCheckbox = (
     selector: string,
 ) => `${selector} { flex: none; width: 14px; height: 14px; margin: 0; padding: 0; border-color: var(--c-fg-muted); border-radius: 3px; background: transparent; }

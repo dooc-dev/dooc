@@ -245,6 +245,7 @@ export const attachMcp = (
                 if (!address.readOnly) address.focus();
             };
         picker.addEventListener("keydown", (event) => {
+            if (event.target instanceof HTMLOptionElement) return;
             if (event.key === "Escape") {
                 event.preventDefault();
                 close();

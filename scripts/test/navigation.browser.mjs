@@ -205,14 +205,15 @@ browserTest(
                 page.waitForFunction((open) => {
                     const row = document.getElementById("sidebar-display");
                     const end = row.getBoundingClientRect().right;
-                    const controls = [...row.querySelectorAll(".pbtn")];
+                    const controls = [...row.querySelectorAll(".pbtn:not([hidden])")];
                     const shown = controls.filter(
                         (control) => control.getBoundingClientRect().right <= end,
                     );
                     return shown.length === (open ? controls.length : 1);
                 }, open);
             await waitForStrip(false);
-            const first = display.locator(".pbtn").first();
+            const buttons = display.locator(".pbtn:not([hidden])");
+            const first = buttons.first();
             const box = await first.boundingBox();
             const card = await display.boundingBox();
             const rail = await page.locator("#sidebar-content").boundingBox();
@@ -258,11 +259,7 @@ browserTest(
             await first.focus();
             await page.keyboard.press("Tab");
             await waitForStrip(true);
-            assert(
-                await display
-                    .locator(".pbtn:nth-child(2)")
-                    .evaluate((element) => element === document.activeElement),
-            );
+            assert(await buttons.nth(1).evaluate((element) => element === document.activeElement));
             assert.equal(await toggle.getAttribute("aria-expanded"), "false");
         }
     },

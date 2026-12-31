@@ -602,6 +602,7 @@ const mountSubformatMenu = (
         if (popup.isConnected) onToggle?.(open);
     });
     popup.addEventListener("keydown", (event) => {
+        if (event.target instanceof HTMLOptionElement) return;
         if (event.key === "Escape") trigger.focus();
         if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)
             return;
@@ -654,6 +655,7 @@ const bindCreateForm = (
     };
     form.querySelector("[data-cancel]")?.addEventListener("click", close);
     const keydown = (event: KeyboardEvent) => {
+        if (event.target instanceof HTMLOptionElement) return;
         if (event.key === "Escape" && !event.defaultPrevented) {
             event.preventDefault();
             event.stopPropagation();
@@ -1533,6 +1535,7 @@ const render = (
                 }
             });
             form.addEventListener("keydown", (event) => {
+                if (event.target instanceof HTMLOptionElement) return;
                 if (event.key === "Escape") filterButton.focus();
             });
             form.showPopover();

@@ -42,7 +42,14 @@ export async function testEditorLayout(page, root, start, open) {
         await gear.click();
         const menu = await page.locator("#gearmenu").boundingBox();
         assert.ok(menu.y >= 0 && menu.y + menu.height <= page.viewportSize().height + 1);
-        await settings.selectOption(option);
+        await settings.click();
+        assert.equal(await settings.evaluate((el) => getComputedStyle(el).display), "flex");
+        await settings.locator("option:checked").waitFor();
+        await page.keyboard.press("Escape");
+        assert.ok(await settings.isVisible(), "Escape closes only the inner dropdown");
+        assert.ok(await settings.evaluate((el) => el === document.activeElement));
+        await settings.click();
+        await settings.locator(`option[value="${option}"]`).click();
     };
     const pull = async (toY) => {
         const box = await handle.boundingBox();

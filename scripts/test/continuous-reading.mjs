@@ -227,12 +227,31 @@ export async function testContinuousReading(page, mode) {
     assert.equal(await (editor ? pane : page.locator("html")).getAttribute("data-theme"), "dark");
 
     await testFastScroll(page, pane, mode);
-    if (mode !== "standalone") {
+    const globe = sidebar.locator("#sidebar-language");
+    const languages = page.locator("#fm-lang-picker");
+    if (mode === "standalone") {
+        assert.equal(await globe.count(), 0);
+    } else {
         const changeLanguage = async (language) => {
-            if (editor) {
-                await sidebar.locator(".pane-language").click();
-                await page.locator(`#fm-lang-picker [data-value="${language}"]`).click();
-            } else await sidebar.locator(".reader-language select").selectOption(language);
+            await globe.click();
+            if (!editor) {
+                assert.equal(await languages.getAttribute("data-theme"), "dark");
+                assert.equal(await languages.locator(".language-toggle").count(), 0);
+                assert.deepEqual(await languages.getByRole("option").allTextContents(), [
+                    "English",
+                    "Japanese",
+                ]);
+                const current = languages.locator('[aria-current="true"]');
+                assert.equal(
+                    await current.getAttribute("data-value"),
+                    language === "jpn" ? "eng" : "jpn",
+                );
+                assert.equal(await current.getAttribute("aria-selected"), "true");
+                const search = languages.getByRole("combobox");
+                await search.fill(language);
+                assert.equal(await languages.getByRole("option").count(), 1);
+            }
+            await languages.locator(`[data-value="${language}"]`).click();
         };
         await changeLanguage("jpn");
         await pane.locator("h1").filter({ hasText: "Translated guide" }).waitFor();
@@ -385,6 +404,7 @@ export async function testContinuousReading(page, mode) {
     const example = pane.locator(`.reading-section[data-reading-path="${examplePath}"]`);
     await example.evaluate((section) => section.scrollIntoView({ block: "start" }));
     await currentPage(examplePath);
+    if (mode === "reader") assert.equal(await globe.isVisible(), false);
     await selectedRow(detailsRow, "location");
     assert.equal(await detailsBranch.getAttribute("aria-expanded"), "false");
     await collapse(branch);
@@ -408,6 +428,7 @@ export async function testContinuousReading(page, mode) {
     await readInPreview();
     await guideSection.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await currentPage("/guide");
+    if (mode === "reader") assert.equal(await globe.isVisible(), true);
     await selectedRow(guide);
     const ids = await pane.locator("h2[id]").evaluateAll((headings) => headings.map((h) => h.id));
     assert.equal(new Set(ids).size, ids.length);
@@ -587,6 +608,19 @@ export async function testContinuousReading(page, mode) {
         assert.equal(await pane.locator(".reading-divider").count(), 0);
     }
     if (mode === "reader") {
+        await globe.press("ArrowDown");
+        const list = await languages.boundingBox();
+        assert.ok(
+            list &&
+                list.x >= 0 &&
+                list.x + list.width <= 390 &&
+                list.y >= 0 &&
+                list.y + list.height <= 844,
+        );
+        assert.equal(await globe.getAttribute("aria-expanded"), "true");
+        await page.keyboard.press("Escape");
+        assert.equal(await languages.isVisible(), false);
+        assert.ok(await globe.evaluate((button) => button === document.activeElement));
         for (const [legacy, value, label] of [
             ["0", "separate", "分離表示"],
             ["1", "joined", "連結表示"],

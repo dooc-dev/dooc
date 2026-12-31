@@ -626,6 +626,11 @@ export const mountSelectPickers = (
             if (!workspace) input.select();
         };
         if (!workspace && !trigger) input.addEventListener("focus", open);
+        trigger?.addEventListener("keydown", (event) => {
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            event.preventDefault();
+            open();
+        });
         trigger?.addEventListener("click", () => {
             if (isOpen()) popup.hidePopover();
             else open();

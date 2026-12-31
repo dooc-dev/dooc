@@ -147,6 +147,7 @@ export const mountEditorSettings = (gear: HTMLElement): void => {
         setGearOpen(!gear.classList.contains("open"));
     });
     gear.addEventListener("keydown", (ev) => {
+        if (ev.target instanceof HTMLOptionElement) return;
         if (ev.key === "Escape") {
             ev.preventDefault();
             ev.stopPropagation();

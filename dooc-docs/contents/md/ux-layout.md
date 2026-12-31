@@ -2,6 +2,8 @@
 
 ![Editor screen layout](dooc-docs/contents/html/ux-layout.html)
 
+Single-choice dropdowns in settings, forms and file viewers follow the theme of the pane they belong to. Press Escape to dismiss an open list and keep the current value. Browsers without support for themed dropdowns and systems using forced colors use the system menu.
+
 ## Read and edit layouts
 
 In a wide window, drag the left edge of the source editor to change its width. You can also focus the divider and use the left and right arrow keys. The editor can narrow the navigation sidebar to make room. If the divider reaches its limit, collapse the sidebar or close a docked tool to free more space. Double-click the divider to restore the default width.

@@ -271,7 +271,6 @@ body.edit${stateOn("git-page", 1, 4)} #panel { display: none; }
 :is(.git-page, .pull-request-review) :is(input:not([type=checkbox]),textarea,select) { box-sizing: border-box; min-width: 0; max-width: 100%; margin: 0; border: 1px solid var(--c-line);
   border-radius: 4px; padding: 6px 8px; background: var(--c-bg0); color: var(--c-fg); font: 13px/1.5 var(--font-sans); }
 .git-page :is(input,textarea)::placeholder { color: var(--c-fg-faint); opacity: 1; }
-.git-page select option { background: var(--c-bg0); color: var(--c-fg); }
 .git-branches { flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
 .git-branch-select { display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%; color: var(--c-fg-muted); }
 .git-branch-select select { width: auto; max-width: min(48ch,100% - 22px); border-color: transparent; padding: 4px 2px; color: var(--c-fg); font: 13px var(--doc-mono); text-overflow: ellipsis; }

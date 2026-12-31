@@ -1,3 +1,6 @@
 version: 0.0.74
 status: Unreleased
-summary: Changes since 0.0.73.
+summary: Search translations in the live reader and use consistent dropdowns throughout the reader and editor.
+changes:
+  - The reader and editor share a searchable language menu. The reader marks the active language and shows only translations of the chapter in view.
+  - Single-choice menus in settings, workspace tools, forms and file viewers follow the surrounding theme in supported browsers. Forced colors, list boxes and multiple selection keep their system controls.

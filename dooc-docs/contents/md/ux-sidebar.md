@@ -1,6 +1,8 @@
 The sidebar chooses what to open and which workspace tools to use. The document tree follows `document.children` in `dooc.yaml`; its selected page appears in the active preview pane.
 
-Use the globe above **Version** to choose the page language. In the editor, search for a language and select **+** to add a translation. The live reader shows the globe when there is more than one language to choose from. The other controls set the preview theme, reader font and page layout. In a split editor, select a pane first to change its preview settings. The sidebar and its menus follow the selected pane’s theme.
+Use the globe above **Version** to choose the page language. Search by name or three-letter code. The live reader lists the current chapter’s translations and marks the active language with a check. As you scroll, the list follows the chapter in view. The globe disappears when only one language is available. In the editor, you can also select **+** to add a translation.
+
+The other controls set the preview theme, reader font and page layout. In a split editor, select a pane first to change its preview settings. The sidebar and its menus follow the selected pane’s theme.
 
 In editors with WebMCP enabled, open the **MCP connection** menu next to **Page layout**. Choosing **On** or **Off** applies the change and closes the menu. Choosing **Relay** shows the connection settings in the menu. See [Web MCP connections](dooc-docs/contents/md/web-mcp.md). The version field stays blank until the version is available. A single published version remains visible as a read-only value. See [Reader selection](dooc-docs/contents/md/version.md#reader-selection).
 

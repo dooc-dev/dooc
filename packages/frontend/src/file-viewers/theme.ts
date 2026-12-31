@@ -1,11 +1,11 @@
-import { CHECKBOX_CSS } from "../form-controls.js";
+import { CHECKBOX_CSS, SELECT_CSS } from "../form-controls.js";
 import { PREVIEW_LOADING_CSS } from "../preview-loading.js";
 import { SCROLLBAR_CSS } from "../scrollbars.js";
 
 // The page stylesheet cannot reach scroll containers or native controls inside a shadow root.
 export const viewerTheme = `
   :host{color-scheme:inherit;color:var(--doc-fg,inherit);accent-color:var(--doc-accent,auto)}
-  option,optgroup{color:var(--doc-fg,CanvasText);background:var(--doc-panel,Canvas)}
+  ${SELECT_CSS}
   @media (forced-colors:none){
     ::selection{color:var(--doc-fg,CanvasText);background:color-mix(in srgb,var(--doc-accent,LinkText) 25%,var(--doc-bg,Canvas))}
   }

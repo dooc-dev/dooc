@@ -51,6 +51,12 @@ export async function checkViewerThemes(page) {
                     if (style.colorScheme !== theme) failures.push(`${label} scheme`);
                     if (node.matches("input,textarea") && style.accentColor !== "rgb(54, 122, 196)")
                         failures.push(`${label} accent`);
+                    if (
+                        node.matches("select:not([hidden])") &&
+                        (style.appearance !== "base-select" ||
+                            getComputedStyle(node, "::picker(select)").borderRadius !== "6px")
+                    )
+                        failures.push(`${label} dropdown`);
                     if (node.matches('input[type="checkbox"]')) {
                         const mark = getComputedStyle(node, "::after");
                         if (
@@ -110,6 +116,10 @@ export async function checkViewerThemes(page) {
         .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).appearance));
     assert.ok(controls.length > 6);
     assert.ok(!controls.includes("none"), "Use native sliders and boxes in forced colors");
+    const dropdowns = await page
+        .locator("main select")
+        .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).appearance));
+    assert.ok(dropdowns.length > 0 && !dropdowns.includes("base-select"));
     await page.emulateMedia({ forcedColors: "none" });
 }
 

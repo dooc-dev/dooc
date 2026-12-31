@@ -180,6 +180,17 @@ window.testUiConsistency = async () => {
                 `Dialog ${control.localName} sets its title into the top border`,
             );
         }
+        const select = controls[1];
+        assert(
+            getComputedStyle(select).appearance === "base-select" &&
+                getComputedStyle(select, "::picker(select)").borderRadius === "6px",
+            "Dialog dropdowns use the shared menu",
+        );
+        select.multiple = true;
+        assert(getComputedStyle(select).appearance !== "base-select", "Keep native multi-selects");
+        select.multiple = false;
+        select.size = 4;
+        assert(getComputedStyle(select).appearance !== "base-select", "Keep native list boxes");
         const [cancel, save] = fields.closest("dialog").querySelectorAll(".dialog-actions button");
         assert(
             getComputedStyle(save).backgroundColor !== getComputedStyle(cancel).backgroundColor,
